@@ -29,10 +29,11 @@ export default defineConfig(
       "**/drizzle/**",
       "**/*.config.*",
       "**/.dependency-cruiser.cjs",
-      // apps/server and apps/web still lint and format with their own Biome (each app's `check`) until the tooling
-      // swap moves them here (agent-kit notes/monorepo/proposal.md, migration step 7).
+      // apps/server, apps/web and packages/rendering still lint and format with their own Biome (each one's `check`)
+      // until the tooling swap moves them here (agent-kit notes/monorepo/proposal.md, migration step 7).
       "apps/server/**",
       "apps/web/**",
+      "packages/rendering/**",
     ],
   },
 );

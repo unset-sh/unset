@@ -30,7 +30,7 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
-    exclude: { path: "(\\.svelte-kit|/build/|/drizzle/|^\\.claude/)" },
+    exclude: { path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/)" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };

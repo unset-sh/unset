@@ -6,7 +6,22 @@ ignoreScripts = true
 linker = "isolated"
 minimumReleaseAge = 604800 # seconds: the organisation's 7-day wait
 # Our own packages are exempt (the organisation rule); Bun takes exact package names here, not scopes.
-minimumReleaseAgeExcludes = ["@unset-sh/brand"]
+minimumReleaseAgeExcludes = [
+  "@unset-sh/brand",
+  # One-off exception, approved by Alex on 2026-11-21 (moved here from unset-sh/rendering's bunfig.toml):
+  # @takumi-rs/core 2.22.1 (published 2026-11-20) is the first release line that reports text no font can draw.
+  # Only that exact version is exempt. Remove these lines on or after 2026-11-28.
+  "@takumi-rs/core@2.22.1",
+  "@takumi-rs/core-darwin-arm64@2.22.1",
+  "@takumi-rs/core-darwin-x64@2.22.1",
+  "@takumi-rs/core-linux-arm64-gnu@2.22.1",
+  "@takumi-rs/core-linux-arm64-musl@2.22.1",
+  "@takumi-rs/core-linux-x64-gnu@2.22.1",
+  "@takumi-rs/core-linux-x64-musl@2.22.1",
+  "@takumi-rs/core-win32-arm64-msvc@2.22.1",
+  "@takumi-rs/core-win32-x64-msvc@2.22.1",
+  "@takumi-rs/helpers@2.22.1",
+]
 
 # @unset-sh packages (brand) come from GitHub Packages, which needs a read token even to install.
 [install.scopes]
@@ -19,7 +34,7 @@ pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**"]
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.4). One width for the whole repository.
 [fmt]
 printWidth = 120
-# The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here. apps/server and apps/web keep
-# their own Biome formatting (each app's `check`) until the tooling swap (agent-kit notes/monorepo/proposal.md,
-# migration step 7).
-ignorePatterns = [".claude/", "apps/server/", "apps/web/"]
+# The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here. apps/server, apps/web and
+# packages/rendering keep their own Biome formatting (each one's `check`) until the tooling swap (agent-kit
+# notes/monorepo/proposal.md, migration step 7).
+ignorePatterns = [".claude/", "apps/server/", "apps/web/", "packages/rendering/"]
