@@ -4,14 +4,19 @@
 
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
-  // The HTTP framework: the server composition, each feature module's controller (index.ts) and schemas (model.ts)
-  // but never its service, the script that writes the contract from them, and the published type with the test that
-  // calls it through Eden (org-0017).
+  // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
+  // HTTP shell in src/server/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
+  // problem and schema pieces every model shares); the script that writes the contract from them; and the published
+  // type (org-0017). A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/|src/modules/[^/]+/(index|model)\\.ts$|scripts/openapi\\.ts$|api/internal/app\\.d\\.ts$)",
+    home: "^(src/server/(internal-api|serve|problem|schema)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/openapi\\.ts$|api/internal/app\\.d\\.ts$)",
   },
-  { sdk: "@elysia/[^/]+", home: "^(src/server/|scripts/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
+  // Elysia's OpenAPI plugin writes the contract; Eden calls the published type in its test.
+  { sdk: "@elysia/[^/]+", home: "^(scripts/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
+  // The authorization engine's SDK belongs to packages/access/src/openfga/ (org-0022, root .dependency-cruiser.cjs);
+  // the server reaches it only through @unset-sh/access, so no file here may import it.
+  { sdk: "@openfga/[^/]+", home: "^$" },
   { sdk: "yaml", home: "^scripts/openapi(\\.test)?\\.ts$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
   { sdk: "@atproto(-labs)?/[^/]+", home: "^src/adapters/atproto/" },
@@ -116,6 +121,8 @@ module.exports = {
     // (the old app did the same: Undefined6799/unset@60228f5 scripts/lint/.dependency-cruiser.cjs).
     parser: "swc",
     doNotFollow: { path: "node_modules" },
+    // Imports these rules must refuse; scripts/boundaries.test.ts cruises them on their own.
+    exclude: { path: "^scripts/boundary-fixtures/" },
     // dependency-cruiser sets exportsFields to [] by default, so a package that publishes only an `exports` map
     // would never resolve and would escape every path rule (same source, P1.31d).
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "bun", "default"] },

@@ -57,6 +57,7 @@
         "@unset-sh/server": "workspace:*",
         "bits-ui": "2.20.6",
         "cn": "0.5.0",
+        "dependency-cruiser": "18.7.2",
         "elysia": "catalog:",
         "fast-check": "4.10.2",
         "svelte": "5.57.3",

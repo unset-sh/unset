@@ -13,5 +13,5 @@
     "types": ["$app/types", "bun"]
   },
   "include": ["src", "scripts", "*.ts", ".svelte-kit/types/**/*.d.ts"],
-  "exclude": ["build", ".svelte-kit/output"]
+  "exclude": ["build", ".svelte-kit/output", "scripts/boundary-fixtures"]
 }

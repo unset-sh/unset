@@ -1,0 +1,1 @@
+Imports that `.dependency-cruiser.cjs` must refuse, laid out as if this folder were the app's root. `scripts/boundaries.test.ts` cruises it and names the rule each file breaks. Nothing here is built, typechecked or run.
