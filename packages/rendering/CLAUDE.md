@@ -9,7 +9,7 @@ still publishes the package until its release moves here. The root `CLAUDE.md` h
 
 - **Belongs here:** templates (one owner each), rendering supplied data into images and embeds, and the gallery of
   hard cases every template must survive.
-- **Does not belong here:** deciding what to show (data, visibility, caching, removal; that is `apps/server`);
+- **Does not belong here:** deciding what to show (data, visibility, caching, removal; that is `apps/api`);
   routes, image URLs and link-card tags in pages (that is `apps/web`); colours, fonts and the mark (that is
   `@unset-sh/brand`); a server or queue that renders on request (the consumer calls this package).
 - **Licence:** follows the organisation rule. The fonts and mark keep the licences `@unset-sh/brand` and the

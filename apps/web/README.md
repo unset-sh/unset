@@ -4,13 +4,13 @@ Unset's SvelteKit application: routes, server rendering, screens, web sessions a
 `apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
 The process serves sign-in, the signed-in profile, logout and health. It keeps the session cookie and calls
-[the server](../server) over the internal API. Further screens still move across from
+[the API](../api) over the internal API. Further screens still move across from
 [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
 
 ## Responsibility
 
 Keep the complete web application together. Routes decode a web request and present the result. Authoritative
-operations stay in `apps/server`.
+operations stay in `apps/api`.
 
 | Belongs here                                                      | Boundary                                          |
 | ----------------------------------------------------------------- | ------------------------------------------------- |
@@ -23,7 +23,7 @@ operations stay in `apps/server`.
 
 Browser code and server rendering do not import the server's database drivers or domain modules. Server rendering
 calls the internal API through Eden Treaty over mutual TLS, forwarding the member's session, against the type
-`@unset-sh/server/app` (the generated `apps/server/api/internal/app.d.ts`). Eden, Elysia and that type are imported
+`@unset-sh/api/app` (the generated `apps/api/api/internal/app.d.ts`). Eden, Elysia and that type are imported
 only from `src/lib/server/backend/`.
 
 ## What it is built with

@@ -1,8 +1,8 @@
-# CLAUDE.md: apps/server
+# CLAUDE.md: apps/api
 
 ## What this folder is
 
-`apps/server` in `unset-sh/unset` (org-0020): Unset's product operations, service contracts and server
+`apps/api` in `unset-sh/unset` (org-0020): Unset's product operations, service contracts and server
 implementation, moved here from `unset-sh/backend` with its history. The repository's own `CLAUDE.md` at the root
 says what the workspace holds and its shared rules; these add the server's own.
 
@@ -43,11 +43,11 @@ From this folder, after `bun install --frozen-lockfile` at the repository root:
 ```sh
 bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
 bun run openapi   # rewrite api/internal/openapi.yaml after changing a route's schema
-bun run app-types # rewrite api/internal/app.d.ts, web's Eden type (`@unset-sh/server/app`), after the same change
+bun run app-types # rewrite api/internal/app.d.ts, web's Eden type (`@unset-sh/api/app`), after the same change
 bun run migrate   # apply the migrations as `migrator` (PG_* settings, PG_PASSWORD_FILE)
 ```
 
-The image is built from the repository root: `docker build -f apps/server/Dockerfile .` (the server by default,
+The image is built from the repository root: `docker build -f apps/api/Dockerfile .` (the server by default,
 `src/adapters/postgres/migrate-cli.ts` for migrations). `Dockerfile.dockerignore` beside it limits the context.
 
 The Postgres tests run against a real server and fail, never skip, without one: set `PGHOST`, `PGUSER` (a

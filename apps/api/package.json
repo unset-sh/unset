@@ -1,5 +1,5 @@
 {
-  "name": "@unset-sh/server",
+  "name": "@unset-sh/api",
   "version": "0.0.0",
   "private": true,
   "description": "Unset's product operations, service contracts and server implementation.",

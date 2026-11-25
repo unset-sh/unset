@@ -62,7 +62,7 @@ export default defineConfig(
     // Moved in with Biome, which has no type-aware rules. typescript-eslint's type-checked rules find 384 issues
     // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
     // own pull request with its fixes. Everything Biome enforced is enforced above.
-    files: ["apps/server/**", "apps/web/**", "packages/rendering/**"],
+    files: ["apps/api/**", "apps/web/**", "packages/rendering/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -101,9 +101,9 @@ export default defineConfig(
       // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
       // Generated: written by their generators and compared byte for byte by their `--check`.
-      "apps/server/api/**",
+      "apps/api/api/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
-      "apps/server/src/adapters/auth/schema.ts",
+      "apps/api/src/adapters/auth/schema.ts",
       "packages/lexicons/src/generated/**",
       "packages/lexicons/types/**",
       // shadcn-svelte files copied from brand, pinned by hash in apps/web/src/lib/components/ui/source.json.

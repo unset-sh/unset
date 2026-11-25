@@ -10,13 +10,13 @@ The short map of the stack is [docs/README.md](docs/README.md). Environments liv
 | Folder               | What it owns                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
 | `apps/web`           | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
-| `apps/server`        | Product operations, the internal API, domain rules, database migrations and the server image           |
+| `apps/api`           | Product operations, the internal API, domain rules, database migrations and the server image           |
 | `packages/access`    | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
 | `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
 | `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
 
-`apps/web` calls `apps/server` over the internal API. It does not import the server's database or domain code.
+`apps/web` calls `apps/api` over the internal API. It does not import the server's database or domain code.
 The server asks `packages/access` before it acts, and reads protocol records through `packages/lexicons`.
 
 The apps, brand and rendering came in with their history from their old repositories, which stay as they are
@@ -37,15 +37,15 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 | Vite         | 8.3.8                     | `apps/web/vite.config.ts`                    | Bundled with SvelteKit 3 (Vite 8 or newer)                                                                                           |
 | Tailwind CSS | 4.3.5                     | `apps/web/src/app.css`                       | [Vite plugin](https://tailwindcss.com/docs/installation/using-vite)                                                                  |
 | Vitest       | 5.1.0                     | `apps/web` tests                             | Run with `bunx --bun vitest`; the root `bun test` also loads a file that imports `vitest` ([`--globals`](https://bun.com/docs/test)) |
-| Elysia       | 1.4.32                    | `apps/server/src/modules/`                   | [Feature layout](https://elysiajs.com/essential/best-practice.html)                                                                  |
-| Eden Treaty  | 1.4.10                    | `apps/web` calls the internal API            | Generated type in `apps/server/api/internal/app.d.ts`                                                                                |
-| Better Auth  | 1.7.25                    | `apps/server/src/adapters/auth/`             | Called through `auth.api`, with the bearer plugin                                                                                    |
+| Elysia       | 1.4.32                    | `apps/api/src/modules/`                      | [Feature layout](https://elysiajs.com/essential/best-practice.html)                                                                  |
+| Eden Treaty  | 1.4.10                    | `apps/web` calls the internal API            | Generated type in `apps/api/api/internal/app.d.ts`                                                                                   |
+| Better Auth  | 1.7.25                    | `apps/api/src/adapters/auth/`                | Called through `auth.api`, with the bearer plugin                                                                                    |
 | OpenFGA      | server v1.22.1, SDK 0.9.8 | `packages/access` and `compose.yaml`         | Checks go through `may()`                                                                                                            |
 | Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Local only; real environments are in deployment                                                                                      |
 
 **Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and a catalog for the versions those packages share. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits seven days before taking a third-party release. A workspace depends on another with `workspace:*`.
 
-**TypeScript** is split on purpose. `apps/web` keeps 6.0.3 because SvelteKit and `svelte-check` load that compiler API. The web type check itself is TypeScript 7, through `svelte-check --tsgo` and `@typescript/native`. `apps/server` and `packages/rendering` type-check with 7.0.2. The catalog copy, used by `packages/access` and `packages/lexicons`, is 6.0.3.
+**TypeScript** is split on purpose. `apps/web` keeps 6.0.3 because SvelteKit and `svelte-check` load that compiler API. The web type check itself is TypeScript 7, through `svelte-check --tsgo` and `@typescript/native`. `apps/api` and `packages/rendering` type-check with 7.0.2. The catalog copy, used by `packages/access` and `packages/lexicons`, is 6.0.3.
 
 **SvelteKit 3** takes its configuration from the `sveltekit()` plugin in `apps/web/vite.config.ts`. There is no `svelte.config.js`; SvelteKit 3 refuses that file. Shared code is imported as `#lib`, declared under `imports` in `apps/web/package.json`, with the file extension on each import. The production process is adapter-node's custom server: `apps/web/server.ts` imports the built `handler`, sets `ORIGIN` and `BODY_SIZE_LIMIT` (the variables the handler reads), and does its own listen and drain on `node:http`.
 
@@ -53,11 +53,11 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 
 **Elysia** routes live one feature to a folder: `index.ts` is the controller (`new Elysia({ name })`), `model.ts` is the schema, and `service.ts` is the port the controller calls and does not import Elysia. `src/server/internal-api.ts` mounts those groups and turns every refusal into a problem document. Each group is a function that receives its ports and returns one chain, so the Eden type web reads stays specific to those routes.
 
-**Two Postgres clients.** Product queries use Bun's `SQL` client (`apps/server/src/adapters/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use a separate `pg` pool, also through Drizzle, logged in as its own role (`apps/server/src/adapters/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
+**Two Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/adapters/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use a separate `pg` pool, also through Drizzle, logged in as its own role (`apps/api/src/adapters/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
 
 **OpenFGA** is the only authorizer. `packages/access` defines `may()` and hides the SDK in `src/openfga/`. A check that does not answer is `unavailable`, and the caller refuses. `compose.yaml` runs OpenFGA v1.22.1 and Postgres 18 on localhost for development and tests.
 
-**Lexicons** are generated with `@atproto/lex-builder` into `packages/lexicons`. The server is the only app that imports that package. AT Protocol OAuth and the member's PDS are adapters under `apps/server/src/adapters/atproto/`.
+**Lexicons** are generated with `@atproto/lex-builder` into `packages/lexicons`. The server is the only app that imports that package. AT Protocol OAuth and the member's PDS are adapters under `apps/api/src/adapters/atproto/`.
 
 **Rendering** draws with `@takumi-rs/core` 2.22.1. Only `packages/rendering/src/render.ts` imports it. A render takes the data it was given and does not fetch. That package depends on the published `@unset-sh/brand` 0.1.0. Web depends on the workspace copy of brand, which is 0.1.1.
 
@@ -76,7 +76,7 @@ Postgres tests fail, rather than skip, when Postgres is absent. From the reposit
 `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`.
 
 Guides for the two apps: [running the web process](apps/web/docs/site/running.md) and
-[how the server's routes answer](apps/server/docs/api-conventions.md). Ownership and commands for each folder are in
+[how the server's routes answer](apps/api/docs/api-conventions.md). Ownership and commands for each folder are in
 its `CLAUDE.md`.
 
 Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
