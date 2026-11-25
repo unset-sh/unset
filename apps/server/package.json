@@ -16,9 +16,11 @@
     "lint": "depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test",
     "openapi": "bun scripts/openapi.ts",
-    "check": "bun run typecheck && bun run lint && bun run test && bun scripts/openapi.ts --check && bun scripts/app-types.ts --check",
+    "check": "bun run typecheck && bun run lint && bun run auth:check && bun run test && bun scripts/openapi.ts --check && bun scripts/app-types.ts --check",
     "migrate": "bun src/adapters/postgres/migrate-cli.ts",
-    "app-types": "bun scripts/app-types.ts"
+    "app-types": "bun scripts/app-types.ts",
+    "auth:generate": "bun --bun x auth generate --config src/adapters/auth/cli-config.ts --output src/adapters/auth/schema.ts -y",
+    "auth:check": "bun --bun x auth check schema --config src/adapters/auth/cli-config.ts"
   },
   "dependencies": {
     "@atproto/api": "0.30.3",
@@ -30,8 +32,8 @@
     "@unset-sh/access": "workspace:*",
     "@unset-sh/lexicons": "workspace:*",
     "better-auth": "1.7.25",
+    "drizzle-orm": "0.45.4",
     "elysia": "catalog:",
-    "kysely": "0.29.9",
     "pg": "8.23.1"
   },
   "devDependencies": {
@@ -39,6 +41,7 @@
     "@swc/core": "1.16.18",
     "@types/bun": "1.4.4",
     "@types/pg": "8.23.1",
+    "auth": "1.7.25",
     "dependency-cruiser": "18.7.2",
     "fast-check": "4.10.2",
     "typescript": "7.0.2",

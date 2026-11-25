@@ -9,8 +9,8 @@ says what the workspace holds and its shared rules; these add the server's own.
 - **Belongs here:** domains, published service contracts, AppView APIs and indexing, private server adapters,
   migrations, process composition and the server image. Messaging is a capability, not a separate app.
 - **Does not belong here:** screens and browser/device integrations (`apps/web`); environment topology and
-  rollout orchestration (`unset-sh/deployment`); PDS image customization (`unset-sh/pds`); canonical protocol
-  definitions (`unset-sh/lexicons`); reusable automation (`unset-sh/tooling`).
+  rollout orchestration (`unset-sh/deployment`); PDS image customization (`unset-sh/pds`); the `sh.unset.*`
+  lexicons (`packages/lexicons`); reusable automation (`unset-sh/tooling`).
 
 ## Rules
 
@@ -30,10 +30,9 @@ says what the workspace holds and its shared rules; these add the server's own.
 - Preserve separate privileged processes, least-privilege database roles and device key custody. A repository
   boundary is not a security boundary. AppView projections must not become the only copy of authoritative state.
 - The server owns its migration definitions and image build; deployment owns environment wiring and execution order.
-- Better Auth's tables come from Better Auth's generator, never written by hand: when a config or version change
-  fails `src/adapters/auth/schema.integration.test.ts`, commit the SQL it prints (what `auth generate` writes) as the
-  next migration, qualified with `auth.`, then add our constraints below it. Never run `auth migrate`: it would run as
-  `backend_auth`, which may not create, and outside the migrator's lock and checksums.
+- Better Auth runs on its Drizzle adapter. `src/adapters/auth/schema.ts` is written by Better Auth's CLI
+  (`bun run auth:generate`), never by hand; `bun run auth:check` (`auth check schema`, in `bun run check`) fails when
+  the configuration needs a schema it does not have. Its tables are still created by `src/adapters/postgres/migrations/`.
 - Maintain human documentation under `docs/` when it has an audience. Keep AI working notes and review artifacts
   in agent-kit, following organisation rules.
 

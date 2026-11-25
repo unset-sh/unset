@@ -34,8 +34,8 @@ moves in step by step.
 
 The [web app](https://github.com/unset-sh/unset/tree/staging/apps/web) and future mobile clients call supported operations and never import the server's code.
 Each public operation is defined from a real use case: inputs, results, authorisation, errors, compatibility and
-retry behaviour. The [lexicons](https://github.com/unset-sh/lexicons) repository is the authority for `sh.unset.*`
-protocol definitions.
+retry behaviour. The `sh.unset.*` protocol definitions are edited in
+[`packages/lexicons`](https://github.com/unset-sh/unset/tree/staging/packages/lexicons).
 
 [Deployment](https://github.com/unset-sh/deployment) runs the released images; the server defines its own
 migrations and builds its own image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; the server owns

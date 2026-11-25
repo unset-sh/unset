@@ -28,8 +28,8 @@ Domains import nothing from adapters, modules or the server; each vendor SDK is 
 [`apps/web`](../web) is the only caller today. It imports the `App` type from `@unset-sh/server/app` (the generated
 `api/internal/app.d.ts`, types only) and calls the server over a private network, forwarding the member's session.
 The browser never calls the server. Route names, errors and status codes follow
-[docs/api-conventions.md](docs/api-conventions.md). The [lexicons repository](https://github.com/unset-sh/lexicons)
-is the authority for `sh.unset.*`; the server reads them through `@unset-sh/lexicons`.
+[docs/api-conventions.md](docs/api-conventions.md). The `sh.unset.*` lexicons
+are edited in [`packages/lexicons`](../../packages/lexicons); the server reads them through `@unset-sh/lexicons`.
 
 [Deployment](https://github.com/unset-sh/deployment) selects and runs the image; the server defines its own
 migrations and builds its own image from the [`Dockerfile`](Dockerfile): one image for the server and the one-shot
