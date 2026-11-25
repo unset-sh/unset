@@ -16,27 +16,27 @@ It is published as the package `@unset-sh/rendering`. Its colours, fonts and mar
 Anything that is **drawn from supplied data** and **seen outside the app**. One template per surface, one owner
 per template, one way of rendering.
 
-| Surface | What it is | State |
-| --- | --- | --- |
-| Link previews | The 1200 x 630 image shown when a profile, post or article link is shared | Built: `profile`, `post`, `article` |
-| Embeds | A profile badge or a post or article shown inside someone else's page, with attribution and a link back | Planned next |
-| Share cards | An image a member saves and posts elsewhere, in story, square and wide sizes, usually with a QR code | Planned |
-| QR codes and contact cards | A profile as a scannable code or a contact file, for print, events and phones | Planned |
-| Video exports and poster frames | The mark, handle and end card on a downloaded clip, and the still shown before a video plays | Planned |
-| Email | Invites, notifications and digests as they look in an inbox | Planned |
-| Badges and buttons | "Follow me on Unset" for personal sites, badges for READMEs | Planned |
+| Surface                         | What it is                                                                                              | State                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Link previews                   | The 1200 x 630 image shown when a profile, post or article link is shared                               | Built: `profile`, `post`, `article` |
+| Embeds                          | A profile badge or a post or article shown inside someone else's page, with attribution and a link back | Planned next                        |
+| Share cards                     | An image a member saves and posts elsewhere, in story, square and wide sizes, usually with a QR code    | Planned                             |
+| QR codes and contact cards      | A profile as a scannable code or a contact file, for print, events and phones                           | Planned                             |
+| Video exports and poster frames | The mark, handle and end card on a downloaded clip, and the still shown before a video plays            | Planned                             |
+| Email                           | Invites, notifications and digests as they look in an inbox                                             | Planned                             |
+| Badges and buttons              | "Follow me on Unset" for personal sites, badges for READMEs                                             | Planned                             |
 
 A planned surface gets its folder when its first template is written, not before.
 
 ## What does not belong here
 
-| It is | It lives in | Why |
-| --- | --- | --- |
-| A fixed asset: the logo, icons, fonts, colours, official avatars and banners, press kit, print artwork | [`unset-sh/brand`](https://github.com/unset-sh/brand) | Brand files are never drawn from data |
-| A decision about what may be shown, to whom, or for how long | [`unset-sh/backend`](https://github.com/unset-sh/backend) | Visibility, blocking, removal and caching need the app's data and its rules |
-| An address, a route or a served file: the image URL, the embed endpoint, link-card tags in a page | [`unset-sh/web`](https://github.com/unset-sh/web), with backend | The toolkit is a library and serves nothing |
-| What search engines and feed readers read: page titles, structured data, sitemaps, RSS | [`unset-sh/web`](https://github.com/unset-sh/web) | It is data, with no look to design |
-| Anything that fetches, stores or logs | Nowhere in this repository | See [What it promises](#what-it-promises) |
+| It is                                                                                                  | It lives in                                                     | Why                                                                         |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| A fixed asset: the logo, icons, fonts, colours, official avatars and banners, press kit, print artwork | [`unset-sh/brand`](https://github.com/unset-sh/brand)           | Brand files are never drawn from data                                       |
+| A decision about what may be shown, to whom, or for how long                                           | [`unset-sh/backend`](https://github.com/unset-sh/backend)       | Visibility, blocking, removal and caching need the app's data and its rules |
+| An address, a route or a served file: the image URL, the embed endpoint, link-card tags in a page      | [`unset-sh/web`](https://github.com/unset-sh/web), with backend | The toolkit is a library and serves nothing                                 |
+| What search engines and feed readers read: page titles, structured data, sitemaps, RSS                 | [`unset-sh/web`](https://github.com/unset-sh/web)               | It is data, with no look to design                                          |
+| Anything that fetches, stores or logs                                                                  | Nowhere in this repository                                      | See [What it promises](#what-it-promises)                                   |
 
 If a new idea is drawn from data and seen outside the app, it goes here. If it is a file that never changes with
 the data, it goes in brand. Everything else stays in the app: backend and web.
@@ -79,11 +79,11 @@ if (result.ok) {
 
 The three inputs, in full, are in [`src/contract/types.ts`](src/contract/types.ts):
 
-| Kind | Needs | May also have |
-| --- | --- | --- |
-| `profile` | `name`, `handle` | `bio`, `picture`, `eyebrow` (the small line above the name) |
-| `post` | `author.name`, `author.handle`, `text` | `author.picture` |
-| `article` | `author.name`, `title` | `excerpt`, `label` (the small line above the title) |
+| Kind      | Needs                                  | May also have                                               |
+| --------- | -------------------------------------- | ----------------------------------------------------------- |
+| `profile` | `name`, `handle`                       | `bio`, `picture`, `eyebrow` (the small line above the name) |
+| `post`    | `author.name`, `author.handle`, `text` | `author.picture`                                            |
+| `article` | `author.name`, `title`                 | `excerpt`, `label` (the small line above the title)         |
 
 Every kind takes `lang`, a language tag for the text. `renderPreview(input, { theme })` takes `"dark"` or
 `"light"`; left out, each template uses the theme it was designed in (profile and article Light, post Dark).
@@ -99,13 +99,13 @@ A handle comes without its at sign.
 - **Same input, same image.** Byte for byte, whatever was drawn before it.
 - **It never throws.** When no image can be drawn the result names the reason and the field, never the content:
 
-  | Reason | Meaning |
-  | --- | --- |
-  | `invalid-input` | A field is missing, empty or of the wrong type |
-  | `input-too-large` | A text or picture is over a hard limit in `LIMITS` |
+  | Reason               | Meaning                                                  |
+  | -------------------- | -------------------------------------------------------- |
+  | `invalid-input`      | A field is missing, empty or of the wrong type           |
+  | `input-too-large`    | A text or picture is over a hard limit in `LIMITS`       |
   | `picture-unreadable` | The picture is not a JPEG, PNG or WebP file that decodes |
-  | `text-not-covered` | The text holds a character no bundled font can draw |
-  | `render-failed` | The renderer failed or ran out of time |
+  | `text-not-covered`   | The text holds a character no bundled font can draw      |
+  | `render-failed`      | The renderer failed or ran out of time                   |
 
 - **Fitting is the toolkit's job.** A long name shrinks, then wraps, then is cut with an ellipsis. Other long
   text is cut after its lines. A missing picture becomes the person's initials. A missing bio leaves no gap.
@@ -128,9 +128,9 @@ bun run gallery          # draws every case into gallery/out/, with index.html t
 bun run gallery:update   # records the drawings as the new expected ones, on purpose
 ```
 
-| | |
-| --- | --- |
-| ![Profile preview](gallery/expected/profile-design.png) | ![Post preview](gallery/expected/post-design.png) |
+|                                                         |                                                                |
+| ------------------------------------------------------- | -------------------------------------------------------------- |
+| ![Profile preview](gallery/expected/profile-design.png) | ![Post preview](gallery/expected/post-design.png)              |
 | ![Article preview](gallery/expected/article-design.png) | ![Profile with a long name](gallery/expected/profile-long.png) |
 
 ## How it is built

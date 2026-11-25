@@ -11,8 +11,7 @@ export type HandleResolution =
   | { readonly status: "unavailable" };
 
 type MethodResult =
-  | { readonly kind: "found"; readonly did: Did }
-  | { readonly kind: "none" | "unavailable" | "conflict" };
+  { readonly kind: "found"; readonly did: Did } | { readonly kind: "none" | "unavailable" | "conflict" };
 
 const TXT_PREFIX = "did=";
 const DNS_PREFIX = "_atproto.";

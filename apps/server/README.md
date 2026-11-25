@@ -12,14 +12,14 @@ pending; that repository remains read-only during this foundation work.
 Backend is the product's server implementation, shared by web and future mobile clients. It is not a generic
 utility kit. Keep cohesive capabilities together, with private implementations behind intentional interfaces.
 
-| Belongs here | Boundary |
-| --- | --- |
-| Product domains and operations, including identity, profiles and messaging server behavior | Product concepts, authorization and observable results |
-| Published service contracts and their compatibility checks | Operations clients can call; no server implementation imports |
-| AppView APIs, indexing rules, feature projections and query/visibility rules | Read models served through supported APIs |
-| AT Protocol, database, storage and other server adapters | Technology details behind domain-owned ports |
-| API, indexer, worker and privileged administration process entry points | Explicit composition, separate roles and credentials where needed |
-| Database migrations and producer image builds | Released artifacts with documented configuration and migration contracts |
+| Belongs here                                                                               | Boundary                                                                 |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Product domains and operations, including identity, profiles and messaging server behavior | Product concepts, authorization and observable results                   |
+| Published service contracts and their compatibility checks                                 | Operations clients can call; no server implementation imports            |
+| AppView APIs, indexing rules, feature projections and query/visibility rules               | Read models served through supported APIs                                |
+| AT Protocol, database, storage and other server adapters                                   | Technology details behind domain-owned ports                             |
+| API, indexer, worker and privileged administration process entry points                    | Explicit composition, separate roles and credentials where needed        |
+| Database migrations and producer image builds                                              | Released artifacts with documented configuration and migration contracts |
 
 An S3 adapter belongs behind a storage capability port here; SDK calls and provider details stay in that
 adapter. A shared storage capability can own `domains/assets/contract.ts`; profile operations use its

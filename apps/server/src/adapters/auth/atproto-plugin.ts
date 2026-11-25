@@ -31,8 +31,7 @@ const QUERY_MAX = 4096;
 export const placeholderEmail = (did: Did): string => `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
 
 export type CompleteResult =
-  | { readonly ok: true; readonly sessionToken: string }
-  | { readonly ok: false; readonly reason: FinishFailure };
+  { readonly ok: true; readonly sessionToken: string } | { readonly ok: false; readonly reason: FinishFailure };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
 /**

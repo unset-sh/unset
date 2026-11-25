@@ -1,10 +1,10 @@
 <script lang="ts">
-// Between the sign-in form and the account's server: a meta refresh, outside the form's redirect chain that
-// `form-action 'self'` covers, and a link for a browser that does not follow it. No script.
-import { Button } from "#lib/components/ui/button/index.js";
-import * as Card from "#lib/components/ui/card/index.js";
+  // Between the sign-in form and the account's server: a meta refresh, outside the form's redirect chain that
+  // `form-action 'self'` covers, and a link for a browser that does not follow it. No script.
+  import { Button } from "#lib/components/ui/button/index.js";
+  import * as Card from "#lib/components/ui/card/index.js";
 
-let { data } = $props();
+  let { data } = $props();
 </script>
 
 <svelte:head>
