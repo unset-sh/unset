@@ -1,6 +1,6 @@
 // The image's Dockerfile and build context, checked without building, as backend's scripts/image.test.ts checks its
-// own: every base is pinned by digest at the Bun version web runs on, the runtime runs as a non-root user, the package
-// token reaches only the install as a BuildKit secret, and the build context holds only what the Dockerfile copies,
+// own: every base is pinned by digest at the Bun version web runs on, the runtime runs as a non-root user, no secret or
+// token reaches the build, and the build context holds only what the Dockerfile copies,
 // so no source server.ts imports at run time is left out.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -39,15 +39,15 @@ describe("the Dockerfile", () => {
     expect(Number(gid)).toBeGreaterThan(0);
   });
 
-  test("takes no build argument, sets no secret, and mounts the package token only for the install", () => {
+  test("takes no build argument, sets no secret, and mounts nothing", () => {
     expect(instructions.filter((line) => /^ARG\s/i.test(line))).toEqual([]);
     for (const line of instructions.filter((l) => /^ENV\s/i.test(l))) {
       expect(line).not.toMatch(/SECRET|PASSWORD|TOKEN|KEY/i);
     }
     const mounts = instructions.filter((line) => line.includes("--mount")).map((line) => line.replace(/\s+/g, " "));
-    expect(mounts).toEqual([
-      "RUN --mount=type=secret,id=github_packages_token,env=GITHUB_PACKAGES_TOKEN,required=true bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web",
-    ]);
+    // Web's tree holds only workspace @unset-sh packages, so its install reads nothing from GitHub Packages.
+    expect(mounts).toEqual([]);
+    expect(instructions).toContain("RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web");
   });
 });
 
