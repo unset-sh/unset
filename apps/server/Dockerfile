@@ -19,6 +19,7 @@ COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the server's production tree is installed, with no
 # lifecycle scripts (bunfig.toml).
 COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/server
 

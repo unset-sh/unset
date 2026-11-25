@@ -1,0 +1,15 @@
+# The web image's build context, from the repository root: only what the Dockerfile copies, and never a secret, a
+# local environment file or a local build.
+*
+!package.json
+!bun.lock
+!bunfig.toml
+!apps/server/package.json
+!apps/web/package.json
+!packages/authz/package.json
+!apps/web/tsconfig.json
+!apps/web/vite.config.ts
+!apps/web/server.ts
+!apps/web/static/
+!apps/web/src/
+apps/web/src/**/*.test.ts

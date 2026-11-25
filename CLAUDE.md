@@ -34,7 +34,8 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
 - Versions are exact, shared ones in the root `catalog`. No lifecycle scripts, 7-day release age (`bunfig.toml`).
 - Tests run from the root with `bun test`. A test that needs Postgres or OpenFGA fails, never skips, without it.
   Locally `docker compose up -d`; CI starts the same images.
-- Until the tooling swap, `apps/server` keeps Biome (in its own `check`); the root's `bun fmt` and ESLint skip it.
+- Until the tooling swap, `apps/server` and `apps/web` keep Biome (in their own `check`); the root's `bun fmt` and
+  ESLint skip them.
 - The authorization model is `packages/authz/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
   committed. Every check goes through `may()`, which never allows when OpenFGA cannot answer (org-0022).
 - Code moves in from web, backend, rendering and brand with its history (org-0020); never copy a file across

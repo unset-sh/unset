@@ -5,7 +5,8 @@ exact = true
 ignoreScripts = true
 linker = "isolated"
 minimumReleaseAge = 604800 # seconds: the organisation's 7-day wait
-minimumReleaseAgeExcludes = []
+# Our own packages are exempt (the organisation rule); Bun takes exact package names here, not scopes.
+minimumReleaseAgeExcludes = ["@unset-sh/brand"]
 
 # @unset-sh packages (brand) come from GitHub Packages, which needs a read token even to install.
 [install.scopes]
@@ -18,6 +19,7 @@ pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**"]
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.4). One width for the whole repository.
 [fmt]
 printWidth = 120
-# The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here. apps/server keeps its own
-# Biome formatting (its `check`) until the tooling swap (agent-kit notes/monorepo/proposal.md, migration step 7).
-ignorePatterns = [".claude/", "apps/server/"]
+# The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here. apps/server and apps/web keep
+# their own Biome formatting (each app's `check`) until the tooling swap (agent-kit notes/monorepo/proposal.md,
+# migration step 7).
+ignorePatterns = [".claude/", "apps/server/", "apps/web/"]
