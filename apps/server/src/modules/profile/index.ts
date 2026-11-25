@@ -3,6 +3,7 @@
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
 import { ALWAYS, problem, WITH_BODY } from "../../server/problem.ts";
+import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   DisplayNameBody,
@@ -39,15 +40,19 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
         if (decision === "deny") return status(403, problem(403, "forbidden"));
         const result = await profiles.get(session.did);
         if (result.ok) return result.profile;
-        switch (result.reason) {
+        const { reason } = result;
+        switch (reason) {
           case "session_ended":
-            return status(401, problem(401, result.reason));
+            return status(401, problem(401, reason));
           case "scope_missing":
-            return status(403, problem(403, result.reason));
+            return status(403, problem(403, reason));
           case "failed":
-            return status(502, problem(502, result.reason));
+            return status(502, problem(502, reason));
           case "pds_unreachable":
-            return status(503, problem(503, result.reason));
+            return status(503, problem(503, reason));
+          default:
+            // A new failure reason is `never` only once it has a case above, so it fails the type check until then.
+            return unreachable(reason);
         }
       },
       {
@@ -96,6 +101,8 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
             return status(502, problem(502, reason));
           case "pds_unreachable":
             return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
         }
       },
       {
