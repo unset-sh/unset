@@ -1,4 +1,4 @@
-// P2.04 (oauthStores.ts, migration 0006): the OAuth client's state and session stores against real Postgres, connected
+// P2.04 (oauthStores.ts, migration 0005): the OAuth client's state and session stores against real Postgres, connected
 // as `backend`. What they store is sealed, bound to its row, and read back only before it expires; a row that does not
 // open is deleted and reads as missing. Adapted from Undefined6799/unset@60228f5
 // infrastructure/postgres/oauth-stores.integration.test.ts (role `web` there).

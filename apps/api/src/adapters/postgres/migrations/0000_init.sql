@@ -1,0 +1,3 @@
+-- phase: expand
+-- The baseline (P1.11): no statement. Drizzle's migrator records every file in drizzle.__drizzle_migrations, which
+-- it creates itself; migrate.ts runs it under our lock. Schemas, roles and grants start at 0001 (P1.12).

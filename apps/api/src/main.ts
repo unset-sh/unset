@@ -111,7 +111,7 @@ const auth = createAuth({
 });
 
 // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
-// the sessions on it with it (migration 0007).
+// the sessions on it with it (migration 0006).
 const { pdsCall } = createPdsCall({
   client,
   endSessions: (did) => sessionStore.del(did),
