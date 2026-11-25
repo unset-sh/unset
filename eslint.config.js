@@ -34,6 +34,9 @@ export default defineConfig(
       "apps/server/**",
       "apps/web/**",
       "packages/rendering/**",
+      // Written by @atproto/lex-builder and tsc, and compared byte for byte by packages/lexicons/scripts/generate.ts.
+      "packages/lexicons/src/generated/**",
+      "packages/lexicons/types/**",
     ],
   },
 );

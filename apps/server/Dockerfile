@@ -21,6 +21,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/server
 
@@ -33,6 +34,8 @@ WORKDIR /app/apps/server
 COPY apps/server/tsconfig.json ./
 # The sources, migrations and lexicon copy; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/server/src src
+# The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
+COPY packages/lexicons/src /app/packages/lexicons/src
 # The authorization policies, without their tests (agent-kit org-0018, org-0019). Deployment mounts this folder of
 # this image into the Cerbos PDP, so one image digest selects the code and the policies it was tested with.
 COPY apps/server/policies policies

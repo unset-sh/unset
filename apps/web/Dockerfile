@@ -24,6 +24,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml). A build without the secret fails here, never silently.
 RUN --mount=type=secret,id=github_packages_token,env=GITHUB_PACKAGES_TOKEN,required=true \

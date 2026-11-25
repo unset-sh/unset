@@ -64,10 +64,12 @@ describe("the build context", () => {
       `!${APP}/package.json`,
       "!apps/web/package.json",
       "!packages/authz/package.json",
+      "!packages/lexicons/package.json",
       "!packages/rendering/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       `!${APP}/policies/`,
+      "!packages/lexicons/src/",
     ]);
   });
 
@@ -79,6 +81,13 @@ describe("the build context", () => {
       expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
       expect(included(manifest)).toBe(true);
     }
+  });
+
+  test("holds the generated lexicon code the domains import, but not its tests", () => {
+    expect(dockerfile).toContain("COPY packages/lexicons/src /app/packages/lexicons/src");
+    expect(included("packages/lexicons/src/index.ts")).toBe(true);
+    expect(included("packages/lexicons/src/generated/sh/unset/profile.defs.ts")).toBe(true);
+    expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
   test("holds the policies but not their tests", () => {

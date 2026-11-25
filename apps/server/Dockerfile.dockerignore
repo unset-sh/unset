@@ -7,11 +7,14 @@
 !apps/server/package.json
 !apps/web/package.json
 !packages/authz/package.json
+!packages/lexicons/package.json
 !packages/rendering/package.json
 !apps/server/tsconfig.json
 !apps/server/src/
 !apps/server/policies/
+!packages/lexicons/src/
 apps/server/policies/tests/**
 apps/server/src/**/*.test.ts
 apps/server/src/**/*.fake.ts
 apps/server/src/**/test-*.ts
+packages/lexicons/src/**/*.test.ts

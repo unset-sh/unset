@@ -1,13 +1,9 @@
 // The profile's display name and the record it is written to. Adapted from Undefined6799/unset@60228f5
-// domains/profile/profile.test.ts to the one field this slice edits, against the pinned lexicon copy.
+// domains/profile/profile.test.ts to the one field this slice edits, against the generated lexicon code.
 import { describe, expect, test } from "bun:test";
-import { DISPLAY_NAME_LIMITS, parseDisplayName, readDisplayName, withDisplayName } from "./profile.ts";
+import { parseDisplayName, readDisplayName, withDisplayName } from "./profile.ts";
 
 const NOW = "2026-11-24T02:00:00.000Z";
-
-test("the display name limits are the lexicon's", () => {
-  expect(DISPLAY_NAME_LIMITS).toEqual({ graphemes: 64, bytes: 640 });
-});
 
 describe("parseDisplayName", () => {
   test("trims, and an empty name means remove it", () => {
@@ -61,7 +57,12 @@ describe("withDisplayName", () => {
       displayName: "Old",
       headline: "Designer",
       listed: true,
-      avatar: { $type: "blob", ref: { $link: "bafy" }, mimeType: "image/png", size: 10 },
+      avatar: {
+        $type: "blob",
+        ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
+        mimeType: "image/png",
+        size: 10,
+      },
       pronouns: "they/them",
       createdAt: "2026-10-01T00:00:00.000Z",
     };
@@ -77,7 +78,15 @@ describe("withDisplayName", () => {
   });
 
   test("a stored record another client broke is refused, never written back", () => {
-    for (const broken of [{ listed: "yes" }, { headline: 7 }, { location: "x".repeat(101) }, { avatar: "x" }]) {
+    for (const broken of [
+      { listed: "yes" },
+      { headline: 7 },
+      { location: "x".repeat(101) },
+      { avatar: "x" },
+      { avatar: { $type: "blob", ref: { $link: "not-a-cid" }, mimeType: "image/png", size: 10 } },
+      { website: "not a uri" },
+      { createdAt: "yesterday" },
+    ]) {
       expect(withDisplayName("Alice", broken, NOW)).toEqual({ ok: false, code: "record_invalid" });
     }
   });

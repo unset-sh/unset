@@ -1,0 +1,25 @@
+{
+  "name": "@unset-sh/lexicons",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "check": "tsc -p . && bun scripts/generate.ts --check",
+    "generate": "bun scripts/generate.ts"
+  },
+  "dependencies": {
+    "@atproto/lex-json": "0.1.9",
+    "@atproto/lex-schema": "0.2.11"
+  },
+  "devDependencies": {
+    "@atproto/lex-builder": "0.1.20",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-only AND MIT"
+}

@@ -36,5 +36,13 @@ pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**"]
 printWidth = 120
 # The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here. apps/server, apps/web and
 # packages/rendering keep their own Biome formatting (each one's `check`) until the tooling swap (agent-kit
-# notes/monorepo/proposal.md, migration step 7).
-ignorePatterns = [".claude/", "apps/server/", "apps/web/", "packages/rendering/"]
+# notes/monorepo/proposal.md, migration step 7). The generated lexicon code is compared byte for byte with what
+# packages/lexicons/scripts/generate.ts writes, so it is never reformatted either.
+ignorePatterns = [
+  ".claude/",
+  "apps/server/",
+  "apps/web/",
+  "packages/rendering/",
+  "packages/lexicons/src/generated/",
+  "packages/lexicons/types/",
+]

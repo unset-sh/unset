@@ -19,6 +19,7 @@ module.exports = {
       to: { couldNotResolve: true, pathNot: "^(\\$app/|\\./\\$types$)" },
     },
     only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/authz/src/openfga/"),
+    only("lex-only-in-lexicons", "@atproto/lex-[^/]+", "^packages/lexicons/"),
     {
       name: "packages-know-no-http-framework",
       severity: "error",
@@ -30,7 +31,7 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
-    exclude: { path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/)" },
+    exclude: { path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/|^packages/lexicons/types/)" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };
