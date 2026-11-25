@@ -4,9 +4,13 @@
 
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
-  // The HTTP framework: the server composition, the script that writes the contract from it, and the published type
-  // with the test that calls it through Eden (org-0017).
-  { sdk: "elysia", home: "^(src/server/|scripts/openapi\\.ts$|api/internal/app\\.d\\.ts$)" },
+  // The HTTP framework: the server composition, each feature module's controller (index.ts) and schemas (model.ts)
+  // but never its service, the script that writes the contract from them, and the published type with the test that
+  // calls it through Eden (org-0017).
+  {
+    sdk: "elysia",
+    home: "^(src/server/|src/modules/[^/]+/(index|model)\\.ts$|scripts/openapi\\.ts$|api/internal/app\\.d\\.ts$)",
+  },
   { sdk: "@elysia/[^/]+", home: "^(src/server/|scripts/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
   { sdk: "yaml", home: "^scripts/openapi(\\.test)?\\.ts$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
@@ -29,12 +33,15 @@ module.exports = {
       from: {},
       to: { circular: true },
     },
+    // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
+    // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules. The rules
+    // govern this app's own files; a workspace package the server imports keeps its own (root .dependency-cruiser.cjs).
     ...SDK_HOMES.map(({ sdk, home }) => ({
       name: `sdk-home:${sdk}`,
       severity: "error",
       comment: `${sdk} is imported only from ${home}.`,
-      from: { pathNot: home },
-      to: { dependencyTypes: ["npm", "npm-dev"], path: `^node_modules/${sdk}/` },
+      from: { path: "^(src|scripts|api)/", pathNot: home },
+      to: { dependencyTypes: ["npm", "npm-dev"], path: `(^|/)node_modules/${sdk}/` },
     })),
     {
       name: "access-home",
@@ -50,7 +57,7 @@ module.exports = {
       comment: "Bun.sql (the `bun` module) is reached only through the Postgres adapter.",
       from: { pathNot: "^src/adapters/postgres/" },
       // dependency-cruiser resolves `bun` to its type package, @types/bun.
-      to: { path: "^node_modules/@types/bun/" },
+      to: { path: "(^|/)node_modules/@types/bun/" },
     },
     {
       name: "egress-home",
@@ -84,9 +91,17 @@ module.exports = {
     {
       name: "domain-inward-only",
       severity: "error",
-      comment: "A domain never reaches an adapter, the server or the composition root; they depend on it.",
+      comment: "A domain never reaches an adapter, the HTTP layer or the composition root; they depend on it.",
       from: { path: "^src/domains/" },
-      to: { path: "^src/(adapters|server)/|^src/main\\.ts$" },
+      to: { path: "^src/(adapters|modules|server)/|^src/main\\.ts$" },
+    },
+    {
+      name: "modules-through-ports",
+      severity: "error",
+      comment:
+        "A feature module reaches adapters only through the ports its service names; the composition root wires them.",
+      from: { path: "^src/modules/" },
+      to: { path: "^src/adapters/|^src/main\\.ts$" },
     },
     {
       name: "not-to-unresolvable",

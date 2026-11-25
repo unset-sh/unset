@@ -37,6 +37,13 @@ declare function routes(): import("elysia").default<"", {
             readonly code: "failed";
         };
     };
+} & {
+    schema: {};
+    standaloneSchema: {};
+    macro: {};
+    macroFn: {};
+    parser: {};
+    response: {};
 }, {
     health: {
         get: {
@@ -47,12 +54,6 @@ declare function routes(): import("elysia").default<"", {
             response: {
                 200: {
                     status: "ok" | "unavailable";
-                };
-                403: {
-                    readonly type: "about:blank";
-                    readonly title: "Forbidden";
-                    readonly status: 403;
-                    readonly code: "untrusted_origin";
                 };
                 422: {
                     type: 'validation';
@@ -182,27 +183,6 @@ declare function routes(): import("elysia").default<"", {
                 query: unknown;
                 headers: unknown;
                 response: {
-                    200: {
-                        readonly type: "about:blank";
-                        readonly title: "Bad Request";
-                        readonly status: 400;
-                        readonly code: "invalid_request";
-                    } | {
-                        readonly type: "about:blank";
-                        readonly title: "Not Found";
-                        readonly status: 404;
-                        readonly code: "not_found";
-                    } | {
-                        readonly type: "about:blank";
-                        readonly title: "Unprocessable Content";
-                        readonly status: 422;
-                        readonly code: "invalid_request";
-                    } | {
-                        readonly type: "about:blank";
-                        readonly title: "Internal Server Error";
-                        readonly status: 500;
-                        readonly code: "failed";
-                    };
                     204: undefined;
                     401: {
                         type: "about:blank";
@@ -422,6 +402,12 @@ declare function routes(): import("elysia").default<"", {
             readonly code: "untrusted_origin";
         };
     };
+} & {
+    derive: {};
+    resolve: {};
+    schema: {};
+    standaloneSchema: {};
+    response: {};
 }>;
 /** The internal API: its routes, their request schemas and every response by status. */
 export type App = ReturnType<typeof routes>;
