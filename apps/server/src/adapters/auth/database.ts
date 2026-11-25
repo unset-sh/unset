@@ -1,15 +1,14 @@
-// Better Auth's connection to Postgres (org-0015): a `pg` 8.23.1 pool under Kysely 0.29.9's PostgresDialect, for
-// Better Auth's own tables only. Better Auth detects Postgres only through a `pg` pool, and its adapter suites passed on
-// pg (468/468) but not on a Bun.sql dialect (agent-kit notes/first-e2e-slice/spike.md (f)); backend's own tables stay
-// on Bun.sql. The pool logs in as `backend_auth`, whose search_path is empty (migration 0003), so it sets `auth` for
-// its own sessions: Better Auth writes unqualified table names.
-import { PostgresDialect } from "kysely";
+// Better Auth's connection to Postgres: a `pg` 8.23.1 pool under Drizzle (drizzle-orm/node-postgres), which Better
+// Auth's Drizzle adapter writes through, for Better Auth's own tables only. Backend's own tables stay on Bun.sql. The
+// pool logs in as `backend_auth`, whose search_path is empty (migration 0003), so it sets `auth` for its own sessions;
+// the generated schema (./schema.ts) qualifies the tables with `auth` as well.
+import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Connection } from "../postgres/config.ts";
 
 export type AuthDatabase = {
-  readonly dialect: PostgresDialect;
+  readonly db: ReturnType<typeof drizzle>;
   /** Whether a connection can be had and answers now; never throws. */
   readonly ready: () => Promise<boolean>;
   readonly close: () => Promise<void>;
@@ -42,7 +41,7 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   // "error"). The pool drops that client and the next query takes a new one. The class name only, never the message.
   pool.on("error", (error) => options.log.warn("auth.database_error", { kind: error.name || "Error" }));
   return {
-    dialect: new PostgresDialect({ pool }),
+    db: drizzle({ client: pool }),
     ready: async () => {
       try {
         await pool.query("SELECT 1");

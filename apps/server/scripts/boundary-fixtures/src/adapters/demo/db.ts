@@ -1,4 +1,4 @@
-// Refused: Kysely is the auth adapter's database file only.
-import { Kysely } from "kysely";
+// Refused: Drizzle is the auth adapter's only.
+import { sql } from "drizzle-orm";
 
-export const demo = Kysely;
+export const demo = sql;
