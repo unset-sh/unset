@@ -8,7 +8,7 @@ import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } fro
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
-let authz: Authorizer;
+let access: Authorizer;
 let facts: FactWriter;
 let ready: () => Promise<boolean>;
 
@@ -25,7 +25,7 @@ beforeAll(async () => {
   });
   const { authorization_model_id: modelId } = await store.writeAuthorizationModel(await loadModel());
   const client = openFgaClient({ url, storeId, modelId, key, timeoutMs: 2_000 });
-  authz = openFgaAuthorizer(client);
+  access = openFgaAuthorizer(client);
   facts = openFgaFactWriter(client);
   ready = () => openFgaReady(client);
 });
@@ -37,23 +37,23 @@ const me = (did: string) => ({ kind: "member", did }) as const;
 describe("may() through OpenFGA", () => {
   test("a member updates only their own profile", async () => {
     await facts.record({ kind: "profile-created", did: alice, isPublic: true });
-    expect(await authz.may(me(alice), "update", { kind: "profile", id: alice })).toBe("allow");
-    expect(await authz.may(me(bob), "update", { kind: "profile", id: alice })).toBe("deny");
+    expect(await access.may(me(alice), "update", { kind: "profile", id: alice })).toBe("allow");
+    expect(await access.may(me(bob), "update", { kind: "profile", id: alice })).toBe("deny");
   });
 
   test("a public profile is readable by anyone, a private one only by its owner", async () => {
     await facts.record({ kind: "profile-created", did: bob, isPublic: false });
-    expect(await authz.may({ kind: "anonymous" }, "read", { kind: "profile", id: alice })).toBe("allow");
-    expect(await authz.may({ kind: "anonymous" }, "read", { kind: "profile", id: bob })).toBe("deny");
-    expect(await authz.may(me(alice), "read", { kind: "profile", id: bob })).toBe("deny");
-    expect(await authz.may(me(bob), "read", { kind: "profile", id: bob })).toBe("allow");
+    expect(await access.may({ kind: "anonymous" }, "read", { kind: "profile", id: alice })).toBe("allow");
+    expect(await access.may({ kind: "anonymous" }, "read", { kind: "profile", id: bob })).toBe("deny");
+    expect(await access.may(me(alice), "read", { kind: "profile", id: bob })).toBe("deny");
+    expect(await access.may(me(bob), "read", { kind: "profile", id: bob })).toBe("allow");
   });
 
   test("recording twice and retracting are idempotent, and a retraction applies at once", async () => {
     await facts.record({ kind: "profile-created", did: alice, isPublic: true });
     await facts.retract({ kind: "profile-created", did: alice, isPublic: true });
     await facts.retract({ kind: "profile-created", did: alice, isPublic: true });
-    expect(await authz.may(me(alice), "update", { kind: "profile", id: alice })).toBe("deny");
+    expect(await access.may(me(alice), "update", { kind: "profile", id: alice })).toBe("deny");
   });
 
   test("an unreachable server is unavailable, never an allow, and not ready", async () => {

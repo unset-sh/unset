@@ -7,7 +7,7 @@ This is `unset-sh/unset`: the Unset product, its apps and the packages they shar
 
 - **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/server` (Elysia: product operations,
   its API groups, Better Auth, migrations), `apps/worker` (every background job), later `apps/mobile`; and
-  `packages/*` that two of them use: `authz` (the OpenFGA model and `may()`), `db`, `brand` (still published),
+  `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db`, `brand` (still published),
   `rendering`. Each app's image build.
 - **Does not belong here:** environments and rollout (that is `unset-sh/deployment`); the PDS image
   (`unset-sh/pds`); protocol schemas (`unset-sh/lexicons`); shared CI and release automation (`unset-sh/tooling`);
@@ -29,14 +29,14 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
   `src/modules/<feature>/{index,service,model}.ts`). Where the tools' docs disagree, follow Bun's (Alex,
   2026-11-24). A folder appears with its first file.
 - Each vendor SDK is listed only by the package or app that wraps it, and imported only from that folder:
-  `@openfga/*` in `packages/authz/src/openfga/`. Bun's isolated install refuses anything a workspace does not list;
+  `@openfga/*` in `packages/access/src/openfga/`. Bun's isolated install refuses anything a workspace does not list;
   `.dependency-cruiser.cjs` names the rest. Keep it green; a new vendor comes with its folder and rule.
 - Versions are exact, shared ones in the root `catalog`. No lifecycle scripts, 7-day release age (`bunfig.toml`).
 - Tests run from the root with `bun test`. A test that needs Postgres or OpenFGA fails, never skips, without it.
   Locally `docker compose up -d`; CI starts the same images.
 - Until the tooling swap, `apps/server`, `apps/web` and `packages/rendering` keep Biome (in their own `check`) and
   `packages/brand` its own checks; the root's `bun fmt` and ESLint skip them.
-- The authorization model is `packages/authz/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
+- The authorization model is `packages/access/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
   committed. Every check goes through `may()`, which never allows when OpenFGA cannot answer (org-0022).
 - Code moves in from web, backend, rendering and brand with its history (org-0020); never copy a file across
   by hand. The old repositories stay as they are until Alex archives them.

@@ -4,9 +4,9 @@ The Unset product in one Bun workspace: its apps under `apps/` and the packages 
 Environments live in [unset-sh/deployment](https://github.com/unset-sh/deployment); the map of every repository is
 [MAP.md](https://github.com/unset-sh/.github/blob/main/MAP.md).
 
-| Folder           | What it is                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------ |
-| `packages/authz` | Who may do what: the OpenFGA model (`model/*.fga`), its tests, and the `may()` port the apps ask |
+| Folder            | What it is                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| `packages/access` | Who may do what: the OpenFGA model (`model/*.fga`), its tests, and the `may()` port the apps ask |
 
 The apps move in with their history next: `apps/web` from `unset-sh/web`, `apps/server` from `unset-sh/backend`,
 then `packages/brand` and `packages/rendering`.

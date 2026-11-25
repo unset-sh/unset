@@ -18,7 +18,7 @@ module.exports = {
       from: {},
       to: { couldNotResolve: true, pathNot: "^(\\$app/|\\./\\$types$)" },
     },
-    only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/authz/src/openfga/"),
+    only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/access/src/openfga/"),
     {
       name: "packages-know-no-http-framework",
       severity: "error",

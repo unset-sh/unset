@@ -1,5 +1,5 @@
 // The OpenFGA adapter against a real OpenFGA server (FGA_URL, FGA_KEY; locally `docker compose up -d openfga` at the
-// repository root), with packages/authz's model written to a fresh store by its own write-model step. Fails, never
+// repository root), with packages/access's model written to a fresh store by its own write-model step. Fails, never
 // skips, without a server. What the old Cerbos test covered (agent-kit notes/cerbos-authorization/spike.md): the
 // owner's allow, every other deny, and that a server that cannot answer is `unavailable`, never an allow.
 import { beforeAll, describe, expect, test } from "bun:test";
@@ -12,7 +12,7 @@ import { createOpenFgaAccess } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
-const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
+const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/access/src/openfga/write-model.ts");
 
 const OWNER = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
