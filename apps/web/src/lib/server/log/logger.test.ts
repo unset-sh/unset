@@ -105,9 +105,8 @@ describe("logger", () => {
   test("logger_rate_limit_events", () => {
     // P1.06's rate limiter logs these when it denies by failing closed: no session for a per-DID limit, or an error.
     const { log, records } = capture();
-    log.error("ratelimit.no_session", { route: "/follow" });
     log.error("ratelimit.error", { reason: "bucket" });
-    expect(records().map((r) => r.event)).toEqual(["ratelimit.no_session", "ratelimit.error"]);
+    expect(records().map((r) => r.event)).toEqual(["ratelimit.error"]);
   });
 
   test("logger_csrf_event", () => {
@@ -117,77 +116,16 @@ describe("logger", () => {
     expect(records().map((r) => [r.event, r.reason])).toEqual([["csrf.denied", "origin_mismatch"]]);
   });
 
-  test("logger_csp_event", () => {
-    // P1.08's security headers log this, with the route template only, when a handler's own CSP was replaced.
+  test("logger_island_field", () => {
+    // The island field holds an island name only; anything not shaped like a name is replaced.
     const { log, records } = capture();
-    log.warn("csp.handler_override", { route: "/@:handle" });
-    expect(records().map((r) => [r.event, r.route])).toEqual([["csp.handler_override", "/@:handle"]]);
-  });
-
-  test("logger_migrate_events", () => {
-    // P1.11's migration runner logs these: versions and a SQLSTATE, never a Postgres message.
-    const { log, records } = capture();
-    log.warn("migrate.database_ahead", { count: 1, version: 3 });
-    log.error("migrate.failed", { version: 2, sqlstate: "42P01" });
-    log.info("migrate.done", { count: 2 });
-    expect(records().map((r) => [r.event, r.version, r.sqlstate, r.count])).toEqual([
-      ["migrate.database_ahead", 3, undefined, 1],
-      ["migrate.failed", 2, "42P01", undefined],
-      ["migrate.done", undefined, undefined, 2],
-    ]);
-  });
-
-  test("logger_island_event", () => {
-    // P1.23's island renderer logs this with the island name only; anything not shaped like a name is replaced.
-    const { log, records } = capture();
-    log.warn("island.props_too_large", { island: "header-menu" });
+    log.warn("config.unknown_keys", { island: "header-menu" });
     for (const island of ["Header", "did:plc:abc", "a b", "@alice.example", `x${"y".repeat(41)}`]) {
-      log.warn("island.props_too_large", { island });
+      log.warn("config.unknown_keys", { island });
     }
     expect(records().map((r) => [r.event, r.island])).toEqual([
-      ["island.props_too_large", "header-menu"],
-      ...Array(5).fill(["island.props_too_large", "[island]"]),
-    ]);
-  });
-
-  test("logger_single_use_events", () => {
-    // P1.16 logs a refused token with its reason word and its purpose as `kind` (dots become underscores, since
-    // `kind` holds a name); a token, a DID or free text in either field is replaced.
-    const { log, records } = capture();
-    log.info("single_use.rejected", { reason: "reused", kind: "login_nonce" });
-    log.warn("single_use.claim_clamped", { kind: "service_auth_jti" });
-    log.info("single_use.rejected", { reason: "did:plc:abc", kind: "q2Vt-9x_Zk0aB1c2D3e4F5g6H7i8J9k0L1m2N3o4P5q" });
-    expect(records().map((r) => [r.event, r.reason, r.kind])).toEqual([
-      ["single_use.rejected", "reused", "login_nonce"],
-      ["single_use.claim_clamped", undefined, "service_auth_jti"],
-      ["single_use.rejected", "[reason]", "[kind]"],
-    ]);
-  });
-
-  test("logger_lock_events", () => {
-    // P1.17 logs the lock's namespace as `kind`, never its key; a DID in `kind` is replaced.
-    const { log, records } = capture();
-    log.warn("lock.hold_exceeded", { kind: "oauth", ms: 30000 });
-    log.warn("lock.lost", { kind: "oauth" });
-    log.warn("lock.lost", { kind: "did:plc:abc" });
-    expect(records().map((r) => [r.event, r.kind, r.ms])).toEqual([
-      ["lock.hold_exceeded", "oauth", 30000],
-      ["lock.lost", "oauth", undefined],
-      ["lock.lost", "[kind]", undefined],
-    ]);
-  });
-
-  test("logger_session_events", () => {
-    // P2.03 logs a failed touch with the error class as `kind` and the sweep with its count; a cookie value or a DID
-    // in `kind` is replaced.
-    const { log, records } = capture();
-    log.warn("session.touch_failed", { kind: "TypeError" });
-    log.info("session.sweep", { count: 3 });
-    log.warn("session.touch_failed", { kind: "did:plc:abc" });
-    expect(records().map((r) => [r.event, r.kind, r.count])).toEqual([
-      ["session.touch_failed", "TypeError", undefined],
-      ["session.sweep", undefined, 3],
-      ["session.touch_failed", "[kind]", undefined],
+      ["config.unknown_keys", "header-menu"],
+      ...Array(5).fill(["config.unknown_keys", "[island]"]),
     ]);
   });
 
@@ -195,7 +133,7 @@ describe("logger", () => {
     // A message or anything else in the sqlstate field is replaced, so error text cannot leak through it.
     const { log, records } = capture();
     for (const sqlstate of ['relation "users" does not exist', "42p01", "42P0", "42P011", "did:plc:abc"]) {
-      log.error("migrate.failed", { version: 2, sqlstate });
+      log.error("config.unknown_keys", { version: 2, sqlstate });
     }
     expect(records().map((r) => r.sqlstate)).toEqual(Array(5).fill("[sqlstate]"));
   });
@@ -204,9 +142,9 @@ describe("logger", () => {
     // Anything but a non-negative safe integer is dropped, not coerced.
     const { log, records } = capture();
     for (const version of [-1, 1.5, Number.NaN, 2 ** 53, "2"]) {
-      log.error("migrate.failed", { version } as unknown as LogFields);
+      log.error("config.unknown_keys", { version } as unknown as LogFields);
     }
-    log.error("migrate.failed", { version: 0 });
+    log.error("config.unknown_keys", { version: 0 });
     expect(records().map((r) => [r.version, r.dropped])).toEqual([...Array(5).fill([undefined, 1]), [0, undefined]]);
   });
 
@@ -223,8 +161,8 @@ describe("logger", () => {
       constraint: `accounts_${handle}`,
     });
     const { log, lines } = capture("prod");
-    log.error("migrate.failed", { version: 2, sqlstate: failure.code });
-    log.error("migrate.failed", { version: 2, sqlstate: failure.detail });
+    log.error("config.unknown_keys", { version: 2, sqlstate: failure.code });
+    log.error("config.unknown_keys", { version: 2, sqlstate: failure.detail });
     log.logError(failure);
     const text = lines.join("");
     expect(text).toContain('"sqlstate":"23505"');

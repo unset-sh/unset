@@ -10,22 +10,11 @@ const EVENTS = [
   "error",
   "log.unknown_event",
   "log.serialize_failed",
-  // P1.04k, the HTTP server kit: one line per response, a fired deadline, a handler result that came too late, a
-  // failed listen, and the shutdown drain.
+  // P1.04k, the HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
-  "http.late_result",
   "http.listen_failed",
   "http.drain",
-  // P1.05, the trusted proxy: a header-mode request that did not come from the edge (logged without its address).
-  "proxy.untrusted_peer",
-  // P1.06, the rate limiter: a session-only limit reached without a session, and a limiter error (both deny).
-  "ratelimit.no_session",
-  "ratelimit.error",
-  // P1.07, the CSRF gate: a request other than GET or HEAD it denied, with a fixed reason word.
-  "csrf.denied",
-  // P1.08, the security headers: a handler set its own Content-Security-Policy, which the route group's policy replaced.
-  "csp.handler_override",
   // P1.11, the migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
   // version and Postgres SQLSTATE, never the error message, which can carry data), and the run finished.
   "migrate.database_ahead",
@@ -33,105 +22,34 @@ const EVENTS = [
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
-  // P1.23, the island renderer: in production an island's props were over its byte limit, so it rendered static
-  // (logged with the island name only).
-  "island.props_too_large",
-  // P1.16, the single-use store: a token refused (a fixed reason word and the purpose, never the token or a DID), and
-  // an externally minted id whose expiry was past its purpose's maximum and was cut to it.
-  "single_use.rejected",
-  "single_use.claim_clamped",
   // P1.17, the advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
   "lock.lost",
-  // P2.03, the browser session store: a session's last-seen touch failed (the error class as kind; the session stays
-  // valid for that request), and the expiry sweep finished (the count of sessions deleted, never a DID).
-  "session.touch_failed",
-  "session.sweep",
   // P2.04, the OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
   // sealed with a key no longer in the keyring); the row is deleted. The kind is `state` or `session`, never the key.
   "oauth.unseal_failed",
   // P2.04, the OAuth client: the library dropped a token set (on every callback, on sign-out, or a failed refresh),
   // with one reason word: revoked, refresh_failed, invalid or other. It ends no app session.
   "oauth.session_deleted",
-  // P2.05, starting a sign-in: the server refused our permission set, so the scope was written out (no field), and a
-  // failure that is none of the expected ones (the error class as kind, never its message).
-  "oauth.scope_fallback_used",
+  // P2.05, starting a sign-in: a failure that is none of the expected ones (the error class as kind, never its message).
   "oauth.authorize_failed",
   // P2.06, completing it: a callback failure that is none of the expected ones (the error class, or a fixed word, as
-  // kind), and the sign-in's outcome as service-wide counts with no DID (plan §6 "no user sign-in records").
+  // kind). No DID.
   "oauth.callback_failed",
-  "auth.login_succeeded",
-  "auth.login_denied",
-  // P2.05s: a silent sign-in the server could not answer without a page, so it was asked again with one. No field.
-  "auth.login_silent_refused",
   // P2.07, a PDS call: a 401 while the token set is still stored (not a logout), and a failure whose class
   // was not one of the expected ones. `kind` is the class name, never the message (it can carry a DID).
   "pds.401_with_live_set",
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
-  // P2.08, signing out of this browser: a count with no DID.
-  "auth.logout_this_browser",
-  // P2.08j, signing out of every browser: a count with no DID, and the case where the grant was ended but the
-  // sessions could not be (`kind` is the error class): rows remain that a later sign-in would make valid again.
-  "auth.logout_everywhere",
-  "auth.logout_everywhere_incomplete",
-  // A revocation that failed: on the last browser's sign-out (P2.08a, routes/logout.ts, also when dropping the stored
-  // set fails) and at the under-16 block (P2.12, routes/welcome.ts). `kind` is the class name. No DID.
+  // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
+  // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
-  // P2.08b, the issuer recorded at sign-in could not be read at sign-out; `kind` is the class name. No DID.
-  "auth.logout_issuer_unknown",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",
   "auth.database_error",
-  // P2.12, the age gate. `kind` is the audit lane or an error class; `count` is the audit sequence. No DID.
-  "age_gate.hosted_block",
-  "age_gate.block_failed",
-  "age_gate.issuer_unknown",
-  "age_gate.sessions_end_failed",
-  // P2.13, the handle check: an error it did not expect (the class as kind, never the DID); the verdict is unavailable.
-  "handle.verify_failed",
-  // P2.08b, the account page could not read the issuer recorded at sign-in, so it shows no account link. No DID.
-  "auth.account_issuer_unknown",
-  // P2.06 step 11, the email read at sign-in: it gave no answer in time (`kind` "timeout") or failed (the class name).
-  // The sign-in goes on with no cached answer. No DID.
-  "auth.email_read_failed",
-  // P1.20k, the root layout: an error page could not read the member's account to decide whether to offer the app's
-  // menus, so it offers none. `kind` is the class name. No DID.
-  "shell.account_read_failed",
-  // P2.10, invites: a stored code whose seal did not open (listed as unavailable; no field), and a code pds-admin
-  // issued that could not be stored (`kind` the error class), which the member's quota absorbs. No DID or code.
-  "invite.unseal_failed",
-  "invite.store_failed",
-  // P2.10r, invite requests (ADR 0080): one received (`kind` "first", "repeat" or "trap", the hidden field filled),
-  // and the owner's mail that did not go. Never the address.
-  "invite.request_received",
-  "invite.request_mail_failed",
-  // P2.27, notifications: the bell's or the page's read failed, so it says so and the page renders. `kind` is the class
-  // name. No DID and no count.
-  "notifications.read_failed",
-  "notifications.mark_seen_failed",
-  "notifications.send_failed",
-  "sign_ins.read_failed",
-  // P3.05s PR 3, the indexer process: it started (`kind` "enabled" or "disabled"), it stopped (`kind` "finished",
-  // "deadline" or "failed"), and its stream reader stopped and
-  // will dial again (`reason` the StopReason, `count` the stops since start). No DID, handle or record.
-  "indexer.started",
-  "indexer.stopped",
-  "indexer.stream_stopped",
-  // ADR 0070, the review process: it started, it stopped, each job's outcome as `kind` (ok or the refusal code), and
-  // each pool event as `kind` (ready, start_failed, down, up). Never a member, a size or an error text.
-  "review.started",
-  "review.stopped",
-  "review.job",
-  "review.pool",
-  // Book P2.19, the media process: it started, it stopped, and each answer as `route` (the template) and `status`.
-  // Never the purpose, the object key or the link's query: a link is a bearer capability.
-  "media.started",
-  "media.stopped",
-  "media.request",
 ] as const;
 export type LogEvent = (typeof EVENTS)[number];
 
