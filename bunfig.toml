@@ -1,0 +1,22 @@
+# One install for the whole workspace (https://bun.com/docs/pm/workspaces, bun-v1.4.4). Isolated is Bun's default
+# linker for a new workspace (docs/pm/isolated-installs.mdx); written down so it never changes silently.
+[install]
+exact = true
+ignoreScripts = true
+linker = "isolated"
+minimumReleaseAge = 604800 # seconds: the organisation's 7-day wait
+minimumReleaseAgeExcludes = []
+
+# @unset-sh packages (brand) come from GitHub Packages, which needs a read token even to install.
+[install.scopes]
+"@unset-sh" = { url = "https://npm.pkg.github.com", token = "$GITHUB_PACKAGES_TOKEN" }
+
+[test]
+# Every test in the repository runs from the root with `bun test`; build output and generated kit files are skipped.
+pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**"]
+
+# bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.4). One width for the whole repository.
+[fmt]
+printWidth = 120
+# The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here.
+ignorePatterns = [".claude/"]

@@ -1,0 +1,68 @@
+// Runs against a real OpenFGA server (FGA_URL, FGA_KEY) and fails, never skips, without one.
+// Locally: `docker compose up -d openfga` (compose.yaml at the root).
+import { beforeAll, describe, expect, test } from "bun:test";
+import { CredentialsMethod, OpenFgaClient } from "@openfga/sdk";
+import { loadModel } from "./model.ts";
+import type { Authorizer, FactWriter } from "../index.ts";
+import { openFgaAuthorizer, openFgaClient, openFgaFactWriter } from "./index.ts";
+
+const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
+const key = process.env.FGA_KEY ?? "local-only-key";
+let authz: Authorizer;
+let facts: FactWriter;
+
+beforeAll(async () => {
+  const admin = new OpenFgaClient({
+    apiUrl: url,
+    credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
+  });
+  const { id: storeId } = await admin.createStore({ name: `test-${crypto.randomUUID()}` });
+  const store = new OpenFgaClient({
+    apiUrl: url,
+    storeId,
+    credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
+  });
+  const { authorization_model_id: modelId } = await store.writeAuthorizationModel(await loadModel());
+  const client = openFgaClient({ url, storeId, modelId, key });
+  authz = openFgaAuthorizer(client);
+  facts = openFgaFactWriter(client);
+});
+
+const alice = "did:plc:alice";
+const bob = "did:plc:bob";
+const me = (did: string) => ({ kind: "member", did }) as const;
+
+describe("may() through OpenFGA", () => {
+  test("a member updates only their own profile", async () => {
+    await facts.record({ kind: "profile-created", did: alice, isPublic: true });
+    expect(await authz.may(me(alice), "update", { kind: "profile", id: alice })).toBe("allow");
+    expect(await authz.may(me(bob), "update", { kind: "profile", id: alice })).toBe("deny");
+  });
+
+  test("a public profile is readable by anyone, a private one only by its owner", async () => {
+    await facts.record({ kind: "profile-created", did: bob, isPublic: false });
+    expect(await authz.may({ kind: "anonymous" }, "read", { kind: "profile", id: alice })).toBe("allow");
+    expect(await authz.may({ kind: "anonymous" }, "read", { kind: "profile", id: bob })).toBe("deny");
+    expect(await authz.may(me(alice), "read", { kind: "profile", id: bob })).toBe("deny");
+    expect(await authz.may(me(bob), "read", { kind: "profile", id: bob })).toBe("allow");
+  });
+
+  test("recording twice and retracting are idempotent, and a retraction applies at once", async () => {
+    await facts.record({ kind: "profile-created", did: alice, isPublic: true });
+    await facts.retract({ kind: "profile-created", did: alice, isPublic: true });
+    await facts.retract({ kind: "profile-created", did: alice, isPublic: true });
+    expect(await authz.may(me(alice), "update", { kind: "profile", id: alice })).toBe("deny");
+  });
+
+  test("an unreachable server is unavailable, never an allow", async () => {
+    const down = openFgaAuthorizer(
+      openFgaClient({
+        url: "http://127.0.0.1:9",
+        storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        modelId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        key,
+      }),
+    );
+    expect(await down.may(me(alice), "read", { kind: "profile", id: alice })).toBe("unavailable");
+  });
+});

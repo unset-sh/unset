@@ -1,0 +1,36 @@
+// Which folder may import what (dependency-cruiser 18.7.2, doc/rules-reference.md). Bun's isolated install already
+// refuses an import of a package the workspace does not list; these rules say so in the check and cover what stays
+// inside one workspace. Each vendor SDK is imported from one folder only, so replacing it touches that folder
+// (Alex, 2026-11-24). Rules for each app arrive with the app.
+const only = (name, pkg, home) => ({
+  name,
+  severity: "error",
+  from: { pathNot: home },
+  to: { path: `node_modules/${pkg}/` },
+});
+
+module.exports = {
+  forbidden: [
+    {
+      name: "no-unresolvable",
+      comment: "A workspace sees only what its package.json lists; an import of anything else fails at run time.",
+      severity: "error",
+      from: {},
+      to: { couldNotResolve: true, pathNot: "^(\\$app/|\\./\\$types$)" },
+    },
+    only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/authz/src/openfga/"),
+    {
+      name: "packages-know-no-http-framework",
+      severity: "error",
+      from: { path: "^packages/" },
+      to: { path: "node_modules/elysia/" },
+    },
+  ],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    tsPreCompilationDeps: true,
+    tsConfig: { fileName: "tsconfig.base.json" },
+    exclude: { path: "(\\.svelte-kit|/build/|/drizzle/|^\\.claude/)" },
+    enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
+  },
+};

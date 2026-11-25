@@ -1,0 +1,26 @@
+name: ci
+
+# Calls tooling's shared check (docs/use-workflows.md in unset-sh/tooling), pinned to a full tooling commit.
+
+on:
+  pull_request:
+    branches: [staging, main]
+  push:
+    branches: [staging, main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@05b08ae6bd23fe32362eaa85a0e77c57e506cfd7
+    permissions:
+      contents: read
+      packages: read # the install step's token; @unset-sh packages arrive with brand
+    with:
+      install: true
+      # packages/authz's tests run against a real OpenFGA. v1.22.1, index digest read from docker.io on 2026-11-24.
+      openfga-image: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
