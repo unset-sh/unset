@@ -1,6 +1,6 @@
 // The profile operations the internal API offers the signed-in member: read their profile, and edit its display name
-// and description. The record lives in the member's own repo, reached through the ProfileStore port (src/adapters/atproto/pds
-// implements it over their OAuth session); the handle is the one identity verified both ways, or none.
+// and description. The record lives in the member's own repo, reached through the ProfileStore port
+// (./store.ts); the handle is the one identity verified both ways, or none.
 import type { Did } from "../identity/index.ts";
 import {
   type FieldRefusal,
@@ -11,39 +11,11 @@ import {
   readField,
   withEdit,
 } from "./profile.ts";
+import type { RecordStore, StoreFailure } from "./store.ts";
 
-/** Why the member's repo could not be read or written. */
-export type StoreFailure =
-  /** The PDS could not be reached in time, or answered a server error. */
-  | "pds_unreachable"
-  /** The member's grant is gone (revoked or refresh failed), and with it every session on it. */
-  | "session_ended"
-  /** The grant does not cover the profile collection. */
-  | "scope_missing"
-  /** The PDS refused the call for another reason. */
-  | "failed";
+export type { StoreFailure } from "./store.ts";
 
-export type Built =
-  { readonly ok: true; readonly record: ProfileRecord } | { readonly ok: false; readonly code: ProfileError };
-
-export type ProfileStore = {
-  /** The stored record's value, or null when the member has none. */
-  load(
-    did: Did,
-  ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
-  /**
-   * Reads the record, builds the new one from it and writes it back only if it has not changed since the read
-   * (compare-and-swap at the PDS).
-   */
-  save(
-    did: Did,
-    build: (existing: unknown) => Built,
-  ): Promise<
-    | { readonly ok: true }
-    | { readonly ok: false; readonly failure: StoreFailure | "conflict" }
-    | { readonly ok: false; readonly code: ProfileError }
-  >;
-};
+export type ProfileStore = RecordStore<ProfileRecord, ProfileError>;
 
 export type Profile = {
   readonly did: Did;

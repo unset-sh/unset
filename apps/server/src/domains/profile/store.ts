@@ -1,0 +1,37 @@
+// The port to one record in the member's own repo (src/adapters/atproto/pds implements it over their OAuth session):
+// read it, and write it back only if it has not changed since the read. The profile and the main page are each one.
+import type { Did } from "../identity/index.ts";
+
+/** Why the member's repo could not be read or written. */
+export type StoreFailure =
+  /** The PDS could not be reached in time, or answered a server error. */
+  | "pds_unreachable"
+  /** The member's grant is gone (revoked or refresh failed), and with it every session on it. */
+  | "session_ended"
+  /** The grant does not cover the record's collection. */
+  | "scope_missing"
+  /** The PDS refused the call for another reason. */
+  | "failed";
+
+/** The record to write, or why the stored one is not written back. */
+export type Built<R, E extends string> =
+  { readonly ok: true; readonly record: R } | { readonly ok: false; readonly code: E };
+
+export type RecordStore<R, E extends string> = {
+  /** The stored record's value, or null when the member has none. */
+  load(
+    did: Did,
+  ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
+  /**
+   * Reads the record, builds the new one from it and writes it back only if it has not changed since the read
+   * (compare-and-swap at the PDS).
+   */
+  save(
+    did: Did,
+    build: (existing: unknown) => Built<R, E>,
+  ): Promise<
+    | { readonly ok: true }
+    | { readonly ok: false; readonly failure: StoreFailure | "conflict" }
+    | { readonly ok: false; readonly code: E }
+  >;
+};
