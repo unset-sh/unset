@@ -93,7 +93,7 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                   );
                   userId = created.user.id;
                 } catch (cause) {
-                  // A second callback for the same new DID created it first; the unique key (migration 0007) refused ours.
+                  // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
                   userId = (await adapter.findAccountByKey(key))?.userId;
                   if (userId === undefined) throw cause;
                 }
@@ -130,7 +130,7 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
 
       /**
        * Ends the caller's session only. The grant it rides on ends with the account's last session: deleting the token
-       * set would end every other session of the account too (migration 0007), signing out its other browsers.
+       * set would end every other session of the account too (migration 0006), signing out its other browsers.
        *
        * The grant is settled before the session row goes: when ending it fails, the session stays and the caller gets
        * `failed`, so web's retry still holds a token that reaches this endpoint and finishes the job. Deleting the row

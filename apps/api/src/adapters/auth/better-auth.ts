@@ -47,7 +47,7 @@ export function createAuth(options: AuthOptions) {
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
-    // The DID whose token set the session rides on; migration 0007 deletes the session with that token set.
+    // The DID whose token set the session rides on; migration 0006 deletes the session with that token set.
     session: { additionalFields: { did: { type: "string", required: true, input: false } } },
     telemetry: { enabled: false },
     // Web is the only caller, so every request has web's address: a limit keyed on it would throttle every member
@@ -58,7 +58,7 @@ export function createAuth(options: AuthOptions) {
       disableOriginCheck: false,
       disableCSRFCheck: false,
       ipAddress: { disableIpTracking: true },
-      // Members are keyed by a UUID that Postgres makes (migration 0008; docs/api-conventions.md "Identifiers").
+      // Members are keyed by a UUID that Postgres makes (migration 0007; docs/api-conventions.md "Identifiers").
       database: { generateId: "uuid" },
     },
     // Better Auth's messages can carry request data, so only their level is logged.

@@ -3,7 +3,7 @@
 //
 // @atproto/oauth-client 0.9.3 `callback` revokes the account's stored token set and deletes it before it stores the
 // new one (dist/oauth-client.js:187-200). Here every session rides on its DID's token set and is deleted with it
-// (migration 0007), so without this lock:
+// (migration 0006), so without this lock:
 // - a sign-in on a second browser deleted the first browser's session, and every other session of the account;
 // - a last browser signing out at the same moment could count no sessions, then revoke the set the new sign-in had
 //   just stored.

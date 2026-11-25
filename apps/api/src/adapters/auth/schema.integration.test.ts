@@ -1,4 +1,4 @@
-// Better Auth's tables after the repository's migrations: the constraints migrations 0007 and 0008 add on top of what
+// Better Auth's tables after the repository's migrations: the constraints migrations 0006 and 0007 add on top of what
 // Better Auth generates (`bun run auth:check` checks the generated part), and that they refuse an insert through the
 // adapter Better Auth itself writes with.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

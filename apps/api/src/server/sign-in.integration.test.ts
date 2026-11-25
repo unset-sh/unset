@@ -1,5 +1,5 @@
 // The first slice's step 7 (sign-in and session) end to end through the internal API, against real Postgres: Better
-// Auth on its pg pool as `backend_auth`, the sealed OAuth stores as `backend`, migration 0007's links between them.
+// Auth on its pg pool as `backend_auth`, the sealed OAuth stores as `backend`, migration 0006's links between them.
 // Only the authorization server is a stand-in: `grant` plays the OAuth client's part, replacing the token set in the
 // real sealed store as the library does once it has checked the server's answer (sign-in.test.ts covers that part),
 // through the real sign-in lock on the real advisory lock.
