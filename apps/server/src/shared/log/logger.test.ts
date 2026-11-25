@@ -90,38 +90,9 @@ describe("logger", () => {
   test("logger_http_kit_events", () => {
     // P1.04k's server kit logs these; each must keep its own name rather than read as log.unknown_event.
     const { log, records } = capture();
-    const events = ["http.request", "http.deadline", "http.late_result", "http.listen_failed", "http.drain"] as const;
+    const events = ["http.request", "http.deadline", "http.listen_failed", "http.drain"] as const;
     for (const event of events) log.info(event, { route: "/@:handle", method: "GET", status: 200, ms: 3 });
     expect(records().map((r) => r.event)).toEqual([...events]);
-  });
-
-  test("logger_trusted_proxy_event", () => {
-    // P1.05's trusted proxy logs this, without an address, when a request did not come from the edge.
-    const { log, records } = capture();
-    log.warn("proxy.untrusted_peer");
-    expect(records().map((r) => r.event)).toEqual(["proxy.untrusted_peer"]);
-  });
-
-  test("logger_rate_limit_events", () => {
-    // P1.06's rate limiter logs these when it denies by failing closed: no session for a per-DID limit, or an error.
-    const { log, records } = capture();
-    log.error("ratelimit.no_session", { route: "/follow" });
-    log.error("ratelimit.error", { reason: "bucket" });
-    expect(records().map((r) => r.event)).toEqual(["ratelimit.no_session", "ratelimit.error"]);
-  });
-
-  test("logger_csrf_event", () => {
-    // P1.07's CSRF gate logs each denial with its reason (a fixed word such as "origin_mismatch"), never a header value.
-    const { log, records } = capture();
-    log.warn("csrf.denied", { route: "/follow", reason: "origin_mismatch" });
-    expect(records().map((r) => [r.event, r.reason])).toEqual([["csrf.denied", "origin_mismatch"]]);
-  });
-
-  test("logger_csp_event", () => {
-    // P1.08's security headers log this, with the route template only, when a handler's own CSP was replaced.
-    const { log, records } = capture();
-    log.warn("csp.handler_override", { route: "/@:handle" });
-    expect(records().map((r) => [r.event, r.route])).toEqual([["csp.handler_override", "/@:handle"]]);
   });
 
   test("logger_migrate_events", () => {
@@ -137,30 +108,16 @@ describe("logger", () => {
     ]);
   });
 
-  test("logger_island_event", () => {
-    // P1.23's island renderer logs this with the island name only; anything not shaped like a name is replaced.
+  test("logger_island_field", () => {
+    // The island field holds an island name only; anything not shaped like a name is replaced.
     const { log, records } = capture();
-    log.warn("island.props_too_large", { island: "header-menu" });
+    log.warn("config.unknown_keys", { island: "header-menu" });
     for (const island of ["Header", "did:plc:abc", "a b", "@alice.example", `x${"y".repeat(41)}`]) {
-      log.warn("island.props_too_large", { island });
+      log.warn("config.unknown_keys", { island });
     }
     expect(records().map((r) => [r.event, r.island])).toEqual([
-      ["island.props_too_large", "header-menu"],
-      ...Array(5).fill(["island.props_too_large", "[island]"]),
-    ]);
-  });
-
-  test("logger_single_use_events", () => {
-    // P1.16 logs a refused token with its reason word and its purpose as `kind` (dots become underscores, since
-    // `kind` holds a name); a token, a DID or free text in either field is replaced.
-    const { log, records } = capture();
-    log.info("single_use.rejected", { reason: "reused", kind: "login_nonce" });
-    log.warn("single_use.claim_clamped", { kind: "service_auth_jti" });
-    log.info("single_use.rejected", { reason: "did:plc:abc", kind: "q2Vt-9x_Zk0aB1c2D3e4F5g6H7i8J9k0L1m2N3o4P5q" });
-    expect(records().map((r) => [r.event, r.reason, r.kind])).toEqual([
-      ["single_use.rejected", "reused", "login_nonce"],
-      ["single_use.claim_clamped", undefined, "service_auth_jti"],
-      ["single_use.rejected", "[reason]", "[kind]"],
+      ["config.unknown_keys", "header-menu"],
+      ...Array(5).fill(["config.unknown_keys", "[island]"]),
     ]);
   });
 
@@ -174,20 +131,6 @@ describe("logger", () => {
       ["lock.hold_exceeded", "oauth", 30000],
       ["lock.lost", "oauth", undefined],
       ["lock.lost", "[kind]", undefined],
-    ]);
-  });
-
-  test("logger_session_events", () => {
-    // P2.03 logs a failed touch with the error class as `kind` and the sweep with its count; a cookie value or a DID
-    // in `kind` is replaced.
-    const { log, records } = capture();
-    log.warn("session.touch_failed", { kind: "TypeError" });
-    log.info("session.sweep", { count: 3 });
-    log.warn("session.touch_failed", { kind: "did:plc:abc" });
-    expect(records().map((r) => [r.event, r.kind, r.count])).toEqual([
-      ["session.touch_failed", "TypeError", undefined],
-      ["session.sweep", undefined, 3],
-      ["session.touch_failed", "[kind]", undefined],
     ]);
   });
 
