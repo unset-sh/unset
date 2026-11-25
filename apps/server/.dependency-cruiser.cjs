@@ -29,12 +29,14 @@ module.exports = {
       from: {},
       to: { circular: true },
     },
+    // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
+    // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules.
     ...SDK_HOMES.map(({ sdk, home }) => ({
       name: `sdk-home:${sdk}`,
       severity: "error",
       comment: `${sdk} is imported only from ${home}.`,
       from: { pathNot: home },
-      to: { dependencyTypes: ["npm", "npm-dev"], path: `^node_modules/${sdk}/` },
+      to: { dependencyTypes: ["npm", "npm-dev"], path: `(^|/)node_modules/${sdk}/` },
     })),
     {
       name: "access-home",
@@ -50,7 +52,7 @@ module.exports = {
       comment: "Bun.sql (the `bun` module) is reached only through the Postgres adapter.",
       from: { pathNot: "^src/adapters/postgres/" },
       // dependency-cruiser resolves `bun` to its type package, @types/bun.
-      to: { path: "^node_modules/@types/bun/" },
+      to: { path: "(^|/)node_modules/@types/bun/" },
     },
     {
       name: "egress-home",
