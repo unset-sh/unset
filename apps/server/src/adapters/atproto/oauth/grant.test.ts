@@ -162,6 +162,58 @@ describe("grant", () => {
     expect(revoked).toEqual([DID, DID]);
   });
 
+  test("end_if_last_runs_afterwards_under_the_lock_only_once_the_grant_is_settled", async () => {
+    const steps: string[] = [];
+    const fake = { revoke: async () => void steps.push("revoke") } as unknown as GrantOptions["client"];
+    const tracing: SignInScopes = {
+      during: (fn) => fn(),
+      exclusive: async (_did, fn) => {
+        steps.push("lock");
+        const result = await fn();
+        steps.push("unlock");
+        return result;
+      },
+    };
+    const grant = createGrant({ client: fake, ...deps, scopes: tracing });
+    await grant.endIfLast(
+      DID,
+      async () => 0,
+      AbortSignal.timeout(1000),
+      async () => void steps.push("delete row"),
+    );
+    expect(steps).toEqual(["lock", "revoke", "delete row", "unlock"]);
+
+    // Ending the grant failed outright (revoke and drop both failed): the row stays, so a retry can finish.
+    const stuck = createGrant({
+      client: { revoke: async () => Promise.reject(new Error("unreachable")) } as unknown as GrantOptions["client"],
+      ...deps,
+      dropTokenSet: async () => Promise.reject(new Error("db down")),
+    });
+    let deleted = false;
+    const signOut = stuck.endIfLast(
+      DID,
+      async () => 0,
+      AbortSignal.timeout(1000),
+      async () => void (deleted = true),
+    );
+    await expect(signOut).rejects.toThrow("db down");
+    expect(deleted).toBe(false);
+  });
+
+  test("end_if_last_keeps_a_shared_grant_when_only_afterwards_fails", async () => {
+    const revoked: string[] = [];
+    const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
+    const grant = createGrant({ client: fake, ...deps });
+    const signOut = grant.endIfLast(
+      DID,
+      async () => 1,
+      AbortSignal.timeout(1000),
+      async () => Promise.reject(new Error("row delete failed")),
+    );
+    await expect(signOut).rejects.toThrow("row delete failed");
+    expect(revoked).toEqual([]);
+  });
+
   test("end_drops_the_token_set_when_the_revoke_fails", async () => {
     const dropped: Did[] = [];
     const failing = {

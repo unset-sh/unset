@@ -42,6 +42,8 @@ const OTHER_NONCE = `${"B".repeat(42)}Q`;
 /** Every token a test was handed, for the log check. */
 const tokens: string[] = [];
 const ended: Did[] = [];
+/** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
+let grantDown = false;
 /** The owners sign-in recorded in the authorization engine, and whether the engine refuses the next one. */
 const owners: Did[] = [];
 let engineDown = false;
@@ -61,13 +63,17 @@ function standInGrant(store: ReturnType<typeof createOAuthSessionStore>, lockPoo
   const lock = createSignInLock({ store, lock: createRequestLock({ pool: lockPool, log }) });
   const client = {
     revoke: async (did: string) => {
+      if (grantDown) throw new Error("authorization server down");
       ended.push(did as Did);
       await lock.tokenSets.del(did);
     },
   };
   const real = createGrant({
     client: client as never,
-    dropTokenSet: (did) => store.del(did),
+    dropTokenSet: async (did) => {
+      if (grantDown) throw new Error("db down");
+      await store.del(did);
+    },
     scopes: lock,
     resolveHandle: async () => ({ status: "not_found" }),
     log,
@@ -144,6 +150,12 @@ const whoami = async (token: string) => {
   return response.status === 200 ? ((await response.json()) as { did: string }).did : response.status;
 };
 const admin = (sql: string) => postgres.sql(database, sql);
+
+/** Signs out every live session of `did`, so a test starts from an account with none. */
+async function signOutEverywhere(did: Did): Promise<void> {
+  const left = (await admin(`SELECT token FROM auth.session WHERE did = '${did}'`)).split("\n").filter(Boolean);
+  for (const token of left) expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+}
 
 describe("sign-in and session", () => {
   test("without a session, every session operation is refused", async () => {
@@ -329,6 +341,37 @@ describe("sign-in and session", () => {
     }
     expect(ended).toEqual([DID_A]);
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
+  });
+
+  test("a last sign-out whose grant cannot end keeps the session, so the retry ends the grant", async () => {
+    await signOutEverywhere(DID_B);
+    const token = await signIn(DID_B);
+    ended.length = 0;
+    grantDown = true;
+    try {
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(503);
+    } finally {
+      grantDown = false;
+    }
+    // The session that would carry the retry is still there, and so is the grant.
+    expect(await whoami(token)).toBe(DID_B);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    expect(await whoami(token)).toBe(401);
+  });
+
+  test("the last two browsers signing out at once end the grant", async () => {
+    await signOutEverywhere(DID_B);
+    const [x, y] = await Promise.all([signIn(DID_B), signIn(DID_B)]);
+    ended.length = 0;
+    const statuses = await Promise.all(
+      [x, y].map(async (t) => (await call("POST", "/auth/sign-out", { headers: bearer(t) })).status),
+    );
+    expect(statuses).toEqual([204, 204]);
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
   });
 
   test("logs hold no DID, handle, email or token", () => {

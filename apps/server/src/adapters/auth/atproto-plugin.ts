@@ -131,6 +131,10 @@ export function atproto(grant: Grant, facts: AccessFacts) {
       /**
        * Ends the caller's session only. The grant it rides on ends with the account's last session: deleting the token
        * set would end every other session of the account too (migration 0007), signing out its other browsers.
+       *
+       * The grant is settled before the session row goes: when ending it fails, the session stays and the caller gets
+       * `failed`, so web's retry still holds a token that reaches this endpoint and finishes the job. Deleting the row
+       * first would leave the retry with `no_session` and the grant alive with no session on it.
        */
       atprotoSignOut: createAuthEndpoint.serverOnly(
         { method: "POST", use: [sessionMiddleware] },
@@ -138,17 +142,25 @@ export function atproto(grant: Grant, facts: AccessFacts) {
           const { session } = ctx.context.session;
           const did = parseDid(String((session as { did?: unknown }).did ?? ""));
           const adapter = ctx.context.internalAdapter;
-          await adapter.deleteSession(session.token);
-          if (did === null) return { ok: true };
-          // Live sessions only: Better Auth 1.7.25 internal-adapter.mjs `listSessions` reads expiresAt > now.
-          const remaining = async () =>
-            (await adapter.listSessions(session.userId)).filter((s) => (s as { did?: unknown }).did === did).length;
-          try {
-            await grant.endIfLast(did, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000));
+          if (did !== null) {
+            // The account's other live sessions: Better Auth 1.7.25 internal-adapter.mjs `listSessions` reads
+            // expiresAt > now. This session still exists, so it is left out of the count.
+            const others = async () =>
+              (await adapter.listSessions(session.userId)).filter(
+                (s) => (s as { did?: unknown }).did === did && s.token !== session.token,
+              ).length;
+            try {
+              // The row goes under the account's lock, after the count, so a concurrent sign-out counts it.
+              await grant.endIfLast(did, others, ctx.request?.signal ?? AbortSignal.timeout(15_000), () =>
+                adapter.deleteSession(session.token),
+              );
+            } catch {
+              return { ok: false, reason: "failed" };
+            }
             return { ok: true };
-          } catch {
-            return { ok: false, reason: "failed" };
           }
+          await adapter.deleteSession(session.token);
+          return { ok: true };
         },
       ),
     },

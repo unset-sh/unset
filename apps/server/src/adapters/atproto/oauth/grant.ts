@@ -76,10 +76,17 @@ export type Grant = {
    */
   signingIn<T>(fn: () => Promise<T>): Promise<T>;
   /**
-   * After one browser's session ended: under the account's lock, ends the grant only when `remaining` counts no live
-   * session of `did`. If the lock or the count fails, the grant is ended anyway, so none outlives its last session.
+   * Under the account's lock, ends the grant only when `remaining` counts no other live session of `did`, then runs
+   * `afterwards` (a sign-out's delete of its own session row) while still holding the lock, so two browsers signing
+   * out at once cannot each count the other and leave the grant behind. If the lock or the count fails, the grant is
+   * ended anyway, so none outlives its last session. When ending the grant throws, `afterwards` does not run.
    */
-  endIfLast(did: Did, remaining: () => Promise<number>, deadline: AbortSignal): Promise<void>;
+  endIfLast(
+    did: Did,
+    remaining: () => Promise<number>,
+    deadline: AbortSignal,
+    afterwards?: () => Promise<void>,
+  ): Promise<void>;
   /**
    * Revokes the grant and deletes its token set, which ends every session on it (migration 0007). When the revoke
    * fails or runs out of time, the token set is deleted here; only when that also fails does this throw.
@@ -157,15 +164,21 @@ export function createGrant(options: GrantOptions): Grant {
       return { ok: true, did: result.did };
     },
     signingIn: (fn) => options.scopes.during(fn),
-    async endIfLast(did, remaining, deadline) {
+    async endIfLast(did, remaining, deadline, afterwards) {
+      let settled = false;
       try {
         await options.scopes.exclusive(did, async () => {
           if ((await remaining()) === 0) await end(did, deadline);
+          settled = true;
+          await afterwards?.();
         });
       } catch (cause) {
+        // The grant was settled and only `afterwards` failed: ending it now would end the other sessions on it.
+        if (settled) throw cause;
         // The old app's review F13: a failed lock or count must not leave a grant with no session.
         log.warn("oauth.revoke_failed", { kind: className(cause) });
         await end(did, deadline);
+        await afterwards?.();
       }
     },
     end,
