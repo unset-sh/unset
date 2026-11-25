@@ -83,7 +83,6 @@ export default defineConfig(
       "packages/brand/**",
       // Generated: written by their generators and compared byte for byte by their `--check`.
       "apps/server/api/**",
-      "apps/web/src/lib/server/backend/app.d.ts",
       // shadcn-svelte files copied from brand, pinned by hash in apps/web/src/lib/components/ui/source.json.
       "apps/web/src/lib/components/ui/**/*.svelte",
       "apps/web/src/lib/components/ui/**/index.ts",

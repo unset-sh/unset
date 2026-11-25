@@ -37,7 +37,7 @@ From this folder, after `bun install --frozen-lockfile` at the repository root:
 ```sh
 bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
 bun run openapi   # rewrite api/internal/openapi.yaml after changing a route's schema
-bun run app-types # rewrite api/internal/app.d.ts, web's Eden type (org-0017), after the same change
+bun run app-types # rewrite api/internal/app.d.ts, web's Eden type (`@unset-sh/server/app`), after the same change
 bun run migrate   # apply the migrations as `migrator` (PG_* settings, PG_PASSWORD_FILE)
 ```
 
@@ -49,4 +49,5 @@ superuser) and, if needed, `PGPORT` and `PGPASSWORD` for a disposable Postgres (
 the root). CI gets one from tooling's check.
 
 The internal API's route schemas are its contract; commit the regenerated `api/internal/openapi.yaml` and
-`api/internal/app.d.ts` with the route. The root's ESLint and `bun fmt` lint and format this folder.
+`api/internal/app.d.ts` with the route. That file is the package's only export (`./app`, types only), so web
+reads the routes' types and never loads server code. The root's ESLint and `bun fmt` lint and format this folder.

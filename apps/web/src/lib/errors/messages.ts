@@ -35,6 +35,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.invalid": "Something in your profile could not be read. Check it and try again.",
   "profile.too_long": "Part of your profile is too long.",
   "profile.conflict": "Your profile changed somewhere else since you opened it. Reload to see it, then save again.",
+  "profile.forbidden": "Your account is not allowed to see or change this profile.",
   "profile.pds_unavailable": "Your sign-in server is not answering, so your profile was not saved. Try again.",
 };
 
