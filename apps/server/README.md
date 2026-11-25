@@ -1,44 +1,53 @@
 # server
 
-Unset's server (`@unset-sh/server`): product operations, domain rules, the internal API web calls, sign-in, the
-database migrations and the server image. It runs on Bun with [Elysia](https://elysiajs.com), in the
-[unset monorepo](../../README.md).
+Unset's product server: domain rules, the internal API, database migrations and the server image. This folder is
+`apps/server` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
-**Status: first slice.** A member signs in with their AT Protocol account (through Better Auth, with mutual TLS
-between web and the server outside dev and test), reads and edits their `sh.unset.actor.profile` record, and signs out.
-Authorization goes through `may()` in [`packages/access`](../../packages/access) against OpenFGA. More of
-[Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only, moves in step by step.
+The process serves health, AT Protocol sign-in, the caller's session and the caller's profile. Web is the only
+caller, on the private network. Further operations still move across from
+[Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
 
-## Layout
+## Responsibility
 
-| Folder                   | What it holds                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------- |
-| `src/domains/`           | Product rules (identity, profile, access) with the ports they need; no framework, SDK or I/O      |
-| `src/modules/<feature>/` | One route group each: `index.ts` (the controller), `model.ts` (its schemas), `service.ts` (ports) |
-| `src/server/`            | The HTTP shell: the composition of every module, the origin gate, problem documents, the listener |
-| `src/adapters/`          | Technology behind the ports: AT Protocol OAuth, Better Auth, Postgres, OpenFGA, sealing, egress   |
-| `src/shared/`            | Configuration loading and the log, which every layer uses                                         |
-| `api/internal/`          | The generated contract: `openapi.yaml` and `app.d.ts`, the type web's Eden client reads           |
+The server is the product's operations, shared by web and future clients. Private implementations stay behind
+ports. `src/main.ts` is the composition root: it builds each dependency once and hands it to the server.
 
-Domains import nothing from adapters, modules or the server; each vendor SDK is imported from one place only.
-`.dependency-cruiser.cjs` holds both rules and `scripts/boundaries.test.ts` proves them.
+| Belongs here                                                    | Boundary                                                 |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| Product domains and operations, including identity and profiles | Product concepts, authorization and observable results   |
+| The internal service contract and its drift checks              | Operations web can call; web does not import this folder |
+| AT Protocol, Postgres, OpenFGA and other server adapters        | Technology details behind domain-owned ports             |
+| Process entry, database migrations and the server image         | Explicit composition, separate roles and credentials     |
 
-## Contracts and consumers
+Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg` pool through Drizzle, as the role
+`backend_auth`. Who may do what goes through `@unset-sh/access` (`may()`). Protocol records are validated with
+`@unset-sh/lexicons`.
 
-[`apps/web`](../web) is the only caller today. It imports the `App` type from `@unset-sh/server/app` (the generated
-`api/internal/app.d.ts`, types only) and calls the server over a private network, forwarding the member's session.
-The browser never calls the server. Route names, errors and status codes follow
-[docs/api-conventions.md](docs/api-conventions.md). The `sh.unset.*` lexicons
-are edited in [`packages/lexicons`](../../packages/lexicons); the server reads them through `@unset-sh/lexicons`.
-
-[Deployment](https://github.com/unset-sh/deployment) selects and runs the image; the server defines its own
-migrations and builds its own image from the [`Dockerfile`](Dockerfile): one image for the server and the one-shot
-migration, with no secret in it.
+HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
+`service.ts` the port it calls. `src/server/internal-api.ts` mounts them. The route schemas are the contract;
+`api/internal/openapi.yaml` and `api/internal/app.d.ts` are generated from them; web imports the second as
+`@unset-sh/server/app`, types only. Naming, status codes and the
+Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
 
 ## Working here
 
-The commands are in [CLAUDE.md](CLAUDE.md#commands). `bun run check` runs the type check, the module boundaries,
-the tests (Postgres and OpenFGA from the root's `docker compose up -d`) and the contract drift checks.
+From the repository root, `bun install`. Then, in this folder:
+
+```sh
+bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
+bun run openapi   # rewrite api/internal/openapi.yaml after changing a route's schema
+bun run app-types # rewrite api/internal/app.d.ts, web's Eden type, after the same change
+bun run migrate   # apply the migrations as migrator
+bun run auth:generate # rewrite src/adapters/auth/schema.ts with Better Auth's CLI; auth:check verifies it
+```
+
+Postgres tests need a server and fail without one. From the repository root, `docker compose up -d`, then
+`PGHOST=127.0.0.1`, `PGUSER=postgres` and `PGPASSWORD=local-only`.
+
+The image is built from the repository root: `docker build -f apps/server/Dockerfile .`.
+
+Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
+workspace.
 
 ## Licence
 

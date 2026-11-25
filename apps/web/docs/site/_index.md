@@ -11,13 +11,15 @@ params:
   doc_kind: overview
 ---
 
-The web app holds the complete unset.sh SvelteKit application: routes, server rendering, layouts, feature screens,
-navigation, client state, web sessions and the web image build. It lives in `apps/web` of the
-[unset monorepo](https://github.com/unset-sh/unset).
+`apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset) is Unset's SvelteKit application: routes, server
+rendering, layouts, screens, web sessions and the web image build.
 
-**Status: first slice.** Sign-in with an AT Protocol account, the member's own profile page, sign-out and a health
-route, on SvelteKit 3 and Bun. More of [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays
-read-only, moves in step by step.
+The running app serves sign-in, the signed-in profile, logout and health. The browser talks only to this process.
+This process calls the server's internal API and holds no account record of its own. How the process starts, which
+settings it reads, and what it does with a request is in [Running the web server](running.md).
+
+Further screens still move across from [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays
+read-only.
 
 ## What belongs here
 
@@ -28,16 +30,18 @@ read-only, moves in step by step.
   device-side protocol and encryption integration. Device keys stay on the device.
 - Web tests and the web image build.
 
-Authorisation, product operations and private data access belong to the [server](https://github.com/unset-sh/unset/tree/staging/apps/server). The browser never
-calls the server: web's server code does, over a private network with mutual TLS, forwarding the member's session.
-Neither browser code nor server rendering imports the server's code; web reads only its generated API type.
+Authorisation, product operations and private data access belong in `apps/server` in the same workspace. Neither
+browser code nor server rendering imports that server's database drivers or domain modules. Server rendering calls
+the internal API through Eden Treaty, against the type the server generates.
 
 ## What it uses
 
-- `packages/brand` for tokens, fonts and assets, and shadcn-svelte components styled by them.
-- The [server](https://github.com/unset-sh/unset/tree/staging/apps/server)'s internal API, and the `sh.unset.*` lexicons from
-  [unset-sh/lexicons](https://github.com/unset-sh/lexicons).
+SvelteKit 3 on Svelte 5, Vite 8 and Tailwind 4. Configuration is the `sveltekit()` plugin in `vite.config.ts`.
+The production process is adapter-node's handler, started by `server.ts` on Bun 1.4.4.
+
+- `@unset-sh/brand` tokens, fonts and assets, from the workspace package.
+- `apps/server`'s internal API. Protocol records reach web through it; web does not import `@unset-sh/lexicons`.
 - [Deployment](https://github.com/unset-sh/deployment) selects and runs the released web image.
 
-[Running web](running/) has its settings and the image. The source is `apps/web/docs/site/` in
-[unset-sh/unset](https://github.com/unset-sh/unset); edit it there.
+The [folder README](https://github.com/unset-sh/unset/blob/staging/apps/web/README.md) has the commands. This section
+is `apps/web/docs/site/` in unset-sh/unset; edit it there.

@@ -1,8 +1,10 @@
 # unset.sh rendering
 
-How [unset.sh](https://unset.sh) looks outside the app. This repository holds the templates and the renderer for
-everything Unset shows on other people's screens: today the preview image a link gets when it is shared, later
-embeds, share cards and the rest of the list below.
+How [unset.sh](https://unset.sh) looks outside the app. This package, `packages/rendering` in
+[unset-sh/unset](https://github.com/unset-sh/unset), holds the templates and the renderer for everything Unset
+shows on other people's screens: today the preview image a link gets when it is shared, later embeds, share cards
+and the rest of the list below. [unset-sh/rendering](https://github.com/unset-sh/rendering) still publishes the
+package until that release moves here.
 
 The line it draws is simple: **the app decides what is shown, this toolkit decides how it looks.** The app hands
 over plain data it has already decided is public. The toolkit gives back an image. It never fetches, never looks
@@ -30,13 +32,13 @@ A planned surface gets its folder when its first template is written, not before
 
 ## What does not belong here
 
-| It is                                                                                                  | It lives in                                                     | Why                                                                         |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| A fixed asset: the logo, icons, fonts, colours, official avatars and banners, press kit, print artwork | [`unset-sh/brand`](https://github.com/unset-sh/brand)           | Brand files are never drawn from data                                       |
-| A decision about what may be shown, to whom, or for how long                                           | [`unset-sh/backend`](https://github.com/unset-sh/backend)       | Visibility, blocking, removal and caching need the app's data and its rules |
-| An address, a route or a served file: the image URL, the embed endpoint, link-card tags in a page      | [`unset-sh/web`](https://github.com/unset-sh/web), with backend | The toolkit is a library and serves nothing                                 |
-| What search engines and feed readers read: page titles, structured data, sitemaps, RSS                 | [`unset-sh/web`](https://github.com/unset-sh/web)               | It is data, with no look to design                                          |
-| Anything that fetches, stores or logs                                                                  | Nowhere in this repository                                      | See [What it promises](#what-it-promises)                                   |
+| It is                                                                                                  | It lives in                                    | Why                                                                         |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| A fixed asset: the logo, icons, fonts, colours, official avatars and banners, press kit, print artwork | [`packages/brand`](../brand) in this workspace | Brand files are never drawn from data                                       |
+| A decision about what may be shown, to whom, or for how long                                           | [`apps/server`](../../apps/server)             | Visibility, blocking, removal and caching need the app's data and its rules |
+| An address, a route or a served file: the image URL, the embed endpoint, link-card tags in a page      | [`apps/web`](../../apps/web), with the server  | The toolkit is a library and serves nothing                                 |
+| What search engines and feed readers read: page titles, structured data, sitemaps, RSS                 | [`apps/web`](../../apps/web)                   | It is data, with no look to design                                          |
+| Anything that fetches, stores or logs                                                                  | Nowhere in this package                        | See [What it promises](#what-it-promises)                                   |
 
 If a new idea is drawn from data and seen outside the app, it goes here. If it is a file that never changes with
 the data, it goes in brand. Everything else stays in the app: backend and web.
