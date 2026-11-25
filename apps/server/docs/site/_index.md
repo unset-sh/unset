@@ -17,7 +17,7 @@ process entry points, database migrations and the server image build. It lives i
 [unset monorepo](https://github.com/unset-sh/unset), on Bun and Elysia.
 
 **Status: first slice.** Sign-in with an AT Protocol account through Better Auth, the member's own
-`sh.unset.profile`, sign-out, and authorization through OpenFGA, with tests against a real Postgres and OpenFGA and
+`sh.unset.actor.profile`, sign-out, and authorization through OpenFGA, with tests against a real Postgres and OpenFGA and
 an internal API contract with a drift check. More of [Undefined6799/unset](https://github.com/Undefined6799/unset)
 moves in step by step.
 

@@ -1,11 +1,11 @@
 // The scope the OAuth client asks for and the grant a sign-in needs (P2.04; plan §3). This slice asks for `atproto`
-// and write access to our profile record, written out (`repo:sh.unset.profile`): a permission set (`include:`) must
+// and write access to our profile record, written out (`repo:sh.unset.actor.profile`): a permission set (`include:`) must
 // resolve on the network, and our lexicons are not published yet. Coverage is decided by the pinned
 // @atproto/oauth-scopes 0.5.14 matcher (`ScopePermissions`), never by comparing strings.
 import { ScopePermissions } from "@atproto/oauth-scopes";
 
 /** Our profile record's collection. */
-export const PROFILE_NSID = "sh.unset.profile";
+export const PROFILE_NSID = "sh.unset.actor.profile";
 
 /** What the client requests and declares in its metadata. */
 export const SCOPE = `atproto repo:${PROFILE_NSID}`;

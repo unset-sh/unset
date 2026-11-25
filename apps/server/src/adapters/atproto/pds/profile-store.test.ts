@@ -40,7 +40,11 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
             if (parsed.pathname === "/xrpc/com.atproto.repo.getRecord") {
               return repo.value === null
                 ? Response.json({ error: "RecordNotFound", message: "Could not locate record" }, { status: 400 })
-                : Response.json({ uri: `at://${DID}/sh.unset.profile/self`, cid: cidOf(repo.cid), value: repo.value });
+                : Response.json({
+                    uri: `at://${DID}/sh.unset.actor.profile/self`,
+                    cid: cidOf(repo.cid),
+                    value: repo.value,
+                  });
             }
             const body = JSON.parse(await new Response(init.body).text()) as Record<string, unknown>;
             puts.push(body);
@@ -50,7 +54,7 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
             }
             repo.value = body.record as Record<string, unknown>;
             repo.cid += 1;
-            return Response.json({ uri: `at://${DID}/sh.unset.profile/self`, cid: cidOf(repo.cid) });
+            return Response.json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: cidOf(repo.cid) });
           },
         };
       },
@@ -77,7 +81,7 @@ describe("reading the profile", () => {
 
   test("the stored name shows; an unverified handle is left out", async () => {
     const w = world();
-    w.repo.value = { $type: "sh.unset.profile", displayName: "Alice", createdAt: NOW };
+    w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW };
     expect(await w.profiles.get(DID)).toEqual({ ok: true, profile: { did: DID, displayName: "Alice" } });
   });
 
@@ -95,7 +99,7 @@ describe("reading the profile", () => {
     const w = world({
       answer: () =>
         Response.json(
-          { error: "ScopeMissingError", message: 'Missing required scope "repo:sh.unset.profile"' },
+          { error: "ScopeMissingError", message: 'Missing required scope "repo:sh.unset.actor.profile"' },
           {
             status: 403,
           },
@@ -119,24 +123,29 @@ describe("setting the display name", () => {
       profile: { did: DID, displayName: "Alice" },
     });
     expect(w.puts).toHaveLength(1);
-    expect(w.puts[0]).toMatchObject({ repo: DID, collection: "sh.unset.profile", rkey: "self", swapRecord: null });
-    expect(w.repo.value).toEqual({ $type: "sh.unset.profile", displayName: "Alice", createdAt: NOW });
+    expect(w.puts[0]).toMatchObject({
+      repo: DID,
+      collection: "sh.unset.actor.profile",
+      rkey: "self",
+      swapRecord: null,
+    });
+    expect(w.repo.value).toEqual({ $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW });
   });
 
   test("an update keeps every other field, and an empty name removes it", async () => {
     const w = world();
     w.repo.value = {
-      $type: "sh.unset.profile",
+      $type: "sh.unset.actor.profile",
       displayName: "Old",
-      headline: "Designer",
+      description: "Designer",
       pronouns: "they/them",
       createdAt: "2026-10-01T00:00:00.000Z",
     };
     await w.profiles.setDisplayName(DID, "New");
     expect(w.repo.value).toEqual({
-      $type: "sh.unset.profile",
+      $type: "sh.unset.actor.profile",
       displayName: "New",
-      headline: "Designer",
+      description: "Designer",
       pronouns: "they/them",
       createdAt: "2026-10-01T00:00:00.000Z",
     });
@@ -152,7 +161,7 @@ describe("setting the display name", () => {
           ? Response.json({ error: "InvalidSwap", message: "Record was at another CID" }, { status: 400 })
           : null,
     });
-    const original = { $type: "sh.unset.profile", displayName: "Old", createdAt: NOW };
+    const original = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.value = original;
     expect(await w.profiles.setDisplayName(DID, "New")).toEqual({ ok: false, reason: "conflict" });
     expect(w.repo.value).toEqual(original);
@@ -160,7 +169,7 @@ describe("setting the display name", () => {
 
   test("our write swaps on the CID it read", async () => {
     const w = world();
-    w.repo.value = { $type: "sh.unset.profile", displayName: "Old", createdAt: NOW };
+    w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.cid = 3;
     await w.profiles.setDisplayName(DID, "New");
     expect(w.puts[0]?.swapRecord).toBe(CIDS[3]);
@@ -175,7 +184,7 @@ describe("setting the display name", () => {
 
   test("a stored record another client broke is not written back", async () => {
     const w = world();
-    w.repo.value = { $type: "sh.unset.profile", listed: "yes", createdAt: NOW };
+    w.repo.value = { $type: "sh.unset.actor.profile", description: 7, createdAt: NOW };
     expect(await w.profiles.setDisplayName(DID, "Alice")).toEqual({ ok: false, reason: "record_invalid" });
     expect(w.puts).toEqual([]);
   });

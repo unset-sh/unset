@@ -16,9 +16,9 @@ describe("scopes", () => {
   });
 
   test("grantCovers_missing_atproto_and_writes", () => {
-    expect(grantCovers("repo:sh.unset.profile?action=create")).toEqual({
+    expect(grantCovers("repo:sh.unset.actor.profile?action=create")).toEqual({
       ok: false,
-      missing: ["atproto", "repo:sh.unset.profile?action=update", "repo:sh.unset.profile?action=delete"],
+      missing: ["atproto", "repo:sh.unset.actor.profile?action=update", "repo:sh.unset.actor.profile?action=delete"],
     });
   });
 
