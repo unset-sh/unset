@@ -9,11 +9,13 @@ This is `unset-sh/unset`: the Unset product, its apps and the packages they shar
   its API groups, Better Auth, migrations), `apps/worker` (every background job, planned), later `apps/mobile`; and
   `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db` (planned), `brand` (still published),
   `rendering`, `lexicons` (the `sh.unset.*` schemas, edited here, and their generated code). Each app's image build.
-- **Does not belong here:** environments and rollout (that is `unset-sh/deployment`); the PDS image
+  `deploy/` (org-0023): each service's compose file under `services/<name>/`, each environment under
+  `environments/<env>/`, with secret references only, never secret values.
+- **Does not belong here:** the PDS image
   (`unset-sh/pds`); shared CI and release automation (`unset-sh/tooling`);
   assistant rules (`unset-sh/agent-kit`).
 - **Uses:** `unset-sh/tooling` for CI at full commits; `unset-sh/agent-kit` as the copy under `.claude/`.
-  **Used by:** deployment, which selects each app's image by digest.
+  **Used by:** `deploy/`, which selects each app's image by digest.
 - **Licence:** follows the organisation rule (AGPL-3.0-only); a package moved in keeps its own licence lines.
 
 The map of every unset.sh repository is <https://github.com/unset-sh/.github/blob/main/MAP.md>. Read it before
@@ -42,6 +44,9 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
   by hand. The old repositories stay as they are until Alex archives them.
 - `packages/rendering` and `packages/brand` are still published from their old repositories until their release
   moves here; that needs Alex's release environment. Do not add a publish workflow here without him.
+- `deploy/` starts clean (org-0023): nothing comes from `unset-sh/deployment` except by a reviewed copy that cites it.
+  Images by digest. An environment names secret files and never holds a value; staging and production secrets
+  are Alex's to place by hand. Changes under `deploy/environments/staging/` and `production/` need Alex's review.
 - Formatting is `bun fmt` (`bun run format`); linting is ESLint from `sv add eslint`, at the root. Never name a
   script `fmt`: it would replace `bun fmt`.
 

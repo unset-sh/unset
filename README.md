@@ -1,8 +1,8 @@
 # Unset
 
 The Unset product in one Bun workspace: its apps under `apps/` and the packages they share under `packages/`.
-The short map of the stack is [docs/README.md](docs/README.md). Environments live in
-[unset-sh/deployment](https://github.com/unset-sh/deployment); the map of every repository is
+The short map of the stack is [docs/README.md](docs/README.md). How the stack runs is in
+[deploy/](deploy/README.md); the map of every repository is
 [MAP.md](https://github.com/unset-sh/.github/blob/main/MAP.md).
 
 ## Where it fits
@@ -15,6 +15,7 @@ The short map of the stack is [docs/README.md](docs/README.md). Environments liv
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
 | `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
 | `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
+| `deploy`             | How the stack runs: one folder per service, one per environment (org-0023)                             |
 
 `apps/web` calls `apps/api` over the internal API. It does not import the server's database or domain code.
 The server asks `packages/access` before it acts, and reads protocol records through `packages/lexicons`.
@@ -41,7 +42,7 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 | Eden Treaty  | 1.4.10                    | `apps/web` calls the internal API            | Generated type in `apps/api/api/internal/app.d.ts`                                                                                   |
 | Better Auth  | 1.7.25                    | `apps/api/src/adapters/auth/`                | Called through `auth.api`, with the bearer plugin                                                                                    |
 | OpenFGA      | server v1.22.1, SDK 0.9.8 | `packages/access` and `compose.yaml`         | Checks go through `may()`                                                                                                            |
-| Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Local only; real environments are in deployment                                                                                      |
+| Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Tests only; environments are in `deploy/`                                                                                            |
 
 **Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and a catalog for the versions those packages share. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits seven days before taking a third-party release. A workspace depends on another with `workspace:*`.
 

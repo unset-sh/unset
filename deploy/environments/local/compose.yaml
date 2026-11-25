@@ -1,0 +1,17 @@
+# The local environment: the stack on one machine, published on loopback only. Secret files live in ./secrets/,
+# which git ignores; new-secrets.sh creates them (deploy/README.md).
+include:
+  - path: ../../services/postgres/compose.yaml
+  - path: ../../services/openfga/compose.yaml
+
+services:
+  openfga:
+    ports: ["127.0.0.1:8080:8080"]
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres-password
+  openfga_db_password:
+    file: ./secrets/openfga-db-password
+  openfga_config:
+    file: ./secrets/openfga-config.yaml
