@@ -9,8 +9,8 @@ says what the workspace holds and its shared rules; these add the server's own.
 - **Belongs here:** domains, published service contracts, AppView APIs and indexing, private server adapters,
   migrations, process composition and the server image. Messaging is a capability, not a separate app.
 - **Does not belong here:** screens and browser/device integrations (`apps/web`); environment topology and
-  rollout orchestration (`unset-sh/deployment`); PDS image customization (`unset-sh/pds`); canonical protocol
-  definitions (`unset-sh/lexicons`); reusable automation (`unset-sh/tooling`).
+  rollout orchestration (`unset-sh/deployment`); PDS image customization (`unset-sh/pds`); the `sh.unset.*`
+  lexicons (`packages/lexicons`); reusable automation (`unset-sh/tooling`).
 
 ## Rules
 

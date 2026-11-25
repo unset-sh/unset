@@ -1,4 +1,4 @@
-// Writes the code for the lexicon copies in lexicons/ (README.md):
+// Writes the code for the schemas in lexicons/ (README.md):
 // 1. src/generated/: @atproto/lex-builder, the generator behind `lex build` (@atproto/lex 0.7.0 README, "TypeScript
 //    Schemas"). Its output imports `l` from @atproto/lex-schema, the runtime half, so the generator stays a dev
 //    dependency (same README, "Installation").
