@@ -37,12 +37,12 @@ module.exports = {
       to: { dependencyTypes: ["npm", "npm-dev"], path: `^node_modules/${sdk}/` },
     })),
     {
-      name: "authz-home",
+      name: "access-home",
       severity: "error",
       comment:
-        "packages/authz (the workspace link resolves to its folder) is reached only through the OpenFGA adapter (org-0022).",
+        "packages/access (the workspace link resolves to its folder) is reached only through the OpenFGA adapter (org-0022).",
       from: { path: "^(src|scripts)/", pathNot: "^src/adapters/openfga/" },
-      to: { path: "^\\.\\./\\.\\./packages/authz/" },
+      to: { path: "^\\.\\./\\.\\./packages/access/" },
     },
     {
       name: "sql-home",

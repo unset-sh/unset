@@ -23,7 +23,7 @@ COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only web's tree is installed.
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
-COPY packages/authz/package.json packages/authz/
+COPY packages/access/package.json packages/access/
 COPY packages/brand/package.json packages/brand/
 COPY packages/rendering/package.json packages/rendering/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml). A build without the secret fails here, never silently.

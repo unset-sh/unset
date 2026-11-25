@@ -24,7 +24,7 @@
         "@atproto/oauth-scopes": "0.5.14",
         "@atproto/oauth-types": "0.7.7",
         "@elysia/openapi": "1.4.17",
-        "@unset-sh/authz": "workspace:*",
+        "@unset-sh/access": "workspace:*",
         "better-auth": "1.7.25",
         "elysia": "1.4.32",
         "kysely": "0.29.9",
@@ -67,8 +67,8 @@
         "vitest": "5.1.0",
       },
     },
-    "packages/authz": {
-      "name": "@unset-sh/authz",
+    "packages/access": {
+      "name": "@unset-sh/access",
       "dependencies": {
         "@openfga/sdk": "catalog:",
         "@openfga/syntax-transformer": "0.2.2",
@@ -584,7 +584,7 @@
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
-    "@unset-sh/authz": ["@unset-sh/authz@workspace:packages/authz"],
+    "@unset-sh/access": ["@unset-sh/access@workspace:packages/access"],
 
     "@unset-sh/brand": ["@unset-sh/brand@workspace:packages/brand"],
 

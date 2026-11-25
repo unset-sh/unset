@@ -1,8 +1,8 @@
-// The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/authz (agent-kit
-// org-0022). The only folder here that imports @unset-sh/authz/openfga; @openfga/sdk itself stays inside that package.
-// Every failure is `unavailable` there (packages/authz src/openfga/index.ts `openFgaAuthorizer`); this adds the log
+// The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/access (agent-kit
+// org-0022). The only folder here that imports @unset-sh/access/openfga; @openfga/sdk itself stays inside that package.
+// Every failure is `unavailable` there (packages/access src/openfga/index.ts `openFgaAuthorizer`); this adds the log
 // line, readiness and the owner fact recorded at sign-in.
-import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/authz/openfga";
+import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/access/openfga";
 import type { AccessFacts, Authorizer } from "../../domains/access/index.ts";
 import type { Secret } from "../../shared/config/index.ts";
 import { int, secretFile, str, url } from "../../shared/config/index.ts";
@@ -15,7 +15,7 @@ export const openFgaFields = {
   /** OpenFGA's HTTP API, reachable only by backend. */
   OPENFGA_URL: url({ protocols: ["http:", "https:"] }),
   OPENFGA_STORE_ID: str({ pattern: ULID }),
-  /** The model backend checks against, written from packages/authz/model by its `write-model` step. */
+  /** The model backend checks against, written from packages/access/model by its `write-model` step. */
   OPENFGA_MODEL_ID: str({ pattern: ULID }),
   /** OpenFGA's preshared key (`authn.method: preshared`), from OPENFGA_KEY_FILE. */
   OPENFGA_KEY: secretFile({ minBytes: 16 }),
@@ -46,7 +46,7 @@ export function createOpenFgaAccess(options: OpenFgaOptions): { authorizer: Auth
     authorizer: {
       async may(principal, action, resource) {
         const decision = await decide.may(principal, action, resource);
-        // packages/authz swallows the error so no allow can come of it; the line says only that it happened.
+        // packages/access swallows the error so no allow can come of it; the line says only that it happened.
         if (decision === "unavailable") options.log.logError(new Error("openfga: no decision"));
         return decision;
       },
