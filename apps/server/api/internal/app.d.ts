@@ -398,6 +398,121 @@ declare function routes(): import("elysia").default<"", {
             };
         };
     };
+} & {
+    me: {
+        page: {
+            get: {
+                body: unknown;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    200: {
+                        visibility: "owner-only" | "public" | "signed-in";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "scope_missing" | "untrusted_origin";
+                    };
+                    422: {
+                        type: 'validation';
+                        on: string;
+                        summary?: string;
+                        message?: string;
+                        found?: unknown;
+                        property?: string;
+                        expected?: string;
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                    502: {
+                        type: "about:blank";
+                        title: "Bad Gateway";
+                        status: 502;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "pds_unreachable";
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        page: {
+            patch: {
+                body: {
+                    visibility: "owner-only" | "public" | "signed-in";
+                };
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    200: {
+                        visibility: "owner-only" | "public" | "signed-in";
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "scope_missing" | "untrusted_origin";
+                    };
+                    409: {
+                        type: "about:blank";
+                        title: "Conflict";
+                        status: 409;
+                        code: "conflict";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                    502: {
+                        type: "about:blank";
+                        title: "Bad Gateway";
+                        status: 502;
+                        code: "failed" | "record_invalid";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "pds_unreachable";
+                    };
+                };
+            };
+        };
+    };
 }, {
     derive: {};
     resolve: {};

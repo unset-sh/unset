@@ -6,6 +6,7 @@ import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-cl
 import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
+import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createAuth, createAuthDatabase, createSessions, telemetryVariablesSet } from "./adapters/auth/index.ts";
 import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
@@ -18,7 +19,7 @@ import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "./adapters/seal/index.ts";
 import { backendConfig } from "./config.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
-import { createProfiles } from "./domains/profile/operations.ts";
+import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { serve } from "./server/serve.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "./shared/config/index.ts";
 import { createLogger } from "./shared/log/index.ts";
@@ -133,6 +134,11 @@ const profiles = createProfiles({
   },
   now: () => new Date().toISOString(),
 });
+const pages = createProfileVisibility({
+  store: createPageStore(pdsCall),
+  facts,
+  now: () => new Date().toISOString(),
+});
 
 /** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
 const ready = async (): Promise<boolean> => {
@@ -149,7 +155,7 @@ const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: 
 const tls =
   cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
 serve(
-  { ready, sessions: createSessions(auth), profiles, authorizer, webOrigin: config.WEB_ORIGIN },
+  { ready, sessions: createSessions(auth), profiles, pages, authorizer, webOrigin: config.WEB_ORIGIN },
   log,
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,

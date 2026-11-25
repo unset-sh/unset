@@ -1,0 +1,16 @@
+// What the page routes call: who sees the caller's profile (src/domains/profile/operations.ts
+// `createProfileVisibility`), for the caller's own DID only. No Elysia here: the controller (./index.ts) turns each
+// outcome into an HTTP answer.
+import type { Did } from "../../domains/identity/index.ts";
+
+export type Visibility = "public" | "signed-in" | "owner-only";
+type ReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
+type WriteFailure = ReadFailure | "conflict" | "record_invalid" | "authorization_unavailable";
+
+export type PagesPort = {
+  get(did: Did): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: ReadFailure }>;
+  set(
+    did: Did,
+    visibility: Visibility,
+  ): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: WriteFailure }>;
+};

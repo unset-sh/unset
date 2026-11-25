@@ -58,11 +58,29 @@ describe("the OpenFGA access adapter", () => {
     expect(await access.authorizer.may(me, "update", ownProfile(OWNER))).toBe("allow");
   });
 
-  test("another member and a caller with no session are denied", async () => {
+  test("another member and a caller with no session are denied while nothing chose otherwise", async () => {
     for (const principal of [principalOf({ did: OTHER }), principalOf(null)]) {
       expect(await access.authorizer.may(principal, "read", ownProfile(OWNER))).toBe("deny");
       expect(await access.authorizer.may(principal, "update", ownProfile(OWNER))).toBe("deny");
     }
+  });
+
+  test("the level the member chooses decides who else reads the profile; only the owner ever updates it", async () => {
+    const [other, visitor] = [principalOf({ did: OTHER }), principalOf(null)];
+    const readers = async () => [
+      await access.authorizer.may(other, "read", ownProfile(OWNER)),
+      await access.authorizer.may(visitor, "read", ownProfile(OWNER)),
+    ];
+    await access.facts.recordProfileOwner(OWNER);
+    await access.facts.recordProfileVisibility(OWNER, "public");
+    expect(await readers()).toEqual(["allow", "allow"]);
+    await access.facts.recordProfileVisibility(OWNER, "signed-in");
+    expect(await readers()).toEqual(["allow", "deny"]);
+    await access.facts.recordProfileVisibility(OWNER, "owner-only");
+    expect(await readers()).toEqual(["deny", "deny"]);
+    await access.facts.recordProfileVisibility(OWNER, "public");
+    expect(await access.authorizer.may(other, "update", ownProfile(OWNER))).toBe("deny");
+    await access.facts.recordProfileVisibility(OWNER, "owner-only");
   });
 
   test("a server that accepts and never answers is unavailable within the timeout, and not ready", async () => {

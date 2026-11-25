@@ -32,6 +32,9 @@ export type Authorizer = {
   ready(): Promise<boolean>;
 };
 
+/** Who sees a member's profile, as their main page chooses it (sh.unset.actor.page `visibility`). */
+export type ProfileVisibility = "public" | "signed-in" | "owner-only";
+
 /**
  * What backend tells the engine as its own data changes; the engine decides only from what was recorded. A member owns
  * their profile from the sign-in that finds or creates them. Recording again is harmless. Throws when it could not
@@ -39,6 +42,8 @@ export type Authorizer = {
  */
 export type AccessFacts = {
   recordProfileOwner(did: Did): Promise<void>;
+  /** Who sees the profile from now on; replaces the level recorded before, in one write. */
+  recordProfileVisibility(did: Did, visibility: ProfileVisibility): Promise<void>;
 };
 
 /** The principal for a session, or the anonymous one without. */

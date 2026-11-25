@@ -18,7 +18,24 @@ describe("scopes", () => {
   test("grantCovers_missing_atproto_and_writes", () => {
     expect(grantCovers("repo:sh.unset.actor.profile?action=create")).toEqual({
       ok: false,
-      missing: ["atproto", "repo:sh.unset.actor.profile?action=update", "repo:sh.unset.actor.profile?action=delete"],
+      missing: [
+        "atproto",
+        "repo:sh.unset.actor.profile?action=update",
+        "repo:sh.unset.actor.profile?action=delete",
+        ...["create", "update", "delete"].map((action) => `repo:sh.unset.actor.page?action=${action}`),
+        ...["create", "update", "delete"].map((action) => `repo:sh.unset.actor.card?action=${action}`),
+      ],
+    });
+  });
+
+  test("grantCovers_a_grant_from_before_the_page_and_cards_as_missing_them", () => {
+    // A member who signed in when only the profile was asked for consents again for the page and the cards.
+    expect(grantCovers("atproto repo:sh.unset.actor.profile")).toMatchObject({
+      ok: false,
+      missing: expect.arrayContaining([
+        "repo:sh.unset.actor.page?action=update",
+        "repo:sh.unset.actor.card?action=create",
+      ]),
     });
   });
 

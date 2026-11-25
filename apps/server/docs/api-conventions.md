@@ -138,13 +138,14 @@ a handle can change or pass to someone else, so a route that shows one checks it
 
 Each wrapping route's OpenAPI description names the Better Auth call it makes and why it wraps it. They are:
 
-| Route                                  | Better Auth call                                           | What the wrapper adds                                                          |
-| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `POST /auth/sign-in/atproto`           | `auth.api.atprotoSignIn` (our server-only plugin endpoint) | handle checks, the PDS authorization URL                                       |
-| `POST /auth/sign-in/atproto/callback`  | `auth.api.atprotoCallback`                                 | the OAuth callback; finds or creates the member, starts the session            |
-| `POST /auth/sign-out`                  | `auth.api.atprotoSignOut`                                  | ends this browser's session; revokes the PDS grant with the account's last one |
-| `GET /me/session`                      | `auth.api.getSession`                                      | a cheap signed-in check that answers the DID only                              |
-| `GET /me/profile`, `PATCH /me/profile` | `auth.api.getSession`                                      | the caller's DID; the profile itself is their PDS record                       |
+| Route                                  | Better Auth call                                           | What the wrapper adds                                                           |
+| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `POST /auth/sign-in/atproto`           | `auth.api.atprotoSignIn` (our server-only plugin endpoint) | handle checks, the PDS authorization URL                                        |
+| `POST /auth/sign-in/atproto/callback`  | `auth.api.atprotoCallback`                                 | the OAuth callback; finds or creates the member, starts the session             |
+| `POST /auth/sign-out`                  | `auth.api.atprotoSignOut`                                  | ends this browser's session; revokes the PDS grant with the account's last one  |
+| `GET /me/session`                      | `auth.api.getSession`                                      | a cheap signed-in check that answers the DID only                               |
+| `GET /me/profile`, `PATCH /me/profile` | `auth.api.getSession`                                      | the caller's DID; the profile itself is their PDS record                        |
+| `GET /me/page`, `PATCH /me/page`       | `auth.api.getSession`                                      | the caller's DID; the level is on their main page, recorded with the authorizer |
 
 ## The internal routes
 
@@ -157,6 +158,8 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 | `GET /me/session`                     | yes     | `{did}`                                                                                                                                                                       |
 | `GET /me/profile`                     | yes     | `{did, handle?, displayName?, description?}`; `handle` only when it verifies                                                                                                  |
 | `PATCH /me/profile`                   | yes     | the updated profile, for `{displayName?, description?}` (at least one); 400 names the refused `field`; 409 when the record changed meanwhile                                  |
+| `GET /me/page`                        | yes     | `{visibility}`: who sees the profile, `public`, `signed-in` or `owner-only`                                                                                                   |
+| `PATCH /me/page`                      | yes     | `{visibility}` for `{visibility}`; 409 when the page changed meanwhile; 503 `authorization_unavailable` means try again, and the profile is never left more open than chosen  |
 
 ## Changing a route
 
