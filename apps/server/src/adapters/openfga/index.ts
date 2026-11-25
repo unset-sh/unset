@@ -2,11 +2,25 @@
 // org-0022). The only folder here that imports @unset-sh/access/openfga; @openfga/sdk itself stays inside that package.
 // Every failure is `unavailable` there (packages/access src/openfga/index.ts `openFgaAuthorizer`); this adds the log
 // line, readiness and the owner fact recorded at sign-in.
+import type * as Engine from "@unset-sh/access";
 import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/access/openfga";
+import type * as Domain from "../../domains/access/index.ts";
 import type { AccessFacts, Authorizer } from "../../domains/access/index.ts";
 import type { Secret } from "../../shared/config/index.ts";
 import { int, secretFile, str, url } from "../../shared/config/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
+
+// The domain's port (domains/access) and packages/access each spell out the resources, actions and decisions: the
+// domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
+// differ, so a resource or action added on one side has to be added on the other.
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Holds<T extends true> = T;
+export type PortsAgree = [
+  Holds<Same<Domain.Resources, Engine.Resources>>,
+  Holds<Same<Domain.Decision, Engine.Decision>>,
+  Holds<Domain.Principal extends Engine.Principal ? true : false>,
+  Holds<Same<Domain.Principal["kind"], Engine.Principal["kind"]>>,
+];
 
 /** An OpenFGA store or model id: a ULID (OpenFGA's `CreateStore` and `WriteAuthorizationModel` answer one). */
 const ULID = /[0-9A-HJKMNP-TV-Z]{26}/;
