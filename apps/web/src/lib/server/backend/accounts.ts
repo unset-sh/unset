@@ -22,6 +22,7 @@ type Api = App["~Routes"];
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
+type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
@@ -63,6 +64,18 @@ const PROFILE = {
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
 } as const satisfies Record<ProfileCodes, ErrorCode>;
+const PAGE = {
+  session_ended: "login.session_ended",
+  no_session: "login.session_ended",
+  scope_missing: "login.scope_insufficient",
+  forbidden: "profile.forbidden",
+  conflict: "privacy.conflict",
+  record_invalid: "profile.invalid",
+  invalid_request: "profile.invalid",
+  pds_unreachable: "privacy.unavailable",
+  failed: "privacy.unavailable",
+  authorization_unavailable: "privacy.unavailable",
+} as const satisfies Record<PageCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -181,6 +194,20 @@ export function createBackendAccounts(options: {
           return field === null ? refused : { ...refused, field };
         }
         return { ok: true, profile: result.data };
+      }),
+
+    visibility: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.page.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PAGE);
+        return { ok: true, visibility: result.data.visibility };
+      }),
+
+    setVisibility: (token, visibility, deadline) =>
+      call(async () => {
+        const result = await api.me.page.patch({ visibility }, as(token, deadline));
+        if (result.error) return mapped(result.error, PAGE);
+        return { ok: true, visibility: result.data.visibility };
       }),
   };
 }

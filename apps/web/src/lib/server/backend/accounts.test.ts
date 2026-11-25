@@ -180,6 +180,29 @@ describe("backend accounts", () => {
     }
   });
 
+  test("visibility_is_read_and_set_and_each_refusal_mapped", async () => {
+    expect(await over(200, { visibility: "signed-in" }).accounts.visibility(TOKEN, deadline())).toEqual({
+      ok: true,
+      visibility: "signed-in",
+    });
+    const { accounts, seen } = over(200, { visibility: "owner-only" });
+    expect(await accounts.setVisibility(TOKEN, "owner-only", deadline())).toEqual({
+      ok: true,
+      visibility: "owner-only",
+    });
+    expect(seen[0]).toMatchObject({ method: "PATCH", body: { visibility: "owner-only" } });
+    for (const [status, code, expected] of [
+      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [409, "conflict", { ok: false, code: "privacy.conflict" }],
+      [503, "authorization_unavailable", { ok: false, code: "privacy.unavailable" }],
+      [503, "pds_unreachable", { ok: false, code: "privacy.unavailable" }],
+      [502, "record_invalid", { ok: false, code: "profile.invalid" }],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.setVisibility(TOKEN, "public", deadline())).toEqual(expected);
+    }
+  });
+
   test("an_answer_outside_the_contract_is_unavailable", async () => {
     for (const [status, body] of [
       [403, problem(403, "untrusted_origin")],

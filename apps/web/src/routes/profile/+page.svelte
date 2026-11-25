@@ -73,7 +73,12 @@
       {/if}
     </Card.Content>
     <Card.Footer class="flex justify-between gap-2">
-      {#if data.profile !== null}<Button type="submit" form="profile-form">Save</Button>{/if}
+      {#if data.profile !== null}
+        <div class="flex gap-2">
+          <Button type="submit" form="profile-form">Save</Button>
+          <Button href="/settings/privacy" variant="outline">Privacy</Button>
+        </div>
+      {/if}
       <form method="POST" action="/logout"><Button type="submit" variant="outline">Sign out</Button></form>
     </Card.Footer>
   </Card.Root>
