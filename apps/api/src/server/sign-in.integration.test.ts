@@ -8,6 +8,7 @@ import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../adapters/atproto/oauth/grant.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
+import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
 import { createAuth, createAuthDatabase, createSessions } from "../adapters/auth/index.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauthStores.ts";
@@ -169,6 +170,28 @@ async function signOutEverywhere(did: Did): Promise<void> {
 }
 
 describe("sign-in and session", () => {
+  test("a session ends seven days after its last renewal, and a use a day later renews it", async () => {
+    expect([SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S]).toEqual([604_800, 86_400]);
+    const token = await signIn(DID_B);
+    const stored = String(token.split(".")[0]);
+    const secondsLeft = async () =>
+      Number(
+        await admin(`SELECT extract(epoch FROM "expiresAt" - now())::int FROM auth.session WHERE token = '${stored}'`),
+      );
+    expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
+    // Used within a day of its renewal: unchanged.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '6 days 12 hours' WHERE token = '${stored}'`);
+    expect(await whoami(token)).toBe(DID_B);
+    expect(Math.abs((await secondsLeft()) - (SESSION_EXPIRES_IN_S - 43_200))).toBeLessThan(60);
+    // Used two days after its renewal: renewed for seven days from now.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '5 days' WHERE token = '${stored}'`);
+    expect(await whoami(token)).toBe(DID_B);
+    expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
+    // Past its end: refused.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stored}'`);
+    expect(await whoami(token)).toBe(401);
+  });
+
   test("web gets a signed token; the raw token stored in the database is refused on its own", async () => {
     const token = await signIn(DID_A);
     const [stored, signature] = token.split(".");

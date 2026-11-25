@@ -15,6 +15,11 @@ import { atproto } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "./schema.ts";
 
+/** A session ends after this long without use: seven days, Better Auth's default until 2026-11-25. */
+export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
+/** A use at least this long after the session's last renewal renews it: one day, the same default. */
+export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
+
 /**
  * Better Auth reads these at start, and `telemetry.enabled: false` does not hold once both are set
  * (@better-auth/telemetry 1.7.25 dist/index.mjs `createTelemetry`; spike (i)). Backend refuses to start with either.
@@ -48,7 +53,14 @@ export function createAuth(options: AuthOptions) {
     emailAndPassword: { enabled: false },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
     // The DID whose token set the session rides on; migration 0007 deletes the session with that token set.
-    session: { additionalFields: { did: { type: "string", required: true, input: false } } },
+    session: {
+      additionalFields: { did: { type: "string", required: true, input: false } },
+      // Better Auth's sliding expiry (Alex, 2026-11-24), written out so an upgrade cannot change it unseen: a session
+      // ends after SESSION_EXPIRES_IN_S without use, and a use at least SESSION_UPDATE_AGE_S after the last renewal
+      // moves its end forward (better-auth 1.7.25 dist/api/routes/session.mjs, `shouldBeUpdated`).
+      expiresIn: SESSION_EXPIRES_IN_S,
+      updateAge: SESSION_UPDATE_AGE_S,
+    },
     telemetry: { enabled: false },
     // Web is the only caller, so every request has web's address: a limit keyed on it would throttle every member
     // together, and Better Auth would store it on each session. Web's own request gate limits members.
