@@ -30,6 +30,7 @@ const state = {
   tokens: new Set<string>(),
   displayName: undefined as string | undefined,
   description: undefined as string | undefined,
+  visibility: "public" as string,
   calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
   issued: 0,
   /** Set to make every route answer 500, as a backend that has failed. */
@@ -82,6 +83,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (body.displayName !== undefined) state.displayName = body.displayName || undefined;
     if (body.description !== undefined) state.description = body.description || undefined;
     return json(200, profile());
+  }
+  if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
+  if (method === "PATCH" && path === "/me/page") {
+    state.visibility = body.visibility ?? "";
+    return json(200, { visibility: state.visibility });
   }
   return problem(404, "not_found");
 }
@@ -341,6 +347,15 @@ describe("the profile", () => {
     expect(state.description).toBe("Designer\nand writer");
   });
 
+  test("a_long_description_in_any_script_fits_the_form_body", async () => {
+    // 256 graphemes of three UTF-8 bytes each, each byte sent as %XX: past the old 4 KiB limit, within the lexicon.
+    const browser = await signedIn();
+    const description = "日".repeat(256);
+    const saved = await browser.call("/profile", { form: { displayName: "Alice", description } });
+    expect(saved.status).toBe(200);
+    expect(state.description).toBe(description);
+  });
+
   test("a_session_backend_ended_sends_the_member_to_sign_in", async () => {
     const browser = await signedIn();
     state.tokens.clear();
@@ -355,6 +370,37 @@ describe("the profile", () => {
     const answer = await browser.call("/profile");
     expect(answer.status).toBe(503);
     expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+});
+
+describe("who sees the profile", () => {
+  test("a_visitor_goes_to_sign_in", async () => {
+    expect((await new Browser().call("/settings/privacy")).headers.location).toBe("/login");
+  });
+
+  test("the_choice_is_shown_and_saved", async () => {
+    state.visibility = "signed-in";
+    const browser = await signedIn();
+    const page = await browser.call("/settings/privacy");
+    expect(page.status).toBe(200);
+    expect(page.body).toMatch(/value="signed-in"[^>]*checked/);
+    const saved = await browser.call("/settings/privacy", { form: { visibility: "owner-only" } });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toContain("Saved.");
+    expect(state.visibility).toBe("owner-only");
+  });
+
+  test("a_level_the_page_does_not_offer_never_reaches_backend", async () => {
+    state.visibility = "public";
+    const browser = await signedIn();
+    state.calls.length = 0;
+    const refused = await browser.call("/settings/privacy", { form: { visibility: "friends" } });
+    expect(refused.status).toBe(400);
+    // The page is read again to show the form; nothing is sent to change it.
+    expect(
+      state.calls.filter((call) => call.path === "/me/page" && Object.keys(call.body as object).length > 0),
+    ).toEqual([]);
+    expect(state.visibility).toBe("public");
   });
 });
 

@@ -11,6 +11,9 @@ export type Profile = {
   readonly description?: string;
 };
 
+/** Who sees a member's profile: everyone, signed-in members, or only them. */
+export type Visibility = "public" | "signed-in" | "owner-only";
+
 /** The profile fields a member edits. */
 export type ProfileField = "displayName" | "description";
 
@@ -43,4 +46,11 @@ export type Accounts = {
     edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** Who sees the member's profile, as their main page chooses it. */
+  visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
+  setVisibility(
+    token: string,
+    visibility: Visibility,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; visibility: Visibility } | Refusal>;
 };
