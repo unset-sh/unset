@@ -23,7 +23,8 @@ minimumReleaseAgeExcludes = [
   "@takumi-rs/helpers@2.22.1",
 ]
 
-# @unset-sh packages (brand) come from GitHub Packages, which needs a read token even to install.
+# Every @unset-sh package lives in this workspace now. The scope stays pointed at GitHub Packages, so a stray
+# @unset-sh dependency can never resolve from the public registry; installing one would need a read token.
 [install.scopes]
 "@unset-sh" = { url = "https://npm.pkg.github.com", token = "$GITHUB_PACKAGES_TOKEN" }
 

@@ -9,7 +9,8 @@ over plain data it has already decided is public. The toolkit gives back an imag
 anything up and has no opinion on who may see what.
 
 It is published as the package `@unset-sh/rendering`. Its colours, fonts and mark come from
-[`@unset-sh/brand`](https://github.com/unset-sh/brand) at one exact version, and from nowhere else.
+`@unset-sh/brand`, this workspace's own `packages/brand`, and from nowhere else. A published build names the brand
+version it was built with, exactly.
 
 ## What belongs here
 
@@ -44,8 +45,8 @@ the data, it goes in brand. Everything else stays in the app: backend and web.
 ## Use it
 
 Installing from GitHub Packages needs a read-only token, even to read. Point the `@unset-sh` scope at GitHub
-Packages in the consumer's `bunfig.toml` and give the token through `GITHUB_PACKAGES_TOKEN`, as this repository
-does for brand. Do not use `NPM_CONFIG_TOKEN`: Bun also sends it to the default registry, so the token would reach
+Packages in the consumer's `bunfig.toml` and give the token through `GITHUB_PACKAGES_TOKEN`, as this workspace's
+`bunfig.toml` does. Do not use `NPM_CONFIG_TOKEN`: Bun also sends it to the default registry, so the token would reach
 registry.npmjs.org (Bun 1.4.4 `docs/pm/npmrc.mdx`).
 
 ```toml
@@ -187,9 +188,6 @@ tag `v<version>` itself. CI (`ci.yml`) calls tooling's shared check in the same 
 - **The whole typefaces in the brand package.** The design sheet ships Space Grotesk with Western European
   letters only, so [`src/fonts.ts`](src/fonts.ts) takes the other slices of the same build from the Fontsource
   packages. They belong in `@unset-sh/brand`, and move there when the sheet ships them.
-- **The current brand contract.** `@unset-sh/brand` is taken at 0.1.0, the release of the design-sheet files
-  this toolkit was drawn against. Brand 0.1.1 replaced them with a new contract (new token names, a Graphite
-  palette with no plum). Moving to it changes every drawing, so it is its own reviewed pull request.
 - **The same bytes on every machine.** Drawings are compared byte for byte on Linux x64, where CI runs. Other
   machines are not checked yet.
 - **A truncated picture.** A JPEG cut off part-way still decodes, and is drawn with its missing part grey.

@@ -19,7 +19,7 @@ export function profile(preview: ParsedProfile, look: Look): Node {
     ...(preview.eyebrow ? [eyebrow(look, preview.eyebrow)] : []),
     box({ position: "absolute", left: MARGIN, top: 151.2, width: COPY_WIDTH, flexDirection: "column" }, [
       text(person.name, display(look, 98.4, 500, 1.06, { colour: palette.ink, tracking: -0.065, ...NAME_FIT })),
-      text(`@${person.handle}`, mono(look, 30.6, { marginTop: 25.2, colour: palette.plum })),
+      text(`@${person.handle}`, mono(look, 30.6, { marginTop: 25.2, colour: palette.ink })),
       ...(bio
         ? [
             text(
@@ -32,7 +32,7 @@ export function profile(preview: ParsedProfile, look: Look): Node {
     portrait(look, person.picture, person.name, {
       size: 288,
       letterSize: 84,
-      letterColour: palette.plum,
+      letterColour: palette.ink,
       placement: { position: "absolute", right: 86.4, top: 163.8 },
     }),
     footer(look, "PROFILE"),

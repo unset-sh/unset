@@ -17,8 +17,8 @@ Embeds, share cards, QR codes, video end cards, email and badges are planned.
 
 The line it draws: **the app decides what is shown, this package decides how it looks.** The app hands over plain
 data it has already decided is public, and gets back an image. The package never fetches, never looks anything up
-and has no opinion on who may see what. Its colours, fonts and mark come only from [`@unset-sh/brand`](https://github.com/unset-sh/brand) at one exact
-version.
+and has no opinion on who may see what. Its colours, fonts and mark come only from `@unset-sh/brand`, built from the same workspace, and a published build
+names that brand version exactly.
 
 ## Use it
 
