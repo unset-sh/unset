@@ -23,5 +23,15 @@ export default defineConfig(
       "no-undef": "off",
     },
   },
-  { ignores: [".claude/**", "**/drizzle/**", "**/*.config.*", ".dependency-cruiser.cjs"] },
+  {
+    ignores: [
+      ".claude/**",
+      "**/drizzle/**",
+      "**/*.config.*",
+      "**/.dependency-cruiser.cjs",
+      // apps/server still lints and formats with its own Biome (its `check`) until the tooling swap moves it here
+      // (agent-kit notes/monorepo/proposal.md, migration step 7).
+      "apps/server/**",
+    ],
+  },
 );

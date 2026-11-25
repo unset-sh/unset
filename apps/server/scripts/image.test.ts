@@ -1,18 +1,22 @@
 // The image's Dockerfile and build context, checked without building: every base is pinned by digest at the Bun
-// version backend runs on, the runtime runs as a non-root user and carries no secret, and the build context holds only
-// what the Dockerfile copies, so no production source imports a file .dockerignore leaves out.
+// version the workspace runs on, the runtime runs as a non-root user and carries no secret, and the build context
+// (from the repository root) holds only what the Dockerfile copies, so no production source imports a file
+// Dockerfile.dockerignore leaves out.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
+// The build context: the repository root, two levels above this app.
+const CONTEXT = join(ROOT, "../..");
+const APP = relative(CONTEXT, ROOT);
 const dockerfile = readFileSync(join(ROOT, "Dockerfile"), "utf8");
 const instructions = dockerfile
   .replace(/\\\n/g, " ")
   .split("\n")
   .map((line) => line.trim())
   .filter((line) => line !== "" && !line.startsWith("#"));
-const bunVersion = readFileSync(join(ROOT, ".bun-version"), "utf8").trim();
+const bunVersion = readFileSync(join(CONTEXT, ".bun-version"), "utf8").trim();
 
 describe("the Dockerfile", () => {
   const froms = instructions.filter((line) => /^FROM\s/i.test(line));
@@ -44,7 +48,7 @@ describe("the Dockerfile", () => {
 });
 
 describe("the build context", () => {
-  const ignore = readFileSync(join(ROOT, ".dockerignore"), "utf8")
+  const ignore = readFileSync(join(ROOT, "Dockerfile.dockerignore"), "utf8")
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "" && !line.startsWith("#"));
@@ -57,15 +61,27 @@ describe("the build context", () => {
       "!package.json",
       "!bun.lock",
       "!bunfig.toml",
-      "!tsconfig.json",
-      "!src/",
-      "!policies/",
+      `!${APP}/package.json`,
+      "!packages/authz/package.json",
+      `!${APP}/tsconfig.json`,
+      `!${APP}/src/`,
+      `!${APP}/policies/`,
     ]);
   });
 
+  test("copies every workspace's manifest, so the frozen lockfile matches", () => {
+    const manifests = ["apps", "packages"].flatMap((folder) =>
+      readdirSync(join(CONTEXT, folder)).map((name) => `${folder}/${name}/package.json`),
+    );
+    for (const manifest of manifests) {
+      expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
+      expect(included(manifest)).toBe(true);
+    }
+  });
+
   test("holds the policies but not their tests", () => {
-    expect(included("policies/profile.yaml")).toBe(true);
-    expect(included("policies/tests/profile_test.yaml")).toBe(false);
+    expect(included(`${APP}/policies/profile.yaml`)).toBe(true);
+    expect(included(`${APP}/policies/tests/profile_test.yaml`)).toBe(false);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
@@ -75,16 +91,16 @@ describe("the build context", () => {
   test("leaves out the tests and their helpers", () => {
     for (const file of ["src/main.test.ts", "src/server/test-deps.ts", "src/adapters/egress/remote.fake.ts"]) {
       expect(sources).toContain(file);
-      expect(included(file)).toBe(false);
+      expect(included(`${APP}/${file}`)).toBe(false);
     }
   });
 
   test("holds every file a source in the image imports", () => {
     const missing: string[] = [];
-    for (const file of sources.filter(included)) {
+    for (const file of sources.filter((source) => included(`${APP}/${source}`))) {
       const text = readFileSync(join(ROOT, file), "utf8");
       for (const match of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
-        const target = relative(ROOT, join(ROOT, dirname(file), String(match[1])));
+        const target = relative(CONTEXT, join(ROOT, dirname(file), String(match[1])));
         if (!included(target)) missing.push(`${file} -> ${target}`);
       }
     }

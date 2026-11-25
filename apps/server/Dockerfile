@@ -1,6 +1,12 @@
-# The backend image: one image for both processes, the server (the default command, `bun src/main.ts`) and the
+# The server image: one image for both processes, the server (the default command, `bun src/main.ts`) and the
 # one-shot migration (`bun src/adapters/postgres/migrate-cli.ts`, which deployment runs as its own service with the
 # migrator's credentials only). Bun runs the TypeScript sources directly, so there is no build step.
+#
+# Built from the repository root, so the workspace's one lockfile applies (Elysia's monorepo guidance,
+# elysiajs.com/patterns/deploy, "Monorepo"):
+#   docker build -f apps/server/Dockerfile .
+# The context is limited by Dockerfile.dockerignore beside this file, which BuildKit reads in place of the root's
+# (docs.docker.com/build/concepts/context/#filename-and-location).
 #
 # Both stages use the official Bun 1.4.4 images (.bun-version), pinned by their multi-arch index digests
 # (https://hub.docker.com/r/oven/bun, tags 1.4.4-slim and 1.4.4-distroless, published 2026-10-22). The install stage
@@ -10,21 +16,24 @@
 FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
-# Production dependencies only, exactly as locked, with no lifecycle scripts (bunfig.toml).
-RUN bun install --frozen-lockfile --ignore-scripts --production
+# Every workspace's manifest, so the frozen lockfile matches; only the server's production tree is installed, with no
+# lifecycle scripts (bunfig.toml).
+COPY apps/server/package.json apps/server/
+COPY packages/authz/package.json packages/authz/
+RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/server
 
 FROM oven/bun:1.4.4-distroless@sha256:153a951ae40106e125898103e6e990ee0f38e6aee7f561029e26cf9fbed23470 AS runtime
-LABEL org.opencontainers.image.source="https://github.com/unset-sh/backend"
+LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
-WORKDIR /app
-COPY --from=deps /app/node_modules /app/node_modules
-COPY package.json bunfig.toml tsconfig.json ./
-# The sources, migrations and lexicon copy; .dockerignore keeps the tests and fakes out.
-COPY src /app/src
+COPY --from=deps /app /app
+WORKDIR /app/apps/server
+COPY apps/server/tsconfig.json ./
+# The sources, migrations and lexicon copy; Dockerfile.dockerignore keeps the tests and fakes out.
+COPY apps/server/src src
 # The authorization policies, without their tests (agent-kit org-0018, org-0019). Deployment mounts this folder of
 # this image into the Cerbos PDP, so one image digest selects the code and the policies it was tested with.
-COPY policies /app/policies
+COPY apps/server/policies policies
 # The base runs as root; neither process needs it.
 USER 65532:65532
 EXPOSE 8080

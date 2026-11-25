@@ -10,3 +10,9 @@ services:
       OPENFGA_AUTHN_PRESHARED_KEYS: local-only-key
       OPENFGA_PLAYGROUND_ENABLED: "false"
     ports: ["127.0.0.1:8080:8080"]
+  # apps/server's Postgres tests; the same image CI uses (postgres:18 index digest, as backend pinned it).
+  postgres:
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    environment:
+      POSTGRES_PASSWORD: local-only
+    ports: ["127.0.0.1:5432:5432"]

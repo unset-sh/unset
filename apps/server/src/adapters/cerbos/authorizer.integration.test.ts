@@ -5,19 +5,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ownProfile, principalOf } from "../../domains/access/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createCerbosAuthorizer } from "./authorizer.ts";
 
 const ROOT = join(import.meta.dirname, "../../..");
-/** The binary the `cerbos` package installs for this machine (its optional dependency per platform). */
+/**
+ * The binary the `cerbos` package installs for this machine (its optional dependency per platform), resolved from
+ * the `cerbos` package itself: with Bun's isolated linker the platform package sits beside `cerbos`, not in this
+ * workspace's node_modules (Bun 1.4.4 docs/pm/isolated-installs.mdx).
+ */
+const PLATFORM = `cerbos-${process.platform}-${process.arch}`;
 const BINARY = join(
-  ROOT,
-  "node_modules/@cerbos",
-  `cerbos-${process.platform}-${process.arch}`,
-  `cerbos-${process.platform}-${process.arch}`,
+  dirname(Bun.resolveSync(`@cerbos/${PLATFORM}/package.json`, dirname(Bun.resolveSync("cerbos/package.json", ROOT)))),
+  PLATFORM,
 );
 
 const OWNER = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
