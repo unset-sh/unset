@@ -1,27 +1,20 @@
-// Who may do what (agent-kit org-0018): the port every operation asks before it acts. The application names the
-// principal, the action and the resource with the facts backend read itself; the decision is made outside this
-// process by the policies in policies/. Nothing here knows which engine decides.
+// Who may do what (agent-kit org-0018, org-0022): the port every operation asks before it acts. The application names
+// the principal, the action and the resource; the decision is made outside this process by OpenFGA, on the model in
+// packages/authz and the relationships backend recorded from its own data. Nothing here knows which engine decides.
 import type { Did } from "../identity/index.ts";
 
 /** Who is asking: a signed-in member by DID, or a caller with no session. Never a claim taken from the request. */
 export type Principal = { readonly kind: "member"; readonly did: Did } | { readonly kind: "anonymous" };
 
-/**
- * Each kind of resource, the actions it has, and the facts a policy may read. `ownerDid` is read from backend's own
- * data, never from the request. A new kind or attribute comes with the policy and tests that use it.
- */
+/** Each kind of resource and its actions. A new kind comes with the model and tests that use it (packages/authz). */
 export type Resources = {
-  readonly profile: {
-    readonly actions: "read" | "update";
-    readonly attributes: { readonly ownerDid: Did };
-  };
+  readonly profile: { readonly actions: "read" | "update" };
 };
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
   readonly kind: K;
   /** The resource's own id; for a profile, its owner's DID. */
   readonly id: string;
-  readonly attributes: Resources[K]["attributes"];
 };
 
 /** `unavailable`: no decision could be had in time. It is never an allow; the caller refuses with 503. */
@@ -37,13 +30,18 @@ export type Authorizer = {
   ready(): Promise<boolean>;
 };
 
+/**
+ * What backend tells the engine as its own data changes; the engine decides only from what was recorded. A member owns
+ * their profile from the sign-in that finds or creates them. Recording again is harmless. Throws when it could not
+ * record, so the caller refuses rather than leave a member who cannot reach their own profile.
+ */
+export type AccessFacts = {
+  recordProfileOwner(did: Did): Promise<void>;
+};
+
 /** The principal for a session, or the anonymous one without. */
 export const principalOf = (session: { readonly did: Did } | null): Principal =>
   session === null ? { kind: "anonymous" } : { kind: "member", did: session.did };
 
 /** A member's own profile, the one resource the `/me/profile` routes act on. */
-export const ownProfile = (did: Did): Resource<"profile"> => ({
-  kind: "profile",
-  id: did,
-  attributes: { ownerDid: did },
-});
+export const ownProfile = (did: Did): Resource<"profile"> => ({ kind: "profile", id: did });

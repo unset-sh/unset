@@ -6,6 +6,7 @@
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
 import { betterAuth } from "better-auth";
 import { bearer } from "better-auth/plugins/bearer";
+import type { AccessFacts } from "../../domains/access/index.ts";
 import type { Secret } from "../../shared/config/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -29,6 +30,8 @@ export type AuthOptions = {
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
+  /** Where a sign-in records that the member owns their profile (domains/access). */
+  readonly facts: AccessFacts;
   readonly log: Logger;
 };
 
@@ -58,7 +61,7 @@ export function createAuth(options: AuthOptions) {
     },
     // Better Auth's messages can carry request data, so only their level is logged.
     logger: { level: "warn", log: (level) => log.warn("auth.library", { kind: level }) },
-    plugins: [bearer(), atproto(options.grant)],
+    plugins: [bearer(), atproto(options.grant, options.facts)],
   });
 }
 

@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
+import type { AccessFacts } from "../../domains/access/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   BROWSER_NONCE,
@@ -60,7 +61,7 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
-export function atproto(grant: Grant) {
+export function atproto(grant: Grant, facts: AccessFacts) {
   return {
     id: "atproto",
     endpoints: {
@@ -97,6 +98,13 @@ export function atproto(grant: Grant) {
                   userId = (await adapter.findAccountByKey(key))?.userId;
                   if (userId === undefined) throw cause;
                 }
+              }
+              // The member owns their profile in the authorization engine before any session exists (org-0022), so a
+              // session never meets a profile it cannot reach. Not recorded: no session; the next sign-in records it.
+              try {
+                await facts.recordProfileOwner(did);
+              } catch {
+                return { ok: false, reason: "failed" };
               }
               const session = await adapter.createSession(userId, false, { did });
               return { ok: true, sessionToken: session.token };

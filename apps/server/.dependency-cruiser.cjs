@@ -15,8 +15,6 @@ const SDK_HOMES = [
   { sdk: "better-auth", home: "^src/adapters/auth/" },
   { sdk: "kysely", home: "^src/adapters/auth/database\\.ts$" },
   { sdk: "pg", home: "^src/adapters/auth/database\\.ts$" },
-  // The Cerbos client: the Cerbos adapter (agent-kit org-0018).
-  { sdk: "@cerbos/[^/]+", home: "^src/adapters/cerbos/" },
 ];
 
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */
@@ -38,6 +36,14 @@ module.exports = {
       from: { pathNot: home },
       to: { dependencyTypes: ["npm", "npm-dev"], path: `^node_modules/${sdk}/` },
     })),
+    {
+      name: "authz-home",
+      severity: "error",
+      comment:
+        "packages/authz (the workspace link resolves to its folder) is reached only through the OpenFGA adapter (org-0022).",
+      from: { path: "^(src|scripts)/", pathNot: "^src/adapters/openfga/" },
+      to: { path: "^\\.\\./\\.\\./packages/authz/" },
+    },
     {
       name: "sql-home",
       severity: "error",
