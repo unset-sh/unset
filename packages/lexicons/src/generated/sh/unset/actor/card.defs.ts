@@ -6,8 +6,8 @@ import { l } from '@atproto/lex-schema'
 import * as BlockText from '../block/text.defs.ts'
 import * as BlockLinks from '../block/links.defs.ts'
 import * as BlockShowcase from '../block/showcase.defs.ts'
-import * as BlockGallery from '../block/gallery.defs.ts'
 import * as BlockButtons from '../block/buttons.defs.ts'
+import * as BlockGallery from '../block/gallery.defs.ts'
 
 const $nsid = 'sh.unset.actor.card'
 
