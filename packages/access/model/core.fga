@@ -1,13 +1,20 @@
 module core
 
 # A member is identified by their DID, with `%` and `:` percent-encoded (src/openfga/index.ts `encodeDid`), e.g.
-# member:did%3Aplc%3Aabc. Anonymous visitors are member:* (public).
+# member:did%3Aplc%3Aabc.
 type member
 
-# A profile belongs to one member. Public profiles get a wildcard viewer tuple.
+# A caller with no session, always checked as visitor:anonymous. It is its own type so that member:* means "every
+# signed-in member" and nothing more: were visitors member:* too, a grant to signed-in members would reach them.
+type visitor
+
+# A profile belongs to one member, who chooses who sees it (sh.unset.actor.page `visibility` on their main page):
+# public gives public_viewer to member:* and visitor:*, signed-in gives signed_in_viewer to member:*, owner-only
+# gives neither. Exactly one level is recorded at a time (src/openfga/index.ts `visibilityTuples`).
 type profile
   relations
     define owner: [member]
-    define public_viewer: [member:*]
-    define can_read: owner or public_viewer
+    define public_viewer: [member:*, visitor:*]
+    define signed_in_viewer: [member:*]
+    define can_read: owner or public_viewer or signed_in_viewer
     define can_update: owner
