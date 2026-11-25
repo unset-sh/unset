@@ -21,6 +21,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
+COPY packages/rendering/package.json packages/rendering/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/server
 
 FROM oven/bun:1.4.4-distroless@sha256:153a951ae40106e125898103e6e990ee0f38e6aee7f561029e26cf9fbed23470 AS runtime
