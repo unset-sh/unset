@@ -11,32 +11,34 @@ params:
   doc_kind: overview
 ---
 
-`unset-sh/backend` is the product's server implementation, shared by the web app and future mobile clients. It holds
-product domains and operations, published service contracts, AppView query and indexing rules, AT Protocol,
-database and storage adapters, process entry points, database migrations and the backend image build.
+The server is the product's server implementation, shared by the web app and future mobile clients. It holds
+product domains and operations, the internal API web calls, AT Protocol, database and authorization adapters,
+process entry points, database migrations and the server image build. It lives in `apps/server` of the
+[unset monorepo](https://github.com/unset-sh/unset), on Bun and Elysia.
 
-**Status: early.** The repository has a type-checked Bun project with module boundaries, tests against a real
-Postgres and an internal API contract with a drift check. Most application code still moves in from
-[Undefined6799/unset](https://github.com/Undefined6799/unset).
+**Status: first slice.** Sign-in with an AT Protocol account through Better Auth, the member's own
+`sh.unset.profile`, sign-out, and authorization through OpenFGA, with tests against a real Postgres and OpenFGA and
+an internal API contract with a drift check. More of [Undefined6799/unset](https://github.com/Undefined6799/unset)
+moves in step by step.
 
 ## How it is shaped
 
-- Product rules live in domains and depend only on ports they define. Technology details, such as an S3 or
-  Postgres adapter, stay behind those ports and are wired explicitly.
+- Product rules live in domains and depend only on ports they define. Technology details, such as the Postgres or
+  OpenFGA adapter, stay behind those ports and are wired explicitly.
+- Each route group is a feature module: its controller, its schemas and the ports its service needs.
 - Rebuildable projections stay separate from authoritative decisions such as moderation and account state.
 - Privileged processes keep their own roles and credentials, even when they share the repository.
 - Messaging server integrations live here; messaging screens and device-side encryption live in the clients.
 
 ## Contracts and consumers
 
-The [web app](https://github.com/unset-sh/web) and future mobile clients call supported backend operations and
-never import backend internals. Each public operation is defined from a real use case: inputs, results,
-authorisation, errors, compatibility and retry behaviour. The [lexicons](https://github.com/unset-sh/lexicons)
-repository is the authority for `sh.unset.*` protocol definitions.
+The [web app](https://github.com/unset-sh/unset/tree/staging/apps/web) and future mobile clients call supported operations and never import the server's code.
+Each public operation is defined from a real use case: inputs, results, authorisation, errors, compatibility and
+retry behaviour. The [lexicons](https://github.com/unset-sh/lexicons) repository is the authority for `sh.unset.*`
+protocol definitions.
 
-[Deployment](https://github.com/unset-sh/deployment) runs the released images; backend defines its own migrations
-and builds its own image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; backend owns the
-integration with it.
+[Deployment](https://github.com/unset-sh/deployment) runs the released images; the server defines its own
+migrations and builds its own image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; the server owns
+the integration with it.
 
-The [repository README](https://github.com/unset-sh/backend#readme) has the full notes and the commands. This
-section is exported from `docs/site/` in `unset-sh/backend`; edit it there.
+The source is `apps/server/docs/site/` in [unset-sh/unset](https://github.com/unset-sh/unset); edit it there.

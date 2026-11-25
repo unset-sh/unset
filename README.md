@@ -4,12 +4,18 @@ The Unset product in one Bun workspace: its apps under `apps/` and the packages 
 Environments live in [unset-sh/deployment](https://github.com/unset-sh/deployment); the map of every repository is
 [MAP.md](https://github.com/unset-sh/.github/blob/main/MAP.md).
 
-| Folder            | What it is                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------ |
-| `packages/access` | Who may do what: the OpenFGA model (`model/*.fga`), its tests, and the `may()` port the apps ask |
+| Folder               | What it is                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| `apps/web`           | The SvelteKit web app: screens, server rendering, web sessions, and its image                     |
+| `apps/server`        | The Elysia server: product operations, the internal API web calls, sign-in, migrations, its image |
+| `packages/access`    | Who may do what: the OpenFGA model (`model/*.fga`), its tests, and the `may()` port the apps ask  |
+| `packages/lexicons`  | The `sh.unset.*` lexicons as code: a pinned copy from `unset-sh/lexicons` and its validators      |
+| `packages/brand`     | `@unset-sh/brand`: tokens, fonts, icons and the mark (still published from `unset-sh/brand`)      |
+| `packages/rendering` | `@unset-sh/rendering`: preview images drawn from data (still published from `unset-sh/rendering`) |
 
-The apps move in with their history next: `apps/web` from `unset-sh/web`, `apps/server` from `unset-sh/backend`,
-then `packages/brand` and `packages/rendering`.
+The apps, brand and rendering came in with their history from their old repositories, which stay as they are
+until Alex archives them. `apps/worker` (background jobs) and `packages/db` (the database schema) are planned and arrive with their
+first code.
 
 ## Working here
 
