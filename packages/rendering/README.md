@@ -150,7 +150,7 @@ A template turns checked input and one theme's colours into a tree of boxes, tex
 about the renderer. [`render.ts`](src/render.ts) draws that tree with [Takumi](https://takumi.kane.tw);
 [`docs/renderer-trial.md`](docs/renderer-trial.md) says why Takumi, with the numbers.
 
-`bun run check` runs the type check, the linter, the build and the tests. Among the tests,
+`bun run check` runs the type check, the build and the tests; the root lints and formats it. Among the tests,
 [`tests/boundaries.test.ts`](tests/boundaries.test.ts) holds the structure in place: only `render.ts` imports
 the renderer, only `brand.ts` reads the brand package, only `fonts.ts` reads a font package, and no colour is
 written anywhere in the source. [`tests/coverage.test.ts`](tests/coverage.test.ts) draws every character one at

@@ -3,6 +3,7 @@
 // module and imports only `elysia`.
 import { internalApi } from "../src/server/internal-api.ts";
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- only its return type is used, by the emitter.
 function routes() {
   return internalApi(undefined as never);
 }

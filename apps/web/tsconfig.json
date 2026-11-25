@@ -11,6 +11,6 @@
     "skipLibCheck": true,
     "types": ["$app/types", "bun"]
   },
-  "include": ["src", "*.ts", ".svelte-kit/types/**/*.d.ts"],
+  "include": ["src", "scripts", "*.ts", ".svelte-kit/types/**/*.d.ts"],
   "exclude": ["build", ".svelte-kit/output"]
 }

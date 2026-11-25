@@ -56,8 +56,8 @@ export function createInFlight<K, T>(max: number) {
         entry.written = startedAt;
         return true;
       };
-      let flight: Promise<T>;
-      flight = run(task, mayWrite).finally(() => {
+      // The callback reads `flight` only once the run settles, after this assignment.
+      const flight: Promise<T> = run(task, mayWrite).finally(() => {
         end(key);
         if (flights.get(key) === flight) flights.delete(key);
       });

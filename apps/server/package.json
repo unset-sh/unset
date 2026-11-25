@@ -8,8 +8,7 @@
   "scripts": {
     "start": "bun src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "biome ci . && depcruise --config .dependency-cruiser.cjs src scripts",
-    "format": "biome format --write .",
+    "lint": "depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test",
     "policies": "bun ./node_modules/cerbos/bin.js compile policies",
     "openapi": "bun scripts/openapi.ts",
@@ -31,7 +30,6 @@
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
     "@elysia/eden": "1.4.10",
     "@swc/core": "1.16.18",
     "@types/bun": "1.4.4",

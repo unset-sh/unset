@@ -66,7 +66,7 @@ as a permanent protocol.
 
 Read [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) and the
 [organisation map](https://github.com/unset-sh/.github/blob/main/MAP.md) before changing ownership.
-The commands are in [CLAUDE.md](CLAUDE.md#commands): `bun run check` runs the type check, lint, module
+The commands are in [CLAUDE.md](CLAUDE.md#commands): `bun run check` runs the type check, module
 boundaries, tests and the internal API contract's drift check.
 Maintained guides belong under `docs/` when needed. AI task notes and review artifacts belong in agent-kit.
 CI runs tooling's Bun check. The image builds from the [`Dockerfile`](Dockerfile): one image for the server and the

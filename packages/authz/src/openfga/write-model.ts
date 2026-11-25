@@ -15,4 +15,5 @@ const client = new OpenFgaClient({
   credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
 });
 const { authorization_model_id } = await client.writeAuthorizationModel(await loadModel());
+// eslint-disable-next-line no-console -- this command's output is the new model's id.
 console.log(authorization_model_id);

@@ -21,13 +21,10 @@
     "build": "vite build",
     "start": "bun server.ts",
     "typecheck": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
-    "lint": "biome ci .",
-    "format": "biome format --write .",
     "test": "bunx --bun vitest run",
-    "check": "bun run typecheck && bun run lint && bun run build && bun run test"
+    "check": "bun run typecheck && bun run build && bun run test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
     "@elysia/eden": "1.4.10",
     "@sveltejs/adapter-node": "6.0.2",
     "@sveltejs/kit": "3.2.0",
