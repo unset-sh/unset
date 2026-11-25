@@ -1,4 +1,4 @@
-// The member's sh.unset.profile record (Alex 2026-10-23: the profile page), read from and written to their own repo.
+// The member's sh.unset.actor.profile record (Alex 2026-10-23: the profile page), read from and written to their own repo.
 // The record key is the lexicon's literal "self" (packages/lexicons/lexicons/sh/unset/profile.json). Copied from
 // Undefined6799/unset@60228f5 infrastructure/pds/profile-record.ts.
 import type { Did } from "../../../domains/identity/index.ts";
@@ -12,7 +12,7 @@ import {
   saveRecord,
 } from "./repo-record.ts";
 
-export const PROFILE_COLLECTION = "sh.unset.profile";
+export const PROFILE_COLLECTION = "sh.unset.actor.profile";
 export const PROFILE_RKEY = "self";
 export const PROFILE = { collection: PROFILE_COLLECTION, rkey: PROFILE_RKEY } as const;
 

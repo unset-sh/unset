@@ -11,6 +11,7 @@ import { createAuth, createAuthDatabase, createSessions, telemetryVariablesSet }
 import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
 import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
+import { ping } from "./adapters/postgres/db.ts";
 import { createRequestLock } from "./adapters/postgres/lock.ts";
 import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./adapters/postgres/oauthStores.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
@@ -135,7 +136,7 @@ const profiles = createProfiles({
 
 /** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
 const ready = async (): Promise<boolean> => {
-  const backendUp = pool`SELECT 1`.then(
+  const backendUp = ping(pool).then(
     () => true,
     () => false,
   );

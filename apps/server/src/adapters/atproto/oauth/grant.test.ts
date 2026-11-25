@@ -51,7 +51,7 @@ function client(state: string | null, scope: string) {
 
 describe("grant", () => {
   test("finish_returns_the_did_for_the_full_scope", async () => {
-    const { fake, revoked } = client(sealed(NONCE), "atproto repo:sh.unset.profile");
+    const { fake, revoked } = client(sealed(NONCE), "atproto repo:sh.unset.actor.profile");
     const grant = createGrant({ client: fake, ...deps });
     expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: true, did: DID });
     expect(revoked).toEqual([]);
@@ -77,7 +77,7 @@ describe("grant", () => {
       [sealed(NONCE), "short"],
       [sealed(NONCE), `${NONCE}A`],
     ] as const) {
-      const { fake, revoked } = client(stored, "atproto repo:sh.unset.profile");
+      const { fake, revoked } = client(stored, "atproto repo:sh.unset.actor.profile");
       const grant = createGrant({ client: fake, ...deps });
       expect(await grant.finish(new URLSearchParams("code=c"), nonce)).toEqual({
         ok: false,
@@ -90,7 +90,7 @@ describe("grant", () => {
 
   test("finish_refuses_another_account_than_the_handle_named", async () => {
     // The member typed a handle for OTHER_DID, then picked DID at the server's chooser.
-    const { fake, revoked } = client(sealed(NONCE, OTHER_DID), "atproto repo:sh.unset.profile");
+    const { fake, revoked } = client(sealed(NONCE, OTHER_DID), "atproto repo:sh.unset.actor.profile");
     const grant = createGrant({ client: fake, ...deps });
     expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({
       ok: false,

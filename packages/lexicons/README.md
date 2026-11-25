@@ -6,9 +6,9 @@ lexicons are edited (Alex, 2026-11-25).
 ```ts
 import { fromJson, sh } from "@unset-sh/lexicons";
 
-const result = sh.unset.profile.$safeParse(fromJson(recordFromThePds));
-const record = sh.unset.profile.$build({ displayName: "Alice" });
-type Profile = sh.unset.profile.Main;
+const result = sh.unset.actor.profile.$safeParse(fromJson(recordFromThePds));
+const record = sh.unset.actor.profile.$build({ displayName: "Alice" });
+type Profile = sh.unset.actor.profile.Main;
 ```
 
 - `lexicons/sh/unset/<name>.json`: the schemas, laid out by NSID. They keep the MIT licence in `lexicons/LICENSE`.

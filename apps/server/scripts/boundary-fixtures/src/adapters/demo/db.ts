@@ -1,4 +1,4 @@
-// Refused: Drizzle is the auth adapter's only.
+// Refused: Drizzle belongs to the auth and Postgres adapters.
 import { sql } from "drizzle-orm";
 
 export const demo = sql;

@@ -47,15 +47,15 @@ describe("withDisplayName", () => {
   test("a first profile is the name and createdAt", () => {
     expect(withDisplayName("Alice", null, NOW)).toEqual({
       ok: true,
-      record: { $type: "sh.unset.profile", displayName: "Alice", createdAt: NOW },
+      record: { $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW },
     });
   });
 
   test("an update keeps createdAt and every other field, including ones this version does not know", () => {
     const existing = {
-      $type: "sh.unset.profile" as const,
+      $type: "sh.unset.actor.profile" as const,
       displayName: "Old",
-      headline: "Designer",
+      description: "Designer\nand writer",
       listed: true,
       avatar: {
         $type: "blob",
@@ -70,21 +70,28 @@ describe("withDisplayName", () => {
   });
 
   test("an empty name removes the field", () => {
-    const existing = { $type: "sh.unset.profile", displayName: "Old", createdAt: "2026-10-01T00:00:00.000Z" };
+    const existing = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: "2026-10-01T00:00:00.000Z" };
     expect(withDisplayName("", existing, NOW)).toEqual({
       ok: true,
-      record: { $type: "sh.unset.profile", createdAt: "2026-10-01T00:00:00.000Z" },
+      record: { $type: "sh.unset.actor.profile", createdAt: "2026-10-01T00:00:00.000Z" },
     });
   });
 
   test("a stored record another client broke is refused, never written back", () => {
     for (const broken of [
-      { listed: "yes" },
-      { headline: 7 },
-      { location: "x".repeat(101) },
+      { description: 7 },
+      { description: "x".repeat(257) },
+      { description: "a\u0000b" },
       { avatar: "x" },
       { avatar: { $type: "blob", ref: { $link: "not-a-cid" }, mimeType: "image/png", size: 10 } },
-      { website: "not a uri" },
+      {
+        avatar: {
+          $type: "blob",
+          ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
+          mimeType: "image/svg+xml",
+          size: 10,
+        },
+      },
       { createdAt: "yesterday" },
     ]) {
       expect(withDisplayName("Alice", broken, NOW)).toEqual({ ok: false, code: "record_invalid" });
