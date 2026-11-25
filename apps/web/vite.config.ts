@@ -1,5 +1,5 @@
 // SvelteKit 3 takes its options through the sveltekit() plugin; svelte.config.js is refused (@sveltejs/kit 3.2.0
-// src/exports/vite/index.js, config_file_unsupported). From the old app's interfaces/web/vite.config.ts. The CSP: mode
+// src/exports/vite/index.js, config_file_unsupported). From Undefined6799/unset@60228f5 interfaces/web/vite.config.ts. The CSP: mode
 // "hash" adds the sha256 of the startup script SvelteKit writes; hooks.server.ts narrows 'self' in the file directives
 // to our paths at runtime. Trusted Types names the policies Svelte 5.57.3 and SvelteKit create (svelte
 // src/internal/client/dom/reconciler.js, kit src/runtime/server/page/render.js). No prerendering: every response

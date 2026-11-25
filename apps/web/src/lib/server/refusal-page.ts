@@ -1,5 +1,5 @@
 // The page a browser gets when the gate refuses a request before any route runs (P1.20k): a limit, the deadline, a
-// body the route does not take, a route with no policy. interfaces/http rendered its error page for every error
+// body the route does not take, a route with no policy. The old app's interfaces/http (Undefined6799/unset@60228f5) rendered its error page for every error
 // (shared/http/errors.ts errorPageHook); SvelteKit renders +error.svelte only for errors a route throws, so the gate
 // answers a request that asks for HTML with this page and every other request with the code as text, as before. The
 // page shows only the catalog's text and code: nothing from the request reaches it. On an app or public route it links

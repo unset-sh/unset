@@ -1,4 +1,4 @@
-// The web process's entry point, from the old app's interfaces/web/server.ts, run with `bun server.ts`:
+// The web process's entry point, from the old app's interfaces/web/server.ts (Undefined6799/unset@60228f5), run with `bun server.ts`:
 // adapter-node's documented custom server (https://svelte.dev/docs/kit/adapter-node, "Custom server"; adapter-node
 // 6.0.2) around the built `handler`, on Bun's node:http. adapter-node serves the build's files and SvelteKit
 // sends its own CSRF 403 before hooks.server.ts runs (adapter-node files/handler.js serve_static; kit 3.2.0

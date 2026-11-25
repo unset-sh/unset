@@ -1,6 +1,7 @@
 module core
 
-# A member is identified by their DID (e.g. member:did:plc:abc). Anonymous visitors are member:* (public).
+# A member is identified by their DID, with `%` and `:` percent-encoded (src/openfga/index.ts `encodeDid`), e.g.
+# member:did%3Aplc%3Aabc. Anonymous visitors are member:* (public).
 type member
 
 # A profile belongs to one member. Public profiles get a wildcard viewer tuple.

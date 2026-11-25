@@ -1,6 +1,6 @@
 // The security headers every web response carries besides its CSP (P1.08; plan §2 rule 15, §6.1). The web process
-// sets them on every response, error pages and build files included (interfaces/web/server.ts); the CSP itself is
-// the web's own (interfaces/web/src/lib/server/csp.ts).
+// sets them on every response, error pages and build files included (server.ts); the CSP itself is
+// src/lib/server/csp.ts.
 
 export type HeaderSet = Readonly<Record<string, string>>;
 
