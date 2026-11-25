@@ -45,8 +45,8 @@ retry/concurrency behavior. The API schema format and client-generation mechanis
 bootstrap. Shared types alone do not prove wire compatibility or safe deployment.
 
 The [lexicons repository](https://github.com/unset-sh/lexicons) is the intended authority for `sh.unset.*`
-protocol definitions. Consume its published artifacts at reviewed immutable versions when available; do
-not maintain another schema source here. Keep internal ports private rather than publishing every function
+protocol definitions. The server reads them through `@unset-sh/lexicons` (`packages/lexicons`), a pinned
+copy with generated validators; do not maintain another schema source here. Keep internal ports private rather than publishing every function
 as a permanent protocol.
 
 ## Related repositories

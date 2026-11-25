@@ -8,6 +8,7 @@
 !apps/web/package.json
 !packages/access/package.json
 !packages/brand/package.json
+!packages/lexicons/package.json
 !packages/rendering/package.json
 !apps/web/tsconfig.json
 !apps/web/vite.config.ts

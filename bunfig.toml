@@ -38,7 +38,8 @@ pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**", 
 printWidth = 120
 # Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
 # files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the two generated API
-# declarations and the OpenAPI document, which their generators write and `--check` compares byte for byte.
+# declarations and the OpenAPI document, which their generators write and `--check` compares byte for byte
+# (the lexicon code: packages/lexicons/scripts/generate.ts).
 ignorePatterns = [
   ".claude/",
   "packages/brand/",
@@ -48,4 +49,6 @@ ignorePatterns = [
   "apps/web/src/lib/utils.ts",
   "apps/web/src/lib/server/backend/app.d.ts",
   "apps/server/api/",
+  "packages/lexicons/src/generated/",
+  "packages/lexicons/types/",
 ]

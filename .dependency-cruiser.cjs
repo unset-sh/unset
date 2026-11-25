@@ -19,6 +19,7 @@ module.exports = {
       to: { couldNotResolve: true, pathNot: "^(\\$app/|\\./\\$types$)" },
     },
     only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/access/src/openfga/"),
+    only("lex-only-in-lexicons", "@atproto/lex-[^/]+", "^packages/lexicons/"),
     {
       name: "packages-know-no-http-framework",
       severity: "error",
@@ -31,8 +32,11 @@ module.exports = {
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
     // Build output, generated files, the kit copy, and brand's private gallery site, which resolves Vite aliases
-    // ($lib, $brand-*) of its own and ships in no package (packages/brand package.json "files").
-    exclude: { path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/|^packages/brand/site/)" },
+    // ($lib, $brand-*) of its own and ships in no package (packages/brand package.json "files"). packages/lexicons/types
+    // holds generated declarations whose `.ts` specifiers dependency-cruiser cannot resolve.
+    exclude: {
+      path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/|^packages/brand/site/|^packages/lexicons/types/)",
+    },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };
