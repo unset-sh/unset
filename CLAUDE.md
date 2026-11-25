@@ -33,7 +33,8 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
   `.dependency-cruiser.cjs` names the rest. Keep it green; a new vendor comes with its folder and rule.
 - Versions are exact, shared ones in the root `catalog`. No lifecycle scripts, 7-day release age (`bunfig.toml`).
 - Tests run from the root with `bun test`. A test that needs Postgres or OpenFGA fails, never skips, without it.
-  Locally `docker compose up -d openfga`; CI starts the same image.
+  Locally `docker compose up -d`; CI starts the same images.
+- Until the tooling swap, `apps/server` keeps Biome (in its own `check`); the root's `bun fmt` and ESLint skip it.
 - The authorization model is `packages/authz/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
   committed. Every check goes through `may()`, which never allows when OpenFGA cannot answer (org-0022).
 - Code moves in from web, backend, rendering and brand with its history (org-0020); never copy a file across
@@ -45,6 +46,6 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
 
 ```sh
 bun install
-docker compose up -d openfga   # for packages/authz's tests
+docker compose up -d           # OpenFGA and Postgres for the tests (PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only)
 bun run check                  # format, lint, boundaries, each workspace's check, every test, the kit copy
 ```

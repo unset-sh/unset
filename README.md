@@ -15,7 +15,7 @@ then `packages/brand` and `packages/rendering`.
 
 ```sh
 bun install
-docker compose up -d openfga   # a local OpenFGA for the authorization tests
+docker compose up -d           # a local OpenFGA and Postgres for the tests
 bun run check
 ```
 

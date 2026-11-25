@@ -24,3 +24,5 @@ jobs:
       install: true
       # packages/authz's tests run against a real OpenFGA. v1.22.1, index digest read from docker.io on 2026-11-24.
       openfga-image: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
+      # apps/server's Postgres tests, as backend's CI ran them (unset-sh/backend .github/workflows/ci.yml).
+      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
