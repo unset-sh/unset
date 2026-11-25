@@ -7,7 +7,7 @@
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { treaty } from "@elysia/eden";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, Refusal } from "../accounts/index.ts";
+import type { Accounts, ProfileField, Refusal } from "../accounts/index.ts";
 import type { App } from "@unset-sh/server/app";
 
 /**
@@ -70,6 +70,14 @@ const ENDED = new Set(["no_session", "session_ended"]);
 function codeOf(error: { value: unknown }): string | null {
   const value = error.value as { code?: unknown } | null;
   return typeof value?.code === "string" ? value.code : null;
+}
+
+const FIELDS: ReadonlySet<string> = new Set<ProfileField>(["displayName", "description"]);
+
+/** The profile field a refusal names (its problem's `field` member), or null when it names none this page has. */
+function fieldOf(error: { value: unknown }): ProfileField | null {
+  const value = error.value as { field?: unknown } | null;
+  return typeof value?.field === "string" && FIELDS.has(value.field) ? (value.field as ProfileField) : null;
 }
 
 /** A refusal for `error` from `table`, or unavailable for anything outside it. */
@@ -164,10 +172,14 @@ export function createBackendAccounts(options: {
         return { ok: true, profile: result.data };
       }),
 
-    setDisplayName: (token, displayName, deadline) =>
+    editProfile: (token, edit, deadline) =>
       call(async () => {
-        const result = await api.me.profile.patch({ displayName }, as(token, deadline));
-        if (result.error) return mapped(result.error, PROFILE);
+        const result = await api.me.profile.patch(edit, as(token, deadline));
+        if (result.error) {
+          const refused = mapped(result.error, PROFILE);
+          const field = fieldOf(result.error);
+          return field === null ? refused : { ...refused, field };
+        }
         return { ok: true, profile: result.data };
       }),
   };
