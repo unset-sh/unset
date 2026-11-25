@@ -39,15 +39,25 @@ test("the package holds the built code, the licence and the readme, and no test"
       paths.filter((path) => path.includes(".test.")),
       [],
     );
+    // Packing replaces workspace:* with the workspace package's own version, so what is published is exact.
+    const packed = JSON.parse(
+      execFileSync("tar", ["-xzOf", join(folder, basename(name)), "package/package.json"], { encoding: "utf8" }),
+    ) as { dependencies: Record<string, string> };
+    for (const [dependency, range] of Object.entries(packed.dependencies)) {
+      assert.ok(exact.test(range), `packed ${dependency} ${range}`);
+    }
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 });
 
-test("every dependency names one exact version", () => {
-  const exact = /^\d+\.\d+\.\d+$/;
+const exact = /^\d+\.\d+\.\d+$/;
+
+// Our own packages come from this workspace; everything else names one exact version.
+test("every dependency names one exact version or this workspace", () => {
   for (const [name, range] of Object.entries({ ...manifest.dependencies, ...manifest.devDependencies })) {
-    assert.ok(exact.test(range), `${name} ${range}`);
+    const own = name.startsWith("@unset-sh/") && range === "workspace:*";
+    assert.ok(own || exact.test(range), `${name} ${range}`);
   }
 });
 

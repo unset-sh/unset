@@ -11,7 +11,6 @@ export type Palette = {
   inkMuted: string;
   line: string;
   portrait: string;
-  plum: string;
 };
 
 export type BrandFont = { family: string; data: Uint8Array };
@@ -24,25 +23,21 @@ export type Look = {
 };
 
 const brandFile = (path: string) => readFileSync(new URL(import.meta.resolve(`@unset-sh/brand/${path}`)));
+const brandJson = (path: string): unknown => JSON.parse(brandFile(path).toString("utf8"));
 
-type Named = { name: string; value: unknown };
-type Tokens = {
-  color: { tokens: Named[] };
-  type: { fonts: { family: string; file: string }[]; families: { display: string; mono: string } };
-  mark: { tokens: Named[] };
+type Resolved = { themes: Record<Theme, Record<string, unknown>> };
+type Contract = {
+  typography: { families: { name: string; roles: string[]; assetSourceId: string }[] };
+  mark: { dimensions: { ringDiameter: number; gap: number } };
+  sources: { id: string; path: string }[];
 };
 
-const tokens = JSON.parse(brandFile("tokens.json").toString("utf8")) as Tokens;
+const resolved = brandJson("resolved.json") as Resolved;
+const contract = brandJson("contract.json") as Contract;
 
-function token(list: Named[], name: string): unknown {
-  const found = list.find((entry) => entry.name === name);
-  if (!found) throw new Error(`@unset-sh/brand has no token named ${name}`);
-  return found.value;
-}
-
-function colour(name: string, theme: Theme): string {
-  const value = (token(tokens.color.tokens, name) as Partial<Record<Theme, unknown>>)[theme];
-  if (typeof value !== "string") throw new Error(`@unset-sh/brand token ${name} has no ${theme} colour`);
+function colour(role: string, theme: Theme): string {
+  const value = resolved.themes[theme]?.[`palette.${role}`];
+  if (typeof value !== "string") throw new Error(`@unset-sh/brand has no ${theme} colour for palette.${role}`);
   return value;
 }
 
@@ -54,33 +49,35 @@ function palette(theme: Theme): Palette {
     line: colour("line", theme),
     // The designs put the letter avatar one step below the ground in Light and one step above it in Dark.
     portrait: colour(theme === "light" ? "surface-sunken" : "surface-card", theme),
-    plum: colour("plum", theme),
   };
 }
 
-/** The first family of a CSS font stack, which is the brand's own font. */
-function firstFamily(stack: string): string {
-  const family = stack.split(",")[0]?.trim().replace(/^"|"$/g, "");
-  if (!family) throw new Error("@unset-sh/brand has an empty font stack");
+/** The family the brand names for a role, such as headings or code. */
+function familyFor(role: string): { name: string; assetSourceId: string } {
+  const family = contract.typography.families.find((candidate) => candidate.roles.includes(role));
+  if (!family) throw new Error(`@unset-sh/brand names no font family for ${role}`);
   return family;
 }
 
-function font(family: string): BrandFont {
-  const entry = tokens.type.fonts.find((candidate) => candidate.family === family);
-  if (!entry) throw new Error(`@unset-sh/brand ships no font file for ${family}`);
-  return { family, data: brandFile(entry.file) };
+function font(family: { name: string; assetSourceId: string }): BrandFont {
+  const source = contract.sources.find((candidate) => candidate.id === family.assetSourceId);
+  if (!source) throw new Error(`@unset-sh/brand ships no font file for ${family.name}`);
+  return { family: family.name, data: brandFile(source.path) };
 }
 
 // Three rings and the two gaps between them, over one ring's height.
-const ring = Number(token(tokens.mark.tokens, "mark-ring-diameter"));
-const gap = Number(token(tokens.mark.tokens, "mark-gap"));
+const { ringDiameter: ring, gap } = contract.mark.dimensions;
 const markWidthPerHeight = (3 * ring + 2 * gap) / ring;
-if (!Number.isFinite(markWidthPerHeight)) throw new Error("@unset-sh/brand has no usable mark geometry");
+if (!Number.isFinite(markWidthPerHeight) || markWidthPerHeight <= 0) {
+  throw new Error("@unset-sh/brand has no usable mark geometry");
+}
 
-const families = { display: firstFamily(tokens.type.families.display), mono: firstFamily(tokens.type.families.mono) };
+const display = familyFor("headings");
+const mono = familyFor("code");
+const families = { display: display.name, mono: mono.name };
 
 /** The brand's own font files, one for each family. src/fonts.ts adds what they lack. */
-export const fonts: BrandFont[] = [font(families.display), font(families.mono)];
+export const fonts: BrandFont[] = [font(display), font(mono)];
 
 // The mark is drawn in the opposite tone of the ground: the Onyx mark on Platinum, the Platinum mark on Onyx.
 export const looks: Record<Theme, Look> = {
