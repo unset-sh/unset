@@ -33,7 +33,7 @@ export type AuthOptions = {
   readonly webOrigin: string;
   readonly grant: Grant;
   /** Where a sign-in records that the member owns their profile (domains/access). */
-  readonly facts: AccessFacts;
+  readonly facts: Pick<AccessFacts, "recordProfileOwner">;
   readonly log: Logger;
 };
 

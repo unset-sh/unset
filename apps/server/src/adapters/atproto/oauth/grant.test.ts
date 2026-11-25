@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createGrant, type GrantOptions, type SignInScopes } from "./grant.ts";
+import { SCOPE } from "./scopes.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const OTHER_DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -51,7 +52,7 @@ function client(state: string | null, scope: string) {
 
 describe("grant", () => {
   test("finish_returns_the_did_for_the_full_scope", async () => {
-    const { fake, revoked } = client(sealed(NONCE), "atproto repo:sh.unset.actor.profile");
+    const { fake, revoked } = client(sealed(NONCE), SCOPE);
     const grant = createGrant({ client: fake, ...deps });
     expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: true, did: DID });
     expect(revoked).toEqual([]);

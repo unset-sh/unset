@@ -302,6 +302,100 @@ describe("the caller's profile", () => {
   });
 });
 
+describe("who sees the caller's profile", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME }) };
+  const allowed = { may: async () => "allow" as const };
+  const patch = (app: ReturnType<typeof internalApi>, body: unknown) =>
+    app.handle(
+      new Request("http://backend/me/page", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  test("the level is the session's own, read and set", async () => {
+    const asked: [string, Did, string?][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        pages: {
+          get: async (did) => {
+            asked.push(["get", did]);
+            return { ok: true, visibility: "signed-in" };
+          },
+          set: async (did, visibility) => {
+            asked.push(["set", did, visibility]);
+            return { ok: true, visibility };
+          },
+        },
+      }),
+    );
+    const read = await app.handle(new Request("http://backend/me/page"));
+    expect(await read.json()).toEqual({ visibility: "signed-in" });
+    const set = await patch(app, { visibility: "owner-only" });
+    expect(set.status).toBe(200);
+    expect(await set.json()).toEqual({ visibility: "owner-only" });
+    expect(asked).toEqual([
+      ["get", ME],
+      ["set", ME, "owner-only"],
+    ]);
+  });
+
+  test("a level the lexicon does not know, or none, never reaches the operation", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    for (const body of [{}, { visibility: "friends" }, { visibility: null }]) {
+      const response = await patch(app, body);
+      expect(response.status).toBe(422);
+      expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
+    }
+  });
+
+  test("both ask the authorizer about the caller's own profile, and a denial reaches nothing", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: {
+          may: async (_principal, action, resource) => {
+            asked.push({ action, resource });
+            return "deny";
+          },
+        },
+      }),
+    );
+    expect((await app.handle(new Request("http://backend/me/page"))).status).toBe(403);
+    expect((await patch(app, { visibility: "public" })).status).toBe(403);
+    const own = { kind: "profile", id: ME };
+    expect(asked).toEqual([
+      { action: "read", resource: own },
+      { action: "update", resource: own },
+    ]);
+  });
+
+  test("each write failure has its status", async () => {
+    const cases = [
+      ["session_ended", 401],
+      ["scope_missing", 403],
+      ["conflict", 409],
+      ["record_invalid", 502],
+      ["failed", 502],
+      ["pds_unreachable", 503],
+      ["authorization_unavailable", 503],
+    ] as const;
+    for (const [reason, status] of cases) {
+      const app = internalApi(
+        testDeps({ sessions: signedIn, authorizer: allowed, pages: { set: async () => ({ ok: false, reason }) } }),
+      );
+      const response = await patch(app, { visibility: "public" });
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(reason);
+    }
+  });
+});
+
 describe("route access", () => {
   test("every route says what it needs, and every entry is a route", () => {
     const routes = internalApi(testDeps()).routes.map((r) => `${r.method} ${r.path}`);
@@ -314,6 +408,7 @@ describe("route access", () => {
       "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
       "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
       "PATCH /me/profile": { displayName: "Alice" },
+      "PATCH /me/page": { visibility: "public" },
     };
     const app = internalApi(testDeps());
     for (const route of Object.keys(ROUTE_ACCESS)) {

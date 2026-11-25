@@ -60,7 +60,7 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
-export function atproto(grant: Grant, facts: AccessFacts) {
+export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwner">) {
   return {
     id: "atproto",
     endpoints: {

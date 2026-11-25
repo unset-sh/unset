@@ -1,0 +1,143 @@
+// Who sees a profile, as the member's main page (sh.unset.actor.page/self) says, and the operations that change it.
+import { describe, expect, test } from "bun:test";
+import type { Did } from "../identity/index.ts";
+import { createProfileVisibility, type PageStore } from "./operations.ts";
+import { narrows, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const NOW = "2026-11-25T15:00:00.000Z";
+const CARD = "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.actor.card/3lbqkr2kd2c2a";
+
+describe("reading the level", () => {
+  test("no page, or no level on it, is public; a level this version does not know is owner-only", () => {
+    expect(readVisibility(null)).toBe("public");
+    expect(readVisibility({ cards: [] })).toBe("public");
+    for (const level of ["public", "signed-in", "owner-only"] as const) {
+      expect(readVisibility({ visibility: level })).toBe(level);
+    }
+    for (const unknown of ["friends", "", 7, null]) expect(readVisibility({ visibility: unknown })).toBe("owner-only");
+  });
+});
+
+describe("writing the level", () => {
+  test("a first page is the level and createdAt", () => {
+    expect(withVisibility("signed-in", null, NOW)).toEqual({
+      ok: true,
+      record: { $type: "sh.unset.actor.page", visibility: "signed-in", createdAt: NOW },
+    });
+  });
+
+  test("the cards, createdAt and fields this version does not know are kept", () => {
+    const existing = {
+      $type: "sh.unset.actor.page" as const,
+      cards: [{ uri: CARD }],
+      visibility: "public",
+      theme: "dusk",
+      createdAt: "2026-10-01T00:00:00.000Z",
+    };
+    expect(withVisibility("owner-only", existing, NOW)).toEqual({
+      ok: true,
+      record: { ...existing, visibility: "owner-only" },
+    });
+  });
+
+  test("a stored page another client broke is not written back", () => {
+    for (const broken of [
+      { cards: "x" },
+      { cards: [{ uri: "not-a-uri" }] },
+      { visibility: 7 },
+      { createdAt: "soon" },
+    ]) {
+      expect(withVisibility("public", broken, NOW)).toEqual({ ok: false, code: "record_invalid" });
+    }
+  });
+
+  test("a narrowing lets fewer people in", () => {
+    expect(narrows("public", "signed-in")).toBe(true);
+    expect(narrows("signed-in", "owner-only")).toBe(true);
+    expect(narrows("owner-only", "public")).toBe(false);
+    expect(narrows("public", "public")).toBe(false);
+  });
+});
+
+/** A page store over one record, and an authorizer that remembers each level in order. */
+function world(
+  options: { stored?: unknown; saveFails?: boolean; factFails?: (visibility: Visibility) => boolean } = {},
+) {
+  let value: unknown = options.stored ?? null;
+  const events: string[] = [];
+  const store: PageStore = {
+    load: async () => ({ ok: true, value }),
+    save: async (_did, build) => {
+      if (options.saveFails) {
+        events.push("write failed");
+        return { ok: false, failure: "pds_unreachable" };
+      }
+      const built = build(value);
+      if (!built.ok) return built;
+      value = built.record;
+      events.push(`page ${String(built.record.visibility)}`);
+      return { ok: true };
+    },
+  };
+  const visibility = createProfileVisibility({
+    store,
+    facts: {
+      recordProfileVisibility: async (_did, level) => {
+        if (options.factFails?.(level)) {
+          events.push(`fact ${level} failed`);
+          throw new Error("openfga down");
+        }
+        events.push(`fact ${level}`);
+      },
+    },
+    now: () => NOW,
+  });
+  return { visibility, events, value: () => value };
+}
+
+describe("changing who sees the profile", () => {
+  test("a widening writes the page, then tells the authorizer", async () => {
+    const w = world({ stored: { visibility: "owner-only", createdAt: NOW } });
+    expect(await w.visibility.set(DID, "public")).toEqual({ ok: true, visibility: "public" });
+    expect(w.events).toEqual(["page public", "fact public"]);
+  });
+
+  test("a narrowing tells the authorizer first, then writes the page", async () => {
+    const w = world();
+    expect(await w.visibility.set(DID, "owner-only")).toEqual({ ok: true, visibility: "owner-only" });
+    expect(w.events).toEqual(["fact owner-only", "page owner-only"]);
+  });
+
+  test("a narrowing the authorizer cannot take writes nothing", async () => {
+    const w = world({ factFails: () => true });
+    expect(await w.visibility.set(DID, "signed-in")).toEqual({ ok: false, reason: "authorization_unavailable" });
+    expect(w.events).toEqual(["fact signed-in failed"]);
+    expect(w.value()).toBeNull();
+  });
+
+  test("a narrowing whose write fails puts the level before back", async () => {
+    const w = world({ saveFails: true });
+    expect(await w.visibility.set(DID, "owner-only")).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(w.events).toEqual(["fact owner-only", "write failed", "fact public"]);
+  });
+
+  test("a widening the authorizer cannot take leaves the profile as narrow as it was, and says so", async () => {
+    const w = world({ stored: { visibility: "owner-only", createdAt: NOW }, factFails: (level) => level === "public" });
+    expect(await w.visibility.set(DID, "public")).toEqual({ ok: false, reason: "authorization_unavailable" });
+    expect(w.events).toEqual(["page public", "fact public failed"]);
+  });
+
+  test("a stored page another client broke is refused and the authorizer is not told", async () => {
+    const w = world({ stored: { cards: "x" } });
+    expect(await w.visibility.set(DID, "public")).toEqual({ ok: false, reason: "record_invalid" });
+    expect(w.events).toEqual([]);
+  });
+
+  test("reading answers the page's level", async () => {
+    expect(await world({ stored: { visibility: "signed-in" } }).visibility.get(DID)).toEqual({
+      ok: true,
+      visibility: "signed-in",
+    });
+  });
+});

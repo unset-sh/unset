@@ -597,6 +597,429 @@ paths:
       summary: "Readiness: whether backend can serve requests now"
       tags:
         - operations
+  /me/page:
+    get:
+      description: Read from the caller's main page, their `sh.unset.actor.page/self` record. No page, or no `visibility` on it, is `public`; a level this version does not know is `owner-only`.
+      operationId: getMePage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  visibility:
+                    enum:
+                      - public
+                      - signed-in
+                      - owner-only
+                    type: string
+                required:
+                  - visibility
+                type: object
+          description: Response for status 200
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: no_session
+                    enum:
+                      - no_session
+                      - session_ended
+                    type: string
+                  status:
+                    const: 401
+                    type: number
+                  title:
+                    const: Unauthorized
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 401
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                      - forbidden
+                      - scope_missing
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 500
+                    type: number
+                  title:
+                    const: Internal Server Error
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 500
+        "502":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 502
+                    type: number
+                  title:
+                    const: Bad Gateway
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 502
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: authorization_unavailable
+                    enum:
+                      - authorization_unavailable
+                      - pds_unreachable
+                    type: string
+                  status:
+                    const: 503
+                    type: number
+                  title:
+                    const: Service Unavailable
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 503
+      summary: Who sees the caller's profile
+      tags:
+        - page
+    patch:
+      description: "Sets `visibility` on the caller's main page, keeping its cards and every other field, with a compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level with the authorizer. A narrowing is recorded before the page is written and a widening after, so a failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then means trying again. The record is public on the network: the level is what Unset shows, not access control over the record."
+      operationId: patchMePage
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                visibility:
+                  enum:
+                    - public
+                    - signed-in
+                    - owner-only
+                  type: string
+              required:
+                - visibility
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  visibility:
+                    enum:
+                      - public
+                      - signed-in
+                      - owner-only
+                    type: string
+                required:
+                  - visibility
+                type: object
+          description: Response for status 200
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: invalid_request
+                    enum:
+                      - invalid_request
+                    type: string
+                  status:
+                    const: 400
+                    type: number
+                  title:
+                    const: Bad Request
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 400
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: no_session
+                    enum:
+                      - no_session
+                      - session_ended
+                    type: string
+                  status:
+                    const: 401
+                    type: number
+                  title:
+                    const: Unauthorized
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 401
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                      - forbidden
+                      - scope_missing
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: conflict
+                    enum:
+                      - conflict
+                    type: string
+                  status:
+                    const: 409
+                    type: number
+                  title:
+                    const: Conflict
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 409
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: invalid_request
+                    enum:
+                      - invalid_request
+                    type: string
+                  status:
+                    const: 422
+                    type: number
+                  title:
+                    const: Unprocessable Content
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 422
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 500
+                    type: number
+                  title:
+                    const: Internal Server Error
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 500
+        "502":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: record_invalid
+                    enum:
+                      - record_invalid
+                      - failed
+                    type: string
+                  status:
+                    const: 502
+                    type: number
+                  title:
+                    const: Bad Gateway
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 502
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: authorization_unavailable
+                    enum:
+                      - authorization_unavailable
+                      - pds_unreachable
+                    type: string
+                  status:
+                    const: 503
+                    type: number
+                  title:
+                    const: Service Unavailable
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 503
+      summary: Choose who sees the caller's profile
+      tags:
+        - page
   /me/profile:
     get:
       description: "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own `sh.unset.actor.profile/self` record, read from their PDS over their OAuth session. The handle is present only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every session on it with it."
