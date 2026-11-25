@@ -64,6 +64,7 @@ describe("the build context", () => {
       `!${APP}/package.json`,
       "!apps/web/package.json",
       "!packages/authz/package.json",
+      "!packages/rendering/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       "!packages/authz/src/",
