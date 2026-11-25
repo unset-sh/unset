@@ -27,6 +27,9 @@ workspace holds and its shared rules; these add web's own.
   A single source repository does not require a single deployment origin. Device encryption keys stay on-device.
 - Consume public brand artifacts instead of maintaining token copies. Validate untrusted runtime inputs; static
   types do not replace validation or backend authorization. Add meaningful browser/server import checks with code.
+- The server's internal API type comes from the workspace as `@unset-sh/server/app` (its generated
+  `api/internal/app.d.ts`, types only), never a copy. Map every problem code a route declares in
+  `src/lib/server/backend/accounts.ts`; the type check fails until you do. Routes take their types from `./$types`.
 - Own web image builds and configuration/health contracts; deployment owns selected releases and environment wiring.
 - Human guides belong under `docs/` when needed. AI working notes and artifacts belong in agent-kit. Do not claim
   installed shared rules, automated adoption or release enforcement before they have been configured and verified.

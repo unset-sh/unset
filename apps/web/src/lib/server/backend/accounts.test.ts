@@ -1,16 +1,16 @@
 // backend/accounts.ts: what each backend answer becomes for a route. A refusal backend documents is its catalog code;
 // a session that is gone says so; anything outside the contract, or a backend that does not answer, is unavailable.
-// The answers below are backend's own shapes (api/internal/openapi.yaml at source.json's commit).
+// The answers below are the server's own shapes (apps/server/api/internal/openapi.yaml).
 import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
 import { createBackendAccounts } from "./accounts.ts";
-import type { App } from "./app.d.ts";
+import type { App } from "@unset-sh/server/app";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const TOKEN = "s".repeat(32);
 
-/** True only for `any`: the copied type must never degrade to it, or Eden checks nothing. */
+/** True only for `any`: the server's type must never degrade to it here, or Eden checks nothing. */
 type IsAny<T> = 0 extends 1 & T ? true : false;
 type Api = ReturnType<typeof treaty<App>>;
 const typed: [
@@ -133,8 +133,10 @@ describe("backend accounts", () => {
       [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
       [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
       [403, "scope_missing", { ok: false, code: "login.scope_insufficient" }],
+      [403, "forbidden", { ok: false, code: "profile.forbidden" }],
       [502, "failed", { ok: false, code: "profile.pds_unavailable" }],
       [503, "pds_unreachable", { ok: false, code: "profile.pds_unavailable" }],
+      [503, "authorization_unavailable", { ok: false, code: "service.unavailable" }],
     ] as const) {
       expect(await over(status, problem(status, code)).accounts.profile(TOKEN, deadline())).toEqual(expected);
     }
@@ -148,9 +150,11 @@ describe("backend accounts", () => {
     for (const [status, code, expected] of [
       [400, "name_invalid", "profile.invalid"],
       [400, "name_too_long", "profile.too_long"],
+      [403, "forbidden", "profile.forbidden"],
       [409, "conflict", "profile.conflict"],
       [502, "record_invalid", "profile.invalid"],
       [502, "failed", "profile.pds_unavailable"],
+      [503, "authorization_unavailable", "service.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
       expect(await refused.setDisplayName(TOKEN, "Alice", deadline())).toEqual({ ok: false, code: expected });

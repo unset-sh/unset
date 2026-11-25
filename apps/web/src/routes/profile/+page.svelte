@@ -5,8 +5,9 @@
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
+  import type { PageProps } from "./$types";
 
-  let { data, form } = $props();
+  let { data, form }: PageProps = $props();
   const error = $derived(form?.error ?? data.error);
 </script>
 

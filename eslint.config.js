@@ -70,6 +70,25 @@ export default defineConfig(
     rules: { "no-restricted-syntax": ["error", ...focusedOrSkipped, hexColour] },
   },
   {
+    // A route's load, actions and handlers take the types SvelteKit generates for that route (./$types: params, parent
+    // data and the page's props follow the route), not the generic ones (kit 3.2.0 src/core/sync/write_types).
+    files: ["apps/web/src/routes/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@sveltejs/kit",
+              importNames: ["Load", "ServerLoad", "Actions", "Action", "RequestHandler"],
+              message: "Import this route's own type from ./$types.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     ignores: [
       ".claude/**",
       "**/drizzle/**",
@@ -83,7 +102,6 @@ export default defineConfig(
       "packages/brand/**",
       // Generated: written by their generators and compared byte for byte by their `--check`.
       "apps/server/api/**",
-      "apps/web/src/lib/server/backend/app.d.ts",
       "packages/lexicons/src/generated/**",
       "packages/lexicons/types/**",
       // shadcn-svelte files copied from brand, pinned by hash in apps/web/src/lib/components/ui/source.json.

@@ -1,5 +1,5 @@
-// The accounts contract (../accounts) over backend's internal API, through Eden Treaty on backend's published type
-// (app.d.ts, pinned in source.json; org-0017). Server-side only: the session token travels as a bearer header, never a
+// The accounts contract (../accounts) over the server's internal API, through Eden Treaty on the type the server
+// generates from its routes (apps/server/api/internal/app.d.ts, exported as `@unset-sh/server/app`; org-0017, org-0020). Server-side only: the session token travels as a bearer header, never a
 // cookie, so backend's Origin rule for cookies does not apply (org-0015). Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
 // Eden Treaty 1.4.10 (node_modules/@elysia/eden/dist/chunk-TTKI5TQ7.mjs, treaty2): every call answers `{ data, error }`,
@@ -8,21 +8,38 @@
 import { treaty } from "@elysia/eden";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Accounts, Refusal } from "../accounts/index.ts";
-import type { App } from "./app.d.ts";
+import type { App } from "@unset-sh/server/app";
+
+/**
+ * The problem codes a route's refusals can carry, read from the server's type, so a new or dropped code fails here.
+ * `untrusted_origin` is left out: web sends the session as a bearer header and no cookie, so the server's Origin rule
+ * for cookies never applies (org-0015), and that answer is out of contract, unavailable like any other.
+ */
+type CodesOf<Route> = Route extends { response: infer Responses }
+  ? Exclude<Extract<Responses[keyof Responses], { readonly code: string }>["code"], "untrusted_origin">
+  : never;
+type Api = App["~Routes"];
+type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
+type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
+type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
 
-/** Backend's codes for each operation, as the catalog's. A code missing here is out of contract: unavailable. */
-const START: Record<string, ErrorCode> = {
+/**
+ * The server's codes for each operation, as the catalog's. Each table names exactly the codes the server's type
+ * declares for it (`satisfies`), so a code added to or dropped from a route fails web's type check until it is mapped
+ * here. A code the server sends outside its own contract is still unavailable at run time.
+ */
+const START = {
   handle_unverified: "login.handle_unverified",
   handle_not_found: "login.handle_not_found",
   identity_unavailable: "login.identity_unavailable",
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   invalid_request: "login.handle_invalid",
-};
-const COMPLETE: Record<string, ErrorCode> = {
+} as const satisfies Record<StartCodes, ErrorCode>;
+const COMPLETE = {
   consent_denied: "login.consent_denied",
   expired: "login.expired",
   state_mismatch: "login.state_mismatch",
@@ -31,8 +48,8 @@ const COMPLETE: Record<string, ErrorCode> = {
   failed: "login.failed",
   scope_missing: "login.scope_insufficient",
   invalid_request: "login.expired",
-};
-const PROFILE: Record<string, ErrorCode> = {
+} as const satisfies Record<CompleteCodes, ErrorCode>;
+const PROFILE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
   scope_missing: "login.scope_insufficient",
@@ -43,7 +60,9 @@ const PROFILE: Record<string, ErrorCode> = {
   invalid_request: "profile.invalid",
   conflict: "profile.conflict",
   record_invalid: "profile.invalid",
-};
+  forbidden: "profile.forbidden",
+  authorization_unavailable: "service.unavailable",
+} as const satisfies Record<ProfileCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -54,7 +73,7 @@ function codeOf(error: { value: unknown }): string | null {
 }
 
 /** A refusal for `error` from `table`, or unavailable for anything outside it. */
-function mapped(error: { value: unknown }, table: Record<string, ErrorCode>): Refusal {
+function mapped(error: { value: unknown }, table: Readonly<Record<string, ErrorCode>>): Refusal {
   const code = codeOf(error);
   const known = code !== null && Object.hasOwn(table, code) ? table[code] : undefined;
   if (known === undefined) throw new AppError("service.unavailable");

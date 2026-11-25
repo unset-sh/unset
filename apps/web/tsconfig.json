@@ -9,6 +9,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
+    "paths": { "elysia": ["./node_modules/elysia"] },
     "types": ["$app/types", "bun"]
   },
   "include": ["src", "scripts", "*.ts", ".svelte-kit/types/**/*.d.ts"],

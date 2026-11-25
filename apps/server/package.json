@@ -5,6 +5,11 @@
   "description": "Unset's product operations, service contracts and server implementation.",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "exports": {
+    "./app": {
+      "types": "./api/internal/app.d.ts"
+    }
+  },
   "scripts": {
     "start": "bun src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
@@ -25,12 +30,12 @@
     "@unset-sh/access": "workspace:*",
     "@unset-sh/lexicons": "workspace:*",
     "better-auth": "1.7.25",
-    "elysia": "1.4.32",
+    "elysia": "catalog:",
     "kysely": "0.29.9",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@elysia/eden": "1.4.10",
+    "@elysia/eden": "catalog:",
     "@swc/core": "1.16.18",
     "@types/bun": "1.4.4",
     "@types/pg": "8.23.1",

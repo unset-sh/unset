@@ -36,6 +36,7 @@ export const ERROR_CODES = {
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },
+  "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
 } as const satisfies Record<string, { status: Status; public: boolean }>;
 

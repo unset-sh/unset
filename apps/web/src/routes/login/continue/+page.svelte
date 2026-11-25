@@ -3,8 +3,9 @@
   // `form-action 'self'` covers, and a link for a browser that does not follow it. No script.
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import type { PageProps } from "./$types";
 
-  let { data } = $props();
+  let { data }: PageProps = $props();
 </script>
 
 <svelte:head>

@@ -47,7 +47,6 @@ ignorePatterns = [
   "apps/web/src/lib/components/ui/**/index.ts",
   "apps/web/src/lib/components/ui/UPSTREAM-LICENSE.md",
   "apps/web/src/lib/utils.ts",
-  "apps/web/src/lib/server/backend/app.d.ts",
   "apps/server/api/",
   "packages/lexicons/src/generated/",
   "packages/lexicons/types/",
