@@ -153,6 +153,16 @@
       "sha256": "6640a4c992ec62329efe8d5aa499c39d3b1163b50f4f2bee0edebf5a4f49a9db"
     },
     {
+      "path": "src/lib/components/ui/textarea/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/textarea/index.ts",
+      "sha256": "3b5f25dfd5d1d9b5305f613f7544a7e39362cd4b0a9c3250414cd5ff02e45398"
+    },
+    {
+      "path": "src/lib/components/ui/textarea/textarea.svelte",
+      "from": "site/gallery/src/lib/registry/ui/textarea/textarea.svelte",
+      "sha256": "d705ada7f302b7c5188768058596bc4f9cbaaa5103c21e9485897fb3bd4e13d5"
+    },
+    {
       "path": "src/lib/utils.ts",
       "from": "site/gallery/src/lib/utils.ts",
       "sha256": "d56c48595cabedfe55b5233e04383a388eec79bd43a595bdbd36081a8342fd8c"

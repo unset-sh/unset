@@ -29,6 +29,7 @@ const state = {
   started: [] as { handle: string; nonce: string }[],
   tokens: new Set<string>(),
   displayName: undefined as string | undefined,
+  description: undefined as string | undefined,
   calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
   issued: 0,
   /** Set to make every route answer 500, as a backend that has failed. */
@@ -69,11 +70,17 @@ function answer(method: string, path: string, token: string | undefined, body: R
     did: DID,
     handle: "alice.example.com",
     ...(state.displayName ? { displayName: state.displayName } : {}),
+    ...(state.description ? { description: state.description } : {}),
   });
   if (method === "GET" && path === "/me/profile") return json(200, profile());
   if (method === "PATCH" && path === "/me/profile") {
     if ((body.displayName ?? "").length > 64) return problem(400, "text_too_long");
-    state.displayName = body.displayName === "" ? undefined : body.displayName;
+    if ((body.description ?? "").length > 256) {
+      const refused = problem(400, "text_too_long");
+      return { ...refused, body: { ...refused.body, field: "description" } };
+    }
+    if (body.displayName !== undefined) state.displayName = body.displayName || undefined;
+    if (body.description !== undefined) state.description = body.description || undefined;
     return json(200, profile());
   }
   return problem(404, "not_found");
@@ -320,6 +327,18 @@ describe("the profile", () => {
     expect(long.status).toBe(400);
     expect(long.body).toContain("Part of your profile is too long.");
     expect(state.displayName).toBe("Alice");
+  });
+
+  test("the_description_keeps_its_line_breaks_and_a_refusal_shows_under_it", async () => {
+    const browser = await signedIn();
+    const form = { displayName: "Alice", description: " Designer\r\nand writer " };
+    expect((await browser.call("/profile", { form })).status).toBe(200);
+    expect(state.description).toBe("Designer\nand writer");
+    const long = await browser.call("/profile", { form: { displayName: "Alice", description: "a".repeat(257) } });
+    expect(long.status).toBe(400);
+    expect(long.body).toContain('id="description-error"');
+    expect(long.body).not.toContain('id="name-error"');
+    expect(state.description).toBe("Designer\nand writer");
   });
 
   test("a_session_backend_ended_sends_the_member_to_sign_in", async () => {

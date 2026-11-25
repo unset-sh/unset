@@ -4,10 +4,29 @@
 import type { ErrorCode } from "../../errors/index.ts";
 
 /** A member's own profile, as the profile page shows it. `handle` only when it verifies both ways. */
-export type Profile = { readonly did: string; readonly handle?: string; readonly displayName?: string };
+export type Profile = {
+  readonly did: string;
+  readonly handle?: string;
+  readonly displayName?: string;
+  readonly description?: string;
+};
 
-/** A refusal: the code a page shows, and whether the session is gone (the cookie is cleared and the member signs in). */
-export type Refusal = { readonly ok: false; readonly code: ErrorCode; readonly sessionEnded?: true };
+/** The profile fields a member edits. */
+export type ProfileField = "displayName" | "description";
+
+/** A change to the profile: each field named is set, and an empty one removed; at least one is named. */
+export type ProfileEdit = { readonly [F in ProfileField]?: string };
+
+/**
+ * A refusal: the code a page shows, whether the session is gone (the cookie is cleared and the member signs in), and
+ * for a refused profile edit, the field it was about.
+ */
+export type Refusal = {
+  readonly ok: false;
+  readonly code: ErrorCode;
+  readonly sessionEnded?: true;
+  readonly field?: ProfileField;
+};
 
 export type Accounts = {
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
@@ -19,9 +38,9 @@ export type Accounts = {
   /** The DID of a live session, or null for none. Throws an AppError when backend cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
-  setDisplayName(
+  editProfile(
     token: string,
-    displayName: string,
+    edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
 };
