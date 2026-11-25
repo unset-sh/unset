@@ -71,8 +71,10 @@ if (process.argv.includes("--check")) {
     const committed = files(root);
     const stale = [...new Set([...fresh.keys(), ...committed.keys()])].filter((f) => fresh.get(f) !== committed.get(f));
     if (stale.length > 0) {
-      console.error(`Generated lexicon code is out of date; run \`bun run generate\` in packages/lexicons:`);
-      for (const file of stale) console.error(`  ${file}`);
+      const list = stale.map((file) => `  ${file}\n`).join("");
+      process.stderr.write(
+        `Generated lexicon code is out of date; run \`bun run generate\` in packages/lexicons:\n${list}`,
+      );
       process.exit(1);
     }
   } finally {

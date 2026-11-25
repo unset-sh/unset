@@ -28,15 +28,15 @@ times for timing and for repeatability. Network use was tested by running with n
 
 ## Result
 
-| Candidate | Draws the designs | Pixels differing from the browser | Time per image | Brand's variable fonts | Reach |
-| --- | --- | --- | --- | --- | --- |
-| **Takumi** `@takumi-rs/core` 2.22.1 | All 8 | 0.00% to 0.01% | 5 to 8 ms | Work at every weight | No connection, no system font |
-| satori 0.63.2 + `@resvg/resvg-js` 2.6.2 | All 8, emoji as empty boxes | 0.03% to 0.50% with static fonts, 4.06% on the mixed-script post; 0.57% to 4.05% with the variable fonts | 25 to 52 ms | Only the default weight: every text came out Light | No connection, no system font |
-| `@napi-rs/canvas` 1.2.0 | Profile and post, by hand-written layout | 0.35% to 0.61% | 29 to 60 ms | Work | No connection, but opened 233 font files of the machine |
-| skia-canvas 4.0.1 | Not run on the cases | | | Work | Same kind as canvas: all layout by hand |
-| sharp 0.35.5 | Not run on the cases | | | Work | Draws one block of text at a time; all layout by hand |
-| `@vercel/og` 1.0.3 | Not run on the cases | | | As satori | Wraps satori; its bundle holds the addresses of Google Fonts and an emoji CDN, which it fetches from for characters it has no font for |
-| `@ethercorps/sveltekit-og` 4.4.0 | Not run on the cases | | | As satori | Needs `@sveltejs/kit`, and wraps an older satori |
+| Candidate                               | Draws the designs                        | Pixels differing from the browser                                                                        | Time per image | Brand's variable fonts                             | Reach                                                                                                                                  |
+| --------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Takumi** `@takumi-rs/core` 2.22.1     | All 8                                    | 0.00% to 0.01%                                                                                           | 5 to 8 ms      | Work at every weight                               | No connection, no system font                                                                                                          |
+| satori 0.63.2 + `@resvg/resvg-js` 2.6.2 | All 8, emoji as empty boxes              | 0.03% to 0.50% with static fonts, 4.06% on the mixed-script post; 0.57% to 4.05% with the variable fonts | 25 to 52 ms    | Only the default weight: every text came out Light | No connection, no system font                                                                                                          |
+| `@napi-rs/canvas` 1.2.0                 | Profile and post, by hand-written layout | 0.35% to 0.61%                                                                                           | 29 to 60 ms    | Work                                               | No connection, but opened 233 font files of the machine                                                                                |
+| skia-canvas 4.0.1                       | Not run on the cases                     |                                                                                                          |                | Work                                               | Same kind as canvas: all layout by hand                                                                                                |
+| sharp 0.35.5                            | Not run on the cases                     |                                                                                                          |                | Work                                               | Draws one block of text at a time; all layout by hand                                                                                  |
+| `@vercel/og` 1.0.3                      | Not run on the cases                     |                                                                                                          |                | As satori                                          | Wraps satori; its bundle holds the addresses of Google Fonts and an emoji CDN, which it fetches from for characters it has no font for |
+| `@ethercorps/sveltekit-og` 4.4.0        | Not run on the cases                     |                                                                                                          |                | As satori                                          | Needs `@sveltejs/kit`, and wraps an older satori                                                                                       |
 
 All candidates that were run gave the same bytes on every repeat.
 
@@ -86,12 +86,12 @@ Found on 2026-11-21, after the trial, by drawing every character of the first tw
 and comparing what Takumi 2.22.1 reported with what it drew. `tests/coverage.test.ts` repeats that scan on every
 run.
 
-| What Takumi does | Example | How the toolkit closes it |
-| --- | --- | --- |
+| What Takumi does                                                                                                                                                                           | Example                  | How the toolkit closes it                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Builds a letter the font lacks from a plain letter and a loose accent of the same font, puts the accent beside the letter, and reports nothing when any font in the chain holds the letter | "ź" drawn as "z" and "´" | Every font is loaded without its accents (U+0300 to U+036F), as a `unicode-range`. With no accent to build from, the letter comes whole from the font that holds it, or is reported |
-| Draws a loose macron or diaeresis (U+0304, U+0308) from the spacing accent, beside the letter, and reports nothing | "m" with a macron | Text with any loose accent is refused before it is drawn |
-| Draws the Hangul fillers and the object placeholder (U+115F, U+1160, U+3164, U+FFFC) as an empty box and reports nothing | | Characters with no shape of their own are removed when the text is read |
-| When one character is missing, draws some covered characters after it as empty boxes too | U+2011, then "→ ✓" | Any reported character refuses the whole image |
+| Draws a loose macron or diaeresis (U+0304, U+0308) from the spacing accent, beside the letter, and reports nothing                                                                         | "m" with a macron        | Text with any loose accent is refused before it is drawn                                                                                                                            |
+| Draws the Hangul fillers and the object placeholder (U+115F, U+1160, U+3164, U+FFFC) as an empty box and reports nothing                                                                   |                          | Characters with no shape of their own are removed when the text is read                                                                                                             |
+| When one character is missing, draws some covered characters after it as empty boxes too                                                                                                   | U+2011, then "→ ✓"       | Any reported character refuses the whole image                                                                                                                                      |
 
 Two characters are drawn in Space Grotesk although its character table lists neither: the double dagger and the
 per mille sign (U+2021, U+2030). Both come out as they should. Where Takumi takes them from is not explained.
@@ -102,16 +102,16 @@ display text take symbols, and only symbols, from JetBrains Mono.
 
 ## How it behaves on bad input
 
-| Input | Takumi alone | The toolkit |
-| --- | --- | --- |
-| Bytes that are not a picture | Draws nothing, no error | `picture-unreadable` |
-| A PNG with a valid header and broken pixel data | Raises when decoding | `picture-unreadable` |
-| A picture wider or taller than 4096 px | Decodes it (0.4 s at 8000 x 8000) | `input-too-large`, from the header, without decoding |
-| A picture past Takumi's own ceiling (16000 x 16000) | Measures as no picture | `picture-unreadable` |
-| An SVG that points at a remote file | Draws the SVG, no connection made | Refused earlier: only JPEG, PNG and WebP are accepted |
-| A JPEG cut off half-way | Draws the half it has, the rest grey | Drawn the same way; not caught |
-| A character no font draws | Empty box, and the character printed to the log | `text-not-covered`, nothing printed |
-| A letter and a loose accent with no single character for the pair | The accent beside the letter | `text-not-covered` |
+| Input                                                             | Takumi alone                                    | The toolkit                                           |
+| ----------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------- |
+| Bytes that are not a picture                                      | Draws nothing, no error                         | `picture-unreadable`                                  |
+| A PNG with a valid header and broken pixel data                   | Raises when decoding                            | `picture-unreadable`                                  |
+| A picture wider or taller than 4096 px                            | Decodes it (0.4 s at 8000 x 8000)               | `input-too-large`, from the header, without decoding  |
+| A picture past Takumi's own ceiling (16000 x 16000)               | Measures as no picture                          | `picture-unreadable`                                  |
+| An SVG that points at a remote file                               | Draws the SVG, no connection made               | Refused earlier: only JPEG, PNG and WebP are accepted |
+| A JPEG cut off half-way                                           | Draws the half it has, the rest grey            | Drawn the same way; not caught                        |
+| A character no font draws                                         | Empty box, and the character printed to the log | `text-not-covered`, nothing printed                   |
+| A letter and a loose accent with no single character for the pair | The accent beside the letter                    | `text-not-covered`                                    |
 
 ## Not verified
 

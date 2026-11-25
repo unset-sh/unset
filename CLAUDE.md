@@ -35,8 +35,8 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
 - Versions are exact, shared ones in the root `catalog`. No lifecycle scripts, 7-day release age (`bunfig.toml`).
 - Tests run from the root with `bun test`. A test that needs Postgres or OpenFGA fails, never skips, without it.
   Locally `docker compose up -d`; CI starts the same images.
-- Until the tooling swap, `apps/server`, `apps/web` and `packages/rendering` keep Biome (in their own `check`) and
-  `packages/brand` its own checks; the root's `bun fmt` and ESLint skip them.
+- `packages/brand` keeps its own checks; the root's `bun fmt` and ESLint skip it. Type-aware ESLint rules are off in
+  `apps/server`, `apps/web` and `packages/rendering` until each folder's own pull request turns them on.
 - The authorization model is `packages/authz/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
   committed. Every check goes through `may()`, which never allows when OpenFGA cannot answer (org-0022).
 - Code moves in from web, backend, rendering and brand with its history (org-0020); never copy a file across

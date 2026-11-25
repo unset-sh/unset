@@ -15,14 +15,9 @@ import { SCOPE } from "./scopes.ts";
 type Client = Awaited<ReturnType<typeof createOAuthClient>>["client"];
 
 export type AuthorizeFailure =
-  | "handle_unverified"
-  | "handle_not_found"
-  | "identity_unavailable"
-  | "pds_unreachable"
-  | "failed";
+  "handle_unverified" | "handle_not_found" | "identity_unavailable" | "pds_unreachable" | "failed";
 export type AuthorizeResult =
-  | { readonly ok: true; readonly url: URL }
-  | { readonly ok: false; readonly reason: AuthorizeFailure };
+  { readonly ok: true; readonly url: URL } | { readonly ok: false; readonly reason: AuthorizeFailure };
 export type AuthorizeOptions = {
   /** Handed back at the callback; the server never sees it (the library sends its own random `state`). */
   readonly appState: string;

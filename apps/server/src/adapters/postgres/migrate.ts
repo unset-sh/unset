@@ -41,8 +41,7 @@ export type MigrateFailure = {
   readonly sqlstate?: string | undefined;
 };
 export type MigrateResult =
-  | { readonly ok: true; readonly applied: number[]; readonly ahead: number[] }
-  | MigrateFailure;
+  { readonly ok: true; readonly applied: number[]; readonly ahead: number[] } | MigrateFailure;
 
 type Migration = { version: number; file: string; sql: string; checksum: string; phase: Phase; noTx: boolean };
 

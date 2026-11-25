@@ -36,7 +36,7 @@ workspace holds and its shared rules; these add web's own.
 From this folder, after `bun install --frozen-lockfile` at the repository root:
 
 ```sh
-bun run check   # svelte-check on TypeScript 7 (--tsgo), Biome, vite build, then Vitest under Bun
+bun run check   # svelte-check on TypeScript 7 (--tsgo), vite build, then Vitest under Bun
 bun run dev     # Vite's dev server
 bun run start   # bun server.ts: serve build/ (settings in docs/site/running.md)
 ```
@@ -47,8 +47,7 @@ The image is built from the repository root:
 
 Tests run with `bunx --bun vitest`, and from the root with `bun test`. `typescript` stays on 6 because SvelteKit and
 svelte-check load its compiler API; the checker is TypeScript 7 as `@typescript/native` (`scripts/typescript.test.ts`).
-Gate tests (`src/gate.test.ts`) run against the build. Biome lints and formats this folder until the tooling swap
-moves it to the root's ESLint and `bun fmt`.
+Gate tests (`src/gate.test.ts`) run against the build. The root's ESLint and `bun fmt` lint and format this folder.
 
 UI components are shadcn-svelte's, copied from `@unset-sh/brand`'s pinned gallery and styled only by brand's CSS
 (`src/app.css`). `src/lib/components/ui/source.json` pins each file; never edit one there. To add one, copy it from the

@@ -15,6 +15,7 @@ const LONE_SURROGATES = /\p{Cs}/gu;
 // because scripts and emoji sequences need them.
 // https://www.unicode.org/reports/tr44/#Default_Ignorable_Code_Point
 const SHAPELESS =
+  // eslint-disable-next-line no-misleading-character-class -- the class subtracts the joiners on purpose (v flag).
   /[[\p{Default_Ignorable_Code_Point}\u{FFFC}]--[\u{200C}\u{200D}\u{FE0E}\u{FE0F}\u{E0020}-\u{E007F}]]/gv;
 // Every kind of line break and space run, tabs included, becomes one space; other control characters are dropped.
 const WHITESPACE_RUNS = /[\s\u{85}\u{2028}\u{2029}]+/gu;

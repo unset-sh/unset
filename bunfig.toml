@@ -36,16 +36,19 @@ pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**", 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.4). One width for the whole repository.
 [fmt]
 printWidth = 120
-# The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here. apps/server, apps/web and
-# packages/rendering keep their own Biome formatting (each one's `check`), and packages/brand its own checks and
-# generated files, until the tooling swap (agent-kit notes/monorepo/proposal.md, migration step 7). The generated lexicon code is
-# compared byte for byte with what packages/lexicons/scripts/generate.ts writes, so it is never reformatted either.
+# Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
+# files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the two generated API
+# declarations and the OpenAPI document, which their generators write and `--check` compares byte for byte
+# (the lexicon code: packages/lexicons/scripts/generate.ts).
 ignorePatterns = [
   ".claude/",
-  "apps/server/",
-  "apps/web/",
   "packages/brand/",
-  "packages/rendering/",
+  "apps/web/src/lib/components/ui/**/*.svelte",
+  "apps/web/src/lib/components/ui/**/index.ts",
+  "apps/web/src/lib/components/ui/UPSTREAM-LICENSE.md",
+  "apps/web/src/lib/utils.ts",
+  "apps/web/src/lib/server/backend/app.d.ts",
+  "apps/server/api/",
   "packages/lexicons/src/generated/",
   "packages/lexicons/types/",
 ]
