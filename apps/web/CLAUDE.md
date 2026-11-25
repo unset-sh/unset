@@ -45,7 +45,7 @@ bun run start   # bun server.ts: serve build/ (settings in docs/site/running.md)
 ```
 
 The image is built from the repository root:
-`docker build -f apps/web/Dockerfile --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .`;
+`docker build -f apps/web/Dockerfile .` (no package token: web's install reads only workspace packages);
 `Dockerfile.dockerignore` beside it limits the context.
 
 Tests run with `bunx --bun vitest`, and from the root with `bun test`. `typescript` stays on 6 because SvelteKit and

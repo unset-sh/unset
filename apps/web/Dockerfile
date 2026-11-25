@@ -8,14 +8,14 @@
 # runtime stage is distroless (no shell, no package manager). scripts/image.test.ts holds every FROM to a digest.
 #
 # Built from the repository root, so the workspace's one lockfile applies:
-#   docker build -f apps/web/Dockerfile --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .
+#   docker build -f apps/web/Dockerfile .
 # The context is limited by Dockerfile.dockerignore beside this file, which BuildKit reads in place of the root's
 # (docs.docker.com/build/concepts/context/#filename-and-location).
 #
-# @unset-sh packages other than the workspace's own come from GitHub Packages, which needs a read token even to
-# install. It reaches `bun install` only as the BuildKit secret `github_packages_token`, mounted as an environment
-# variable for that one RUN, so it is in no layer, build argument or image setting
-# (https://docs.docker.com/reference/dockerfile/#run---mounttypesecret, `env` option). The image carries no secret: deployment supplies each <KEY>_FILE at run time.
+# Web's install needs no token: every @unset-sh package in its tree is a workspace package (brand, the server's App
+# type), so nothing comes from GitHub Packages. A registry package added to web's tree later fails the install here
+# for want of a token, rather than being fetched silently. The image carries no secret: deployment supplies each
+# <KEY>_FILE at run time.
 
 FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS build
 WORKDIR /app
@@ -27,9 +27,8 @@ COPY packages/access/package.json packages/access/
 COPY packages/brand/package.json packages/brand/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
-# Exactly as locked, with no lifecycle scripts (bunfig.toml). A build without the secret fails here, never silently.
-RUN --mount=type=secret,id=github_packages_token,env=GITHUB_PACKAGES_TOKEN,required=true \
-  bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
+# Exactly as locked, with no lifecycle scripts (bunfig.toml).
+RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
 WORKDIR /app/apps/web
 COPY apps/web/tsconfig.json apps/web/vite.config.ts apps/web/server.ts ./
 COPY apps/web/static static

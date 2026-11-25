@@ -85,10 +85,9 @@ takes every setting above from its environment and holds no secret. Its health c
 `LISTEN_PORT`.
 
 Each merge into `staging` builds it in CI and pushes it by digest to `ghcr.io/unset-sh/staging/web`, through tooling's
-shared staging image workflow (`.github/workflows/image-staging.yml`). The install reads `@unset-sh/brand` from GitHub
-Packages, so the workflow hands the run's own read token to the build as the BuildKit secret `github_packages_token`.
-To build it yourself:
+shared staging image workflow. Its install needs no package token: `@unset-sh/brand` is this repository's own
+`packages/brand`, so nothing comes from GitHub Packages. To build it yourself, from the repository root:
 
 ```sh
-GITHUB_PACKAGES_TOKEN=<a read:packages token> docker build --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .
+docker build -f apps/web/Dockerfile .
 ```
