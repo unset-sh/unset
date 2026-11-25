@@ -1,11 +1,7 @@
-// Better Auth's tables against Better Auth's own schema generator, on a database the repository's migrations made.
-// The columns in migrations 0007 and 0008 are the generator's (`auth generate` with the Kysely adapter is
-// `getMigrations(options).compileMigrations()`: better-auth/better-auth@v1.7.25 packages/cli/src/generators/kysely.ts),
-// applied by the migrator rather than `auth migrate`, which would run as `backend_auth` and outside the migration lock.
-// On top of the generator, the migrations add constraints Better Auth does not; the second half checks they hold,
-// for an insert through the adapter Better Auth itself writes with.
+// Better Auth's tables after the repository's migrations: the constraints migrations 0007 and 0008 add on top of what
+// Better Auth generates (`bun run auth:check` checks the generated part), and that they refuse an insert through the
+// adapter Better Auth itself writes with.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { getMigrations } from "better-auth/db/migration";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { Secret } from "../../shared/config/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
@@ -49,18 +45,6 @@ afterAll(async () => {
 });
 
 describe("Better Auth's tables", () => {
-  test("Better Auth's generator has nothing to add after the migrations", async () => {
-    const plan = await getMigrations(auth.options, { throwOnUnsafe: false });
-    // On failure, this is the SQL `auth generate` would write: commit it as the next migration, as it is, then add
-    // this repository's constraints below it.
-    const sql = await plan.compileMigrations();
-    expect({ sql: sql.trim() === ";" ? "" : sql, problems: plan.schemaProblems, unsafe: plan.unsafeChanges }).toEqual({
-      sql: "",
-      problems: [],
-      unsafe: [],
-    });
-  });
-
   test("ids are uuids Postgres makes (0008), and 0007's checks are still there", async () => {
     const ids = await admin(`SELECT table_name, data_type, column_default FROM information_schema.columns
       WHERE table_schema = 'auth' AND column_name = 'id' ORDER BY table_name`);
@@ -106,7 +90,9 @@ describe("an insert through Better Auth's adapter", () => {
     try {
       await insert;
     } catch (error) {
-      const { code, constraint } = error as { code?: string; constraint?: string };
+      // Drizzle wraps the driver's error (drizzle-orm 0.45.4 DrizzleQueryError, `cause`); pg's carries the names.
+      const driver = (error as { cause?: unknown }).cause ?? error;
+      const { code, constraint } = driver as { code?: string; constraint?: string };
       return code === "23514" ? (constraint ?? "?") : `not a check violation: ${code}`;
     }
     return "accepted";
