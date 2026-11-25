@@ -103,6 +103,10 @@ try {
   const samples = Object.fromEntries(fixtures.map(fixture => {
     const { tokens } = highlighter.codeToTokens(fixture.code, {
       lang: fixture.id, themes: { light: themes.light.name, dark: themes.dark.name }, defaultColor: false,
+      // No per-line time limit (Shiki 3.20.0 defaults to 500 ms, then leaves the rest of the line unhighlighted): on a
+      // busy CI runner the first TypeScript line can take longer while its patterns compile, and the check then
+      // failed with "Unmapped syntax colour". 0 means no limit (@shikijs/vscode-textmate 10.1.0 `tokenizeLine`).
+      tokenizeTimeLimit: 0,
     });
     assert.equal(tokens.map(line => line.map(token => token.content).join('')).join('\n'), fixture.code);
     const lines = tokens.map(line => line.map(token => {

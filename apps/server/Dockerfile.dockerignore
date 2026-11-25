@@ -8,12 +8,15 @@
 !apps/web/package.json
 !packages/access/package.json
 !packages/brand/package.json
+!packages/lexicons/package.json
 !packages/rendering/package.json
 !apps/server/tsconfig.json
 !apps/server/src/
 !packages/access/src/
 !packages/access/model/
+!packages/lexicons/src/
 apps/server/src/**/*.test.ts
 apps/server/src/**/*.fake.ts
 apps/server/src/**/test-*.ts
 packages/access/src/**/*.test.ts
+packages/lexicons/src/**/*.test.ts
