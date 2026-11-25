@@ -1,5 +1,5 @@
-// The sh.unset.* lexicons as code: `sh.unset.profile.$safeParse(...)`, `$build(...)` and the `Main` type, generated
-// by @atproto/lex-builder into ./generated from the pinned copies in ../lexicons (README.md). This package is the
+// The sh.unset.* lexicons as code: `sh.unset.actor.profile.$safeParse(...)`, `$build(...)` and the `Main` type, generated
+// by @atproto/lex-builder into ./generated from the schemas in ../lexicons (README.md). This package is the
 // only place that imports @atproto/lex-*, so replacing the generator touches this folder alone.
 import { jsonToLex } from "@atproto/lex-json";
 

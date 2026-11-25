@@ -38,6 +38,9 @@ export const ERROR_CODES = {
   "profile.conflict": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
+  // Who sees the profile (Settings › Privacy).
+  "privacy.conflict": { status: 409, public: true },
+  "privacy.unavailable": { status: 503, public: true },
 } as const satisfies Record<string, { status: Status; public: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -1,5 +1,5 @@
 // The accounts contract (../accounts) over the server's internal API, through Eden Treaty on the type the server
-// generates from its routes (apps/server/api/internal/app.d.ts, exported as `@unset-sh/server/app`; org-0017, org-0020). Server-side only: the session token travels as a bearer header, never a
+// generates from its routes (apps/api/api/internal/app.d.ts, exported as `@unset-sh/api/app`; org-0017, org-0020). Server-side only: the session token travels as a bearer header, never a
 // cookie, so backend's Origin rule for cookies does not apply (org-0015). Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
 // Eden Treaty 1.4.10 (node_modules/@elysia/eden/dist/chunk-TTKI5TQ7.mjs, treaty2): every call answers `{ data, error }`,
@@ -7,8 +7,8 @@
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { treaty } from "@elysia/eden";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, Refusal } from "../accounts/index.ts";
-import type { App } from "@unset-sh/server/app";
+import type { Accounts, ProfileField, Refusal } from "../accounts/index.ts";
+import type { App } from "@unset-sh/api/app";
 
 /**
  * The problem codes a route's refusals can carry, read from the server's type, so a new or dropped code fails here.
@@ -22,6 +22,7 @@ type Api = App["~Routes"];
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
+type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
@@ -55,14 +56,26 @@ const PROFILE = {
   scope_missing: "login.scope_insufficient",
   pds_unreachable: "profile.pds_unavailable",
   failed: "profile.pds_unavailable",
-  name_invalid: "profile.invalid",
-  name_too_long: "profile.too_long",
+  text_invalid: "profile.invalid",
+  text_too_long: "profile.too_long",
   invalid_request: "profile.invalid",
   conflict: "profile.conflict",
   record_invalid: "profile.invalid",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
 } as const satisfies Record<ProfileCodes, ErrorCode>;
+const PAGE = {
+  session_ended: "login.session_ended",
+  no_session: "login.session_ended",
+  scope_missing: "login.scope_insufficient",
+  forbidden: "profile.forbidden",
+  conflict: "privacy.conflict",
+  record_invalid: "profile.invalid",
+  invalid_request: "profile.invalid",
+  pds_unreachable: "privacy.unavailable",
+  failed: "privacy.unavailable",
+  authorization_unavailable: "privacy.unavailable",
+} as const satisfies Record<PageCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -70,6 +83,14 @@ const ENDED = new Set(["no_session", "session_ended"]);
 function codeOf(error: { value: unknown }): string | null {
   const value = error.value as { code?: unknown } | null;
   return typeof value?.code === "string" ? value.code : null;
+}
+
+const FIELDS: ReadonlySet<string> = new Set<ProfileField>(["displayName", "description"]);
+
+/** The profile field a refusal names (its problem's `field` member), or null when it names none this page has. */
+function fieldOf(error: { value: unknown }): ProfileField | null {
+  const value = error.value as { field?: unknown } | null;
+  return typeof value?.field === "string" && FIELDS.has(value.field) ? (value.field as ProfileField) : null;
 }
 
 /** A refusal for `error` from `table`, or unavailable for anything outside it. */
@@ -164,11 +185,29 @@ export function createBackendAccounts(options: {
         return { ok: true, profile: result.data };
       }),
 
-    setDisplayName: (token, displayName, deadline) =>
+    editProfile: (token, edit, deadline) =>
       call(async () => {
-        const result = await api.me.profile.patch({ displayName }, as(token, deadline));
-        if (result.error) return mapped(result.error, PROFILE);
+        const result = await api.me.profile.patch(edit, as(token, deadline));
+        if (result.error) {
+          const refused = mapped(result.error, PROFILE);
+          const field = fieldOf(result.error);
+          return field === null ? refused : { ...refused, field };
+        }
         return { ok: true, profile: result.data };
+      }),
+
+    visibility: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.page.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PAGE);
+        return { ok: true, visibility: result.data.visibility };
+      }),
+
+    setVisibility: (token, visibility, deadline) =>
+      call(async () => {
+        const result = await api.me.page.patch({ visibility }, as(token, deadline));
+        if (result.error) return mapped(result.error, PAGE);
+        return { ok: true, visibility: result.data.visibility };
       }),
   };
 }

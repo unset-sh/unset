@@ -1,8 +1,8 @@
-// What the server relies on: the generated sh.unset.profile validator, fed a record as the PDS returns it (JSON).
+// What the server relies on: the generated sh.unset.actor.profile validator, fed a record as the PDS returns it (JSON).
 import { expect, test } from "bun:test";
 import { fromJson, sh } from "./index.ts";
 
-const profile = sh.unset.profile;
+const profile = sh.unset.actor.profile;
 const CID = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
 
 test("a JSON record with a blob avatar is valid once read as lexicon data", () => {

@@ -1,0 +1,38 @@
+// The profile routes' request and response schemas.
+import { t } from "elysia";
+import { FieldProblem, Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
+
+/** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
+export const ProfileBody = closed({
+  did: t.String({ minLength: 1 }),
+  handle: t.Optional(t.String({ minLength: 1 })),
+  displayName: t.Optional(t.String({ minLength: 1 })),
+  description: t.Optional(t.String({ minLength: 1 })),
+});
+/**
+ * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too
+ * (sh.unset.actor.profile: displayName 640, description 2560); the grapheme and byte limits are the domain's to check.
+ */
+export const ProfileEditBody = closed(
+  {
+    displayName: t.Optional(t.String({ maxLength: 640 })),
+    description: t.Optional(t.String({ maxLength: 2560 })),
+  },
+  { minProperties: 1 },
+);
+
+/** Refusals both routes share: no session, the grant gone, not allowed, or a server that did not answer. */
+export const ProfileRefused = {
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+} as const;
+export const ReadFailed = Problem(502, ["failed"]);
+/** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
+export const EditRefused = t.Union([
+  FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),
+  Problem(400, ["invalid_request"]),
+]);
+export const WriteConflict = Problem(409, ["conflict"]);
+export const WriteFailed = Problem(502, ["record_invalid", "failed"]);

@@ -1,1 +1,2 @@
-export * as profile from './unset/profile.ts';
+export * as actor from './unset/actor.ts';
+export * as block from './unset/block.ts';

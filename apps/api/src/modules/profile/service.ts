@@ -1,0 +1,22 @@
+// What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
+// caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
+import type { Did } from "../../domains/identity/index.ts";
+
+export type ProfileView = {
+  readonly did: string;
+  readonly handle?: string;
+  readonly displayName?: string;
+  readonly description?: string;
+};
+export type ProfileField = "displayName" | "description";
+export type ProfileEdit = { readonly [F in ProfileField]?: string };
+type ProfileReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
+type ProfileWriteFailure = ProfileReadFailure | "conflict" | "record_invalid";
+type EditRefusal =
+  | { readonly reason: "field_refused"; readonly field: ProfileField; readonly code: "text_invalid" | "text_too_long" }
+  | { readonly reason: ProfileWriteFailure };
+
+export type ProfilesPort = {
+  get(did: Did): Promise<{ ok: true; profile: ProfileView } | { ok: false; reason: ProfileReadFailure }>;
+  edit(did: Did, edit: ProfileEdit): Promise<{ ok: true; profile: ProfileView } | ({ ok: false } & EditRefusal)>;
+};

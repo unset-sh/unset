@@ -4,7 +4,7 @@
 !package.json
 !bun.lock
 !bunfig.toml
-!apps/server/package.json
+!apps/api/package.json
 !apps/web/package.json
 !packages/access/package.json
 !packages/brand/package.json
