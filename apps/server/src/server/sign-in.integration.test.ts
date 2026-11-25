@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createGrant, type FinishResult, type Grant } from "../adapters/atproto/oauth/grant.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
-import { createAuth, createAuthDatabase, createSessions, placeholderEmail } from "../adapters/auth/index.ts";
+import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
+import { createAuth, createAuthDatabase, createSessions } from "../adapters/auth/index.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauthStores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";

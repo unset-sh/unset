@@ -6,7 +6,6 @@ import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
 import type { Auth } from "./better-auth.ts";
 
-export { placeholderEmail } from "./atproto-plugin.ts";
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
 
