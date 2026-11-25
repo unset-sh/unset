@@ -1,40 +1,56 @@
 # web
 
-Unset's SvelteKit web application (`@unset-sh/web`): routes, server rendering, screens, web sessions and the web
-image. It runs on Bun, in the [unset monorepo](../../README.md).
+Unset's SvelteKit application: routes, server rendering, screens, web sessions and the web image. This folder is
+`apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
-**Status: first slice.** Sign-in with an AT Protocol account (`/login`, `/auth/callback`), the member's own profile
-page (`/profile`), sign-out (`/logout`) and `/health`. Components are shadcn-svelte's, copied from brand's gallery
-and styled only by `@unset-sh/brand`'s CSS. More of [Undefined6799/unset](https://github.com/Undefined6799/unset),
-which stays read-only, moves in step by step.
+The process serves sign-in, the signed-in profile, logout and health. It keeps the session cookie and calls
+[the server](../server) over the internal API. Further screens still move across from
+[Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
 
-## Layout
+## Responsibility
 
-| Folder                    | What it holds                                                                                     |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `src/routes/`             | Each route's load, actions and page; each `policy.ts` sets its rate limits, body size and session |
-| `src/lib/server/`         | Server-only code: config, the log, sign-in and session cookies, HTTP policy                       |
-| `src/lib/server/backend/` | The one client for the server (Eden over mutual TLS), with its error-code tables                  |
-| `src/lib/components/`     | UI components; `ui/` is shadcn-svelte, pinned by hash in `ui/source.json`                         |
-| `src/lib/errors/`         | The error catalog: the codes web shows and their messages                                         |
-| `server.ts`               | `bun server.ts`: serves SvelteKit's built handler (settings in `docs/site/running.md`)            |
+Keep the complete web application together. Routes decode a web request and present the result. Authoritative
+operations stay in `apps/server`.
 
-## How it talks to the server
+| Belongs here                                                      | Boundary                                          |
+| ----------------------------------------------------------------- | ------------------------------------------------- |
+| SvelteKit routes, SSR, layouts and request/response presentation  | The web framework and browser delivery            |
+| Feature screens, navigation, interactions and client state        | Web product experience                            |
+| Web sessions, form decoding and web-specific edge adapters        | Validated web requests and responses              |
+| Client capability interfaces and their backend/device adapters    | Stable product concepts for components            |
+| Messaging screens and device-side protocol/encryption integration | Device responsibilities stay on the device        |
+| Web tests and the web image build                                 | Verifiable web behaviour and releasable artifacts |
 
-The browser only talks to web. Web's server code calls [`apps/server`](../server) over a private network and
-forwards the member's session as a bearer token, so the browser never holds a server credential. The client types
-come from `@unset-sh/server/app`, the server's generated `App` type, so a changed route fails web's type check
-until web handles it. Eden, Elysia and that type are imported only from `src/lib/server/backend/`
-(`.dependency-cruiser.cjs`, proved by `scripts/boundaries.test.ts`); SvelteKit's build refuses `$lib/server` from
-browser code.
+Browser code and server rendering do not import the server's database drivers or domain modules. Server rendering
+calls the internal API through Eden Treaty over mutual TLS, forwarding the member's session, against the type
+`@unset-sh/server/app` (the generated `apps/server/api/internal/app.d.ts`). Eden, Elysia and that type are imported
+only from `src/lib/server/backend/`.
 
-[Deployment](https://github.com/unset-sh/deployment) selects and runs the image; web builds it from the
-[`Dockerfile`](Dockerfile), from the repository root.
+## What it is built with
+
+SvelteKit 3.2.0 on Svelte 5.57.3 and Vite 8. Configuration lives in `vite.config.ts`, passed to `sveltekit()`.
+Shared modules are imported as `#lib`. Tailwind 4 comes from `@unset-sh/brand`'s stylesheets in `src/app.css`.
+The production entry is `server.ts`: adapter-node's handler, with this process owning listen, headers and the
+request log. Settings and the request path are in [docs/site/running.md](docs/site/running.md).
 
 ## Working here
 
-The commands are in [CLAUDE.md](CLAUDE.md#commands); settings and the image are in
-[docs/site/running.md](docs/site/running.md).
+From the repository root, `bun install`. Then, in this folder:
+
+```sh
+bun run check   # svelte-check on TypeScript 7 (--tsgo), dependency-cruiser boundaries, vite build
+bun run test    # Vitest under Bun (the root's bun test runs every test)
+bun run dev     # Vite's dev server
+bun run start   # bun server.ts, after bun run build
+```
+
+`typescript` in this package stays on 6.0.3 because SvelteKit loads that compiler API. The checker is TypeScript 7.
+
+The image is built from the repository root:
+`docker build -f apps/web/Dockerfile --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .`.
+
+Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
+workspace.
 
 ## Licence
 
