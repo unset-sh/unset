@@ -68,7 +68,7 @@ describe("Better Auth's tables", () => {
       ["account", "session", "user", "verification"].map((t) => `${t}|uuid|gen_random_uuid()`),
     );
     const checks = await admin(`SELECT conrelid::regclass, pg_get_constraintdef(oid) FROM pg_constraint
-      WHERE connamespace = 'auth'::regnamespace AND contype = 'c' ORDER BY 1, 2`);
+      WHERE connamespace = 'auth'::regnamespace AND contype = 'c' ORDER BY conrelid, pg_get_constraintdef(oid) COLLATE "C"`);
     expect(checks.split("\n")).toEqual([
       `auth."user"|CHECK ((email ~ '^[0-9a-f]{64}@did\\.invalid$'::text))`,
       `auth.session|CHECK ((("ipAddress" IS NULL) OR ("ipAddress" = ''::text)))`,
