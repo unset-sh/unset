@@ -4,6 +4,7 @@
 // to our paths at runtime. Trusted Types names the policies Svelte 5.57.3 and SvelteKit create (svelte
 // src/internal/client/dom/reconciler.js, kit src/runtime/server/page/render.js). No prerendering: every response
 // passes the hook.
+// adapter-node rather than adapter-bun on purpose: docs/site/running.md, "Why adapter-node on Bun".
 import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
