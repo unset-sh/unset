@@ -16,10 +16,10 @@ Auth wrappers below). The routes follow it; nothing checks the naming rules auto
 
 ## Two groups, two contracts
 
-| Group | Caller | Where | Contract |
-| --- | --- | --- | --- |
-| Internal | Unset's web server only, over the private network | no public address | `api/internal/openapi.yaml`, unversioned |
-| Public (later) | other clients, with scoped tokens | `api.unset.sh`, routed at the edge to its own route group | its own contract and decision record, not written yet |
+| Group          | Caller                                            | Where                                                     | Contract                                              |
+| -------------- | ------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| Internal       | Unset's web server only, over the private network | no public address                                         | `api/internal/openapi.yaml`, unversioned              |
+| Public (later) | other clients, with scoped tokens                 | `api.unset.sh`, routed at the edge to its own route group | its own contract and decision record, not written yet |
 
 The browser never calls backend. A route never moves from internal to public by being exposed. A public route is
 a separate route with its own contract, even when it calls the same operation.
@@ -56,13 +56,13 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 
 ## Methods
 
-| Method | Use | Body | Repeating it |
-| --- | --- | --- | --- |
-| `GET` | read; never changes anything | none | safe |
-| `PUT` | replace the whole resource with the body | the full resource | same result |
-| `PATCH` | change only the fields the body names | those fields | same result |
-| `POST` | create an item in a collection, or perform an action | the action's input | may differ |
-| `DELETE` | remove the resource | none | same result |
+| Method   | Use                                                  | Body               | Repeating it |
+| -------- | ---------------------------------------------------- | ------------------ | ------------ |
+| `GET`    | read; never changes anything                         | none               | safe         |
+| `PUT`    | replace the whole resource with the body             | the full resource  | same result  |
+| `PATCH`  | change only the fields the body names                | those fields       | same result  |
+| `POST`   | create an item in a collection, or perform an action | the action's input | may differ   |
+| `DELETE` | remove the resource                                  | none               | same result  |
 
 ## Bodies
 
@@ -95,17 +95,17 @@ mapper in `src/server/`:
 - Schema failures (`422`) and unexpected errors (`500`) go through the same mapper, as `invalid_request` and
   `failed`.
 
-| Status | Meaning here | Example codes |
-| --- | --- | --- |
-| `400` | the input was well formed but refused | `handle_unverified`, `consent_denied`, `expired` |
-| `401` | no valid session | `no_session` |
-| `403` | the request may not do this | `untrusted_origin` (a cookie without web's Origin) |
-| `404` | no such resource | `not_found` |
-| `409` | the resource changed since it was read | `conflict` |
-| `422` | the body or query does not match the schema | `invalid_request` |
-| `500` | backend failed | `failed` |
-| `502` | an upstream service answered, but wrongly | `failed` |
-| `503` | a dependency could not be reached in time, or backend is not ready | `pds_unreachable`, `identity_unavailable` |
+| Status | Meaning here                                                       | Example codes                                      |
+| ------ | ------------------------------------------------------------------ | -------------------------------------------------- |
+| `400`  | the input was well formed but refused                              | `handle_unverified`, `consent_denied`, `expired`   |
+| `401`  | no valid session                                                   | `no_session`                                       |
+| `403`  | the request may not do this                                        | `untrusted_origin` (a cookie without web's Origin) |
+| `404`  | no such resource                                                   | `not_found`                                        |
+| `409`  | the resource changed since it was read                             | `conflict`                                         |
+| `422`  | the body or query does not match the schema                        | `invalid_request`                                  |
+| `500`  | backend failed                                                     | `failed`                                           |
+| `502`  | an upstream service answered, but wrongly                          | `failed`                                           |
+| `503`  | a dependency could not be reached in time, or backend is not ready | `pds_unreachable`, `identity_unavailable`          |
 
 ## Authentication
 
@@ -135,25 +135,25 @@ a handle can change or pass to someone else, so a route that shows one checks it
 
 Each wrapping route's OpenAPI description names the Better Auth call it makes and why it wraps it. They are:
 
-| Route | Better Auth call | What the wrapper adds |
-| --- | --- | --- |
-| `POST /auth/sign-in/atproto` | `auth.api.atprotoSignIn` (our server-only plugin endpoint) | handle checks, the PDS authorization URL |
-| `POST /auth/sign-in/atproto/callback` | `auth.api.atprotoCallback` | the OAuth callback; finds or creates the member, starts the session |
-| `POST /auth/sign-out` | `auth.api.atprotoSignOut` | ends this browser's session; revokes the PDS grant with the account's last one |
-| `GET /me/session` | `auth.api.getSession` | a cheap signed-in check that answers the DID only |
-| `GET /me/profile`, `PATCH /me/profile` | `auth.api.getSession` | the caller's DID; the profile itself is their PDS record |
+| Route                                  | Better Auth call                                           | What the wrapper adds                                                          |
+| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `POST /auth/sign-in/atproto`           | `auth.api.atprotoSignIn` (our server-only plugin endpoint) | handle checks, the PDS authorization URL                                       |
+| `POST /auth/sign-in/atproto/callback`  | `auth.api.atprotoCallback`                                 | the OAuth callback; finds or creates the member, starts the session            |
+| `POST /auth/sign-out`                  | `auth.api.atprotoSignOut`                                  | ends this browser's session; revokes the PDS grant with the account's last one |
+| `GET /me/session`                      | `auth.api.getSession`                                      | a cheap signed-in check that answers the DID only                              |
+| `GET /me/profile`, `PATCH /me/profile` | `auth.api.getSession`                                      | the caller's DID; the profile itself is their PDS record                       |
 
 ## The internal routes
 
-| Method and path | Session | Answers |
-| --- | --- | --- |
-| `GET /health` | no | `{status}`; 503 when not ready |
-| `POST /auth/sign-in/atproto` | no | `{url}` for `{handle, nonce}` |
-| `POST /auth/sign-in/atproto/callback` | no | `{sessionToken}` for `{query, nonce}`; `state_mismatch` when the nonce is not the start's, `account_mismatch` when the server signed in another account than the handle named |
-| `POST /auth/sign-out` | yes | 204 |
-| `GET /me/session` | yes | `{did}` |
-| `GET /me/profile` | yes | `{did, handle?, displayName?}`; `handle` only when it verifies |
-| `PATCH /me/profile` | yes | the updated profile, for `{displayName}`; 409 when the record changed meanwhile |
+| Method and path                       | Session | Answers                                                                                                                                                                       |
+| ------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                         | no      | `{status}`; 503 when not ready                                                                                                                                                |
+| `POST /auth/sign-in/atproto`          | no      | `{url}` for `{handle, nonce}`                                                                                                                                                 |
+| `POST /auth/sign-in/atproto/callback` | no      | `{sessionToken}` for `{query, nonce}`; `state_mismatch` when the nonce is not the start's, `account_mismatch` when the server signed in another account than the handle named |
+| `POST /auth/sign-out`                 | yes     | 204                                                                                                                                                                           |
+| `GET /me/session`                     | yes     | `{did}`                                                                                                                                                                       |
+| `GET /me/profile`                     | yes     | `{did, handle?, displayName?}`; `handle` only when it verifies                                                                                                                |
+| `PATCH /me/profile`                   | yes     | the updated profile, for `{displayName}`; 409 when the record changed meanwhile                                                                                               |
 
 ## Changing a route
 

@@ -17,27 +17,27 @@ bun server.ts
 Settings come from the environment and are checked before the server listens. A missing or invalid setting stops
 the process with exit code 78 and names the setting, never its value.
 
-| Setting | Required | What it is |
-| --- | --- | --- |
-| `UNSET_ENV` | yes | `dev`, `test` or `prod`. Plain `http:` origins are allowed only in `dev`. |
-| `UNSET_SERVICE` | yes | Always `web`. |
-| `UNSET_COMMIT` | yes | The full commit the image was built from. All zeros is allowed only in `dev`. |
-| `LISTEN_PORT` | yes | The port to listen on, 1024 to 65535. |
-| `PUBLIC_ORIGIN` | yes | The site's public origin, such as `https://unset.sh`. |
-| `HTTP_ALLOWED_HOSTS` | yes | Comma-separated hosts the server answers for. It must include the public origin's host. A leading dot (`.example.sh`) allows exactly one label below it. |
-| `TRUSTED_PROXY_MODE` | yes | `header` when an edge proxy names the client, `socket` when there is none. |
-| `TRUSTED_PROXY_HEADER` | in `header` mode | The one header the edge sets, such as `x-forwarded-for`. |
-| `TRUSTED_PROXY_CIDRS` | in `header` mode | The edge's addresses, as CIDRs. |
-| `TRUSTED_PROXY_HOPS` | no | How many trusted proxies append to the header. Default 1. |
-| `REQUEST_DEADLINE_MS` | no | How long a request may run, 5000 to 60000. Default 30000. |
-| `SHUTDOWN_GRACE_MS` | no | How long requests in flight may finish after SIGTERM. Default 10000. |
-| `HTTP_BODY_LIMIT_BYTES` | no | The default body limit. Default 65536. |
-| `RATE_LIMIT_MAX_KEYS` | no | Rate-limit buckets held at once. Default 100000. |
-| `SEARCH_LISTING` | no | `off` (the default) puts `noindex` on every response. |
-| `BACKEND_URL` | yes | Backend's internal API as an origin, reached on the private network only. The browser never calls it. Outside `dev` and `test` it must be `https:`, and web shows its client certificate (mutual TLS); plain `http:`, such as `http://backend:3000`, is allowed only in `dev` and `test`. |
-| `BACKEND_TLS_CERT_FILE` | with `https:` | A file holding web's client certificate (PEM), `web.crt`. |
-| `BACKEND_TLS_KEY_FILE` | with `https:` | A file holding that certificate's private key (PEM), `web.key`. |
-| `BACKEND_TLS_CA_FILE` | with `https:` | A file holding the CA that signed backend's certificate (PEM), `server-ca.crt`. Web trusts only this CA for backend. |
+| Setting                 | Required         | What it is                                                                                                                                                                                                                                                                                |
+| ----------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNSET_ENV`             | yes              | `dev`, `test` or `prod`. Plain `http:` origins are allowed only in `dev`.                                                                                                                                                                                                                 |
+| `UNSET_SERVICE`         | yes              | Always `web`.                                                                                                                                                                                                                                                                             |
+| `UNSET_COMMIT`          | yes              | The full commit the image was built from. All zeros is allowed only in `dev`.                                                                                                                                                                                                             |
+| `LISTEN_PORT`           | yes              | The port to listen on, 1024 to 65535.                                                                                                                                                                                                                                                     |
+| `PUBLIC_ORIGIN`         | yes              | The site's public origin, such as `https://unset.sh`.                                                                                                                                                                                                                                     |
+| `HTTP_ALLOWED_HOSTS`    | yes              | Comma-separated hosts the server answers for. It must include the public origin's host. A leading dot (`.example.sh`) allows exactly one label below it.                                                                                                                                  |
+| `TRUSTED_PROXY_MODE`    | yes              | `header` when an edge proxy names the client, `socket` when there is none.                                                                                                                                                                                                                |
+| `TRUSTED_PROXY_HEADER`  | in `header` mode | The one header the edge sets, such as `x-forwarded-for`.                                                                                                                                                                                                                                  |
+| `TRUSTED_PROXY_CIDRS`   | in `header` mode | The edge's addresses, as CIDRs.                                                                                                                                                                                                                                                           |
+| `TRUSTED_PROXY_HOPS`    | no               | How many trusted proxies append to the header. Default 1.                                                                                                                                                                                                                                 |
+| `REQUEST_DEADLINE_MS`   | no               | How long a request may run, 5000 to 60000. Default 30000.                                                                                                                                                                                                                                 |
+| `SHUTDOWN_GRACE_MS`     | no               | How long requests in flight may finish after SIGTERM. Default 10000.                                                                                                                                                                                                                      |
+| `HTTP_BODY_LIMIT_BYTES` | no               | The default body limit. Default 65536.                                                                                                                                                                                                                                                    |
+| `RATE_LIMIT_MAX_KEYS`   | no               | Rate-limit buckets held at once. Default 100000.                                                                                                                                                                                                                                          |
+| `SEARCH_LISTING`        | no               | `off` (the default) puts `noindex` on every response.                                                                                                                                                                                                                                     |
+| `BACKEND_URL`           | yes              | Backend's internal API as an origin, reached on the private network only. The browser never calls it. Outside `dev` and `test` it must be `https:`, and web shows its client certificate (mutual TLS); plain `http:`, such as `http://backend:3000`, is allowed only in `dev` and `test`. |
+| `BACKEND_TLS_CERT_FILE` | with `https:`    | A file holding web's client certificate (PEM), `web.crt`.                                                                                                                                                                                                                                 |
+| `BACKEND_TLS_KEY_FILE`  | with `https:`    | A file holding that certificate's private key (PEM), `web.key`.                                                                                                                                                                                                                           |
+| `BACKEND_TLS_CA_FILE`   | with `https:`    | A file holding the CA that signed backend's certificate (PEM), `server-ca.crt`. Web trusts only this CA for backend.                                                                                                                                                                      |
 
 The three certificate files come from `unset-sh/deployment`'s `scripts/internal-tls.sh`, which Alex runs once per
 environment; its runbook (`docs/site/internal-tls.md` there) says where each file goes and how to renew it. Staging

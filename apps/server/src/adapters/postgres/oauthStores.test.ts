@@ -16,7 +16,7 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 function countingPool() {
   const counts = { ran: 0, cancelled: 0 };
   const pool = (() => ({
-    // biome-ignore lint/suspicious/noThenProperty: a stand-in for Bun's lazy, thenable query object.
+    // A stand-in for Bun's lazy, thenable query object.
     then: (resolve: (rows: unknown[]) => void) => {
       counts.ran += 1;
       resolve([]);

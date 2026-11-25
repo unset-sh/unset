@@ -36,11 +36,11 @@ if (result.ok) {
 }
 ```
 
-| Kind | Needs | May also have |
-| --- | --- | --- |
-| `profile` | `name`, `handle` | `bio`, `picture`, `eyebrow` |
-| `post` | `author.name`, `author.handle`, `text` | `author.picture` |
-| `article` | `author.name`, `title` | `excerpt`, `label` |
+| Kind      | Needs                                  | May also have               |
+| --------- | -------------------------------------- | --------------------------- |
+| `profile` | `name`, `handle`                       | `bio`, `picture`, `eyebrow` |
+| `post`    | `author.name`, `author.handle`, `text` | `author.picture`            |
+| `article` | `author.name`, `title`                 | `excerpt`, `label`          |
 
 Every kind takes `lang`, and `renderPreview(input, { theme })` takes `"dark"` or `"light"`.
 

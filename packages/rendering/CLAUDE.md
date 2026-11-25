@@ -31,5 +31,5 @@ still publishes the package until its release moves here. The root `CLAUDE.md` h
 
 ```sh
 bun install
-bun run check   # type check, lint, build and tests
+bun run check   # type check, build and tests; the root lints and formats
 ```

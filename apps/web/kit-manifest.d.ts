@@ -3,5 +3,4 @@
 // `#kit/manifest` to the build for Node and to this file for the type checker. Everything is optional: server.ts checks
 // the value before it uses it.
 export declare const manifest:
-  | { readonly nodes?: readonly (() => Promise<{ readonly stylesheets?: unknown }>)[] }
-  | undefined;
+  { readonly nodes?: readonly (() => Promise<{ readonly stylesheets?: unknown }>)[] } | undefined;

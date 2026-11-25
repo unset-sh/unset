@@ -22,8 +22,7 @@ export type StoreFailure =
   | "failed";
 
 export type Built =
-  | { readonly ok: true; readonly record: ProfileRecord }
-  | { readonly ok: false; readonly code: ProfileError };
+  { readonly ok: true; readonly record: ProfileRecord } | { readonly ok: false; readonly code: ProfileError };
 
 export type ProfileStore = {
   /** The stored record's value, or null when the member has none. */

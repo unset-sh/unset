@@ -22,10 +22,4 @@ export {
   type NetGuard,
   type NetGuardSettings,
 } from "./request.ts";
-export {
-  type LookupAnswer,
-  type NetGuardCode,
-  NetGuardError,
-  type ResolveOptions,
-  resolveVetted,
-} from "./resolve.ts";
+export { type LookupAnswer, type NetGuardCode, NetGuardError, type ResolveOptions, resolveVetted } from "./resolve.ts";

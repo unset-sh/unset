@@ -19,6 +19,7 @@ export type SessionsPort = {
 
 type ProfileView = { readonly did: string; readonly handle?: string; readonly displayName?: string };
 const PROFILE_READ_FAILURES = ["session_ended", "scope_missing", "pds_unreachable", "failed"] as const;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the list exists for ProfileWriteFailure below.
 const PROFILE_WRITE_FAILURES = [
   ...PROFILE_READ_FAILURES,
   "name_invalid",
