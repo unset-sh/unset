@@ -39,7 +39,8 @@ workspace holds and its shared rules; these add web's own.
 From this folder, after `bun install --frozen-lockfile` at the repository root:
 
 ```sh
-bun run check   # svelte-check on TypeScript 7 (--tsgo), vite build, then Vitest under Bun
+bun run check   # svelte-check on TypeScript 7 (--tsgo), the boundary rules, vite build
+bun run test    # web's tests alone, with Vitest under Bun
 bun run dev     # Vite's dev server
 bun run start   # bun server.ts: serve build/ (settings in docs/site/running.md)
 ```
@@ -48,7 +49,8 @@ The image is built from the repository root:
 `docker build -f apps/web/Dockerfile .` (no package token: web's install reads only workspace packages);
 `Dockerfile.dockerignore` beside it limits the context.
 
-Tests run with `bunx --bun vitest`, and from the root with `bun test`. `typescript` stays on 6 because SvelteKit and
+The root's `bun run check` runs every test once, with `bun test` after this folder's build; `bun run test` runs
+web's alone under Vitest. `typescript` stays on 6 because SvelteKit and
 svelte-check load its compiler API; the checker is TypeScript 7 as `@typescript/native` (`scripts/typescript.test.ts`).
 Gate tests (`src/gate.test.ts`) run against the build. The root's ESLint and `bun fmt` lint and format this folder.
 

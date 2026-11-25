@@ -64,7 +64,7 @@ function fits(deadlineAt: number, timeoutMs: number, waitMs: number): boolean {
 
 /**
  * Rejects when `signal` aborts. The work may keep running; the caller has already stopped waiting. `work` is always
- * observed, so its late rejection is never an unhandled one, which drains web (interfaces/web/server.ts).
+ * observed, so its late rejection is never an unhandled one, which would end the process.
  */
 function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
