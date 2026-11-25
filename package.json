@@ -1,0 +1,31 @@
+{
+  "name": "unset",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "@openfga/sdk": "0.9.8",
+      "@types/bun": "1.4.4",
+      "typescript": "6.0.3"
+    }
+  },
+  "scripts": {
+    "check": "bun fmt --check && bun --bun eslint . && bun run boundaries && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check",
+    "format": "bun fmt",
+    "boundaries": "depcruise packages --config .dependency-cruiser.cjs",
+    "lint": "bun --bun eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "dependency-cruiser": "18.7.2",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "typescript": "catalog:",
+    "typescript-eslint": "8.72.2"
+  }
+}

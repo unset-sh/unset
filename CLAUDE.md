@@ -1,0 +1,50 @@
+# CLAUDE.md: unset-sh/unset
+
+## Where this repository fits
+
+This is `unset-sh/unset`: the Unset product, its apps and the packages they share, in one Bun workspace
+(agent-kit org-0020).
+
+- **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/server` (Elysia: product operations,
+  its API groups, Better Auth, migrations), `apps/worker` (every background job), later `apps/mobile`; and
+  `packages/*` that two of them use: `authz` (the OpenFGA model and `may()`), `db`, `brand` (still published),
+  `rendering`. Each app's image build.
+- **Does not belong here:** environments and rollout (that is `unset-sh/deployment`); the PDS image
+  (`unset-sh/pds`); protocol schemas (`unset-sh/lexicons`); shared CI and release automation (`unset-sh/tooling`);
+  assistant rules (`unset-sh/agent-kit`).
+- **Uses:** `unset-sh/tooling` for CI at full commits; `unset-sh/agent-kit` as the copy under `.claude/`.
+  **Used by:** deployment, which selects each app's image by digest.
+- **Licence:** follows the organisation rule (AGPL-3.0-only); a package moved in keeps its own licence lines.
+
+The map of every unset.sh repository is <https://github.com/unset-sh/.github/blob/main/MAP.md>. Read it before
+moving work between repositories or starting work that might belong elsewhere.
+
+**Keep the map current.** When a change here adds, removes or moves a responsibility, changes what this
+repository uses or ships, or renames or archives it, open a pull request on `unset-sh/.github` that updates
+`repos.json` (run `bun run map` there) and update this section to match.
+
+## Rules
+
+- Each app keeps the layout its own tool makes (`bunx sv create`, `bun create elysia` with Elysia's
+  `src/modules/<feature>/{index,service,model}.ts`). Where the tools' docs disagree, follow Bun's (Alex,
+  2026-11-24). A folder appears with its first file.
+- Each vendor SDK is listed only by the package or app that wraps it, and imported only from that folder:
+  `@openfga/*` in `packages/authz/src/openfga/`. Bun's isolated install refuses anything a workspace does not list;
+  `.dependency-cruiser.cjs` names the rest. Keep it green; a new vendor comes with its folder and rule.
+- Versions are exact, shared ones in the root `catalog`. No lifecycle scripts, 7-day release age (`bunfig.toml`).
+- Tests run from the root with `bun test`. A test that needs Postgres or OpenFGA fails, never skips, without it.
+  Locally `docker compose up -d openfga`; CI starts the same image.
+- The authorization model is `packages/authz/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
+  committed. Every check goes through `may()`, which never allows when OpenFGA cannot answer (org-0022).
+- Code moves in from web, backend, rendering and brand with its history (org-0020); never copy a file across
+  by hand. The old repositories stay as they are until Alex archives them.
+- Formatting is `bun fmt` (`bun run format`); linting is ESLint from `sv add eslint`, at the root. Never name a
+  script `fmt`: it would replace `bun fmt`.
+
+## Commands
+
+```sh
+bun install
+docker compose up -d openfga   # for packages/authz's tests
+bun run check                  # format, lint, boundaries, each workspace's check, every test, the kit copy
+```
