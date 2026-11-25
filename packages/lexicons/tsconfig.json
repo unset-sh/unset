@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // The generated sources assume exactOptionalPropertyTypes is off (scripts/generate.ts); other workspaces read types/.
+  "compilerOptions": { "exactOptionalPropertyTypes": false },
+  "include": ["src", "scripts"]
+}
