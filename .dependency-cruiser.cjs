@@ -30,7 +30,9 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
-    exclude: { path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/)" },
+    // Build output, generated files, the kit copy, and brand's private gallery site, which resolves Vite aliases
+    // ($lib, $brand-*) of its own and ships in no package (packages/brand package.json "files").
+    exclude: { path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/|^packages/brand/site/)" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };

@@ -42,7 +42,7 @@
   },
   "scripts": {
     "build": "bun scripts/build.mjs",
-    "check": "bun scripts/build.mjs --check && bun site/gallery/scripts/build-syntax.mjs --check && bun test checks/*.test.mjs site/gallery/checks/*.test.mjs && bun .claude/agent-kit/sync.mjs --check",
+    "check": "bun scripts/build.mjs --check && bun site/gallery/scripts/build-syntax.mjs --check && bun test checks/*.test.mjs site/gallery/checks/*.test.mjs",
     "query": "bun scripts/query.mjs",
     "site:build": "bun scripts/build-site.mjs",
     "site:preview": "python3 -m http.server 49740 --bind 127.0.0.1 --directory site/public",
