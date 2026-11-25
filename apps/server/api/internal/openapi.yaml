@@ -599,7 +599,7 @@ paths:
         - operations
   /me/profile:
     get:
-      description: "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own `sh.unset.profile/self` record, read from their PDS over their OAuth session. The handle is present only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every session on it with it."
+      description: "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own `sh.unset.actor.profile/self` record, read from their PDS over their OAuth session. The handle is present only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every session on it with it."
       operationId: getMeProfile
       responses:
         "200":
@@ -764,7 +764,7 @@ paths:
       tags:
         - profile
     patch:
-      description: "Reads the caller's `sh.unset.profile/self`, changes only `displayName` and writes it back with a compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not written back under the caller's name."
+      description: "Reads the caller's `sh.unset.actor.profile/self`, changes only `displayName` and writes it back with a compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not written back under the caller's name."
       operationId: patchMeProfile
       requestBody:
         content:

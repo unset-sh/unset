@@ -1,4 +1,4 @@
-// The profile: what a member writes about themselves on their page, kept as their own sh.unset.profile record. This
+// The profile: what a member writes about themselves on their page, kept as their own sh.unset.actor.profile record. This
 // slice edits the display name only. Adapted from Undefined6799/unset@60228f5 domains/profile/profile.ts. The record's
 // shape and limits are the lexicon's, through the code @unset-sh/lexicons generates from it (packages/lexicons);
 // the generated validator counts graphemes and UTF-8 bytes as https://atproto.com/specs/lexicon "string" defines
@@ -7,7 +7,7 @@
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { isPlainName, isPlainText } from "./member-text.ts";
 
-const profile = sh.unset.profile;
+const profile = sh.unset.actor.profile;
 
 export const PROFILE_COLLECTION = profile.$nsid;
 
@@ -41,27 +41,27 @@ function storedObject(existing: unknown): Readonly<Record<string, unknown>> {
     : {};
 }
 
-/** The lexicon's string fields, typed against the generated record so a renamed field fails the type check. */
-const STRING_FIELDS = [
-  "displayName",
-  "headline",
-  "avatarShape",
-  "location",
-  "website",
-  "createdAt",
-] as const satisfies readonly (keyof sh.unset.profile.Main)[];
+/**
+ * The lexicon's string fields, and whether each may hold line breaks (the description keeps them, as the lexicon
+ * says), typed against the generated record so a renamed field fails the type check.
+ */
+const STRING_FIELDS = {
+  displayName: false,
+  description: true,
+  createdAt: false,
+} as const satisfies Partial<Record<keyof sh.unset.actor.profile.Main, boolean>>;
 
 /**
- * Whether the stored record holds what the lexicon says, checked by the generated validator (types, limits, the
- * website's URI and createdAt's datetime formats, the avatar blob), and every string field it defines is well-formed,
+ * Whether the stored record holds what the lexicon says, checked by the generated validator (types, limits,
+ * createdAt's datetime format, the avatar blob), and every string field it defines is well-formed,
  * control-free text (member-text.ts `isPlainText`), so a record another client broke is never written back under the
  * member's name. A field the lexicon does not define is kept and not judged (atproto.com/specs/lexicon,
  * "Authority and Control").
  */
 function definedFieldsValid(record: Readonly<Record<string, unknown>>): boolean {
-  for (const field of STRING_FIELDS) {
+  for (const [field, multiline] of Object.entries(STRING_FIELDS)) {
     const value = record[field];
-    if (typeof value === "string" && !isPlainText(value, false)) return false;
+    if (typeof value === "string" && !isPlainText(value, multiline)) return false;
   }
   try {
     return profile.$safeParse(fromJson({ ...record, $type: PROFILE_COLLECTION })).success;
@@ -70,7 +70,7 @@ function definedFieldsValid(record: Readonly<Record<string, unknown>>): boolean 
   }
 }
 
-export type ProfileRecord = { readonly $type: "sh.unset.profile"; readonly createdAt: string } & Readonly<
+export type ProfileRecord = { readonly $type: "sh.unset.actor.profile"; readonly createdAt: string } & Readonly<
   Record<string, unknown>
 >;
 

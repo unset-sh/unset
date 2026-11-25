@@ -5,7 +5,7 @@ database migrations and the server image. It runs on Bun with [Elysia](https://e
 [unset monorepo](../../README.md).
 
 **Status: first slice.** A member signs in with their AT Protocol account (through Better Auth, with mutual TLS
-between web and the server outside dev and test), reads and edits their `sh.unset.profile` record, and signs out.
+between web and the server outside dev and test), reads and edits their `sh.unset.actor.profile` record, and signs out.
 Authorization goes through `may()` in [`packages/access`](../../packages/access) against OpenFGA. More of
 [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only, moves in step by step.
 

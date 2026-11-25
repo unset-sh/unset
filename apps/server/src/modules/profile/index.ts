@@ -68,7 +68,7 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
           summary: "The caller's profile: DID, verified handle and display name",
           description:
             "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own " +
-            "`sh.unset.profile/self` record, read from their PDS over their OAuth session. The handle is present " +
+            "`sh.unset.actor.profile/self` record, read from their PDS over their OAuth session. The handle is present " +
             "only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every " +
             "session on it with it.",
           tags: ["profile"],
@@ -121,7 +121,7 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
         detail: {
           summary: "Set the caller's display name; an empty one removes it",
           description:
-            "Reads the caller's `sh.unset.profile/self`, changes only `displayName` and writes it back with a " +
+            "Reads the caller's `sh.unset.actor.profile/self`, changes only `displayName` and writes it back with a " +
             "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
             "Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not " +
             "written back under the caller's name.",

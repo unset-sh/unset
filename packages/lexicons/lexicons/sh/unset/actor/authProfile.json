@@ -1,0 +1,25 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.actor.authProfile",
+  "defs": {
+    "main": {
+      "type": "permission-set",
+      "title": "unset.sh profile page",
+      "title:lang": {
+        "en": "unset.sh profile page"
+      },
+      "detail": "Create and edit your unset.sh profile, its pages and their cards. Nothing else in your account.",
+      "detail:lang": {
+        "en": "Create and edit your unset.sh profile, its pages and their cards. Nothing else in your account."
+      },
+      "description": "What an app needs to write an account's unset.sh profile, pages and cards (sh.unset.actor). Other features get their own permission set in their own group, so this set never grows beyond sh.unset.actor.",
+      "permissions": [
+        {
+          "type": "permission",
+          "resource": "repo",
+          "collection": ["sh.unset.actor.profile", "sh.unset.actor.page", "sh.unset.actor.card"]
+        }
+      ]
+    }
+  }
+}

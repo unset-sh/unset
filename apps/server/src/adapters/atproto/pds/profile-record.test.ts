@@ -1,4 +1,4 @@
-// The member's sh.unset.profile record, read over pdsCall. The XRPC client is the real @atproto/api Agent over a fake
+// The member's sh.unset.actor.profile record, read over pdsCall. The XRPC client is the real @atproto/api Agent over a fake
 // fetchHandler, so the request it sends and the error it parses are the library's own.
 
 import { expect, test } from "bun:test";
@@ -32,13 +32,15 @@ function load(answer: (url: URL) => Response) {
 }
 
 test("reads the self record of the member's own repo", async () => {
-  const value = { $type: "sh.unset.profile", displayName: "Alice", createdAt: "2026-10-23T03:00:00.000Z" };
-  const { result, urls } = load(() => Response.json({ uri: `at://${DID}/sh.unset.profile/self`, cid: CID, value }));
+  const value = { $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: "2026-10-23T03:00:00.000Z" };
+  const { result, urls } = load(() =>
+    Response.json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: CID, value }),
+  );
   expect(await result).toEqual({ kind: "ok", value: { value, cid: CID } });
   expect(urls[0]?.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
   expect(Object.fromEntries(urls[0]?.searchParams ?? [])).toEqual({
     repo: DID,
-    collection: "sh.unset.profile",
+    collection: "sh.unset.actor.profile",
     rkey: "self",
   });
 });
@@ -79,19 +81,19 @@ function save(answer: (url: URL, body: unknown) => Response) {
     seen.push(existing);
     return {
       ok: true,
-      record: { $type: "sh.unset.profile", displayName: "New", createdAt: "2026-10-23T03:00:00.000Z" },
+      record: { $type: "sh.unset.actor.profile", displayName: "New", createdAt: "2026-10-23T03:00:00.000Z" },
     };
   });
   return { result, calls, seen };
 }
 
-const STORED = { $type: "sh.unset.profile", displayName: "Old", createdAt: "2026-10-01T00:00:00.000Z" };
-const PUT_OK = () => Response.json({ uri: `at://${DID}/sh.unset.profile/self`, cid: CID });
+const STORED = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: "2026-10-01T00:00:00.000Z" };
+const PUT_OK = () => Response.json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: CID });
 
 test("an update swaps on the stored record's CID", async () => {
   const { result, calls, seen } = save((url) =>
     url.pathname.endsWith("getRecord")
-      ? Response.json({ uri: `at://${DID}/sh.unset.profile/self`, cid: CID, value: STORED })
+      ? Response.json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: CID, value: STORED })
       : PUT_OK(),
   );
   expect(await result).toEqual({ kind: "ok", value: { kind: "saved" } });
@@ -99,9 +101,9 @@ test("an update swaps on the stored record's CID", async () => {
   expect(calls[1]?.url.pathname).toBe("/xrpc/com.atproto.repo.putRecord");
   expect(calls[1]?.body).toEqual({
     repo: DID,
-    collection: "sh.unset.profile",
+    collection: "sh.unset.actor.profile",
     rkey: "self",
-    record: { $type: "sh.unset.profile", displayName: "New", createdAt: "2026-10-23T03:00:00.000Z" },
+    record: { $type: "sh.unset.actor.profile", displayName: "New", createdAt: "2026-10-23T03:00:00.000Z" },
     swapRecord: CID,
   });
 });
@@ -121,7 +123,7 @@ test("a first profile is written only if none exists yet", async () => {
 test("a record changed since it was read is a conflict, not a save", async () => {
   const { result } = save((url) =>
     url.pathname.endsWith("getRecord")
-      ? Response.json({ uri: `at://${DID}/sh.unset.profile/self`, cid: CID, value: STORED })
+      ? Response.json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: CID, value: STORED })
       : Response.json({ error: "InvalidSwap", message: "Record was at bafy..." }, { status: 400 }),
   );
   expect(await result).toEqual({ kind: "ok", value: { kind: "conflict" } });
