@@ -148,8 +148,8 @@ describe("backend accounts", () => {
     expect(await accounts.setDisplayName(TOKEN, "Alice", deadline())).toEqual({ ok: true, profile });
     expect(seen[0]).toMatchObject({ method: "PATCH", body: { displayName: "Alice" } });
     for (const [status, code, expected] of [
-      [400, "name_invalid", "profile.invalid"],
-      [400, "name_too_long", "profile.too_long"],
+      [400, "text_invalid", "profile.invalid"],
+      [400, "text_too_long", "profile.too_long"],
       [403, "forbidden", "profile.forbidden"],
       [409, "conflict", "profile.conflict"],
       [502, "record_invalid", "profile.invalid"],

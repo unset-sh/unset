@@ -115,10 +115,10 @@ describe("reading the profile", () => {
   });
 });
 
-describe("setting the display name", () => {
+describe("editing the profile", () => {
   test("a first profile is created with the name and createdAt, swapping on no record", async () => {
     const w = world();
-    expect(await w.profiles.setDisplayName(DID, " Alice ")).toEqual({
+    expect(await w.profiles.edit(DID, { displayName: " Alice " })).toEqual({
       ok: true,
       profile: { did: DID, displayName: "Alice" },
     });
@@ -141,7 +141,7 @@ describe("setting the display name", () => {
       pronouns: "they/them",
       createdAt: "2026-10-01T00:00:00.000Z",
     };
-    await w.profiles.setDisplayName(DID, "New");
+    await w.profiles.edit(DID, { displayName: "New" });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
       displayName: "New",
@@ -149,8 +149,26 @@ describe("setting the display name", () => {
       pronouns: "they/them",
       createdAt: "2026-10-01T00:00:00.000Z",
     });
-    expect(await w.profiles.setDisplayName(DID, "")).toEqual({ ok: true, profile: { did: DID } });
+    expect(await w.profiles.edit(DID, { displayName: "" })).toEqual({
+      ok: true,
+      profile: { did: DID, description: "Designer" },
+    });
     expect(w.repo.value).not.toHaveProperty("displayName");
+  });
+
+  test("a description keeps its line breaks, and editing it leaves the name alone", async () => {
+    const w = world();
+    w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW };
+    expect(await w.profiles.edit(DID, { description: "  Designer\nand writer \n" })).toEqual({
+      ok: true,
+      profile: { did: DID, displayName: "Alice", description: "Designer\nand writer" },
+    });
+    expect(w.repo.value).toEqual({
+      $type: "sh.unset.actor.profile",
+      displayName: "Alice",
+      description: "Designer\nand writer",
+      createdAt: NOW,
+    });
   });
 
   test("a record changed between the read and the write is a conflict, and nothing is overwritten", async () => {
@@ -163,7 +181,7 @@ describe("setting the display name", () => {
     });
     const original = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.value = original;
-    expect(await w.profiles.setDisplayName(DID, "New")).toEqual({ ok: false, reason: "conflict" });
+    expect(await w.profiles.edit(DID, { displayName: "New" })).toEqual({ ok: false, reason: "conflict" });
     expect(w.repo.value).toEqual(original);
   });
 
@@ -171,21 +189,31 @@ describe("setting the display name", () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.cid = 3;
-    await w.profiles.setDisplayName(DID, "New");
+    await w.profiles.edit(DID, { displayName: "New" });
     expect(w.puts[0]?.swapRecord).toBe(CIDS[3]);
   });
 
-  test("a bad name never reaches the PDS", async () => {
+  test("a refused field never reaches the PDS, and the refusal names it", async () => {
     const w = world();
-    expect(await w.profiles.setDisplayName(DID, "a‮b")).toEqual({ ok: false, reason: "name_invalid" });
-    expect(await w.profiles.setDisplayName(DID, "a".repeat(65))).toEqual({ ok: false, reason: "name_too_long" });
+    expect(await w.profiles.edit(DID, { displayName: "a‮b" })).toEqual({
+      ok: false,
+      reason: "field_refused",
+      field: "displayName",
+      code: "text_invalid",
+    });
+    expect(await w.profiles.edit(DID, { displayName: "Alice", description: "a".repeat(257) })).toEqual({
+      ok: false,
+      reason: "field_refused",
+      field: "description",
+      code: "text_too_long",
+    });
     expect(w.puts).toEqual([]);
   });
 
   test("a stored record another client broke is not written back", async () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", description: 7, createdAt: NOW };
-    expect(await w.profiles.setDisplayName(DID, "Alice")).toEqual({ ok: false, reason: "record_invalid" });
+    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({ ok: false, reason: "record_invalid" });
     expect(w.puts).toEqual([]);
   });
 });

@@ -169,9 +169,9 @@ describe("the caller's profile", () => {
             asked.push(did);
             return { ok: true, profile: { did, handle: "alice.example.com", displayName: "Alice" } };
           },
-          setDisplayName: async (did, displayName) => {
+          edit: async (did, { displayName }) => {
             asked.push(did);
-            return { ok: true, profile: { did, displayName } };
+            return { ok: true, profile: { did, ...(displayName === undefined ? {} : { displayName }) } };
           },
         },
       }),
@@ -201,10 +201,38 @@ describe("the caller's profile", () => {
     }
   });
 
+  test("a refused field answers 400 naming the field, never its value", async () => {
+    for (const [field, code] of [
+      ["displayName", "text_invalid"],
+      ["description", "text_too_long"],
+    ] as const) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          profiles: { edit: async () => ({ ok: false, reason: "field_refused", field, code }) },
+        }),
+      );
+      const response = await patch(app, { [field]: "x" });
+      expect(response.status).toBe(400);
+      expect(await problemOf(response)).toEqual({
+        type: "about:blank",
+        title: "Bad Request",
+        status: 400,
+        code,
+        field,
+      });
+    }
+  });
+
+  test("an edit that names no field is refused before anything is read", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    const response = await patch(app, {});
+    expect(response.status).toBe(422);
+  });
+
   test("each write failure has its status", async () => {
     const cases = [
-      ["name_invalid", 400],
-      ["name_too_long", 400],
       ["session_ended", 401],
       ["scope_missing", 403],
       ["conflict", 409],
@@ -217,7 +245,7 @@ describe("the caller's profile", () => {
         testDeps({
           sessions: signedIn,
           authorizer: allowed,
-          profiles: { setDisplayName: async () => ({ ok: false, reason }) },
+          profiles: { edit: async () => ({ ok: false, reason }) },
         }),
       );
       const response = await patch(app, { displayName: "x" });

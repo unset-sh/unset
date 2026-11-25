@@ -27,7 +27,7 @@ export function testDeps(
   };
   const profiles: ProfilesPort = {
     get: unused("profiles.get"),
-    setDisplayName: unused("profiles.setDisplayName"),
+    edit: unused("profiles.edit"),
     ...overrides.profiles,
   };
   const authorizer: Authorizer = {

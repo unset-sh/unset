@@ -1,5 +1,5 @@
-// The profile: what a member writes about themselves on their page, kept as their own sh.unset.actor.profile record. This
-// slice edits the display name only. Adapted from Undefined6799/unset@60228f5 domains/profile/profile.ts. The record's
+// The profile: what a member writes about themselves on their page, kept as their own sh.unset.actor.profile record.
+// The member edits its display name and description; the avatar comes with the image work. Adapted from Undefined6799/unset@60228f5 domains/profile/profile.ts. The record's
 // shape and limits are the lexicon's, through the code @unset-sh/lexicons generates from it (packages/lexicons);
 // the generated validator counts graphemes and UTF-8 bytes as https://atproto.com/specs/lexicon "string" defines
 // maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
@@ -11,28 +11,62 @@ const profile = sh.unset.actor.profile;
 
 export const PROFILE_COLLECTION = profile.$nsid;
 
-export type ProfileError = "name_invalid" | "name_too_long" | "record_invalid";
+/** The fields a member edits, each optional in the lexicon, so an empty value removes it. */
+export type ProfileField = "displayName" | "description";
+/** Why one field was refused: text it may not hold, or more than the lexicon allows. */
+export type FieldCode = "text_invalid" | "text_too_long";
+export type FieldRefusal = { readonly field: ProfileField; readonly code: FieldCode };
+/** The stored record breaks the lexicon, so it is not written back under the member's name. */
+export type ProfileError = "record_invalid";
 
-/** Whether a display name is within the lexicon's limits, as its generated validator counts graphemes and bytes. */
-const fits = (displayName: string) => profile.$safeParse({ $type: PROFILE_COLLECTION, displayName }).success;
+/** An edit: the fields it changes, already checked. A field left out keeps what the record holds. */
+export type ProfileEdit = { readonly [F in ProfileField]?: string };
 
 /**
- * A display name from untrusted input: one line of printable text with no bidirectional control or invisible
- * character (member-text.ts), trimmed, within the lexicon's limits. An empty name means "remove it".
+ * What each field may hold. A display name is one line with no bidirectional control or invisible character
+ * (member-text.ts `isPlainName`); a description is printable text that may run over several lines, as the lexicon
+ * keeps them.
  */
-export function parseDisplayName(raw: unknown): { ok: true; value: string } | { ok: false; code: ProfileError } {
-  if (typeof raw !== "string") return { ok: false, code: "name_invalid" };
+const PLAIN: Readonly<Record<ProfileField, (text: string) => boolean>> = {
+  displayName: isPlainName,
+  description: (text) => isPlainText(text, true),
+};
+
+/** Whether a field's value is within the lexicon's limits, as its generated validator counts graphemes and bytes. */
+const fits = (field: ProfileField, value: string) =>
+  profile.$safeParse({ $type: PROFILE_COLLECTION, [field]: value }).success;
+
+/** One field from untrusted input, trimmed. An empty value means "remove it". */
+export function parseField(
+  field: ProfileField,
+  raw: unknown,
+): { ok: true; value: string } | { ok: false; code: FieldCode } {
+  if (typeof raw !== "string") return { ok: false, code: "text_invalid" };
   const value = raw.trim();
-  if (!isPlainName(value)) return { ok: false, code: "name_invalid" };
-  if (!fits(value)) return { ok: false, code: "name_too_long" };
+  if (!PLAIN[field](value)) return { ok: false, code: "text_invalid" };
+  if (!fits(field, value)) return { ok: false, code: "text_too_long" };
   return { ok: true, value };
 }
 
-/** The display name a stored record holds, or undefined. Another client may have written it, so a bad one is unset. */
-export function readDisplayName(stored: unknown): string | undefined {
-  const value = storedObject(stored).displayName;
+/** An edit from untrusted input; the first field that fails is named, in the lexicon's order. */
+export function parseEdit(raw: {
+  readonly [F in ProfileField]?: unknown;
+}): { ok: true; edit: ProfileEdit } | ({ ok: false } & FieldRefusal) {
+  const edit: { [F in ProfileField]?: string } = {};
+  for (const field of ["displayName", "description"] as const) {
+    if (raw[field] === undefined) continue;
+    const parsed = parseField(field, raw[field]);
+    if (!parsed.ok) return { ok: false, field, code: parsed.code };
+    edit[field] = parsed.value;
+  }
+  return { ok: true, edit };
+}
+
+/** A field's value in a stored record, or undefined. Another client may have written it, so a bad one is unset. */
+export function readField(field: ProfileField, stored: unknown): string | undefined {
+  const value = storedObject(stored)[field];
   if (typeof value !== "string" || value === "") return undefined;
-  return isPlainName(value) && fits(value) ? value : undefined;
+  return PLAIN[field](value) && fits(field, value) ? value : undefined;
 }
 
 function storedObject(existing: unknown): Readonly<Record<string, unknown>> {
@@ -75,23 +109,22 @@ export type ProfileRecord = { readonly $type: "sh.unset.actor.profile"; readonly
 >;
 
 /**
- * The record to write over `existing` (the stored value, or null for a first profile) with `displayName` set, or
+ * The record to write over `existing` (the stored value, or null for a first profile) with the edit's fields set, or
  * removed when empty. Every other field is kept as it was, createdAt too; a first profile gets `now`.
  */
-export function withDisplayName(
-  displayName: string,
+export function withEdit(
+  edit: ProfileEdit,
   existing: unknown,
   now: string,
 ): { readonly ok: true; readonly record: ProfileRecord } | { readonly ok: false; readonly code: ProfileError } {
   const stored = storedObject(existing);
   if (!definedFieldsValid(stored)) return { ok: false, code: "record_invalid" };
-  const { $type: _type, displayName: _old, ...kept } = stored;
+  const { $type: _type, ...kept } = stored;
+  const fields: Record<string, unknown> = { ...kept };
+  for (const [field, value] of Object.entries(edit)) {
+    if (value === "") delete fields[field];
+    else fields[field] = value;
+  }
   const createdAt = typeof stored.createdAt === "string" ? stored.createdAt : now;
-  const record: ProfileRecord = {
-    ...kept,
-    $type: PROFILE_COLLECTION,
-    ...(displayName === "" ? {} : { displayName }),
-    createdAt,
-  };
-  return { ok: true, record };
+  return { ok: true, record: { ...fields, $type: PROFILE_COLLECTION, createdAt } };
 }

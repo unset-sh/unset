@@ -283,6 +283,7 @@ declare function routes(): import("elysia").default<"", {
                         did: string;
                         handle?: string;
                         displayName?: string;
+                        description?: string;
                     };
                     401: {
                         type: "about:blank";
@@ -332,7 +333,8 @@ declare function routes(): import("elysia").default<"", {
         profile: {
             patch: {
                 body: {
-                    displayName: string;
+                    displayName?: string;
+                    description?: string;
                 };
                 params: {};
                 query: unknown;
@@ -342,12 +344,19 @@ declare function routes(): import("elysia").default<"", {
                         did: string;
                         handle?: string;
                         displayName?: string;
+                        description?: string;
                     };
                     400: {
                         type: "about:blank";
                         title: "Bad Request";
                         status: 400;
-                        code: "invalid_request" | "name_invalid" | "name_too_long";
+                        code: "text_invalid" | "text_too_long";
+                        field: "description" | "displayName";
+                    } | {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
                     };
                     401: {
                         type: "about:blank";

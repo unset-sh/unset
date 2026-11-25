@@ -92,6 +92,9 @@ mapper in `src/server/`:
   codes it can answer for each status, so web can handle every case, and an unknown code is a contract break.
 - A code names what happened from the caller's side (`handle_unverified`, `no_session`). There is no `detail`
   and no internal information: no message text, stack, SQL state, upstream answer, identifier or echoed input.
+- **`field`** is the one other extension member. A refusal of one field of the body names it (`"field":
+"description"`), so web can show the message beside that field. It is the field's name from the schema, never
+  what was in it, and each route's schema lists the fields it can name. Alex agreed to it on 2026-11-25.
 - Schema failures (`422`) and unexpected errors (`500`) go through the same mapper, as `invalid_request` and
   `failed`.
 
@@ -152,8 +155,8 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 | `POST /auth/sign-in/atproto/callback` | no      | `{sessionToken}` for `{query, nonce}`; `state_mismatch` when the nonce is not the start's, `account_mismatch` when the server signed in another account than the handle named |
 | `POST /auth/sign-out`                 | yes     | 204                                                                                                                                                                           |
 | `GET /me/session`                     | yes     | `{did}`                                                                                                                                                                       |
-| `GET /me/profile`                     | yes     | `{did, handle?, displayName?}`; `handle` only when it verifies                                                                                                                |
-| `PATCH /me/profile`                   | yes     | the updated profile, for `{displayName}`; 409 when the record changed meanwhile                                                                                               |
+| `GET /me/profile`                     | yes     | `{did, handle?, displayName?, description?}`; `handle` only when it verifies                                                                                                  |
+| `PATCH /me/profile`                   | yes     | the updated profile, for `{displayName?, description?}` (at least one); 400 names the refused `field`; 409 when the record changed meanwhile                                  |
 
 ## Changing a route
 

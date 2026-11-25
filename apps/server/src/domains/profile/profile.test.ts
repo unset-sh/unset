@@ -1,7 +1,12 @@
-// The profile's display name and the record it is written to. Adapted from Undefined6799/unset@60228f5
-// domains/profile/profile.test.ts to the one field this slice edits, against the generated lexicon code.
+// The profile's fields and the record they are written to. Adapted from Undefined6799/unset@60228f5
+// domains/profile/profile.test.ts to the fields sh.unset.actor.profile has, against the generated lexicon code.
 import { describe, expect, test } from "bun:test";
-import { parseDisplayName, readDisplayName, withDisplayName } from "./profile.ts";
+import { parseEdit, parseField, readField, withEdit } from "./profile.ts";
+
+const parseDisplayName = (raw: unknown) => parseField("displayName", raw);
+const readDisplayName = (stored: unknown) => readField("displayName", stored);
+const withDisplayName = (displayName: string, existing: unknown, now: string) =>
+  withEdit({ displayName }, existing, now);
 
 const NOW = "2026-11-24T02:00:00.000Z";
 
@@ -13,22 +18,22 @@ describe("parseDisplayName", () => {
 
   test("a non-string is refused", () => {
     for (const raw of [7, null, undefined, ["a"], { a: 1 }]) {
-      expect(parseDisplayName(raw)).toEqual({ ok: false, code: "name_invalid" });
+      expect(parseDisplayName(raw)).toEqual({ ok: false, code: "text_invalid" });
     }
   });
 
   test("one line only, and no bidirectional control or invisible character", () => {
     for (const raw of ["a\nb", "a\u0000b", "Ali‮ce", "Ali⁧ce", "a​b", "a﻿b", "\ud800"]) {
-      expect(parseDisplayName(raw)).toEqual({ ok: false, code: "name_invalid" });
+      expect(parseDisplayName(raw)).toEqual({ ok: false, code: "text_invalid" });
     }
     expect(parseDisplayName("👩‍💻 Ada")).toEqual({ ok: true, value: "👩‍💻 Ada" });
   });
 
   test("graphemes and bytes are both limited, as the lexicon counts them", () => {
     expect(parseDisplayName("a".repeat(64))).toMatchObject({ ok: true });
-    expect(parseDisplayName("a".repeat(65))).toEqual({ ok: false, code: "name_too_long" });
+    expect(parseDisplayName("a".repeat(65))).toEqual({ ok: false, code: "text_too_long" });
     // A family emoji is one grapheme of 18 bytes: 40 of them fit the grapheme limit but not the byte limit.
-    expect(parseDisplayName("👨‍👩‍👧".repeat(40))).toEqual({ ok: false, code: "name_too_long" });
+    expect(parseDisplayName("👨‍👩‍👧".repeat(40))).toEqual({ ok: false, code: "text_too_long" });
     expect(parseDisplayName("👨‍👩‍👧".repeat(3))).toMatchObject({ ok: true });
   });
 });
@@ -96,5 +101,56 @@ describe("withDisplayName", () => {
     ]) {
       expect(withDisplayName("Alice", broken, NOW)).toEqual({ ok: false, code: "record_invalid" });
     }
+  });
+});
+
+describe("the description", () => {
+  test("keeps its line breaks and tabs, trims its ends, and refuses other controls", () => {
+    expect(parseField("description", "  Designer\n\tand writer \n")).toEqual({
+      ok: true,
+      value: "Designer\n\tand writer",
+    });
+    for (const raw of ["a\u0000b", "a\u0007b", "\ud800", 7]) {
+      expect(parseField("description", raw)).toEqual({ ok: false, code: "text_invalid" });
+    }
+  });
+
+  test("is limited to the lexicon's 256 graphemes", () => {
+    expect(parseField("description", "a".repeat(256))).toMatchObject({ ok: true });
+    expect(parseField("description", "a".repeat(257))).toEqual({ ok: false, code: "text_too_long" });
+  });
+
+  test("a stored description with a bidirectional control still reads, as a name would not", () => {
+    expect(readField("description", { description: "Ali‮ce" })).toBe("Ali‮ce");
+    expect(readField("displayName", { displayName: "Ali‮ce" })).toBeUndefined();
+  });
+});
+
+describe("an edit", () => {
+  test("names the first refused field, and leaves out the fields it does not name", () => {
+    expect(parseEdit({ description: "Hi" })).toEqual({ ok: true, edit: { description: "Hi" } });
+    expect(parseEdit({ displayName: "a\nb", description: "a\u0000" })).toEqual({
+      ok: false,
+      field: "displayName",
+      code: "text_invalid",
+    });
+    expect(parseEdit({ displayName: "Ada", description: "a".repeat(257) })).toEqual({
+      ok: false,
+      field: "description",
+      code: "text_too_long",
+    });
+  });
+
+  test("sets both fields at once, and an empty one removes only that field", () => {
+    const existing = {
+      $type: "sh.unset.actor.profile",
+      displayName: "Old",
+      description: "Old bio",
+      createdAt: "2026-10-01T00:00:00.000Z",
+    };
+    expect(withEdit({ displayName: "New", description: "" }, existing, NOW)).toEqual({
+      ok: true,
+      record: { $type: "sh.unset.actor.profile", displayName: "New", createdAt: "2026-10-01T00:00:00.000Z" },
+    });
   });
 });
