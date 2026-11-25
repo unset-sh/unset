@@ -7,7 +7,7 @@ This is `unset-sh/unset`: the Unset product, its apps and the packages they shar
 
 - **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/api` (Elysia: product operations,
   its API groups, Better Auth, migrations), `apps/worker` (every background job, planned), later `apps/mobile`; and
-  `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db` (planned), `brand` (still published),
+  `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db` (the app schema and Drizzle helpers), `brand` (still published),
   `rendering`, `lexicons` (the `sh.unset.*` schemas, edited here, and their generated code). Each app's image build.
   `deploy/` (org-0023): each service's compose file under `services/<name>/`, each environment under
   `environments/<env>/`, with secret references only, never secret values.

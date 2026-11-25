@@ -22,6 +22,7 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
 COPY packages/brand/package.json packages/brand/
+COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
@@ -39,6 +40,8 @@ COPY apps/api/src src
 # model they were tested with (agent-kit org-0022).
 COPY packages/access/src /app/packages/access/src
 COPY packages/access/model /app/packages/access/model
+# The app schema and Drizzle helpers (@unset-sh/db).
+COPY packages/db/src /app/packages/db/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
 COPY packages/lexicons/src /app/packages/lexicons/src
 # The base runs as root; neither process needs it.
