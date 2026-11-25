@@ -37,6 +37,10 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.conflict": "Your profile changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this profile.",
   "profile.pds_unavailable": "Your sign-in server is not answering, so your profile was not saved. Try again.",
+  "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
+  // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
+  "privacy.unavailable":
+    "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
 };
 
 /** What a page says for `code`; a code no page may show reads as the generic failure. */

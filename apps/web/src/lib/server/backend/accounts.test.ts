@@ -1,11 +1,11 @@
 // backend/accounts.ts: what each backend answer becomes for a route. A refusal backend documents is its catalog code;
 // a session that is gone says so; anything outside the contract, or a backend that does not answer, is unavailable.
-// The answers below are the server's own shapes (apps/server/api/internal/openapi.yaml).
+// The answers below are the server's own shapes (apps/api/api/internal/openapi.yaml).
 import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
 import { createBackendAccounts } from "./accounts.ts";
-import type { App } from "@unset-sh/server/app";
+import type { App } from "@unset-sh/api/app";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const TOKEN = "s".repeat(32);
@@ -142,14 +142,15 @@ describe("backend accounts", () => {
     }
   });
 
-  test("set_display_name_sends_a_patch_and_maps_each_refusal", async () => {
-    const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Alice" };
+  test("edit_profile_sends_a_patch_and_maps_each_refusal", async () => {
+    const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Alice", description: "Designer" };
     const { accounts, seen } = over(200, profile);
-    expect(await accounts.setDisplayName(TOKEN, "Alice", deadline())).toEqual({ ok: true, profile });
-    expect(seen[0]).toMatchObject({ method: "PATCH", body: { displayName: "Alice" } });
+    const edit = { displayName: "Alice", description: "Designer" };
+    expect(await accounts.editProfile(TOKEN, edit, deadline())).toEqual({ ok: true, profile });
+    expect(seen[0]).toMatchObject({ method: "PATCH", body: edit });
     for (const [status, code, expected] of [
-      [400, "name_invalid", "profile.invalid"],
-      [400, "name_too_long", "profile.too_long"],
+      [400, "text_invalid", "profile.invalid"],
+      [400, "text_too_long", "profile.too_long"],
       [403, "forbidden", "profile.forbidden"],
       [409, "conflict", "profile.conflict"],
       [502, "record_invalid", "profile.invalid"],
@@ -157,7 +158,48 @@ describe("backend accounts", () => {
       [503, "authorization_unavailable", "service.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.setDisplayName(TOKEN, "Alice", deadline())).toEqual({ ok: false, code: expected });
+      expect(await refused.editProfile(TOKEN, { displayName: "Alice" }, deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
+    }
+  });
+
+  test("a_refused_field_is_named_only_when_it_is_one_the_profile_has", async () => {
+    const named = (field: unknown) => over(400, { ...problem(400, "text_too_long"), field }).accounts;
+    expect(await named("description").editProfile(TOKEN, { description: "x" }, deadline())).toEqual({
+      ok: false,
+      code: "profile.too_long",
+      field: "description",
+    });
+    for (const field of ["handle", "__proto__", 7]) {
+      expect(await named(field).editProfile(TOKEN, { description: "x" }, deadline())).toEqual({
+        ok: false,
+        code: "profile.too_long",
+      });
+    }
+  });
+
+  test("visibility_is_read_and_set_and_each_refusal_mapped", async () => {
+    expect(await over(200, { visibility: "signed-in" }).accounts.visibility(TOKEN, deadline())).toEqual({
+      ok: true,
+      visibility: "signed-in",
+    });
+    const { accounts, seen } = over(200, { visibility: "owner-only" });
+    expect(await accounts.setVisibility(TOKEN, "owner-only", deadline())).toEqual({
+      ok: true,
+      visibility: "owner-only",
+    });
+    expect(seen[0]).toMatchObject({ method: "PATCH", body: { visibility: "owner-only" } });
+    for (const [status, code, expected] of [
+      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [409, "conflict", { ok: false, code: "privacy.conflict" }],
+      [503, "authorization_unavailable", { ok: false, code: "privacy.unavailable" }],
+      [503, "pds_unreachable", { ok: false, code: "privacy.unavailable" }],
+      [502, "record_invalid", { ok: false, code: "profile.invalid" }],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.setVisibility(TOKEN, "public", deadline())).toEqual(expected);
     }
   });
 

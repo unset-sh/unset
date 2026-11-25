@@ -1,0 +1,49 @@
+// The profile domain's RecordStore (domains/profile/store.ts) for one record in the member's own repo: the PDS call
+// (pds-call.ts) for the transport, the record helpers (repo-record.ts) for the read and the compare-and-swap write.
+// Each operation gets its own deadline, so a slow PDS answers `pds_unreachable` instead of holding the request; the
+// session restored for it is reused for the write.
+import type { RecordStore, StoreFailure } from "../../../domains/profile/store.ts";
+import type { PdsContext, PdsResult } from "./pds-call.ts";
+import { loadRecord, type PdsCall, type RecordAddress, saveRecord } from "./repo-record.ts";
+
+/** How long one operation on a record may take, read and write together. */
+export const RECORD_OPERATION_MS = 15_000;
+
+function context(ms: number): PdsContext {
+  return { memo: new Map(), deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
+}
+
+function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
+  switch (result.kind) {
+    case "transient":
+      return "pds_unreachable";
+    case "auth_dead":
+      return "session_ended";
+    case "scope_missing":
+      return "scope_missing";
+    case "rejected":
+      return "failed";
+  }
+}
+
+export function createRecordStore<R extends Readonly<Record<string, unknown>>, E extends string>(
+  pdsCall: PdsCall,
+  at: RecordAddress,
+  operationMs = RECORD_OPERATION_MS,
+): RecordStore<R, E> {
+  return {
+    async load(did) {
+      const result = await loadRecord(pdsCall, context(operationMs), did, at);
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      return { ok: true, value: result.value === null ? null : result.value.value };
+    },
+    async save(did, build) {
+      const result = await saveRecord<E>(pdsCall, context(operationMs), did, at, build);
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      const outcome = result.value;
+      if (outcome.kind === "conflict") return { ok: false, failure: "conflict" };
+      if (outcome.kind === "refused") return { ok: false, code: outcome.code };
+      return { ok: true };
+    },
+  };
+}

@@ -1,0 +1,192 @@
+import { l } from '@atproto/lex-schema';
+import * as BlockDefs from './defs.defs.ts';
+declare const $nsid = "sh.unset.block.showcase";
+type $nsid = typeof $nsid;
+export { $nsid };
+/** A showcase of titled items such as projects, writing or talks. */
+type Main = {
+    $type?: 'sh.unset.block.showcase';
+    /**
+     * Heading shown above the items.
+     */
+    title?: string;
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+    layout?: 'list' | 'carousel' | 'grid' | l.UnknownString;
+    /**
+     * In display order.
+     */
+    items: Item[];
+};
+export type { Main };
+/** A showcase of titled items such as projects, writing or talks. */
+declare const main: l.TypedObjectSchema<"sh.unset.block.showcase", l.Validator<Main, Main>>;
+export { main };
+declare const $type = "sh.unset.block.showcase";
+type $type = typeof $type;
+export { $type };
+export declare const $isTypeOf: <TValue extends Record<string, unknown>>(value: TValue) => value is l.MaybeTypedObject<"sh.unset.block.showcase", TValue>;
+export declare const $build: {
+    (input: Omit<Main, "$type">): {
+        $type: "sh.unset.block.showcase";
+        title?: string
+        /**
+         * How readers arrange the items. Absent or unknown means carousel.
+         */
+         | undefined;
+        layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+        items: Item[];
+    };
+    (input: Omit<Main, "$type">): {
+        $type: "sh.unset.block.showcase";
+        title?: string
+        /**
+         * How readers arrange the items. Absent or unknown means carousel.
+         */
+         | undefined;
+        layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+        items: Item[];
+    };
+};
+export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+};
+export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
+export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+};
+export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+}) | undefined;
+export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+};
+export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+};
+export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+}>;
+export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+};
+export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
+    $type?: "sh.unset.block.showcase"
+    /**
+     * Heading shown above the items.
+     */
+     | undefined;
+    title?: string
+    /**
+     * How readers arrange the items. Absent or unknown means carousel.
+     */
+     | undefined;
+    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    items: Item[];
+}>;
+/** One item. */
+type Item = {
+    $type?: 'sh.unset.block.showcase#item';
+    /**
+     * The item's title.
+     */
+    title: string;
+    /**
+     * Short label shown above the title, such as a year or a kind.
+     */
+    tag?: string;
+    /**
+     * A few lines about the item.
+     */
+    description?: string;
+    /**
+     * Where the item leads. An http or https URL; readers ignore any other scheme.
+     */
+    uri?: l.UriString;
+    /**
+     * An image shown with the item, in its own proportions.
+     */
+    image?: BlockDefs.Image;
+};
+export type { Item };
+/** One item. */
+declare const item: l.TypedObjectSchema<"sh.unset.block.showcase#item", l.Validator<Item, Item>>;
+export { item };

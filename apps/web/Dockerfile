@@ -21,7 +21,7 @@ FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only web's tree is installed.
-COPY apps/server/package.json apps/server/
+COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
 COPY packages/brand/package.json packages/brand/

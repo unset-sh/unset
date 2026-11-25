@@ -34,25 +34,44 @@ const alice = "did:plc:alice";
 const bob = "did:plc:bob";
 const me = (did: string) => ({ kind: "member", did }) as const;
 
+const carol = "did:plc:carol";
+const visitor = { kind: "anonymous" } as const;
+const read = (did: string) => ({ kind: "profile", id: did }) as const;
+
 describe("may() through OpenFGA", () => {
   test("a member updates only their own profile", async () => {
-    await facts.record({ kind: "profile-created", did: alice, isPublic: true });
+    await facts.record({ kind: "profile-owner", did: alice });
     expect(await access.may(me(alice), "update", { kind: "profile", id: alice })).toBe("allow");
     expect(await access.may(me(bob), "update", { kind: "profile", id: alice })).toBe("deny");
   });
 
-  test("a public profile is readable by anyone, a private one only by its owner", async () => {
-    await facts.record({ kind: "profile-created", did: bob, isPublic: false });
-    expect(await access.may({ kind: "anonymous" }, "read", { kind: "profile", id: alice })).toBe("allow");
-    expect(await access.may({ kind: "anonymous" }, "read", { kind: "profile", id: bob })).toBe("deny");
-    expect(await access.may(me(alice), "read", { kind: "profile", id: bob })).toBe("deny");
-    expect(await access.may(me(bob), "read", { kind: "profile", id: bob })).toBe("allow");
+  test("each level of who sees a profile admits exactly its readers", async () => {
+    await facts.record({ kind: "profile-owner", did: carol });
+    const readers = async () => [
+      await access.may(me(carol), "read", read(carol)),
+      await access.may(me(bob), "read", read(carol)),
+      await access.may(visitor, "read", read(carol)),
+    ];
+    // Before any choice is recorded, only the owner: the safe default when the choice is not known yet.
+    expect(await readers()).toEqual(["allow", "deny", "deny"]);
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "public" });
+    expect(await readers()).toEqual(["allow", "allow", "allow"]);
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "signed-in" });
+    expect(await readers()).toEqual(["allow", "allow", "deny"]);
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "owner-only" });
+    expect(await readers()).toEqual(["allow", "deny", "deny"]);
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "public" });
+    await facts.retract({ kind: "profile-visibility", did: carol, visibility: "public" });
+    expect(await readers()).toEqual(["allow", "deny", "deny"]);
   });
 
   test("recording twice and retracting are idempotent, and a retraction applies at once", async () => {
-    await facts.record({ kind: "profile-created", did: alice, isPublic: true });
-    await facts.retract({ kind: "profile-created", did: alice, isPublic: true });
-    await facts.retract({ kind: "profile-created", did: alice, isPublic: true });
+    await facts.record({ kind: "profile-owner", did: alice });
+    await facts.record({ kind: "profile-visibility", did: alice, visibility: "signed-in" });
+    await facts.record({ kind: "profile-visibility", did: alice, visibility: "signed-in" });
+    await facts.retract({ kind: "profile-owner", did: alice });
+    await facts.retract({ kind: "profile-owner", did: alice });
+    await facts.retract({ kind: "profile-visibility", did: alice, visibility: "owner-only" });
     expect(await access.may(me(alice), "update", { kind: "profile", id: alice })).toBe("deny");
   });
 

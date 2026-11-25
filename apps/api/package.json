@@ -1,0 +1,50 @@
+{
+  "name": "@unset-sh/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Unset's product operations, service contracts and server implementation.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./app": {
+      "types": "./api/internal/app.d.ts"
+    }
+  },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "depcruise --config .dependency-cruiser.cjs src scripts",
+    "test": "bun test",
+    "openapi": "bun scripts/openapi.ts",
+    "check": "bun run typecheck && bun run lint && bun run auth:check && bun run test && bun scripts/openapi.ts --check && bun scripts/app-types.ts --check",
+    "migrate": "bun src/adapters/postgres/migrate-cli.ts",
+    "app-types": "bun scripts/app-types.ts",
+    "auth:generate": "bun --bun x auth generate --config src/adapters/auth/cli-config.ts --output src/adapters/auth/schema.ts -y",
+    "auth:check": "bun --bun x auth check schema --config src/adapters/auth/cli-config.ts"
+  },
+  "dependencies": {
+    "@atproto/api": "0.30.3",
+    "@atproto/jwk-jose": "0.2.4",
+    "@atproto/oauth-client": "0.9.3",
+    "@atproto/oauth-scopes": "0.5.14",
+    "@atproto/oauth-types": "0.7.7",
+    "@elysia/openapi": "1.4.17",
+    "@unset-sh/access": "workspace:*",
+    "@unset-sh/lexicons": "workspace:*",
+    "better-auth": "1.7.25",
+    "drizzle-orm": "0.45.4",
+    "elysia": "catalog:",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@elysia/eden": "catalog:",
+    "@swc/core": "1.16.18",
+    "@types/bun": "1.4.4",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.25",
+    "dependency-cruiser": "18.7.2",
+    "fast-check": "4.10.2",
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
+  }
+}

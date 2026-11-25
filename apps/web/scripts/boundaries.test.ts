@@ -29,7 +29,7 @@ describe("dependency-cruiser rules", () => {
     const found = await violations();
     expect(found.get("src/routes/demo/+page.svelte")).toContain("sdk-home:@elysia/[^/]+");
     expect(found.get("src/lib/demo.ts")).toContain("sdk-home:elysia");
-    expect(found.get("src/lib/app-type.ts")).toContain("sdk-home:@unset-sh/server");
+    expect(found.get("src/lib/app-type.ts")).toContain("sdk-home:@unset-sh/api");
     expect(found.get("src/lib/server/backend/client.ts")).toBeUndefined();
   });
 });

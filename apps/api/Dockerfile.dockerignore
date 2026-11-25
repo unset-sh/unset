@@ -1,0 +1,22 @@
+# The server image's build context, from the repository root: only what the Dockerfile copies, and never a secret or
+# a local environment file.
+*
+!package.json
+!bun.lock
+!bunfig.toml
+!apps/api/package.json
+!apps/web/package.json
+!packages/access/package.json
+!packages/brand/package.json
+!packages/lexicons/package.json
+!packages/rendering/package.json
+!apps/api/tsconfig.json
+!apps/api/src/
+!packages/access/src/
+!packages/access/model/
+!packages/lexicons/src/
+apps/api/src/**/*.test.ts
+apps/api/src/**/*.fake.ts
+apps/api/src/**/test-*.ts
+packages/access/src/**/*.test.ts
+packages/lexicons/src/**/*.test.ts

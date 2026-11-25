@@ -1,0 +1,121 @@
+// The caller's main page: who sees their profile. Each route asks the authorizer before it acts (agent-kit org-0018,
+// org-0022); choosing who sees the profile is changing it, so the routes ask about the profile.
+import { Elysia } from "elysia";
+import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+import { ALWAYS, problem, WITH_BODY } from "../../server/problem.ts";
+import { unreachable } from "../../shared/unreachable.ts";
+import type { SessionsPort } from "../session/service.ts";
+import { BadBody, PageBody, PageEditBody, PageRefused, ReadFailed, WriteConflict, WriteFailed } from "./model.ts";
+import type { PagesPort } from "./service.ts";
+
+export type PageDeps = {
+  readonly sessions: Pick<SessionsPort, "current">;
+  readonly pages: PagesPort;
+  readonly authorizer: Authorizer;
+};
+
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
+export const PAGE_ACCESS = {
+  "GET /me/page": { resource: "profile", action: "read" },
+  "PATCH /me/page": { resource: "profile", action: "update" },
+} as const;
+
+export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
+  return new Elysia({ name: "page" })
+    .get(
+      "/me/page",
+      async ({ request, status }) => {
+        const session = await sessions.current(request.headers);
+        if (session === null) return status(401, problem(401, "no_session"));
+        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
+        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (decision === "deny") return status(403, problem(403, "forbidden"));
+        const result = await pages.get(session.did);
+        if (result.ok) return { visibility: result.visibility };
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "pds_unreachable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+      {
+        response: {
+          200: PageBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          502: ReadFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Who sees the caller's profile",
+          description:
+            "Read from the caller's main page, their `sh.unset.actor.page/self` record. No page, or no " +
+            "`visibility` on it, is `public`; a level this version does not know is `owner-only`.",
+          tags: ["page"],
+        },
+      },
+    )
+    .patch(
+      "/me/page",
+      async ({ request, body, status }) => {
+        const session = await sessions.current(request.headers);
+        if (session === null) return status(401, problem(401, "no_session"));
+        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
+        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (decision === "deny") return status(403, problem(403, "forbidden"));
+        const result = await pages.set(session.did, body.visibility);
+        if (result.ok) return { visibility: result.visibility };
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "conflict":
+            return status(409, problem(409, reason));
+          case "record_invalid":
+          case "failed":
+            return status(502, problem(502, reason));
+          case "pds_unreachable":
+          case "authorization_unavailable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+      {
+        parse: "json",
+        body: PageEditBody,
+        response: {
+          200: PageBody,
+          400: BadBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          409: WriteConflict,
+          502: WriteFailed,
+          503: PageRefused[503],
+          ...WITH_BODY,
+        },
+        detail: {
+          summary: "Choose who sees the caller's profile",
+          description:
+            "Sets `visibility` on the caller's main page, keeping its cards and every other field, with a " +
+            "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
+            "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
+            "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
+            "means trying again. The record is public on the network: the level is what Unset shows, not access " +
+            "control over the record.",
+          tags: ["page"],
+        },
+      },
+    );
+}

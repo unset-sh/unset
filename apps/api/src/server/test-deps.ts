@@ -1,0 +1,54 @@
+// Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
+// it uses.
+import type { Authorizer } from "../domains/access/index.ts";
+import type { PagesPort } from "../modules/page/service.ts";
+import type { ProfilesPort } from "../modules/profile/service.ts";
+import type { SessionsPort } from "../modules/session/service.ts";
+import type { InternalApiDeps } from "./internal-api.ts";
+
+const unused = (name: string) => () => {
+  throw new Error(`test called ${name}, which it did not provide`);
+};
+
+export const WEB_ORIGIN = "http://127.0.0.1:8080";
+
+export function testDeps(
+  overrides: Partial<Omit<InternalApiDeps, "sessions" | "profiles" | "pages" | "authorizer">> & {
+    sessions?: Partial<SessionsPort>;
+    profiles?: Partial<ProfilesPort>;
+    pages?: Partial<PagesPort>;
+    authorizer?: Partial<Authorizer>;
+  } = {},
+) {
+  const sessions: SessionsPort = {
+    start: unused("sessions.start"),
+    complete: unused("sessions.complete"),
+    current: unused("sessions.current"),
+    signOut: unused("sessions.signOut"),
+    ...overrides.sessions,
+  };
+  const profiles: ProfilesPort = {
+    get: unused("profiles.get"),
+    edit: unused("profiles.edit"),
+    ...overrides.profiles,
+  };
+  const pages: PagesPort = {
+    get: unused("pages.get"),
+    set: unused("pages.set"),
+    ...overrides.pages,
+  };
+  const authorizer: Authorizer = {
+    may: unused("authorizer.may"),
+    ready: unused("authorizer.ready"),
+    ...overrides.authorizer,
+  };
+  return {
+    ready: async () => true,
+    webOrigin: WEB_ORIGIN,
+    ...overrides,
+    sessions,
+    profiles,
+    pages,
+    authorizer,
+  } satisfies InternalApiDeps;
+}

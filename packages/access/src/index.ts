@@ -23,7 +23,16 @@ export type Authorizer = {
   ): Promise<Decision>;
 };
 
-/** The facts the worker writes when something happens; the engine's relationships are derived from these. */
-export type Fact = { readonly kind: "profile-created"; readonly did: string; readonly isPublic: boolean };
+/** Who a member lets see their profile: sh.unset.actor.page `visibility` on their main page, as a reader takes it. */
+export type Visibility = "public" | "signed-in" | "owner-only";
+
+/**
+ * The facts the server and the worker write when something happens; the engine's relationships are derived from
+ * these. `profile-owner`: the member owns their profile. `profile-visibility`: the one level of who sees it now;
+ * recording a level replaces any other, and retracting it leaves the profile seen by its owner only.
+ */
+export type Fact =
+  | { readonly kind: "profile-owner"; readonly did: string }
+  | { readonly kind: "profile-visibility"; readonly did: string; readonly visibility: Visibility };
 
 export type FactWriter = { record(fact: Fact): Promise<void>; retract(fact: Fact): Promise<void> };

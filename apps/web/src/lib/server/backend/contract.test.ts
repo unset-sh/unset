@@ -1,4 +1,4 @@
-// Web reads the server's internal API type from the workspace (`@unset-sh/server/app`, the server's generated
+// Web reads the server's internal API type from the workspace (`@unset-sh/api/app`, the server's generated
 // api/internal/app.d.ts; org-0017, org-0020), so there is no copy to fall behind. The server's own check fails when that
 // file no longer matches its routes, and web's type check fails when a route's problem codes change without
 // backend/accounts.ts mapping them. What stays to check here: the type holds for one exact Elysia version, and web's
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const WEB = join(import.meta.dirname, "..", "..", "..", "..");
-const SERVER = join(WEB, "..", "server");
+const SERVER = join(WEB, "..", "api");
 const read = (file: string) => readFileSync(file, "utf8");
 const json = <T>(file: string) => JSON.parse(read(file)) as T;
 const version = (app: string) => json<{ version: string }>(join(app, "node_modules/elysia/package.json")).version;
@@ -21,7 +21,7 @@ describe("the server's internal API type", () => {
 
   test("the_server_exports_only_the_type_so_web_never_loads_its_code", () => {
     expect(server.exports).toEqual({ "./app": { types: "./api/internal/app.d.ts" } });
-    expect(realpathSync(join(WEB, "node_modules/@unset-sh/server"))).toBe(realpathSync(SERVER));
+    expect(realpathSync(join(WEB, "node_modules/@unset-sh/api"))).toBe(realpathSync(SERVER));
   });
 
   test("web_and_the_server_install_exactly_the_elysia_the_type_was_generated_for", () => {

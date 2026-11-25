@@ -10,13 +10,13 @@ const SDK_HOMES = [
   // Eden and the server's published App type, which names Elysia's own types (org-0017, unset#12).
   { sdk: "@elysia/[^/]+", home: "^src/lib/server/backend/" },
   { sdk: "elysia", home: "^src/lib/server/backend/" },
-  { sdk: "@unset-sh/server", home: "^src/lib/server/backend/" },
+  { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
 ];
 
 module.exports = {
   forbidden: [
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
-    // <name>/, so each rule matches the package's own folder wherever it sits. A workspace link (@unset-sh/server)
+    // <name>/, so each rule matches the package's own folder wherever it sits. A workspace link (@unset-sh/api)
     // resolves to the app's folder, matched by the second path.
     ...SDK_HOMES.map(({ sdk, home }) => ({
       name: `sdk-home:${sdk}`,
@@ -25,9 +25,7 @@ module.exports = {
       from: { path: "^(src|scripts)/", pathNot: home },
       to: {
         path:
-          sdk === "@unset-sh/server"
-            ? "(^|/)node_modules/@unset-sh/server/|(^|/)\\.\\./server/"
-            : `(^|/)node_modules/${sdk}/`,
+          sdk === "@unset-sh/api" ? "(^|/)node_modules/@unset-sh/api/|(^|/)\\.\\./api/" : `(^|/)node_modules/${sdk}/`,
       },
     })),
   ],

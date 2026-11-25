@@ -1,4 +1,4 @@
-// Writes the code for the lexicon copies in lexicons/ (README.md):
+// Writes the code for the schemas in lexicons/ (README.md):
 // 1. src/generated/: @atproto/lex-builder, the generator behind `lex build` (@atproto/lex 0.7.0 README, "TypeScript
 //    Schemas"). Its output imports `l` from @atproto/lex-schema, the runtime half, so the generator stays a dev
 //    dependency (same README, "Installation").
@@ -9,23 +9,36 @@
 //    option off).
 // `--check` writes both into a temporary folder and fails when a file differs from the committed one, so a schema
 // change cannot land without its code.
-import { build } from "@atproto/lex-builder";
+import { LexBuilder, LexiconDirectoryIndexer } from "@atproto/lex-builder";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
 const root = join(import.meta.dirname, "..");
 const OUTPUTS = ["src/generated", "types"];
+type LexiconDocument = LexiconDirectoryIndexer extends AsyncIterable<infer Doc> ? Doc : never;
 
 async function generate(at: string): Promise<void> {
-  await build({
-    lexicons: join(root, "lexicons"),
-    out: join(at, "src", "generated"),
-    clear: true,
-    pretty: true,
-    importExt: ".ts",
-    fileExt: ".ts",
-  });
+  // `build()` takes documents in the order `readdir` lists them (lex-builder 0.1.20 dist/lexicon-directory-indexer.js,
+  // `listFiles`), and that order decides the order of the generated exports. It differs between file systems, so CI
+  // and a laptop wrote different files. This is `LexBuilder.load()` from dist/lex-builder.js with the documents sorted
+  // by NSID first; `--check` fails if an upgrade changes what those two steps do.
+  const options = { pretty: true, importExt: ".ts", fileExt: ".ts" } as const;
+  const builder = new LexBuilder(options);
+  const indexer = new LexiconDirectoryIndexer({ lexicons: join(root, "lexicons") });
+  const docs: LexiconDocument[] = [];
+  for await (const doc of indexer) docs.push(doc);
+  docs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const steps = builder as unknown as {
+    createDefsFile(doc: LexiconDocument, indexer: LexiconDirectoryIndexer): Promise<void>;
+    createExportTree(doc: LexiconDocument): Promise<void>;
+  };
+  for (const [i, doc] of docs.entries()) {
+    if (docs[i - 1]?.id === doc.id) throw new Error(`Duplicate lexicon document id: ${doc.id}`);
+    await steps.createDefsFile(doc, indexer);
+    await steps.createExportTree(doc);
+  }
+  await builder.save({ ...options, out: join(at, "src", "generated"), clear: true });
   rmSync(join(at, "types"), { recursive: true, force: true });
   const program = ts.createProgram([join(at, "src", "index.ts")], {
     target: ts.ScriptTarget.ESNext,

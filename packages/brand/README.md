@@ -2,8 +2,10 @@
 
 The shared visual contract for unset.sh: colours, typography, spacing, component
 styles, icons and the mark. App, chat, renderer and documentation can consume
-`@unset-sh/brand` at an exact version. This repository owns the values and the
-guide that demonstrates them.
+`@unset-sh/brand` at an exact version. This folder, `packages/brand` in
+[unset-sh/unset](https://github.com/unset-sh/unset), owns the values and the
+guide that demonstrates them. [unset-sh/brand](https://github.com/unset-sh/brand)
+still publishes the package until that release moves here.
 
 This source replacement breaks the original sheet-only token shape. See
 [migration](docs/migration.md) and the [Changesets release policy](.changeset/README.md).
