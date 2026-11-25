@@ -4,12 +4,13 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { CredentialsMethod, OpenFgaClient } from "@openfga/sdk";
 import { loadModel } from "./model.ts";
 import type { Authorizer, FactWriter } from "../index.ts";
-import { openFgaAuthorizer, openFgaClient, openFgaFactWriter } from "./index.ts";
+import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
 let authz: Authorizer;
 let facts: FactWriter;
+let ready: () => Promise<boolean>;
 
 beforeAll(async () => {
   const admin = new OpenFgaClient({
@@ -23,9 +24,10 @@ beforeAll(async () => {
     credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
   });
   const { authorization_model_id: modelId } = await store.writeAuthorizationModel(await loadModel());
-  const client = openFgaClient({ url, storeId, modelId, key });
+  const client = openFgaClient({ url, storeId, modelId, key, timeoutMs: 2_000 });
   authz = openFgaAuthorizer(client);
   facts = openFgaFactWriter(client);
+  ready = () => openFgaReady(client);
 });
 
 const alice = "did:plc:alice";
@@ -54,15 +56,41 @@ describe("may() through OpenFGA", () => {
     expect(await authz.may(me(alice), "update", { kind: "profile", id: alice })).toBe("deny");
   });
 
-  test("an unreachable server is unavailable, never an allow", async () => {
-    const down = openFgaAuthorizer(
-      openFgaClient({
-        url: "http://127.0.0.1:9",
+  test("an unreachable server is unavailable, never an allow, and not ready", async () => {
+    const client = openFgaClient({
+      url: "http://127.0.0.1:9",
+      storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      modelId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      key,
+      timeoutMs: 2_000,
+    });
+    expect(await openFgaAuthorizer(client).may(me(alice), "read", { kind: "profile", id: alice })).toBe("unavailable");
+    expect(await openFgaReady(client)).toBe(false);
+  });
+
+  test("a server that accepts and never answers is unavailable within the timeout", async () => {
+    // A listener that takes the connection and says nothing, like a hung server.
+    const hung = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    try {
+      const client = openFgaClient({
+        url: `http://127.0.0.1:${hung.port}`,
         storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
         modelId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
         key,
-      }),
-    );
-    expect(await down.may(me(alice), "read", { kind: "profile", id: alice })).toBe("unavailable");
+        timeoutMs: 200,
+      });
+      const begun = performance.now();
+      expect(await openFgaAuthorizer(client).may(me(alice), "read", { kind: "profile", id: alice })).toBe(
+        "unavailable",
+      );
+      expect(performance.now() - begun).toBeLessThan(1_000);
+      expect(await openFgaReady(client)).toBe(false);
+    } finally {
+      hung.stop(true);
+    }
+  });
+
+  test("ready when the store holds the model", async () => {
+    expect(await ready()).toBe(true);
   });
 });

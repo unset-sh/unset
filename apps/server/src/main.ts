@@ -8,8 +8,8 @@ import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createAuth, createAuthDatabase, createSessions, telemetryVariablesSet } from "./adapters/auth/index.ts";
-import { createCerbosAuthorizer } from "./adapters/cerbos/index.ts";
 import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
+import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { createRequestLock } from "./adapters/postgres/lock.ts";
 import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./adapters/postgres/oauthStores.ts";
@@ -89,11 +89,22 @@ const grant = createGrant({
   },
   log,
 });
+// Every decision on who may do what goes to OpenFGA (agent-kit org-0022), and sign-in records what it decides from.
+const { authorizer, facts } = createOpenFgaAccess({
+  url: config.OPENFGA_URL,
+  storeId: config.OPENFGA_STORE_ID,
+  modelId: config.OPENFGA_MODEL_ID,
+  key: config.OPENFGA_KEY,
+  timeoutMs: config.OPENFGA_TIMEOUT_MS,
+  log,
+});
+
 const auth = createAuth({
   database: authDatabase,
   secret: config.BETTER_AUTH_SECRET,
   webOrigin: config.WEB_ORIGIN,
   grant,
+  facts,
   log,
 });
 
@@ -122,21 +133,14 @@ const profiles = createProfiles({
   now: () => new Date().toISOString(),
 });
 
-// Every decision on who may do what goes to the Cerbos PDP beside this process (agent-kit org-0018).
-const authorizer = createCerbosAuthorizer({
-  socketPath: config.CERBOS_SOCKET,
-  timeoutMs: config.CERBOS_TIMEOUT_MS,
-  log,
-});
-
-/** Ready when both pools and the PDP answer; one that is down makes /health 503, never an exception. */
+/** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
 const ready = async (): Promise<boolean> => {
   const backendUp = pool`SELECT 1`.then(
     () => true,
     () => false,
   );
-  const [own, auth_, pdp] = await Promise.all([backendUp, authDatabase.ready(), authorizer.ready()]);
-  return own && auth_ && pdp;
+  const [own, auth_, decides] = await Promise.all([backendUp, authDatabase.ready(), authorizer.ready()]);
+  return own && auth_ && decides;
 };
 
 // config.ts holds all three or none, and none only in dev and test.
