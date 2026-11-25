@@ -1,0 +1,13 @@
+name: Branch policy
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  policy:
+    permissions:
+      contents: read
+    uses: unset-sh/tooling/.github/workflows/ci-branch-policy.yml@cbc0732281b48db638da554fe163d156e64f9066

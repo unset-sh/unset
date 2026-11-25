@@ -1,0 +1,35 @@
+name: docs-export
+
+# Packages docs/site/ as the rendering section of docs.unset.sh. unset-sh/docs imports only a
+# successful push run of this file on main (tooling docs/import-docs.md, source key rendering), so
+# the docs reach the site when staging is promoted. The check runs first; the export only after it
+# passes. Pinned to a full tooling commit.
+
+on:
+  pull_request:
+    branches: [staging, main]
+  push:
+    branches: [staging, main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # A distinct name, so this run does not duplicate ci.yml's required status.
+    name: Check before export
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@cbc0732281b48db638da554fe163d156e64f9066
+    permissions:
+      contents: read
+      packages: read # the install step reads @unset-sh/brand from GitHub Packages
+    with:
+      install: true
+
+  export:
+    needs: check
+    uses: unset-sh/tooling/.github/workflows/automation-docs-export.yml@cbc0732281b48db638da554fe163d156e64f9066
+    permissions:
+      contents: read
