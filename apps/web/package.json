@@ -35,7 +35,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/bun": "1.4.4",
     "@typescript/native": "npm:typescript@7.0.2",
-    "@unset-sh/brand": "0.1.1",
+    "@unset-sh/brand": "workspace:*",
     "bits-ui": "2.20.6",
     "cn": "0.5.0",
     "elysia": "1.4.32",

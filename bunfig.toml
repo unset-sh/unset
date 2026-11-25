@@ -29,12 +29,14 @@ minimumReleaseAgeExcludes = [
 
 [test]
 # Every test in the repository runs from the root with `bun test`; build output and generated kit files are skipped.
-pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**"]
+# Brand's gallery component tests (packages/brand/site/gallery/src/) need a browser and Vitest's browser mode; brand's
+# own CI never ran them, and its check runs the gallery checks it did run (site/gallery/checks/).
+pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**", "packages/brand/site/gallery/src/**"]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.4). One width for the whole repository.
 [fmt]
 printWidth = 120
 # The agent-kit copy is checked byte for byte by sync.mjs; it is never reformatted here. apps/server, apps/web and
-# packages/rendering keep their own Biome formatting (each one's `check`) until the tooling swap (agent-kit
-# notes/monorepo/proposal.md, migration step 7).
-ignorePatterns = [".claude/", "apps/server/", "apps/web/", "packages/rendering/"]
+# packages/rendering keep their own Biome formatting (each one's `check`), and packages/brand its own checks and
+# generated files, until the tooling swap (agent-kit notes/monorepo/proposal.md, migration step 7).
+ignorePatterns = [".claude/", "apps/server/", "apps/web/", "packages/brand/", "packages/rendering/"]
