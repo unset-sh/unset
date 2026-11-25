@@ -4,7 +4,6 @@ description: "The conventions every backend route follows: paths, methods, bodie
 weight: 20
 params:
   doc_kind: reference
-draft: true
 ---
 
 Every route backend serves follows these conventions. A route that breaks one says why in its pull request. The

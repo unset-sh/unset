@@ -85,8 +85,10 @@ takes every setting above from its environment and holds no secret. Its health c
 `LISTEN_PORT`.
 
 Each merge into `staging` builds it in CI and pushes it by digest to `ghcr.io/unset-sh/staging/web`, through tooling's
-shared staging image workflow. Its install needs no package token: `@unset-sh/brand` is this repository's own
-`packages/brand`, so nothing comes from GitHub Packages. To build it yourself, from the repository root:
+shared staging image workflow. Web uses this repository's own `packages/brand`, which the Dockerfile copies in, and
+the image installs only web's dependencies, so it needs no package token. The GitHub Packages token that `bunfig.toml`
+names is for the `@unset-sh` registry scope, which only a full workspace install reaches (`packages/rendering` still
+takes the published brand). Build it from the repository root, because the Dockerfile copies the workspace:
 
 ```sh
 docker build -f apps/web/Dockerfile .
