@@ -1,5 +1,5 @@
 {
-  "name": "@unset-sh/authz",
+  "name": "@unset-sh/access",
   "private": true,
   "type": "module",
   "exports": {

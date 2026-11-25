@@ -63,14 +63,14 @@ describe("the build context", () => {
       "!bunfig.toml",
       `!${APP}/package.json`,
       "!apps/web/package.json",
-      "!packages/authz/package.json",
+      "!packages/access/package.json",
       "!packages/brand/package.json",
       "!packages/lexicons/package.json",
       "!packages/rendering/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
-      "!packages/authz/src/",
-      "!packages/authz/model/",
+      "!packages/access/src/",
+      "!packages/access/model/",
       "!packages/lexicons/src/",
     ]);
   });
@@ -92,10 +92,10 @@ describe("the build context", () => {
     expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
-  test("holds packages/authz and its model, but not its tests", () => {
-    expect(included("packages/authz/src/openfga/index.ts")).toBe(true);
-    expect(included("packages/authz/model/core.fga")).toBe(true);
-    expect(included("packages/authz/src/openfga/openfga.test.ts")).toBe(false);
+  test("holds packages/access and its model, but not its tests", () => {
+    expect(included("packages/access/src/openfga/index.ts")).toBe(true);
+    expect(included("packages/access/model/core.fga")).toBe(true);
+    expect(included("packages/access/src/openfga/openfga.test.ts")).toBe(false);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])

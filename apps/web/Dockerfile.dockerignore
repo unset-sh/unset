@@ -6,7 +6,7 @@
 !bunfig.toml
 !apps/server/package.json
 !apps/web/package.json
-!packages/authz/package.json
+!packages/access/package.json
 !packages/brand/package.json
 !packages/lexicons/package.json
 !packages/rendering/package.json
