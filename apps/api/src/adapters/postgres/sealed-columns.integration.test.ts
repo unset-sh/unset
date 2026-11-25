@@ -1,4 +1,4 @@
-// P1.14d (migration 0005, sealed-columns.json, sealedColumns.ts): every `types.sealed` column has a registry row, and
+// P1.14d (migration 0004, sealed-columns.json, sealedColumns.ts): every `types.sealed` column has a registry row, and
 // every row with a `form` names a real non-sealed text or bytea column. The catalog is the list. Adapted from
 // Undefined6799/unset@60228f5 infrastructure/postgres/sealed-columns.integration.test.ts; its rewrap_all_counts case
 // comes with the key-rotation runbook, which this slice does not carry.

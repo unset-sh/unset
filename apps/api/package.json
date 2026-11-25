@@ -16,11 +16,13 @@
     "lint": "depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test",
     "openapi": "bun scripts/openapi.ts",
-    "check": "bun run typecheck && bun run lint && bun run auth:check && bun run test && bun scripts/openapi.ts --check && bun scripts/app-types.ts --check",
+    "check": "bun run typecheck && bun run lint && bun run auth:check && bun run db:check && bun run test && bun scripts/openapi.ts --check && bun scripts/app-types.ts --check",
     "migrate": "bun src/adapters/postgres/migrate-cli.ts",
     "app-types": "bun scripts/app-types.ts",
     "auth:generate": "bun --bun x auth generate --config src/adapters/auth/cli-config.ts --output src/adapters/auth/schema.ts -y",
-    "auth:check": "bun --bun x auth check schema --config src/adapters/auth/cli-config.ts"
+    "auth:check": "bun --bun x auth check schema --config src/adapters/auth/cli-config.ts",
+    "db:generate": "bun --bun x drizzle-kit generate",
+    "db:check": "bun scripts/migrations-check.ts"
   },
   "dependencies": {
     "@atproto/api": "0.30.3",
@@ -43,6 +45,7 @@
     "@types/pg": "8.23.1",
     "auth": "1.7.25",
     "dependency-cruiser": "18.7.2",
+    "drizzle-kit": "0.31.11",
     "fast-check": "4.10.2",
     "typescript": "7.0.2",
     "yaml": "2.9.1"

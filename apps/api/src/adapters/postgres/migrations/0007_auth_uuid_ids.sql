@@ -5,7 +5,7 @@
 -- now has the default its schema generator would write (better-auth/dist/db/get-migration.mjs: `uuid`,
 -- `pg_catalog.gen_random_uuid()`). The UUID never leaves backend: no route takes or answers it.
 --
--- Contract, because it changes types: release N-1 wrote non-UUID text ids. No environment has run 0007 yet (nothing
+-- Contract, because it changes types: release N-1 wrote non-UUID text ids. No environment has run 0006 yet (nothing
 -- is deployed), so there is nothing to convert; the casts refuse any id that is not a UUID rather than invent one.
 ALTER TABLE auth."session" DROP CONSTRAINT "session_userId_fkey";
 ALTER TABLE auth."account" DROP CONSTRAINT "account_userId_fkey";

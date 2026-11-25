@@ -88,7 +88,7 @@ export type Grant = {
     afterwards?: () => Promise<void>,
   ): Promise<void>;
   /**
-   * Revokes the grant and deletes its token set, which ends every session on it (migration 0007). When the revoke
+   * Revokes the grant and deletes its token set, which ends every session on it (migration 0006). When the revoke
    * fails or runs out of time, the token set is deleted here; only when that also fails does this throw.
    */
   end(did: Did, deadline: AbortSignal): Promise<void>;

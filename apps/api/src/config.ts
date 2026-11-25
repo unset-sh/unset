@@ -43,7 +43,7 @@ const tlsFields = {
 export const backendConfig = defineEntrypointConfig({
   ...postgresFields,
   ...poolFields,
-  // Better Auth's own pool, as `backend_auth` (migration 0003), on the same server and database.
+  // Better Auth's own pool, as `backend_auth` (migration 0002), on the same server and database.
   PG_AUTH_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "backend_auth" }),
   PG_AUTH_PASSWORD: secretFile({ minBytes: 16 }),
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),

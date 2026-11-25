@@ -37,7 +37,8 @@ From the repository root, `bun install`. Then, in this folder:
 bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
 bun run openapi   # rewrite api/internal/openapi.yaml after changing a route's schema
 bun run app-types # rewrite api/internal/app.d.ts, web's Eden type, after the same change
-bun run migrate   # apply the migrations as migrator
+bun run migrate   # apply the migrations as migrator (Drizzle's migrate(), under our lock and checks)
+bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
 bun run auth:generate # rewrite src/adapters/auth/schema.ts with Better Auth's CLI; auth:check verifies it
 ```
 
