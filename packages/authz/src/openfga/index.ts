@@ -14,6 +14,8 @@ export type OpenFgaSettings = {
   readonly modelId: string;
   /** The preshared key, read from a _FILE by the caller; never logged. */
   readonly key: string;
+  /** The longest a call may take; past it the call fails, so a check is `unavailable`. */
+  readonly timeoutMs: number;
 };
 
 /** A DID becomes an OpenFGA object id by percent-encoding `%` and `:` (agent-kit notes/openfga-authorization). */
@@ -29,7 +31,20 @@ export const openFgaClient = (s: OpenFgaSettings): OpenFgaClient =>
     credentials: { method: CredentialsMethod.ApiToken, config: { token: s.key } },
     // The SDK retries by default for about two seconds; a check either answers now or is `unavailable`.
     retryParams: { maxRetry: 0 },
+    // Spread into every axios request (@openfga/sdk 0.9.8 dist/api.js `RequestBuilder(request, {
+    // ...configuration.baseOptions, ...options })`), so a server that accepts and never answers fails the call.
+    baseOptions: { timeout: s.timeoutMs },
   });
+
+/** True when the store answers with the model this client checks against now. Never throws. */
+export const openFgaReady = async (client: OpenFgaClient): Promise<boolean> => {
+  try {
+    const { authorization_model } = await client.readAuthorizationModel();
+    return authorization_model !== undefined;
+  } catch {
+    return false;
+  }
+};
 
 export const openFgaAuthorizer = (client: OpenFgaClient): Authorizer => ({
   async may(principal, action, resource): Promise<Decision> {
