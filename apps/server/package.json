@@ -1,0 +1,45 @@
+{
+  "name": "@unset-sh/backend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Unset's product operations, service contracts and server implementation.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome ci . && depcruise --config .dependency-cruiser.cjs src scripts",
+    "format": "biome format --write .",
+    "test": "bun test",
+    "policies": "bun ./node_modules/cerbos/bin.js compile policies",
+    "openapi": "bun scripts/openapi.ts",
+    "check": "bun run typecheck && bun run lint && bun run policies && bun run test && bun scripts/openapi.ts --check && bun scripts/app-types.ts --check",
+    "migrate": "bun src/adapters/postgres/migrate-cli.ts",
+    "app-types": "bun scripts/app-types.ts"
+  },
+  "dependencies": {
+    "@atproto/api": "0.30.3",
+    "@atproto/jwk-jose": "0.2.4",
+    "@atproto/oauth-client": "0.9.3",
+    "@atproto/oauth-scopes": "0.5.14",
+    "@atproto/oauth-types": "0.7.7",
+    "@cerbos/grpc": "0.29.4",
+    "@elysia/openapi": "1.4.17",
+    "better-auth": "1.7.25",
+    "elysia": "1.4.32",
+    "kysely": "0.29.9",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@elysia/eden": "1.4.10",
+    "@swc/core": "1.16.18",
+    "@types/bun": "1.4.4",
+    "@types/pg": "8.23.1",
+    "cerbos": "0.57.0",
+    "dependency-cruiser": "18.7.2",
+    "fast-check": "4.10.2",
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
+  }
+}
