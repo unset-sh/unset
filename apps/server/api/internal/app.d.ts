@@ -53,7 +53,13 @@ declare function routes(): import("elysia").default<"", {
             headers: unknown;
             response: {
                 200: {
-                    status: "ok" | "unavailable";
+                    status: "ok";
+                };
+                403: {
+                    type: "about:blank";
+                    title: "Forbidden";
+                    status: 403;
+                    code: "untrusted_origin";
                 };
                 422: {
                     type: 'validation';
@@ -65,7 +71,7 @@ declare function routes(): import("elysia").default<"", {
                     expected?: string;
                 };
                 503: {
-                    status: "ok" | "unavailable";
+                    status: "unavailable";
                 };
             };
         };
@@ -90,7 +96,7 @@ declare function routes(): import("elysia").default<"", {
                             type: "about:blank";
                             title: "Bad Request";
                             status: 400;
-                            code: "failed" | "handle_not_found" | "handle_unverified" | "identity_unavailable" | "invalid_request" | "pds_unreachable";
+                            code: "invalid_request" | ("handle_not_found" | "handle_unverified");
                         };
                         403: {
                             type: "about:blank";
@@ -108,13 +114,13 @@ declare function routes(): import("elysia").default<"", {
                             type: "about:blank";
                             title: "Bad Gateway";
                             status: 502;
-                            code: "failed" | "handle_not_found" | "handle_unverified" | "identity_unavailable" | "pds_unreachable";
+                            code: "failed";
                         };
                         503: {
                             type: "about:blank";
                             title: "Service Unavailable";
                             status: 503;
-                            code: "failed" | "handle_not_found" | "handle_unverified" | "identity_unavailable" | "pds_unreachable";
+                            code: "identity_unavailable" | "pds_unreachable";
                         };
                     };
                 };
@@ -142,7 +148,7 @@ declare function routes(): import("elysia").default<"", {
                                 type: "about:blank";
                                 title: "Bad Request";
                                 status: 400;
-                                code: "account_mismatch" | "consent_denied" | "expired" | "failed" | "invalid_request" | "pds_unreachable" | "scope_missing" | "state_mismatch";
+                                code: "invalid_request" | ("account_mismatch" | "consent_denied" | "expired" | "scope_missing" | "state_mismatch");
                             };
                             403: {
                                 type: "about:blank";
@@ -160,13 +166,13 @@ declare function routes(): import("elysia").default<"", {
                                 type: "about:blank";
                                 title: "Bad Gateway";
                                 status: 502;
-                                code: "account_mismatch" | "consent_denied" | "expired" | "failed" | "pds_unreachable" | "scope_missing" | "state_mismatch";
+                                code: "failed";
                             };
                             503: {
                                 type: "about:blank";
                                 title: "Service Unavailable";
                                 status: 503;
-                                code: "account_mismatch" | "consent_denied" | "expired" | "failed" | "pds_unreachable" | "scope_missing" | "state_mismatch";
+                                code: "pds_unreachable";
                             };
                         };
                     };

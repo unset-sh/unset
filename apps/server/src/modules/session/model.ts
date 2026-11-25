@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
-import { COMPLETE_FAILURES, START_FAILURES } from "./service.ts";
+import type { CompleteFailure, StartFailure } from "./service.ts";
 
 /**
  * What binds a sign-in to the browser that started it: 32 random bytes, base64url, that web keeps in that browser's
@@ -17,15 +17,51 @@ export const CallbackBody = closed({ query: t.String({ minLength: 1, maxLength: 
 export const SessionToken = closed({ sessionToken: t.String({ minLength: 1 }) });
 export const SessionInfo = closed({ did: t.String({ minLength: 1 }) });
 
+/** Status for each start refusal: the member's input (400), a sign-in that went wrong (502), or a server that could
+ * not be reached (503). The handler answers with this status; the schemas below list only the codes each one carries. */
+export const START_STATUS = {
+  handle_unverified: 400,
+  handle_not_found: 400,
+  identity_unavailable: 503,
+  pds_unreachable: 503,
+  failed: 502,
+} as const satisfies Record<StartFailure, 400 | 502 | 503>;
+/** The same for the callback. A declined scope is the member's choice at consent, so it is 400 here; a session that
+ * lacks a scope on a later route is that route's 403. */
+export const COMPLETE_STATUS = {
+  consent_denied: 400,
+  expired: 400,
+  state_mismatch: 400,
+  account_mismatch: 400,
+  scope_missing: 400,
+  pds_unreachable: 503,
+  failed: 502,
+} as const satisfies Record<CompleteFailure, 400 | 502 | 503>;
+
+type At<M, S> = { [K in keyof M]: M[K] extends S ? K : never }[keyof M];
+/** The reasons `map` answers with `status`, for that status's schema. */
+function at<const M extends Record<string, number>, const S extends number>(map: M, status: S) {
+  const codes = Object.keys(map).filter((reason) => map[reason] === status);
+  if (codes.length === 0) throw new RangeError(`no reason answers ${status}`);
+  return codes as [At<M, S>, ...At<M, S>[]];
+}
+
+/** Whether `map` answers `reason` with `status`; narrows the reason to the codes that status's schema lists. */
+export const answers = <const M extends Record<string, number>, const S extends number>(
+  map: M,
+  reason: keyof M,
+  status: S,
+): reason is At<M, S> => (map[reason] as number) === status;
+
 export const StartRefused = {
-  400: Problem(400, [...START_FAILURES, "invalid_request"]),
-  502: Problem(502, START_FAILURES),
-  503: Problem(503, START_FAILURES),
+  400: Problem(400, ["invalid_request", ...at(START_STATUS, 400)]),
+  502: Problem(502, at(START_STATUS, 502)),
+  503: Problem(503, at(START_STATUS, 503)),
 } as const;
 export const CompleteRefused = {
-  400: Problem(400, [...COMPLETE_FAILURES, "invalid_request"]),
-  502: Problem(502, COMPLETE_FAILURES),
-  503: Problem(503, COMPLETE_FAILURES),
+  400: Problem(400, ["invalid_request", ...at(COMPLETE_STATUS, 400)]),
+  502: Problem(502, at(COMPLETE_STATUS, 502)),
+  503: Problem(503, at(COMPLETE_STATUS, 503)),
 } as const;
 export const NoSession = Problem(401, ["no_session"]);
 export const SignOutFailed = Problem(503, ["failed"]);
