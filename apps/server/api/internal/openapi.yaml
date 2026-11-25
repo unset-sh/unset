@@ -49,14 +49,11 @@ paths:
                 additionalProperties: false
                 properties:
                   code:
-                    default: handle_unverified
+                    default: invalid_request
                     enum:
+                      - invalid_request
                       - handle_unverified
                       - handle_not_found
-                      - identity_unavailable
-                      - pds_unreachable
-                      - failed
-                      - invalid_request
                     type: string
                   status:
                     const: 400
@@ -162,12 +159,8 @@ paths:
                 additionalProperties: false
                 properties:
                   code:
-                    default: handle_unverified
+                    default: failed
                     enum:
-                      - handle_unverified
-                      - handle_not_found
-                      - identity_unavailable
-                      - pds_unreachable
                       - failed
                     type: string
                   status:
@@ -193,13 +186,10 @@ paths:
                 additionalProperties: false
                 properties:
                   code:
-                    default: handle_unverified
+                    default: identity_unavailable
                     enum:
-                      - handle_unverified
-                      - handle_not_found
                       - identity_unavailable
                       - pds_unreachable
-                      - failed
                     type: string
                   status:
                     const: 503
@@ -263,16 +253,14 @@ paths:
                 additionalProperties: false
                 properties:
                   code:
-                    default: consent_denied
+                    default: invalid_request
                     enum:
+                      - invalid_request
                       - consent_denied
                       - expired
                       - state_mismatch
                       - account_mismatch
-                      - pds_unreachable
-                      - failed
                       - scope_missing
-                      - invalid_request
                     type: string
                   status:
                     const: 400
@@ -378,15 +366,9 @@ paths:
                 additionalProperties: false
                 properties:
                   code:
-                    default: consent_denied
+                    default: failed
                     enum:
-                      - consent_denied
-                      - expired
-                      - state_mismatch
-                      - account_mismatch
-                      - pds_unreachable
                       - failed
-                      - scope_missing
                     type: string
                   status:
                     const: 502
@@ -411,15 +393,9 @@ paths:
                 additionalProperties: false
                 properties:
                   code:
-                    default: consent_denied
+                    default: pds_unreachable
                     enum:
-                      - consent_denied
-                      - expired
-                      - state_mismatch
-                      - account_mismatch
                       - pds_unreachable
-                      - failed
-                      - scope_missing
                     type: string
                   status:
                     const: 503
@@ -572,15 +548,39 @@ paths:
                 additionalProperties: false
                 properties:
                   status:
-                    default: ok
-                    enum:
-                      - ok
-                      - unavailable
+                    const: ok
                     type: string
                 required:
                   - status
                 type: object
           description: Response for status 200
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
         "503":
           content:
             application/json:
@@ -588,10 +588,7 @@ paths:
                 additionalProperties: false
                 properties:
                   status:
-                    default: ok
-                    enum:
-                      - ok
-                      - unavailable
+                    const: unavailable
                     type: string
                 required:
                   - status

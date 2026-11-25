@@ -4,7 +4,9 @@
 import { Elysia, t } from "elysia";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN, WITH_BODY } from "../../server/problem.ts";
 import {
+  answers,
   CallbackBody,
+  COMPLETE_STATUS,
   CompleteRefused,
   NoSession,
   SessionInfo,
@@ -12,9 +14,11 @@ import {
   SignInBody,
   SignInStarted,
   SignOutFailed,
+  START_STATUS,
   StartRefused,
 } from "./model.ts";
-import type { CompleteFailure, SessionsPort, StartFailure } from "./service.ts";
+import { unreachable } from "../../shared/unreachable.ts";
+import type { SessionsPort } from "./service.ts";
 
 export type SessionDeps = { readonly sessions: SessionsPort };
 
@@ -26,24 +30,6 @@ export const SESSION_ACCESS = {
   "GET /me/session": "caller",
 } as const;
 
-/** Status for each refusal: the member's input (400), or a server that could not be reached (503). */
-const START_STATUS: Record<StartFailure, 400 | 502 | 503> = {
-  handle_unverified: 400,
-  handle_not_found: 400,
-  identity_unavailable: 503,
-  pds_unreachable: 503,
-  failed: 502,
-};
-const COMPLETE_STATUS: Record<CompleteFailure, 400 | 502 | 503> = {
-  consent_denied: 400,
-  expired: 400,
-  state_mismatch: 400,
-  account_mismatch: 400,
-  scope_missing: 400,
-  pds_unreachable: 503,
-  failed: 502,
-};
-
 export function sessionRoutes({ sessions }: SessionDeps) {
   return new Elysia({ name: "session" })
     .post(
@@ -51,15 +37,13 @@ export function sessionRoutes({ sessions }: SessionDeps) {
       async ({ body, status }) => {
         const result = await sessions.start(body.handle, body.nonce);
         if (result.ok) return { url: result.url };
-        // One branch per status, so each answer is checked against that status's schema.
-        switch (START_STATUS[result.reason]) {
-          case 400:
-            return status(400, problem(400, result.reason));
-          case 502:
-            return status(502, problem(502, result.reason));
-          case 503:
-            return status(503, problem(503, result.reason));
-        }
+        // One branch per status, so each answer is checked against that status's schema; a reason with no status
+        // left is `never`, so a new one fails the type check until it has a status.
+        const { reason } = result;
+        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
+        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
+        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
+        return unreachable(reason);
       },
       {
         parse: "json",
@@ -86,15 +70,13 @@ export function sessionRoutes({ sessions }: SessionDeps) {
       async ({ body, status }) => {
         const result = await sessions.complete(body.query, body.nonce);
         if (result.ok) return { sessionToken: result.sessionToken };
-        // One branch per status, so each answer is checked against that status's schema.
-        switch (COMPLETE_STATUS[result.reason]) {
-          case 400:
-            return status(400, problem(400, result.reason));
-          case 502:
-            return status(502, problem(502, result.reason));
-          case 503:
-            return status(503, problem(503, result.reason));
-        }
+        // One branch per status, so each answer is checked against that status's schema; a reason with no status
+        // left is `never`, so a new one fails the type check until it has a status.
+        const { reason } = result;
+        if (answers(COMPLETE_STATUS, reason, 400)) return status(400, problem(400, reason));
+        if (answers(COMPLETE_STATUS, reason, 502)) return status(502, problem(502, reason));
+        if (answers(COMPLETE_STATUS, reason, 503)) return status(503, problem(503, reason));
+        return unreachable(reason);
       },
       {
         parse: "json",

@@ -1,5 +1,6 @@
-// The readiness probe's answer.
+// The readiness probe's answers: one schema per status, so the 503 cannot claim "ok".
 import { t } from "elysia";
 import { closed } from "../../server/schema.ts";
 
-export const Health = closed({ status: t.UnionEnum(["ok", "unavailable"]) });
+export const HealthOk = closed({ status: t.Literal("ok") });
+export const HealthUnavailable = closed({ status: t.Literal("unavailable") });
