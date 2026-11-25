@@ -67,8 +67,8 @@ export function createOpenFgaAccess(options: OpenFgaOptions): { authorizer: Auth
       ready: () => openFgaReady(client),
     },
     facts: {
-      // Owner only: whether the profile is public is the visibility rule's to record when it comes.
-      recordProfileOwner: (did) => writer.record({ kind: "profile-created", did, isPublic: false }),
+      // Owner only: who else sees the profile is the member's choice, recorded when they make it.
+      recordProfileOwner: (did) => writer.record({ kind: "profile-owner", did }),
     },
   };
 }

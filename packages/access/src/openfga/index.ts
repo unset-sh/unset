@@ -6,7 +6,7 @@ import {
   CredentialsMethod,
   OpenFgaClient,
 } from "@openfga/sdk";
-import type { Authorizer, Decision, Fact, FactWriter, Principal } from "../index.ts";
+import type { Authorizer, Decision, Fact, FactWriter, Principal, Visibility } from "../index.ts";
 
 export type OpenFgaSettings = {
   readonly url: string;
@@ -21,7 +21,11 @@ export type OpenFgaSettings = {
 /** A DID becomes an OpenFGA object id by percent-encoding `%` and `:` (agent-kit notes/openfga-authorization). */
 export const encodeDid = (did: string): string => did.replaceAll("%", "%25").replaceAll(":", "%3A");
 
-const user = (p: Principal): string => (p.kind === "member" ? `member:${encodeDid(p.did)}` : "member:*");
+/**
+ * The user a check asks about. A caller with no session is the one visitor, never `member:*`, so a grant to every
+ * signed-in member (`member:*`) does not reach them (model/core.fga, `type visitor`).
+ */
+const user = (p: Principal): string => (p.kind === "member" ? `member:${encodeDid(p.did)}` : "visitor:anonymous");
 
 export const openFgaClient = (s: OpenFgaSettings): OpenFgaClient =>
   new OpenFgaClient({
@@ -61,23 +65,68 @@ export const openFgaAuthorizer = (client: OpenFgaClient): Authorizer => ({
   },
 });
 
-const tuples = (fact: Fact) => {
-  const object = `profile:${encodeDid(fact.did)}`;
-  const owner = { user: `member:${encodeDid(fact.did)}`, relation: "owner", object };
-  return fact.isPublic ? [owner, { user: "member:*", relation: "public_viewer", object }] : [owner];
+type Tuple = { readonly user: string; readonly relation: string; readonly object: string };
+
+const profileOf = (did: string) => `profile:${encodeDid(did)}`;
+
+/** The tuples each level of who sees a profile stands for; disjoint, so one write can swap one level for another. */
+export const visibilityTuples = (did: string, visibility: Visibility): Tuple[] => {
+  const object = profileOf(did);
+  switch (visibility) {
+    case "public":
+      return [
+        { user: "member:*", relation: "public_viewer", object },
+        { user: "visitor:*", relation: "public_viewer", object },
+      ];
+    case "signed-in":
+      return [{ user: "member:*", relation: "signed_in_viewer", object }];
+    case "owner-only":
+      return [];
+  }
 };
 
+const LEVELS: readonly Visibility[] = ["public", "signed-in", "owner-only"];
+
+/** What recording a fact writes, and what it deletes so that it is the only one of its kind. */
+const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
+  switch (fact.kind) {
+    case "profile-owner":
+      return {
+        writes: [{ user: `member:${encodeDid(fact.did)}`, relation: "owner", object: profileOf(fact.did) }],
+        deletes: [],
+      };
+    case "profile-visibility":
+      return {
+        writes: visibilityTuples(fact.did, fact.visibility),
+        deletes: LEVELS.filter((level) => level !== fact.visibility).flatMap((level) =>
+          visibilityTuples(fact.did, level),
+        ),
+      };
+  }
+};
+
+/** What retracting a fact deletes. A retracted level leaves no viewer tuple: owner only. */
+const retractions = (fact: Fact): Tuple[] =>
+  fact.kind === "profile-owner" ? changes(fact).writes : visibilityTuples(fact.did, fact.visibility);
+
+// Both calls are one Write request (the SDK's default transaction mode, @openfga/sdk 0.9.8 dist/client.js `write`), so
+// a level is swapped for another at once or not at all. Writing what exists and deleting what is gone are no-ops.
 export const openFgaFactWriter = (client: OpenFgaClient): FactWriter => ({
   async record(fact) {
+    const { writes, deletes } = changes(fact);
     await client.write(
-      { writes: tuples(fact) },
-      { conflict: { onDuplicateWrites: ClientWriteRequestOnDuplicateWrites.Ignore } },
+      { writes, deletes },
+      {
+        conflict: {
+          onDuplicateWrites: ClientWriteRequestOnDuplicateWrites.Ignore,
+          onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore,
+        },
+      },
     );
   },
   async retract(fact) {
-    await client.write(
-      { deletes: tuples(fact) },
-      { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } },
-    );
+    const deletes = retractions(fact);
+    if (deletes.length === 0) return;
+    await client.write({ deletes }, { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } });
   },
 });

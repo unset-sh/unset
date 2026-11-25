@@ -3,7 +3,10 @@ model_file: ./model/fga.mod
 tuples:
   - { user: member:did%3Aplc%3Aalice, relation: owner, object: profile:did%3Aplc%3Aalice }
   - { user: "member:*", relation: public_viewer, object: profile:did%3Aplc%3Aalice }
+  - { user: "visitor:*", relation: public_viewer, object: profile:did%3Aplc%3Aalice }
   - { user: member:did%3Aplc%3Abob, relation: owner, object: profile:did%3Aplc%3Abob }
+  - { user: member:did%3Aplc%3Acarol, relation: owner, object: profile:did%3Aplc%3Acarol }
+  - { user: "member:*", relation: signed_in_viewer, object: profile:did%3Aplc%3Acarol }
   - { user: member:did%3Aplc%3Aalice, relation: owner, object: organization:acme }
   - { user: member:did%3Aplc%3Acarol, relation: admin, object: organization:acme }
   - { user: member:did%3Aplc%3Adave, relation: member, object: organization:acme }
@@ -29,6 +32,21 @@ tests:
           assertions: { can_update: false, can_read: true },
         }
       - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Abob, assertions: { can_read: false } }
+  - name: who sees a profile
+    check:
+      # alice: public. Every member and every visitor.
+      - {
+          user: visitor:anonymous,
+          object: profile:did%3Aplc%3Aalice,
+          assertions: { can_read: true, can_update: false },
+        }
+      # carol: signed-in members only. The visitor is not member:*, so the grant stops at members.
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Acarol, assertions: { can_read: true } }
+      - { user: visitor:anonymous, object: profile:did%3Aplc%3Acarol, assertions: { can_read: false } }
+      - { user: member:did%3Aplc%3Acarol, object: profile:did%3Aplc%3Acarol, assertions: { can_read: true } }
+      # bob: only him (no viewer tuple).
+      - { user: visitor:anonymous, object: profile:did%3Aplc%3Abob, assertions: { can_read: false } }
+      - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Abob, assertions: { can_read: true } }
   - name: organization roles inherit
     check:
       - {
