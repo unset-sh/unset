@@ -30,6 +30,9 @@ says what the workspace holds and its shared rules; these add the server's own.
 - Preserve separate privileged processes, least-privilege database roles and device key custody. A repository
   boundary is not a security boundary. AppView projections must not become the only copy of authoritative state.
 - The server owns its migration definitions and image build; deployment owns environment wiring and execution order.
+- Better Auth runs on its Drizzle adapter. `src/adapters/auth/schema.ts` is written by Better Auth's CLI
+  (`bun run auth:generate`), never by hand; `bun run auth:check` (`auth check schema`, in `bun run check`) fails when
+  the configuration needs a schema it does not have. Its tables are still created by `src/adapters/postgres/migrations/`.
 - Maintain human documentation under `docs/` when it has an audience. Keep AI working notes and review artifacts
   in agent-kit, following organisation rules.
 

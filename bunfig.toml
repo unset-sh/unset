@@ -39,7 +39,8 @@ printWidth = 120
 # Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
 # files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the two generated API
 # declarations and the OpenAPI document, which their generators write and `--check` compares byte for byte
-# (the lexicon code: packages/lexicons/scripts/generate.ts).
+# (the lexicon code: packages/lexicons/scripts/generate.ts); and Better Auth's Drizzle schema, which `auth generate`
+# writes (`bun run auth:generate` in apps/server).
 ignorePatterns = [
   ".claude/",
   "packages/brand/",
@@ -48,6 +49,7 @@ ignorePatterns = [
   "apps/web/src/lib/components/ui/UPSTREAM-LICENSE.md",
   "apps/web/src/lib/utils.ts",
   "apps/server/api/",
+  "apps/server/src/adapters/auth/schema.ts",
   "packages/lexicons/src/generated/",
   "packages/lexicons/types/",
 ]

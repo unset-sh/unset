@@ -22,8 +22,8 @@ const SDK_HOMES = [
   { sdk: "@atproto(-labs)?/[^/]+", home: "^src/adapters/atproto/" },
   // Better Auth: the auth adapter. Its database driver and query builder: the file that opens its pool.
   { sdk: "better-auth", home: "^src/adapters/auth/" },
-  { sdk: "kysely", home: "^src/adapters/auth/database\\.ts$" },
   { sdk: "pg", home: "^src/adapters/auth/database\\.ts$" },
+  { sdk: "drizzle-orm", home: "^src/adapters/auth/" },
 ];
 
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */
