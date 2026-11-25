@@ -21,6 +21,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
+COPY packages/brand/package.json packages/brand/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/server
@@ -32,13 +33,14 @@ ENV NODE_ENV=production
 COPY --from=deps /app /app
 WORKDIR /app/apps/server
 COPY apps/server/tsconfig.json ./
-# The sources, migrations and lexicon copy; Dockerfile.dockerignore keeps the tests and fakes out.
+# The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/server/src src
+# packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
+# model they were tested with (agent-kit org-0022).
+COPY packages/authz/src /app/packages/authz/src
+COPY packages/authz/model /app/packages/authz/model
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
 COPY packages/lexicons/src /app/packages/lexicons/src
-# The authorization policies, without their tests (agent-kit org-0018, org-0019). Deployment mounts this folder of
-# this image into the Cerbos PDP, so one image digest selects the code and the policies it was tested with.
-COPY apps/server/policies policies
 # The base runs as root; neither process needs it.
 USER 65532:65532
 EXPOSE 8080

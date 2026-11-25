@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="{{ .Description }}">
+  <title>{{ site.Title }}</title>
+  <link rel="icon" href="{{ "assets/icons/unset-favicon.svg" | relURL }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ "assets/brand/tokens.css" | relURL }}">
+  {{ $guideCSS := resources.Get "guide/guide.css" | resources.Fingerprint "sha256" }}
+  {{ $themeInit := resources.Get "guide/theme-init.js" | resources.Fingerprint "sha256" }}
+  {{ $guideScript := resources.Get "guide/brand.js" | resources.Fingerprint "sha256" }}
+  <link rel="stylesheet" href="{{ $guideCSS.RelPermalink }}" integrity="{{ $guideCSS.Data.Integrity }}" crossorigin="anonymous">
+  <script src="{{ $themeInit.RelPermalink }}" integrity="{{ $themeInit.Data.Integrity }}" crossorigin="anonymous"></script>
+  <script type="module" src="{{ $guideScript.RelPermalink }}" integrity="{{ $guideScript.Data.Integrity }}" crossorigin="anonymous"></script>
+</head>
+<body data-contract-url="{{ "assets/brand/contract.json" | relURL }}" data-icons-url="{{ "assets/icons/tabler/icons.json" | relURL }}">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="header">
+    <a class="wordmark" href="#overview" aria-label="Unset brand guide">unset<span>.sh</span></a>
+    <span class="header-divider" aria-hidden="true"></span><span class="header-label">Brand guide</span>
+    <div class="header-actions">
+      <span class="draft-tag">Contract <span data-version-label>v{{ hugo.Data.brand.contract.version }}</span></span>
+      <button class="icon-button" id="theme-toggle" type="button" aria-label="Switch to light appearance"><span data-icon="sun"></span><span class="theme-label">Light</span></button>
+      <button class="icon-button menu-toggle" id="menu-toggle" type="button" aria-controls="section-nav" aria-expanded="false" aria-label="Open guide navigation"><span data-icon="menu"></span></button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" id="section-nav">
+      <nav aria-label="Brand guide sections">
+        <p class="nav-heading">The foundation</p>
+        <a href="#overview" aria-current="location">Overview</a>
+        <a href="#identity">Identity</a>
+        <a href="#colour">Colour</a>
+        <a href="#typography">Typography</a>
+        <a href="#icons">Icons</a>
+        <p class="nav-heading nav-heading-spaced">In practice</p>
+        <a href="#components">Components</a>
+        <a href="#use">Use the system</a>
+      </nav>
+      <div class="sidebar-foot">
+        <a href="{{ "components/" | relURL }}?component=button">Open component gallery</a>
+        <a href="https://github.com/unset-sh/brand">Brand repository</a>
+        <span>One foundation.<br>Every Unset surface.</span>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1">
+{{ block "main" . }}{{ end }}
+      <footer class="footer"><span>unset.sh / brand</span><span>Contract <span data-version-label>v{{ hugo.Data.brand.contract.version }}</span> · shared foundation</span><a href="#overview">Back to top</a></footer>
+    </main>
+  </div>
+  <div class="copy-status" role="status" id="copy-status"></div>
+  <noscript><p class="no-script">Enable JavaScript for theme switching, contract swatches, and token lookup. You can still <a href="{{ "assets/brand/contract.json" | relURL }}">read the contract JSON</a>.</p></noscript>
+</body>
+</html>

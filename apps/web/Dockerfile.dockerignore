@@ -7,6 +7,7 @@
 !apps/server/package.json
 !apps/web/package.json
 !packages/authz/package.json
+!packages/brand/package.json
 !packages/lexicons/package.json
 !packages/rendering/package.json
 !apps/web/tsconfig.json
@@ -14,4 +15,9 @@
 !apps/web/server.ts
 !apps/web/static/
 !apps/web/src/
+!packages/brand/dist/
+!packages/brand/fonts/
+!packages/brand/icons/
+!packages/brand/logo/
+!packages/brand/source.json
 apps/web/src/**/*.test.ts

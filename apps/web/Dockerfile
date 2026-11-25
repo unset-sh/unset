@@ -12,10 +12,10 @@
 # The context is limited by Dockerfile.dockerignore beside this file, which BuildKit reads in place of the root's
 # (docs.docker.com/build/concepts/context/#filename-and-location).
 #
-# @unset-sh/brand comes from GitHub Packages, which needs a read token even to install. It reaches `bun install` only
-# as the BuildKit secret `github_packages_token`, mounted as an environment variable for that one RUN, so it is in no
-# layer, build argument or image setting (https://docs.docker.com/reference/dockerfile/#run---mounttypesecret, `env`
-# option). The image carries no secret: deployment supplies each <KEY>_FILE at run time.
+# @unset-sh packages other than the workspace's own come from GitHub Packages, which needs a read token even to
+# install. It reaches `bun install` only as the BuildKit secret `github_packages_token`, mounted as an environment
+# variable for that one RUN, so it is in no layer, build argument or image setting
+# (https://docs.docker.com/reference/dockerfile/#run---mounttypesecret, `env` option). The image carries no secret: deployment supplies each <KEY>_FILE at run time.
 
 FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS build
 WORKDIR /app
@@ -24,6 +24,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
+COPY packages/brand/package.json packages/brand/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml). A build without the secret fails here, never silently.
@@ -33,6 +34,12 @@ WORKDIR /app/apps/web
 COPY apps/web/tsconfig.json apps/web/vite.config.ts apps/web/server.ts ./
 COPY apps/web/static static
 COPY apps/web/src src
+# @unset-sh/brand is the workspace's packages/brand: the files its exports name, which the build bundles.
+COPY packages/brand/dist /app/packages/brand/dist
+COPY packages/brand/fonts /app/packages/brand/fonts
+COPY packages/brand/icons /app/packages/brand/icons
+COPY packages/brand/logo /app/packages/brand/logo
+COPY packages/brand/source.json /app/packages/brand/
 RUN bun run build
 
 FROM oven/bun:1.4.4-distroless@sha256:153a951ae40106e125898103e6e990ee0f38e6aee7f561029e26cf9fbed23470 AS runtime

@@ -31,7 +31,12 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
-    exclude: { path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/|^packages/lexicons/types/)" },
+    // Build output, generated files, the kit copy, and brand's private gallery site, which resolves Vite aliases
+    // ($lib, $brand-*) of its own and ships in no package (packages/brand package.json "files"). packages/lexicons/types
+    // holds generated declarations whose `.ts` specifiers dependency-cruiser cannot resolve.
+    exclude: {
+      path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/|^packages/brand/site/|^packages/lexicons/types/)",
+    },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };

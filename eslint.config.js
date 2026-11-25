@@ -29,10 +29,12 @@ export default defineConfig(
       "**/drizzle/**",
       "**/*.config.*",
       "**/.dependency-cruiser.cjs",
-      // apps/server, apps/web and packages/rendering still lint and format with their own Biome (each one's `check`)
-      // until the tooling swap moves them here (agent-kit notes/monorepo/proposal.md, migration step 7).
+      // apps/server, apps/web and packages/rendering still lint and format with their own Biome (each one's `check`),
+      // and packages/brand with its own checks, until the tooling swap moves them here (agent-kit
+      // notes/monorepo/proposal.md, migration step 7).
       "apps/server/**",
       "apps/web/**",
+      "packages/brand/**",
       "packages/rendering/**",
       // Written by @atproto/lex-builder and tsc, and compared byte for byte by packages/lexicons/scripts/generate.ts.
       "packages/lexicons/src/generated/**",
