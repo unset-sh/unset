@@ -1,0 +1,29 @@
+name: release
+
+# A release starts when a raised version in package.json lands on main. Tooling's shared release checks once,
+# waits for approval on the `release` environment, then attests, publishes that same file to GitHub Packages
+# and tags v<version>. docs/release-reference.md in unset-sh/tooling describes it.
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: unset-sh/tooling/.github/workflows/releases-package.yml@cbc0732281b48db638da554fe163d156e64f9066
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      actions: read
+    with:
+      install: true
+      npm-package: true
