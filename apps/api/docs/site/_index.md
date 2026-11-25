@@ -11,13 +11,13 @@ params:
   doc_kind: overview
 ---
 
-`apps/server` in [unset-sh/unset](https://github.com/unset-sh/unset) is the product's server, shared by the web app
+`apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset) is the product's server, shared by the web app
 and future clients. It holds the domain rules, the internal API, AT Protocol sign-in, database migrations and the
 server image.
 
 The running API serves health, sign-in, the caller's session and the caller's profile. Web is the only caller.
 Paths, status codes and the way each route wraps Better Auth are in
-[How the server's routes answer](https://github.com/unset-sh/unset/blob/staging/apps/server/docs/api-conventions.md).
+[How the server's routes answer](https://github.com/unset-sh/unset/blob/staging/apps/api/docs/api-conventions.md).
 
 Further operations still move across from [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays
 read-only.
@@ -45,5 +45,5 @@ drift. The server validates `sh.unset.*` records with `@unset-sh/lexicons`.
 and builds its image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; this server owns the
 integration with a member's PDS.
 
-The [folder README](https://github.com/unset-sh/unset/blob/staging/apps/server/README.md) has the commands. This
-section is `apps/server/docs/site/` in unset-sh/unset; edit it there.
+The [folder README](https://github.com/unset-sh/unset/blob/staging/apps/api/README.md) has the commands. This
+section is `apps/api/docs/site/` in unset-sh/unset; edit it there.

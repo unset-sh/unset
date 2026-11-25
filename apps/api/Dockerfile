@@ -4,7 +4,7 @@
 #
 # Built from the repository root, so the workspace's one lockfile applies (Elysia's monorepo guidance,
 # elysiajs.com/patterns/deploy, "Monorepo"):
-#   docker build -f apps/server/Dockerfile .
+#   docker build -f apps/api/Dockerfile .
 # The context is limited by Dockerfile.dockerignore beside this file, which BuildKit reads in place of the root's
 # (docs.docker.com/build/concepts/context/#filename-and-location).
 #
@@ -18,23 +18,23 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the server's production tree is installed, with no
 # lifecycle scripts (bunfig.toml).
-COPY apps/server/package.json apps/server/
+COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
 COPY packages/brand/package.json packages/brand/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
-RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/server
+RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
 FROM oven/bun:1.4.4-distroless@sha256:153a951ae40106e125898103e6e990ee0f38e6aee7f561029e26cf9fbed23470 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
 COPY --from=deps /app /app
-WORKDIR /app/apps/server
-COPY apps/server/tsconfig.json ./
+WORKDIR /app/apps/api
+COPY apps/api/tsconfig.json ./
 # The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
-COPY apps/server/src src
+COPY apps/api/src src
 # packages/access, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with (agent-kit org-0022).
 COPY packages/access/src /app/packages/access/src

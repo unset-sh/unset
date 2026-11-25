@@ -5,7 +5,7 @@
 This is `unset-sh/unset`: the Unset product, its apps and the packages they share, in one Bun workspace
 (agent-kit org-0020).
 
-- **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/server` (Elysia: product operations,
+- **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/api` (Elysia: product operations,
   its API groups, Better Auth, migrations), `apps/worker` (every background job, planned), later `apps/mobile`; and
   `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db` (planned), `brand` (still published),
   `rendering`, `lexicons` (the `sh.unset.*` schemas, edited here, and their generated code). Each app's image build.
@@ -35,7 +35,7 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
 - Tests run from the root with `bun test`. A test that needs Postgres or OpenFGA fails, never skips, without it.
   Locally `docker compose up -d`; CI starts the same images.
 - `packages/brand` keeps its own checks; the root's `bun fmt` and ESLint skip it. Type-aware ESLint rules are off in
-  `apps/server`, `apps/web` and `packages/rendering` until each folder's own pull request turns them on.
+  `apps/api`, `apps/web` and `packages/rendering` until each folder's own pull request turns them on.
 - The authorization model is `packages/access/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
   committed. Every check goes through `may()`, which never allows when OpenFGA cannot answer (org-0022).
 - Code moves in from web, backend, rendering and brand with its history (org-0020); never copy a file across

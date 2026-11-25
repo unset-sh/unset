@@ -1,7 +1,7 @@
 # server
 
 Unset's product server: domain rules, the internal API, database migrations and the server image. This folder is
-`apps/server` in [unset-sh/unset](https://github.com/unset-sh/unset).
+`apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
 The process serves health, AT Protocol sign-in, the caller's session and the caller's profile. Web is the only
 caller, on the private network. Further operations still move across from
@@ -26,7 +26,7 @@ Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg`
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
 `service.ts` the port it calls. `src/server/internal-api.ts` mounts them. The route schemas are the contract;
 `api/internal/openapi.yaml` and `api/internal/app.d.ts` are generated from them; web imports the second as
-`@unset-sh/server/app`, types only. Naming, status codes and the
+`@unset-sh/api/app`, types only. Naming, status codes and the
 Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
 
 ## Working here
@@ -44,7 +44,7 @@ bun run auth:generate # rewrite src/adapters/auth/schema.ts with Better Auth's C
 Postgres tests need a server and fail without one. From the repository root, `docker compose up -d`, then
 `PGHOST=127.0.0.1`, `PGUSER=postgres` and `PGPASSWORD=local-only`.
 
-The image is built from the repository root: `docker build -f apps/server/Dockerfile .`.
+The image is built from the repository root: `docker build -f apps/api/Dockerfile .`.
 
 Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
 workspace.

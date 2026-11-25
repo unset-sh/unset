@@ -14,7 +14,7 @@ flowchart LR
 
 **Web** (`apps/web`) is SvelteKit 3 on Bun, with Svelte 5 and Tailwind 4. Screens use shadcn-svelte, styled from `packages/brand`. Web keeps the session cookie and calls the server with Eden Treaty.
 
-**Server** (`apps/server`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/access`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/access`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
 
 ## Where the files are
 
@@ -25,7 +25,7 @@ apps/web/src
   lib/server/        code that stays on the web server
   lib/components/    shared UI
 
-apps/server/src
+apps/api/src
   modules/           HTTP: controller, schema, port
   domains/           product rules, no framework
   adapters/          one folder per outside system
@@ -45,12 +45,12 @@ packages
 | `apps/web/src/lib/<feature>/`        | Browser code for that feature. The profile page imports it as `#lib/<feature>/...`.               |
 | `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.     |
 | `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                         |
-| `apps/server/src/modules/<feature>/` | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here. |
-| `apps/server/src/domains/<feature>/` | The rule. Profile checks a display name here. It does not import Elysia or a database.            |
-| `apps/server/src/adapters/atproto/`  | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                       |
-| `apps/server/src/adapters/auth/`     | Better Auth and its `pg` pool.                                                                    |
-| `apps/server/src/adapters/postgres/` | Product SQL, migrations, and the Bun SQL pool.                                                    |
-| `apps/server/src/adapters/openfga/`  | Turns `may()` into an OpenFGA check.                                                              |
+| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here. |
+| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.            |
+| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                       |
+| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                    |
+| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                    |
+| `apps/api/src/adapters/openfga/`     | Turns `may()` into an OpenFGA check.                                                              |
 | `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                     |
 | `packages/access/model/`             | The OpenFGA model. Apps call `may()`, not the SDK.                                                |
 
@@ -77,9 +77,9 @@ A new feature adds the same folders, named for the concept:
 1. The screen in `apps/web/src/routes/<feature>/`.
 2. Browser-only helpers in `apps/web/src/lib/<feature>/`, when the page must run code before it posts.
 3. The call to the server in `apps/web/src/lib/server/backend/`, next to the accounts client.
-4. The route in `apps/server/src/modules/<feature>/`.
-5. The rule in `apps/server/src/domains/<feature>/`.
-6. A new outside system only if one is needed, as `apps/server/src/adapters/<system>/`.
+4. The route in `apps/api/src/modules/<feature>/`.
+5. The rule in `apps/api/src/domains/<feature>/`.
+6. A new outside system only if one is needed, as `apps/api/src/adapters/<system>/`.
 7. A new record shape in `packages/lexicons/lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
 
 `src/main.ts` is where the server constructs the domain and passes it into the module. A feature folder does not construct its own database or its own PDS client.

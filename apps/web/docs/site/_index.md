@@ -30,7 +30,7 @@ read-only.
   device-side protocol and encryption integration. Device keys stay on the device.
 - Web tests and the web image build.
 
-Authorisation, product operations and private data access belong in `apps/server` in the same workspace. Neither
+Authorisation, product operations and private data access belong in `apps/api` in the same workspace. Neither
 browser code nor server rendering imports that server's database drivers or domain modules. Server rendering calls
 the internal API through Eden Treaty, against the type the server generates.
 
@@ -40,7 +40,7 @@ SvelteKit 3 on Svelte 5, Vite 8 and Tailwind 4. Configuration is the `sveltekit(
 The production process is adapter-node's handler, started by `server.ts` on Bun 1.4.4.
 
 - `@unset-sh/brand` tokens, fonts and assets, from the workspace package.
-- `apps/server`'s internal API. Protocol records reach web through it; web does not import `@unset-sh/lexicons`.
+- `apps/api`'s internal API. Protocol records reach web through it; web does not import `@unset-sh/lexicons`.
 - [Deployment](https://github.com/unset-sh/deployment) selects and runs the released web image.
 
 The [folder README](https://github.com/unset-sh/unset/blob/staging/apps/web/README.md) has the commands. This section
