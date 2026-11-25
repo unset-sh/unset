@@ -34,12 +34,13 @@ module.exports = {
       to: { circular: true },
     },
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
-    // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules.
+    // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules. The rules
+    // govern this app's own files; a workspace package the server imports keeps its own (root .dependency-cruiser.cjs).
     ...SDK_HOMES.map(({ sdk, home }) => ({
       name: `sdk-home:${sdk}`,
       severity: "error",
       comment: `${sdk} is imported only from ${home}.`,
-      from: { pathNot: home },
+      from: { path: "^(src|scripts|api)/", pathNot: home },
       to: { dependencyTypes: ["npm", "npm-dev"], path: `(^|/)node_modules/${sdk}/` },
     })),
     {
