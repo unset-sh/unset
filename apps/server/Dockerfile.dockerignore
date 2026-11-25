@@ -9,8 +9,9 @@
 !packages/authz/package.json
 !apps/server/tsconfig.json
 !apps/server/src/
-!apps/server/policies/
-apps/server/policies/tests/**
+!packages/authz/src/
+!packages/authz/model/
 apps/server/src/**/*.test.ts
 apps/server/src/**/*.fake.ts
 apps/server/src/**/test-*.ts
+packages/authz/src/**/*.test.ts

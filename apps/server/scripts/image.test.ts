@@ -66,7 +66,8 @@ describe("the build context", () => {
       "!packages/authz/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
-      `!${APP}/policies/`,
+      "!packages/authz/src/",
+      "!packages/authz/model/",
     ]);
   });
 
@@ -80,9 +81,10 @@ describe("the build context", () => {
     }
   });
 
-  test("holds the policies but not their tests", () => {
-    expect(included(`${APP}/policies/profile.yaml`)).toBe(true);
-    expect(included(`${APP}/policies/tests/profile_test.yaml`)).toBe(false);
+  test("holds packages/authz and its model, but not its tests", () => {
+    expect(included("packages/authz/src/openfga/index.ts")).toBe(true);
+    expect(included("packages/authz/model/core.fga")).toBe(true);
+    expect(included("packages/authz/src/openfga/openfga.test.ts")).toBe(false);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])

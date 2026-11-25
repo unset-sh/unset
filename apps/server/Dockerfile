@@ -32,9 +32,10 @@ WORKDIR /app/apps/server
 COPY apps/server/tsconfig.json ./
 # The sources, migrations and lexicon copy; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/server/src src
-# The authorization policies, without their tests (agent-kit org-0018, org-0019). Deployment mounts this folder of
-# this image into the Cerbos PDP, so one image digest selects the code and the policies it was tested with.
-COPY apps/server/policies policies
+# packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
+# model they were tested with (agent-kit org-0022).
+COPY packages/authz/src /app/packages/authz/src
+COPY packages/authz/model /app/packages/authz/model
 # The base runs as root; neither process needs it.
 USER 65532:65532
 EXPOSE 8080

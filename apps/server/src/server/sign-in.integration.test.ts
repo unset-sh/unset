@@ -42,6 +42,15 @@ const OTHER_NONCE = `${"B".repeat(42)}Q`;
 /** Every token a test was handed, for the log check. */
 const tokens: string[] = [];
 const ended: Did[] = [];
+/** The owners sign-in recorded in the authorization engine, and whether the engine refuses the next one. */
+const owners: Did[] = [];
+let engineDown = false;
+const facts = {
+  async recordProfileOwner(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    owners.push(did);
+  },
+};
 
 /**
  * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
@@ -99,6 +108,7 @@ beforeAll(async () => {
     secret: new Secret("s".repeat(48)),
     webOrigin: WEB_ORIGIN,
     grant: standInGrant(store, await postgres.connectAs(database, "backend")),
+    facts,
     log,
   });
   app = createServer({ ...testDeps(), sessions: createSessions(auth) }, log);
@@ -194,6 +204,28 @@ describe("sign-in and session", () => {
     expect(await admin("SELECT count(*) FROM auth.session")).toBe("0");
     expect(ended).toEqual([DID_A]);
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
+  });
+
+  test("a sign-in records the member as their profile's owner before it makes a session", async () => {
+    owners.length = 0;
+    await signIn(DID_B);
+    expect(owners).toEqual([DID_B]);
+  });
+
+  test("a sign-in the authorization engine cannot record makes no session, and the next one does", async () => {
+    const before = await admin("SELECT count(*) FROM auth.session");
+    engineDown = true;
+    try {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${DID_B}`, nonce: NONCE },
+      });
+      expect(response.status).toBe(502);
+      expect(((await response.json()) as { code: string }).code).toBe("failed");
+      expect(await admin("SELECT count(*) FROM auth.session")).toBe(before);
+    } finally {
+      engineDown = false;
+    }
+    await signIn(DID_B);
   });
 
   test("a token for one DID never reads another DID's session", async () => {

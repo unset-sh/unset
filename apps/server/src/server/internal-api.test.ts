@@ -246,7 +246,7 @@ describe("the caller's profile", () => {
       expect(response.status).toBe(403);
       expect(((await problemOf(response)) as { code: string }).code).toBe("forbidden");
     }
-    const own = { kind: "profile", id: ME, attributes: { ownerDid: ME } };
+    const own = { kind: "profile", id: ME };
     expect(asked).toEqual([
       { principal: { kind: "member", did: ME }, action: "read", resource: own },
       { principal: { kind: "member", did: ME }, action: "update", resource: own },
