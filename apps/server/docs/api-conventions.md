@@ -8,8 +8,8 @@ draft: true
 ---
 
 Every route backend serves follows these conventions. A route that breaks one says why in its pull request. The
-contract itself is the route schemas in `src/server/`, and `api/internal/openapi.yaml` is generated from them
-(`bun run openapi`). This page covers what the schemas cannot show: how a route gets its name and its answers.
+contract itself is the route schemas in each feature module's `src/modules/<feature>/model.ts`, and
+`api/internal/openapi.yaml` is generated from them (`bun run openapi`). This page covers what the schemas cannot show: how a route gets its name and its answers.
 
 Status: agreed with Alex on 2026-11-23 (problem+json errors, `/me`, `/users/:did`, the member id and the Better
 Auth wrappers below). The routes follow it; nothing checks the naming rules automatically yet.

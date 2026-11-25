@@ -6,8 +6,8 @@ This is `unset-sh/unset`: the Unset product, its apps and the packages they shar
 (agent-kit org-0020).
 
 - **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/server` (Elysia: product operations,
-  its API groups, Better Auth, migrations), `apps/worker` (every background job), later `apps/mobile`; and
-  `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db`, `brand` (still published),
+  its API groups, Better Auth, migrations), `apps/worker` (every background job, planned), later `apps/mobile`; and
+  `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db` (planned), `brand` (still published),
   `rendering`, `lexicons` (generated `sh.unset.*` code). Each app's image build.
 - **Does not belong here:** environments and rollout (that is `unset-sh/deployment`); the PDS image
   (`unset-sh/pds`); protocol schemas (`unset-sh/lexicons`); shared CI and release automation (`unset-sh/tooling`);
