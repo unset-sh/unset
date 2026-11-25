@@ -1,7 +1,9 @@
 // Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
 // it uses.
 import type { Authorizer } from "../domains/access/index.ts";
-import type { InternalApiDeps, ProfilesPort, SessionsPort } from "./internal-api.ts";
+import type { ProfilesPort } from "../modules/profile/service.ts";
+import type { SessionsPort } from "../modules/session/service.ts";
+import type { InternalApiDeps } from "./internal-api.ts";
 
 const unused = (name: string) => () => {
   throw new Error(`test called ${name}, which it did not provide`);

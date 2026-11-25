@@ -20,6 +20,9 @@ says what the workspace holds and its shared rules; these add the server's own.
   path and commit, and note weak spots in agent-kit. Never copy a security weakness or retire a security control.
 - Model product capabilities first. Keep provider types and errors inside adapters; domain imports must not
   depend on server frameworks or infrastructure. Wire known dependencies explicitly in each process.
+- HTTP routes live by feature in `src/modules/<feature>/`: `index.ts` the Elysia controller, `model.ts` its schemas,
+  `service.ts` the port it calls (no Elysia). Domains and adapters stay where they are; `src/server/internal-api.ts`
+  adds the shared hooks and mounts each module. A new route group is a new module listed in `ROUTE_ACCESS`.
 - Write each Elysia route group as one plain `new Elysia({ name })` chain, not built by a generic factory or
   plugin function: web's Eden client reads `api/internal/app.d.ts`, and a factory's generics can widen it to `any`.
 - Keep public API contracts, private domain ports and client UI interfaces distinct. Choose the public schema
