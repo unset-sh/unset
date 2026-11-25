@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
+import { makeSignature } from "better-auth/crypto";
 import type { AccessFacts } from "../../domains/access/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
@@ -30,6 +31,15 @@ const QUERY_MAX = 4096;
  * so the value is not the DID in disguise (Alex, 2026-11-23). Migration 0007 refuses any other shape.
  */
 export const placeholderEmail = (did: Did): string => `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
+
+/**
+ * The session token web keeps: Better Auth's token and its HMAC under BETTER_AUTH_SECRET, `<token>.<signature>`, the
+ * value Better Auth's own session cookie carries (better-call 1.4.5 dist/crypto.mjs `signCookieValue`, before its URI
+ * encoding). The bearer plugin is set to accept only this form (better-auth.ts), so the raw token stored in
+ * `auth.session` is not a credential by itself: a copy of the table also needs the secret.
+ */
+const signedToken = async (token: string, secret: string): Promise<string> =>
+  `${token}.${await makeSignature(token, secret)}`;
 
 export type CompleteResult =
   { readonly ok: true; readonly sessionToken: string } | { readonly ok: false; readonly reason: FinishFailure };
@@ -106,7 +116,7 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                 return { ok: false, reason: "failed" };
               }
               const session = await adapter.createSession(userId, false, { did });
-              return { ok: true, sessionToken: session.token };
+              return { ok: true, sessionToken: await signedToken(session.token, ctx.context.secret) };
             },
           );
           if (outcome.ok) return outcome;

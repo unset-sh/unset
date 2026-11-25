@@ -63,7 +63,9 @@ export function createAuth(options: AuthOptions) {
     },
     // Better Auth's messages can carry request data, so only their level is logged.
     logger: { level: "warn", log: (level) => log.warn("auth.library", { kind: level }) },
-    plugins: [bearer(), atproto(options.grant, options.facts)],
+    // Only a signed token is accepted (atproto-plugin.ts `signedToken`). Without this the bearer plugin signs an unsigned
+    // token itself (better-auth 1.7.25 dist/plugins/bearer/index.mjs), so the raw `auth.session.token` would work alone.
+    plugins: [bearer({ requireSignature: true }), atproto(options.grant, options.facts)],
   });
 }
 

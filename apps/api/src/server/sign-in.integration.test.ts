@@ -4,6 +4,7 @@
 // real sealed store as the library does once it has checked the server's answer (sign-in.test.ts covers that part),
 // through the real sign-in lock on the real advisory lock.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../adapters/atproto/oauth/grant.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
@@ -38,6 +39,7 @@ const log = createLogger({
 let app: ReturnType<typeof createServer>;
 let closeAuth: () => Promise<void>;
 /** The nonce the signing-in browser holds, and another browser's. */
+const AUTH_SECRET = "s".repeat(48);
 const NONCE = `${"A".repeat(42)}Q`;
 const OTHER_NONCE = `${"B".repeat(42)}Q`;
 /** Every token a test was handed, for the log check. */
@@ -112,7 +114,7 @@ beforeAll(async () => {
   const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
   const auth = createAuth({
     database: authDatabase,
-    secret: new Secret("s".repeat(48)),
+    secret: new Secret(AUTH_SECRET),
     webOrigin: WEB_ORIGIN,
     grant: standInGrant(store, await postgres.connectAs(database, "backend")),
     facts,
@@ -134,6 +136,12 @@ const call = (method: string, path: string, options: { body?: unknown; headers?:
     }),
   );
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+/**
+ * A token as stored in `auth.session`, signed the way web receives it: HMAC-SHA-256 under the secret, standard base64
+ * (better-call 1.4.5 dist/crypto.mjs `makeSignature`), written here with node:crypto so the format is checked
+ * independently of the code under test.
+ */
+const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET).update(stored).digest("base64")}`;
 
 /** A complete sign-in for `did`: the session token web would keep. */
 async function signIn(did: Did): Promise<string> {
@@ -155,10 +163,28 @@ const admin = (sql: string) => postgres.sql(database, sql);
 /** Signs out every live session of `did`, so a test starts from an account with none. */
 async function signOutEverywhere(did: Did): Promise<void> {
   const left = (await admin(`SELECT token FROM auth.session WHERE did = '${did}'`)).split("\n").filter(Boolean);
-  for (const token of left) expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+  for (const token of left) {
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(signed(token)) })).status).toBe(204);
+  }
 }
 
 describe("sign-in and session", () => {
+  test("web gets a signed token; the raw token stored in the database is refused on its own", async () => {
+    const token = await signIn(DID_A);
+    const [stored, signature] = token.split(".");
+    expect(signature).toBeDefined();
+    expect(token).toBe(signed(String(stored)));
+    // What a copy of auth.session holds: the token without the signature.
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE token = '${stored}'`)).toBe("1");
+    expect(await whoami(String(stored))).toBe(401);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(String(stored)) })).status).toBe(401);
+    // A signature made with another secret is refused too.
+    const forged = `${stored}.${createHmac("sha256", "x".repeat(48)).update(String(stored)).digest("base64")}`;
+    expect(await whoami(forged)).toBe(401);
+    expect(await whoami(token)).toBe(DID_A);
+    await signOutEverywhere(DID_A);
+  });
+
   test("without a session, every session operation is refused", async () => {
     expect((await call("GET", "/me/session")).status).toBe(401);
     expect((await call("POST", "/auth/sign-out")).status).toBe(401);
@@ -338,7 +364,7 @@ describe("sign-in and session", () => {
     // Signing out every remaining session: the last one ends the grant.
     const tokensLeft = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
     for (const left of tokensLeft) {
-      expect((await call("POST", "/auth/sign-out", { headers: bearer(left) })).status).toBe(204);
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(signed(left)) })).status).toBe(204);
     }
     expect(ended).toEqual([DID_A]);
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);

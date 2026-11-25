@@ -113,6 +113,9 @@ mapper in `src/server/`:
 
 - Web sends the member's session token as `Authorization: Bearer <token>`. Routes that need a session say so in
   their schema and answer `401` with code `no_session` without one.
+- The token is signed: Better Auth's token, a dot, and its HMAC under backend's secret, the form Better Auth's own
+  session cookie carries. Backend accepts no unsigned token, so the token stored in `auth.session` is not a credential
+  without the secret.
 - A request that carries a cookie must come from web's origin, or it is refused with `403` and code `untrusted_origin`,
   before any route runs.
 - Better Auth's own routes are not mounted. Backend's routes call Better Auth from inside (see below).

@@ -7,6 +7,12 @@ import type { Cookies } from "@sveltejs/kit";
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
+/**
+ * Backend's session token: Better Auth's 32-character token, a dot, and its HMAC-SHA-256 in standard base64 (better-call
+ * 1.4.5 dist/crypto.mjs `makeSignature`). Backend accepts no other form (its bearer plugin requires the signature).
+ */
+export const SESSION_TOKEN = /^[A-Za-z0-9]{32}\.[A-Za-z0-9+/]{43}=$/;
+
 /** What binds a sign-in to this browser: 32 random bytes, base64url, as backend's sign-in routes take it. */
 export const NONCE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -15,11 +21,11 @@ const COOKIES = {
    * The member's session token, as backend issued it at the callback. Lax, so following a link here from another
    * site arrives signed in. It lives at most 30 days; backend's own expiry decides sooner, and the gate then clears it.
    */
-  session: { name: "__Host-sid", sameSite: "lax", maxAge: 2_592_000 },
+  session: { name: "__Host-sid", sameSite: "lax", maxAge: 2_592_000, shape: SESSION_TOKEN },
   /** The sign-in's nonce. Lax, so the authorization server's redirect back (a top-level GET from another site) has it. */
-  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 600 },
+  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 600, shape: BASE64URL },
   /** The authorization URL waiting for /login/continue: Strict, because only our own 303 leads there. */
-  target: { name: "__Host-login_target", sameSite: "strict", maxAge: 120 },
+  target: { name: "__Host-login_target", sameSite: "strict", maxAge: 120, shape: BASE64URL },
 } as const;
 
 export type BrowserCookie = keyof typeof COOKIES;
@@ -27,9 +33,12 @@ export type BrowserCookie = keyof typeof COOKIES;
 const attributes = (cookie: BrowserCookie) =>
   ({ path: "/", secure: true, httpOnly: true, sameSite: COOKIES[cookie].sameSite }) as const;
 
-/** Sets `cookie` to `value`, which must be base64url, for its Max-Age. */
+/**
+ * Sets `cookie` to `value`, which must have the cookie's shape, for its Max-Age. SvelteKit URI-encodes the value on the
+ * way out (its default `encode`), so a session token's `+`, `/` and `=` travel as `%2B`, `%2F` and `%3D`.
+ */
 export function putCookie(cookies: Cookies, cookie: BrowserCookie, value: string): void {
-  if (!BASE64URL.test(value)) throw new RangeError(`${COOKIES[cookie].name}: value is not base64url`);
+  if (!COOKIES[cookie].shape.test(value)) throw new RangeError(`${COOKIES[cookie].name}: value has the wrong shape`);
   cookies.set(COOKIES[cookie].name, value, { ...attributes(cookie), maxAge: COOKIES[cookie].maxAge });
 }
 
@@ -39,8 +48,8 @@ export function dropCookie(cookies: Cookies, cookie: BrowserCookie): void {
 }
 
 /**
- * The value of `cookie` when exactly one is sent and it is base64url, else null: two mean a confused or planted jar,
- * and neither counts.
+ * The value of `cookie`, URI-decoded, when exactly one is sent and it has the cookie's shape, else null: two mean a
+ * confused or planted jar, and neither counts.
  */
 export function cookieValue(header: string | null, cookie: BrowserCookie): string | null {
   const name = COOKIES[cookie].name;
@@ -49,8 +58,18 @@ export function cookieValue(header: string | null, cookie: BrowserCookie): strin
     .map((pair) => pair.trim())
     .filter((pair) => pair.startsWith(`${name}=`))
     .map((pair) => pair.slice(name.length + 1));
-  const [value] = values;
-  return values.length === 1 && value !== undefined && BASE64URL.test(value) ? value : null;
+  const [raw] = values;
+  if (values.length !== 1 || raw === undefined) return null;
+  const value = decoded(raw);
+  return value !== null && COOKIES[cookie].shape.test(value) ? value : null;
+}
+
+function decoded(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
 }
 
 /** A new sign-in nonce. */
