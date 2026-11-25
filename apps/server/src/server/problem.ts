@@ -45,3 +45,13 @@ export const Problem = <const S extends ProblemStatus, const C extends readonly 
     },
     { additionalProperties: false },
   );
+
+/** Every route can answer these: Elysia's own refusals and an error no handler caught (internal-api.ts `onError`). */
+export const ALWAYS = { 500: Problem(500, ["failed"]) } as const;
+/** And every route with a body these. */
+export const WITH_BODY = {
+  ...ALWAYS,
+  422: Problem(422, ["invalid_request"]),
+} as const;
+/** The origin gate's refusal (internal-api.ts), which any route can answer. */
+export const UNTRUSTED_ORIGIN = Problem(403, ["untrusted_origin"]);

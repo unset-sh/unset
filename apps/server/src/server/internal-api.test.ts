@@ -279,4 +279,31 @@ describe("route access", () => {
     const routes = internalApi(testDeps()).routes.map((r) => `${r.method} ${r.path}`);
     expect(routes.toSorted()).toEqual(Object.keys(ROUTE_ACCESS).toSorted());
   });
+
+  // Each module's routes are mounted under the origin gate (internal-api.ts), so a module cannot leave it out.
+  test("every route refuses a cookie from another origin before it runs", async () => {
+    const bodies: Record<string, unknown> = {
+      "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
+      "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
+      "PATCH /me/profile": { displayName: "Alice" },
+    };
+    const app = internalApi(testDeps());
+    for (const route of Object.keys(ROUTE_ACCESS)) {
+      const [method, path] = route.split(" ") as [string, string];
+      const body = bodies[route];
+      const response = await app.handle(
+        new Request(`http://backend${path}`, {
+          method,
+          headers: {
+            cookie: "x=1",
+            origin: "https://evil.example",
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      );
+      expect({ route, status: response.status }).toEqual({ route, status: 403 });
+      expect(((await problemOf(response)) as { code: string }).code).toBe("untrusted_origin");
+    }
+  });
 });
