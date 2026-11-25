@@ -5,6 +5,7 @@
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
 import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer } from "better-auth/plugins/bearer";
 import type { AccessFacts } from "../../domains/access/index.ts";
 import type { Secret } from "../../shared/config/index.ts";
@@ -12,6 +13,7 @@ import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { atproto } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
+import * as schema from "./schema.ts";
 
 /**
  * Better Auth reads these at start, and `telemetry.enabled: false` does not hold once both are set
@@ -41,7 +43,7 @@ export function createAuth(options: AuthOptions) {
     appName: "Unset",
     baseURL: options.webOrigin,
     secret: options.secret.reveal(),
-    database: { dialect: options.database.dialect, type: "postgres" },
+    database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
