@@ -107,10 +107,15 @@ describe("oauth stores", () => {
     const fresh: Saved = { authMethod: { method: "private_key_jwt", kid: "B" }, tokenSet: { a: "fresh" } };
     // The same pool, except that just before its first DELETE runs, another replica stores a fresh token set.
     let raced = false;
-    const racing = ((strings: TemplateStringsArray, ...values: unknown[]) => {
-      if (raced || !strings[0]?.trimStart().startsWith("DELETE")) return backend(strings, ...values);
+    // The stores send Drizzle's compiled text through `unsafe` (db.ts `compile`), so that is the call intercepted.
+    const unsafe = (text: string, params: unknown[]) => {
+      if (raced || !text.trimStart().toLowerCase().startsWith("delete")) return backend.unsafe(text, params);
       raced = true;
-      return session.set(DID_A, fresh).then(() => backend(strings, ...values));
+      return session.set(DID_A, fresh).then(() => backend.unsafe(text, params));
+    };
+    const racing = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => backend(strings, ...values), {
+      unsafe,
+      options: backend.options,
     }) as unknown as Pool;
     const slow = setup(racing).session;
     expect(await slow.get(DID_A)).toBeUndefined();

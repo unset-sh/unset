@@ -15,8 +15,7 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 /** A stand-in for Bun.sql's tagged function: each query is lazy, and running one is counted. */
 function countingPool() {
   const counts = { ran: 0, cancelled: 0 };
-  const pool = (() => ({
-    // A stand-in for Bun's lazy, thenable query object.
+  const query = () => ({
     then: (resolve: (rows: unknown[]) => void) => {
       counts.ran += 1;
       resolve([]);
@@ -24,7 +23,8 @@ function countingPool() {
     cancel: () => {
       counts.cancelled += 1;
     },
-  })) as unknown as Pool;
+  });
+  const pool = Object.assign(query, { unsafe: query, options: { prepare: true } }) as unknown as Pool;
   return { pool, counts };
 }
 
