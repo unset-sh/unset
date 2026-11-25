@@ -7,13 +7,16 @@ import { dirname, join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..");
+// The build context: the repository root, two levels above this app.
+const CONTEXT = join(ROOT, "../..");
+const APP = relative(CONTEXT, ROOT);
 const dockerfile = readFileSync(join(ROOT, "Dockerfile"), "utf8");
 const instructions = dockerfile
   .replace(/\\\n/g, " ")
   .split("\n")
   .map((line) => line.trim())
   .filter((line) => line !== "" && !line.startsWith("#"));
-const bunVersion = readFileSync(join(ROOT, ".bun-version"), "utf8").trim();
+const bunVersion = readFileSync(join(CONTEXT, ".bun-version"), "utf8").trim();
 
 describe("the Dockerfile", () => {
   const froms = instructions.filter((line) => /^FROM\s/i.test(line));
@@ -43,19 +46,20 @@ describe("the Dockerfile", () => {
     }
     const mounts = instructions.filter((line) => line.includes("--mount")).map((line) => line.replace(/\s+/g, " "));
     expect(mounts).toEqual([
-      "RUN --mount=type=secret,id=github_packages_token,env=GITHUB_PACKAGES_TOKEN,required=true bun install --frozen-lockfile --ignore-scripts",
+      "RUN --mount=type=secret,id=github_packages_token,env=GITHUB_PACKAGES_TOKEN,required=true bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web",
     ]);
   });
 });
 
 describe("the build context", () => {
-  const ignore = readFileSync(join(ROOT, ".dockerignore"), "utf8")
+  const ignore = readFileSync(join(ROOT, "Dockerfile.dockerignore"), "utf8")
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "" && !line.startsWith("#"));
   const excluded = ignore.filter((line) => !line.startsWith("!") && line !== "*").map((line) => new Bun.Glob(line));
   const allowed = ignore.filter((line) => line.startsWith("!")).map((line) => line.slice(1));
-  const included = (path: string) =>
+  // Paths are the app's own; the context is the repository root.
+  const included = (appPath: string, path = `${APP}/${appPath}`) =>
     allowed.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry)) &&
     !excluded.some((glob) => glob.match(path));
 
@@ -63,6 +67,17 @@ describe("the build context", () => {
     expect(ignore[0]).toBe("*");
     for (const path of [".env", "secrets/x", "build/handler.js", "node_modules/x/package.json"]) {
       expect(included(path)).toBe(false);
+      expect(included("", path)).toBe(false);
+    }
+  });
+
+  test("copies every workspace's manifest into the build stage, so the frozen lockfile matches", () => {
+    const manifests = ["apps", "packages"].flatMap((folder) =>
+      readdirSync(join(CONTEXT, folder)).map((name) => `${folder}/${name}/package.json`),
+    );
+    for (const manifest of manifests) {
+      expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
+      expect(included("", manifest)).toBe(true);
     }
   });
 
@@ -82,7 +97,7 @@ describe("the build context", () => {
           .split(/\s+/)
           .slice(0, -1),
       )
-      .map((path) => path.replace(/^\/app\//, ""));
+      .map((path) => path.replace(new RegExp(`^${APP}/`), ""));
     const inImage = (path: string) => copied.some((entry) => path === entry || path.startsWith(`${entry}/`));
     const missing: string[] = [];
     const seen = new Set<string>();

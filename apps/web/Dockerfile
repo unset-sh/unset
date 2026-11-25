@@ -7,6 +7,11 @@
 # backend's (https://hub.docker.com/r/oven/bun, tags 1.4.4-slim and 1.4.4-distroless, published 2026-10-22). The
 # runtime stage is distroless (no shell, no package manager). scripts/image.test.ts holds every FROM to a digest.
 #
+# Built from the repository root, so the workspace's one lockfile applies:
+#   docker build -f apps/web/Dockerfile --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .
+# The context is limited by Dockerfile.dockerignore beside this file, which BuildKit reads in place of the root's
+# (docs.docker.com/build/concepts/context/#filename-and-location).
+#
 # @unset-sh/brand comes from GitHub Packages, which needs a read token even to install. It reaches `bun install` only
 # as the BuildKit secret `github_packages_token`, mounted as an environment variable for that one RUN, so it is in no
 # layer, build argument or image setting (https://docs.docker.com/reference/dockerfile/#run---mounttypesecret, `env`
@@ -15,26 +20,32 @@
 FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS build
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
+# Every workspace's manifest, so the frozen lockfile matches; only web's tree is installed.
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY packages/authz/package.json packages/authz/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml). A build without the secret fails here, never silently.
 RUN --mount=type=secret,id=github_packages_token,env=GITHUB_PACKAGES_TOKEN,required=true \
-  bun install --frozen-lockfile --ignore-scripts
-COPY tsconfig.json vite.config.ts server.ts ./
-COPY static /app/static
-COPY src /app/src
+  bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
+WORKDIR /app/apps/web
+COPY apps/web/tsconfig.json apps/web/vite.config.ts apps/web/server.ts ./
+COPY apps/web/static static
+COPY apps/web/src src
 RUN bun run build
 
 FROM oven/bun:1.4.4-distroless@sha256:153a951ae40106e125898103e6e990ee0f38e6aee7f561029e26cf9fbed23470 AS runtime
-LABEL org.opencontainers.image.source="https://github.com/unset-sh/web"
+LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
 WORKDIR /app
 # package.json for its `imports` map (#kit/handler, #kit/manifest), which server.ts resolves to build/.
-COPY package.json bunfig.toml tsconfig.json server.ts ./
-COPY --from=build /app/build /app/build
-# The sources server.ts imports at run time; .dockerignore keeps the tests out.
-COPY src/lib/errors /app/src/lib/errors
-COPY src/lib/server /app/src/lib/server
-COPY src/routes /app/src/routes
+COPY bunfig.toml ./
+COPY apps/web/package.json apps/web/tsconfig.json apps/web/server.ts ./
+COPY --from=build /app/apps/web/build /app/build
+# The sources server.ts imports at run time; Dockerfile.dockerignore keeps the tests out.
+COPY apps/web/src/lib/errors /app/src/lib/errors
+COPY apps/web/src/lib/server /app/src/lib/server
+COPY apps/web/src/routes /app/src/routes
 # The base runs as root; web does not need it.
 USER 65532:65532
 # GET /health on LISTEN_PORT, which skips the host check and the rate limit (src/lib/server/policy.ts). Exec form, as

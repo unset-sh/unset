@@ -1,22 +1,16 @@
-# CLAUDE.md: unset-sh/web
+# CLAUDE.md: apps/web
 
-## Where this repository fits
+## What this folder is
 
-This is `unset-sh/web`: Unset's complete SvelteKit web application and device-side integrations.
+`apps/web` in `unset-sh/unset` (org-0020): Unset's complete SvelteKit web application and device-side integrations,
+moved here from `unset-sh/web` with its history. The repository's own `CLAUDE.md` at the root says what the
+workspace holds and its shared rules; these add web's own.
 
 - **Belongs here:** routes, SSR, screens, components, interactions, web sessions, client capability interfaces,
-  backend/device adapters, messaging UI, web tests and producer image builds.
-- **Does not belong here:** authoritative server operations, private data adapters or migrations
-  (`unset-sh/backend`); environment topology (`unset-sh/deployment`); canonical brand values (`unset-sh/brand`),
-  protocol schemas (`unset-sh/lexicons`) or shared automation (`unset-sh/tooling`).
-- **Uses:** planned supported backend APIs and pinned brand/lexicon artifacts, tooling and agent-kit; rendering
-  where its rendering responsibility is needed. **Used by:** web users and
-  deployment's artifact selection.
-- **Licence:** AGPL-3.0-only first-party work; no outside code contributions for now. Third-party licences remain.
-
-Read the [organisation map](https://github.com/unset-sh/.github/blob/main/MAP.md) before moving responsibility.
-When responsibility, dependencies or outputs change, update `unset-sh/.github`'s `repos.json`, regenerate its
-map with `npm run map`, and update this section in the same piece of work.
+  server/device adapters, messaging UI, web tests and the web image.
+- **Does not belong here:** authoritative server operations, private data adapters or migrations (`apps/server`);
+  environment topology (`unset-sh/deployment`); canonical brand values (`unset-sh/brand`), protocol schemas
+  (`unset-sh/lexicons`) or shared automation (`unset-sh/tooling`).
 
 ## Rules
 
@@ -39,18 +33,23 @@ map with `npm run map`, and update this section in the same piece of work.
 
 ## Commands
 
+From this folder, after `bun install --frozen-lockfile` at the repository root:
+
 ```sh
-bun install --frozen-lockfile --ignore-scripts
 bun run check   # svelte-check on TypeScript 7 (--tsgo), Biome, vite build, then Vitest under Bun
 bun run dev     # Vite's dev server
 bun run start   # bun server.ts: serve build/ (settings in docs/site/running.md)
 ```
 
-Bun is the runtime (`.bun-version`, `bunfig.toml`, `bun.lock`; 7-day release age, no lifecycle scripts). Tests run
-with `bunx --bun vitest`. `typescript` stays on 6 because SvelteKit and svelte-check load its compiler API; the
-checker is TypeScript 7 as `@typescript/native` (`scripts/typescript.test.ts`). Gate tests (`src/gate.test.ts`) run
-against the build.
+The image is built from the repository root:
+`docker build -f apps/web/Dockerfile --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .`;
+`Dockerfile.dockerignore` beside it limits the context.
+
+Tests run with `bunx --bun vitest`, and from the root with `bun test`. `typescript` stays on 6 because SvelteKit and
+svelte-check load its compiler API; the checker is TypeScript 7 as `@typescript/native` (`scripts/typescript.test.ts`).
+Gate tests (`src/gate.test.ts`) run against the build. Biome lints and formats this folder until the tooling swap
+moves it to the root's ESLint and `bun fmt`.
 
 UI components are shadcn-svelte's, copied from `@unset-sh/brand`'s pinned gallery and styled only by brand's CSS
 (`src/app.css`). `src/lib/components/ui/source.json` pins each file; never edit one there. To add one, copy it from the
-brand tag the package is on, with the import rewrite `components.json` gives the shadcn-svelte CLI, and record it. CI runs tooling's Bun check and `pr-policy`. The agent-kit copy is not installed yet.
+brand tag the package is on, with the import rewrite `components.json` gives the shadcn-svelte CLI, and record it.
