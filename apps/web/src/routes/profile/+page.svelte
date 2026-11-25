@@ -1,13 +1,13 @@
 <script lang="ts">
-// The member's profile, with no script: who they are, and one field to change their display name.
-import { Button } from "#lib/components/ui/button/index.js";
-import * as Card from "#lib/components/ui/card/index.js";
-import * as Field from "#lib/components/ui/field/index.js";
-import { Input } from "#lib/components/ui/input/index.js";
-import { Separator } from "#lib/components/ui/separator/index.js";
+  // The member's profile, with no script: who they are, and one field to change their display name.
+  import { Button } from "#lib/components/ui/button/index.js";
+  import * as Card from "#lib/components/ui/card/index.js";
+  import * as Field from "#lib/components/ui/field/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
+  import { Separator } from "#lib/components/ui/separator/index.js";
 
-let { data, form } = $props();
-const error = $derived(form?.error ?? data.error);
+  let { data, form } = $props();
+  const error = $derived(form?.error ?? data.error);
 </script>
 
 <svelte:head><title>Your profile · Unset</title></svelte:head>

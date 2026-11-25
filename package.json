@@ -15,15 +15,16 @@
     }
   },
   "scripts": {
-    "check": "bun fmt --check && bun --bun eslint . && bun run boundaries && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check",
+    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check",
     "format": "bun fmt",
     "boundaries": "depcruise packages --config .dependency-cruiser.cjs",
-    "lint": "bun --bun eslint ."
+    "lint": "bun --bun eslint . --max-warnings 0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "dependency-cruiser": "18.7.2",
     "eslint": "10.15.0",
+    "eslint-plugin-svelte": "3.24.1",
     "globals": "17.14.0",
     "typescript": "catalog:",
     "typescript-eslint": "8.72.2"

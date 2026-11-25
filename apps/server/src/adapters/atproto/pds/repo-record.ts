@@ -40,8 +40,7 @@ async function getRecord(agent: Agent, did: Did, at: RecordAddress): Promise<Sto
 }
 
 export type BuiltRecord<C extends string> =
-  | { readonly ok: true; readonly record: Readonly<Record<string, unknown>> }
-  | { readonly ok: false; readonly code: C };
+  { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | { readonly ok: false; readonly code: C };
 
 export type SaveOutcome<C extends string> =
   /** `rev` is the commit's revision (a TID, so revisions sort by time), absent when the PDS wrote nothing new. */

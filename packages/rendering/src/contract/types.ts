@@ -58,11 +58,7 @@ export type RenderOptions = {
  * - `render-failed`: the renderer failed or ran out of time.
  */
 export type FailureReason =
-  | "invalid-input"
-  | "input-too-large"
-  | "picture-unreadable"
-  | "text-not-covered"
-  | "render-failed";
+  "invalid-input" | "input-too-large" | "picture-unreadable" | "text-not-covered" | "render-failed";
 
 /** A failure names the reason and the input field, never the field's content. */
 export type RenderFailure = { ok: false; reason: FailureReason; field?: string };

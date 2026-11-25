@@ -49,8 +49,7 @@ function sameNonce(a: string, b: string): boolean {
 }
 
 export type StartResult =
-  | { readonly ok: true; readonly url: string }
-  | { readonly ok: false; readonly reason: AuthorizeFailure };
+  { readonly ok: true; readonly url: string } | { readonly ok: false; readonly reason: AuthorizeFailure };
 export type FinishFailure = CallbackFailure | "scope_missing" | "state_mismatch" | "account_mismatch";
 export type FinishResult =
   | { readonly ok: true; readonly did: Did }

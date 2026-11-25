@@ -12,14 +12,14 @@ Keep the complete web application together rather than splitting its views and f
 repositories. Organize features around the product behavior a person uses, with small route entry points and
 local components, state and tests where appropriate.
 
-| Belongs here | Boundary |
-| --- | --- |
-| SvelteKit routes, SSR, layouts and request/response presentation | The web framework and browser delivery |
-| Feature screens, navigation, interactions and client state | Web product experience |
-| Web sessions, form decoding and web-specific edge adapters | Validated web requests and responses |
-| Client capability interfaces and their backend/device adapters | Stable product concepts for components |
-| Messaging screens and device-side protocol/encryption integration | Device responsibilities stay on the device |
-| Web tests and producer image builds | Verifiable web behavior and releasable artifacts |
+| Belongs here                                                      | Boundary                                         |
+| ----------------------------------------------------------------- | ------------------------------------------------ |
+| SvelteKit routes, SSR, layouts and request/response presentation  | The web framework and browser delivery           |
+| Feature screens, navigation, interactions and client state        | Web product experience                           |
+| Web sessions, form decoding and web-specific edge adapters        | Validated web requests and responses             |
+| Client capability interfaces and their backend/device adapters    | Stable product concepts for components           |
+| Messaging screens and device-side protocol/encryption integration | Device responsibilities stay on the device       |
+| Web tests and producer image builds                               | Verifiable web behavior and releasable artifacts |
 
 Web remains a product application: it owns interaction design and presentation decisions, not only API glue.
 Authoritative authorization, product operations and private data access belong in

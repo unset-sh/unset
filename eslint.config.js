@@ -1,27 +1,73 @@
 import path from "node:path";
 import js from "@eslint/js";
 import { defineConfig, includeIgnoreFile } from "eslint/config";
+import svelte from "eslint-plugin-svelte";
 import globals from "globals";
 import ts from "typescript-eslint";
 
 const gitignorePath = path.resolve(import.meta.dirname, ".gitignore");
-// From `sv add eslint` (sv 1.7.1), moved to the root so one config covers every app and package. Its Svelte
-// parts (eslint-plugin-svelte) come back with apps/web.
+// From `sv add eslint` (sv 1.7.1) and eslint-plugin-svelte 3.24.1's README ("TypeScript project"), at the root so one
+// config covers every app and package. Web is on SvelteKit 3, which has no svelte.config.js to pass as `svelteConfig`.
+
+// The rules the apps' Biome configs turned on beyond its recommended set, kept so the swap weakens nothing.
+const tests = ["describe", "it", "test"];
+const focusedOrSkipped = tests.flatMap((name) =>
+  ["only", "skip", "todo"].map((modifier) => ({
+    selector: `CallExpression > MemberExpression.callee[object.name="${name}"][property.name="${modifier}"]`,
+    message: `${name}.${modifier} leaves tests out of the run.`,
+  })),
+);
+const hexColour = {
+  selector: "Literal[value=/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/]",
+  message: "Colours come from @unset-sh/brand, never a hex value in the source.",
+};
 
 export default defineConfig(
   includeIgnoreFile(gitignorePath),
   js.configs.recommended,
   ts.configs.recommendedTypeChecked,
+  svelte.configs.recommended,
   {
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname, extraFileExtensions: [".svelte"] },
       globals: { ...globals.browser, ...globals.node },
     },
     rules: {
       // typescript-eslint strongly recommend that you do not use the no-undef lint rule on TypeScript projects.
       // see: https://typescript-eslint.io/troubleshooting/faqs/eslint/#i-get-errors-from-the-no-undef-rule-about-global-variables-not-being-defined-even-though-there-are-no-typescript-errors
       "no-undef": "off",
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
+      "no-console": "error",
+      // Biome's noUnusedVariables skips names that start with an underscore; so does this.
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_", ignoreRestSiblings: true },
+      ],
+      // Spoofing and whitespace tests spell those characters out on purpose, in patterns and test strings.
+      "no-irregular-whitespace": ["error", { skipRegExps: true, skipTemplates: true }],
+      "no-empty": ["error", { allowEmptyCatch: false }],
+      "no-param-reassign": "error",
+      "prefer-const": "error",
+      "no-restricted-syntax": ["error", ...focusedOrSkipped],
     },
+  },
+  {
+    files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
+    languageOptions: { parserOptions: { projectService: true, parser: ts.parser } },
+    // Svelte 5 declares props with `let { data } = $props()`; Biome's Svelte override turned useConst off too.
+    rules: { "prefer-const": "off" },
+  },
+  {
+    // Moved in with Biome, which has no type-aware rules. typescript-eslint's type-checked rules find 384 issues
+    // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
+    // own pull request with its fixes. Everything Biome enforced is enforced above.
+    files: ["apps/server/**", "apps/web/**", "packages/rendering/**"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
+    files: ["apps/web/**", "packages/rendering/**"],
+    rules: { "no-restricted-syntax": ["error", ...focusedOrSkipped, hexColour] },
   },
   {
     ignores: [
@@ -29,13 +75,19 @@ export default defineConfig(
       "**/drizzle/**",
       "**/*.config.*",
       "**/.dependency-cruiser.cjs",
-      // apps/server, apps/web and packages/rendering still lint and format with their own Biome (each one's `check`),
-      // and packages/brand with its own checks, until the tooling swap moves them here (agent-kit
-      // notes/monorepo/proposal.md, migration step 7).
-      "apps/server/**",
-      "apps/web/**",
+      // rendering's build output, named in its own .gitignore, which the root's includeIgnoreFile does not read.
+      "packages/rendering/dist/**",
+      "packages/rendering/packed/**",
+      "packages/rendering/gallery/out/**",
+      // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
-      "packages/rendering/**",
+      // Generated: written by their generators and compared byte for byte by their `--check`.
+      "apps/server/api/**",
+      "apps/web/src/lib/server/backend/app.d.ts",
+      // shadcn-svelte files copied from brand, pinned by hash in apps/web/src/lib/components/ui/source.json.
+      "apps/web/src/lib/components/ui/**/*.svelte",
+      "apps/web/src/lib/components/ui/**/index.ts",
+      "apps/web/src/lib/utils.ts",
     ],
   },
 );
