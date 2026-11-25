@@ -46,6 +46,37 @@ export const Problem = <const S extends ProblemStatus, const C extends readonly 
     { additionalProperties: false },
   );
 
+/**
+ * A refusal of one field of the body: the problem with a `field` extension member (RFC 9457 §3.2) naming it, so the
+ * caller can show the message beside that field. It names the field, never what was in it.
+ */
+export const fieldProblem = <const S extends ProblemStatus, const C extends string, const F extends string>(
+  status: S,
+  code: C,
+  field: F,
+): ProblemBody<S, C> & { readonly field: F } => ({ ...problem(status, code), field });
+
+/** The schema of a field refusal: the codes it can carry and the fields it can name. */
+export const FieldProblem = <
+  const S extends ProblemStatus,
+  const C extends readonly [string, ...string[]],
+  const F extends readonly [string, ...string[]],
+>(
+  status: S,
+  codes: C,
+  fields: F,
+) =>
+  t.Object(
+    {
+      type: t.Literal("about:blank"),
+      title: t.Literal(TITLES[status]),
+      status: t.Literal(status),
+      code: t.UnionEnum(codes),
+      field: t.UnionEnum(fields),
+    },
+    { additionalProperties: false },
+  );
+
 /** Every route can answer these: Elysia's own refusals and an error no handler caught (internal-api.ts `onError`). */
 export const ALWAYS = { 500: Problem(500, ["failed"]) } as const;
 /** And every route with a body these. */

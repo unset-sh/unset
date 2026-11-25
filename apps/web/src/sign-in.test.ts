@@ -72,7 +72,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
   });
   if (method === "GET" && path === "/me/profile") return json(200, profile());
   if (method === "PATCH" && path === "/me/profile") {
-    if ((body.displayName ?? "").length > 64) return problem(400, "name_too_long");
+    if ((body.displayName ?? "").length > 64) return problem(400, "text_too_long");
     state.displayName = body.displayName === "" ? undefined : body.displayName;
     return json(200, profile());
   }

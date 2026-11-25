@@ -1,16 +1,26 @@
 // The profile routes' request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
+import { FieldProblem, Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
-/** A profile as web sees it: the DID, the handle only when it verifies both ways, the display name when set. */
+/** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
 export const ProfileBody = closed({
   did: t.String({ minLength: 1 }),
   handle: t.Optional(t.String({ minLength: 1 })),
   displayName: t.Optional(t.String({ minLength: 1 })),
+  description: t.Optional(t.String({ minLength: 1 })),
 });
-/** The lexicon's byte limit bounds the code units too; the grapheme and byte limits are the domain's to check. */
-export const DisplayNameBody = closed({ displayName: t.String({ maxLength: 640 }) });
+/**
+ * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too
+ * (sh.unset.actor.profile: displayName 640, description 2560); the grapheme and byte limits are the domain's to check.
+ */
+export const ProfileEditBody = closed(
+  {
+    displayName: t.Optional(t.String({ maxLength: 640 })),
+    description: t.Optional(t.String({ maxLength: 2560 })),
+  },
+  { minProperties: 1 },
+);
 
 /** Refusals both routes share: no session, the grant gone, not allowed, or a server that did not answer. */
 export const ProfileRefused = {
@@ -19,6 +29,10 @@ export const ProfileRefused = {
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
-export const NameRefused = Problem(400, ["name_invalid", "name_too_long", "invalid_request"]);
+/** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
+export const EditRefused = t.Union([
+  FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),
+  Problem(400, ["invalid_request"]),
+]);
 export const WriteConflict = Problem(409, ["conflict"]);
 export const WriteFailed = Problem(502, ["record_invalid", "failed"]);

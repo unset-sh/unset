@@ -27,8 +27,10 @@ function client() {
       },
       profiles: {
         get: async (did) => ({ ok: true, profile: { did, handle: "alice.example.com" } }),
-        setDisplayName: async (did, displayName) =>
-          displayName === "taken" ? { ok: false, reason: "conflict" } : { ok: true, profile: { did, displayName } },
+        edit: async (did, { displayName }) =>
+          displayName === "taken"
+            ? { ok: false, reason: "conflict" }
+            : { ok: true, profile: { did, ...(displayName === undefined ? {} : { displayName }) } },
       },
       authorizer: { may: async () => "allow" },
     }),

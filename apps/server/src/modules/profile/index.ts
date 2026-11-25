@@ -1,14 +1,14 @@
-// The caller's own profile: read it, and set its display name. Each route asks the authorizer before it acts
+// The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts
 // (agent-kit org-0018, org-0022).
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
-import { ALWAYS, problem, WITH_BODY } from "../../server/problem.ts";
+import { ALWAYS, fieldProblem, problem, WITH_BODY } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
-  DisplayNameBody,
-  NameRefused,
+  EditRefused,
   ProfileBody,
+  ProfileEditBody,
   ProfileRefused,
   ReadFailed,
   WriteConflict,
@@ -83,13 +83,11 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
         const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
         if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         if (decision === "deny") return status(403, problem(403, "forbidden"));
-        const result = await profiles.setDisplayName(session.did, body.displayName);
+        const result = await profiles.edit(session.did, body);
         if (result.ok) return result.profile;
+        if (result.reason === "field_refused") return status(400, fieldProblem(400, result.code, result.field));
         const { reason } = result;
         switch (reason) {
-          case "name_invalid":
-          case "name_too_long":
-            return status(400, problem(400, reason));
           case "session_ended":
             return status(401, problem(401, reason));
           case "scope_missing":
@@ -107,10 +105,10 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
       },
       {
         parse: "json",
-        body: DisplayNameBody,
+        body: ProfileEditBody,
         response: {
           200: ProfileBody,
-          400: NameRefused,
+          400: EditRefused,
           401: ProfileRefused[401],
           403: ProfileRefused[403],
           409: WriteConflict,
@@ -119,9 +117,10 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
           ...WITH_BODY,
         },
         detail: {
-          summary: "Set the caller's display name; an empty one removes it",
+          summary: "Edit the caller's display name and description; an empty one removes it",
           description:
-            "Reads the caller's `sh.unset.actor.profile/self`, changes only `displayName` and writes it back with a " +
+            "Reads the caller's `sh.unset.actor.profile/self`, changes only the fields the body names and writes it " +
+            "back with a " +
             "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
             "Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not " +
             "written back under the caller's name.",
