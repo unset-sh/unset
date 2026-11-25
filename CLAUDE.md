@@ -34,13 +34,13 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
 - Versions are exact, shared ones in the root `catalog`. No lifecycle scripts, 7-day release age (`bunfig.toml`).
 - Tests run from the root with `bun test`. A test that needs Postgres or OpenFGA fails, never skips, without it.
   Locally `docker compose up -d`; CI starts the same images.
-- Until the tooling swap, `apps/server`, `apps/web` and `packages/rendering` keep Biome (in their own `check`); the
-  root's `bun fmt` and ESLint skip them.
+- Until the tooling swap, `apps/server`, `apps/web` and `packages/rendering` keep Biome (in their own `check`) and
+  `packages/brand` its own checks; the root's `bun fmt` and ESLint skip them.
 - The authorization model is `packages/authz/model/*.fga`, tested by `tests.fga.yaml`; no generated JSON is
   committed. Every check goes through `may()`, which never allows when OpenFGA cannot answer (org-0022).
 - Code moves in from web, backend, rendering and brand with its history (org-0020); never copy a file across
   by hand. The old repositories stay as they are until Alex archives them.
-- `packages/rendering` (and later `packages/brand`) is still published from its old repository until its release
+- `packages/rendering` and `packages/brand` are still published from their old repositories until their release
   moves here; that needs Alex's release environment. Do not add a publish workflow here without him.
 - Formatting is `bun fmt` (`bun run format`); linting is ESLint from `sv add eslint`, at the root. Never name a
   script `fmt`: it would replace `bun fmt`.
