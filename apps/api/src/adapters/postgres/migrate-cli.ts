@@ -1,5 +1,5 @@
 // `bun src/adapters/postgres/migrate-cli.ts` (P1.11): the one-shot `migrate` run, holding only the `migrator`
-// credentials. Exit 0 ok, 1 error, 2 an applied migration was edited, 3 a gap in the versions; a configuration problem
+// credentials. Exit 0 ok, 1 error, 2 an applied migration was edited, 3 a pending migration is older than one applied; a configuration problem
 // exits 78 (bootOrExit). After the migrations, and never when they fail, it sets the runtime roles' passwords from their
 // secret files in /run/secrets (roles.ts; the old app's `migrateThenSyncPasswords`, Undefined6799/unset@60228f5
 // infrastructure/postgres/migrate-cli.ts); a password failure exits 1.

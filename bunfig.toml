@@ -41,7 +41,8 @@ printWidth = 120
 # files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the two generated API
 # declarations and the OpenAPI document, which their generators write and `--check` compares byte for byte
 # (the lexicon code: packages/lexicons/scripts/generate.ts); and Better Auth's Drizzle schema, which `auth generate`
-# writes (`bun run auth:generate` in apps/api).
+# writes (`bun run auth:generate` in apps/api); and Drizzle Kit's migration journal and snapshots, which
+# `drizzle-kit generate` writes (`bun run db:generate` in apps/api).
 ignorePatterns = [
   ".claude/",
   "packages/brand/",
@@ -51,6 +52,7 @@ ignorePatterns = [
   "apps/web/src/lib/utils.ts",
   "apps/api/api/",
   "apps/api/src/adapters/auth/schema.ts",
+  "apps/api/src/adapters/postgres/migrations/meta/",
   "packages/lexicons/src/generated/",
   "packages/lexicons/types/",
 ]

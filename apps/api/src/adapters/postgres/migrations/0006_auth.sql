@@ -1,5 +1,5 @@
 -- phase: expand
--- Better Auth's tables (org-0015), in schema `auth`, reached only by `backend_auth` through Better Auth's Kysely
+-- Better Auth's tables (org-0015), in schema `auth`, reached only by `backend_auth` through Better Auth's Drizzle
 -- adapter (src/adapters/auth/). The columns are what Better Auth 1.7.25 generates for Postgres with the bearer plugin
 -- and the session's `did` field (better-auth/db/migration `getMigrations`, compiled against Postgres 18), plus the
 -- constraints below, which Better Auth does not add.
