@@ -40,6 +40,21 @@ describe("sign-in cookies", () => {
     expect(TOKEN).toMatch(SESSION_TOKEN);
   });
 
+  test("the_session_cookie_ends_with_the_session_and_never_outlives_its_max_age", () => {
+    const ages: number[] = [];
+    const cookies = {
+      set: (_n: string, _v: string, options: { maxAge: number }) => ages.push(options.maxAge),
+    } as never;
+    putCookie(cookies, "session", TOKEN);
+    putCookie(cookies, "session", TOKEN, new Date(Date.now() + 3 * 86_400_000));
+    putCookie(cookies, "session", TOKEN, new Date(Date.now() + 90 * 86_400_000));
+    putCookie(cookies, "session", TOKEN, new Date(Date.now() - 1000));
+    expect(ages.at(0)).toBe(604_800);
+    expect(Math.abs((ages.at(1) ?? 0) - 259_200)).toBeLessThanOrEqual(1);
+    expect(ages.slice(2)).toEqual([604_800, 0]);
+    expect(() => putCookie(cookies, "session", TOKEN, new Date("not a date"))).toThrow(RangeError);
+  });
+
   test("a_nonce_is_32_random_bytes", () => {
     const [a, b] = [newNonce(), newNonce()];
     expect(a).toMatch(NONCE);

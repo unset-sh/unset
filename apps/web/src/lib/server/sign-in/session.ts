@@ -17,9 +17,9 @@ export async function memberOf(request: Request, cookies: Cookies, deadline: Abo
     dropCookie(cookies, "session");
     return undefined;
   }
-  // The cookie is set again for its full Max-Age on every use, so it never ends before the session does: backend's
-  // session slides forward while it is used (Better Auth `updateAge`), and a cookie set only at sign-in would sign an
-  // active member out after 30 days (Alex, 2026-11-24: no absolute cap). Backend's expiry still decides.
-  putCookie(cookies, "session", token);
+  // The cookie ends when the session does. Backend's session moves its end forward while it is used (Better Auth
+  // `updateAge`), so a cookie set only at sign-in would sign an active member out (Alex, 2026-11-24: no absolute cap);
+  // moving the cookie's end to the session's on each use keeps the two together. Backend's answer still decides.
+  putCookie(cookies, "session", token, new Date(found.expiresAt));
   return { did: found.did, token };
 }

@@ -12,6 +12,7 @@ import { createBackendAccounts } from "./accounts.ts";
 const dir = mkdtempSync(join(tmpdir(), "web-tls-"));
 const pem = (name: string) => readFileSync(join(dir, name), "utf8");
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const EXPIRES = "2026-12-03T01:00:00.000Z";
 
 function openssl(...args: string[]) {
   const run = spawnSync("openssl", args, { cwd: dir, encoding: "utf8" });
@@ -72,7 +73,7 @@ beforeAll(() => {
     hostname: "127.0.0.1",
     port: 0,
     tls: { cert: pem("backend.crt"), key: pem("backend.key"), ca: pem("client-ca.crt"), requestCert: true },
-    fetch: () => Response.json({ did: DID }),
+    fetch: () => Response.json({ did: DID, expiresAt: EXPIRES }),
   });
 });
 
@@ -88,7 +89,7 @@ const deadline = () => AbortSignal.timeout(5000);
 describe("mutual TLS with backend", () => {
   test("web's_certificate_reaches_backend", async () => {
     const web = accounts({ cert: pem("web.crt"), key: pem("web.key"), ca: pem("server-ca.crt") });
-    expect(await web.memberOf("t".repeat(32), deadline())).toEqual({ did: DID });
+    expect(await web.memberOf("t".repeat(32), deadline())).toEqual({ did: DID, expiresAt: EXPIRES });
   });
 
   test("without_web's_certificate_backend_is_unavailable", async () => {

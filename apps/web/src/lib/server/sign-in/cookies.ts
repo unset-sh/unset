@@ -19,9 +19,10 @@ export const NONCE = /^[A-Za-z0-9_-]{43}$/;
 const COOKIES = {
   /**
    * The member's session token, as backend issued it at the callback. Lax, so following a link here from another
-   * site arrives signed in. It lives at most 30 days; backend's own expiry decides sooner, and the gate then clears it.
+   * site arrives signed in. Set at sign-in for backend's session length (7 days, its SESSION_EXPIRES_IN_S); after
+   * that the gate moves its end to the session's own on each use (session.ts), so it ends when the session does.
    */
-  session: { name: "__Host-sid", sameSite: "lax", maxAge: 2_592_000, shape: SESSION_TOKEN },
+  session: { name: "__Host-sid", sameSite: "lax", maxAge: 604_800, shape: SESSION_TOKEN },
   /** The sign-in's nonce. Lax, so the authorization server's redirect back (a top-level GET from another site) has it. */
   nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 600, shape: BASE64URL },
   /** The authorization URL waiting for /login/continue: Strict, because only our own 303 leads there. */
@@ -34,12 +35,16 @@ const attributes = (cookie: BrowserCookie) =>
   ({ path: "/", secure: true, httpOnly: true, sameSite: COOKIES[cookie].sameSite }) as const;
 
 /**
- * Sets `cookie` to `value`, which must have the cookie's shape, for its Max-Age. SvelteKit URI-encodes the value on the
- * way out (its default `encode`), so a session token's `+`, `/` and `=` travel as `%2B`, `%2F` and `%3D`.
+ * Sets `cookie` to `value`, which must have the cookie's shape, for its Max-Age, or until `expires` when given (no
+ * later than the Max-Age from now). SvelteKit URI-encodes the value on the way out (its default `encode`), so a session
+ * token's `+`, `/` and `=` travel as `%2B`, `%2F` and `%3D`.
  */
-export function putCookie(cookies: Cookies, cookie: BrowserCookie, value: string): void {
+export function putCookie(cookies: Cookies, cookie: BrowserCookie, value: string, expires?: Date): void {
   if (!COOKIES[cookie].shape.test(value)) throw new RangeError(`${COOKIES[cookie].name}: value has the wrong shape`);
-  cookies.set(COOKIES[cookie].name, value, { ...attributes(cookie), maxAge: COOKIES[cookie].maxAge });
+  const longest = COOKIES[cookie].maxAge;
+  const seconds = expires === undefined ? longest : Math.floor((expires.getTime() - Date.now()) / 1000);
+  if (!Number.isFinite(seconds)) throw new RangeError(`${COOKIES[cookie].name}: expiry is not a date`);
+  cookies.set(COOKIES[cookie].name, value, { ...attributes(cookie), maxAge: Math.max(0, Math.min(seconds, longest)) });
 }
 
 /** Removes `cookie` (Max-Age=0, same attributes). */
