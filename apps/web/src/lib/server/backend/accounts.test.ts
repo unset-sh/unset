@@ -80,11 +80,13 @@ describe("backend accounts", () => {
 
   test("complete_returns_the_token_and_maps_each_refusal", async () => {
     const { accounts, seen } = over(200, { sessionToken: TOKEN });
-    expect(await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, deadline())).toEqual({
+    expect(await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, "Firefox/140.0", deadline())).toEqual({
       ok: true,
       token: TOKEN,
     });
     expect(seen[0]?.body).toEqual({ query: "code=c&state=s&iss=x", nonce: NONCE });
+    // The member's browser's User-Agent goes as the call's own, so backend can name the session.
+    expect(seen[0]?.headers.get("user-agent")).toBe("Firefox/140.0");
     for (const [status, code, expected] of [
       [400, "consent_denied", "login.consent_denied"],
       [400, "expired", "login.expired"],
@@ -95,8 +97,46 @@ describe("backend accounts", () => {
       [502, "failed", "login.failed"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.completeSignIn("code=c", NONCE, deadline())).toEqual({ ok: false, code: expected });
+      expect(await refused.completeSignIn("code=c", NONCE, null, deadline())).toEqual({ ok: false, code: expected });
     }
+  });
+
+  test("devices_lists_the_member_s_browsers_and_ends_one_by_id", async () => {
+    const device = {
+      id: "0193b2a8-0000-7000-8000-000000000001",
+      current: false,
+      userAgent: "Firefox/140.0",
+      createdAt: "2026-11-26T01:00:00.000Z",
+      lastActiveAt: "2026-11-26T01:00:00.000Z",
+    };
+    const listed = over(200, { data: [device] });
+    expect(await listed.accounts.devices(TOKEN, deadline())).toEqual({ ok: true, devices: [device] });
+    expect([listed.seen[0]?.url, listed.seen[0]?.headers.get("authorization")]).toEqual([
+      "http://backend.internal:3000/me/sessions",
+      `Bearer ${TOKEN}`,
+    ]);
+    const ended = over(204);
+    expect(await ended.accounts.endDevice(TOKEN, device.id, deadline())).toEqual({ ok: true });
+    expect([ended.seen[0]?.method, ended.seen[0]?.url]).toEqual([
+      "DELETE",
+      `http://backend.internal:3000/me/sessions/${device.id}`,
+    ]);
+    for (const [status, code, expected] of [
+      [403, "sign_in_again", "devices.sign_in_again"],
+      [403, "forbidden", "devices.forbidden"],
+      [409, "current_session", "devices.current"],
+      [404, "not_found", "devices.not_found"],
+      [503, "authorization_unavailable", "devices.unavailable"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.endDevice(TOKEN, device.id, deadline())).toEqual({ ok: false, code: expected });
+    }
+    const gone = over(401, problem(401, "no_session")).accounts;
+    expect(await gone.devices(TOKEN, deadline())).toEqual({
+      ok: false,
+      code: "login.session_ended",
+      sessionEnded: true,
+    });
   });
 
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {

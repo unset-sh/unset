@@ -31,6 +31,18 @@ export type Passkey = {
  */
 export type PasskeyRegistration = { readonly options: Record<string, unknown>; readonly ceremony: string };
 
+/** One of the member's signed-in browsers, as the Devices page lists it. */
+export type Device = {
+  readonly id: string;
+  /** The browser this page is open in. */
+  readonly current: boolean;
+  /** The browser's own User-Agent at sign-in, when it sent one; the page shows a short label made from it. */
+  readonly userAgent?: string;
+  readonly createdAt: string;
+  /** Within a day: backend renews a session on its first use each day. */
+  readonly lastActiveAt: string;
+};
+
 /** The profile fields a member edits. */
 export type ProfileField = "displayName" | "description";
 
@@ -51,8 +63,16 @@ export type Refusal = {
 export type Accounts = {
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
-  /** The session token for the callback's `query`, when `nonce` is the one the sign-in started with. */
-  completeSignIn(query: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; token: string } | Refusal>;
+  /**
+   * The session token for the callback's `query`, when `nonce` is the one the sign-in started with. `userAgent`: the
+   * member's browser's, kept with the session so the Devices page can name it.
+   */
+  completeSignIn(
+    query: string,
+    nonce: string,
+    userAgent: string | null,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; token: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
   signOut(token: string, deadline: AbortSignal): Promise<"ok" | "ended" | Refusal>;
   /** The DID of a live session and when it ends unless used again, or null for none. Throws an AppError when backend
@@ -90,4 +110,8 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; passkey: Passkey } | Refusal>;
   removePasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
+  devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
+  /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
+  endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
 };

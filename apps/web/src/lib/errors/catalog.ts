@@ -50,6 +50,12 @@ export const ERROR_CODES = {
   "security.not_found": { status: 404, public: true },
   "security.forbidden": { status: 403, public: true },
   "security.unavailable": { status: 503, public: true },
+  // Signed-in browsers (Settings › Devices).
+  "devices.sign_in_again": { status: 403, public: true },
+  "devices.current": { status: 409, public: true },
+  "devices.not_found": { status: 404, public: true },
+  "devices.forbidden": { status: 403, public: true },
+  "devices.unavailable": { status: 503, public: true },
 } as const satisfies Record<string, { status: Status; public: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
