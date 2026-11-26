@@ -11,7 +11,7 @@ import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
 import { createAuth, createAuthDatabase, createSessions } from "../adapters/auth/index.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
-import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauthStores.ts";
+import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "../adapters/seal/index.ts";

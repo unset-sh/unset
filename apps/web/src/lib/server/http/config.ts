@@ -1,7 +1,7 @@
 // The server kit's config fragment (old app P1.04k). The web schema spreads `httpKitConfig`, so a kit key never
 // arrives without its cross-field rule.
 import { int, list, oneOf, origin, str, withRule } from "../config/index.ts";
-import { parseCidr } from "./trustedProxy.ts";
+import { parseCidr } from "./trusted-proxy.ts";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 /** An exact lowercase host, or a leading-dot suffix entry (`.0x40.me`) matching exactly one label below it. */

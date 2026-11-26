@@ -1,7 +1,7 @@
 // Request body caps (ADR 0070 point 8): every policy sends at most 1 MiB unless it names more, and only three do, each
 // for one call or one internal origin. Each cap is tested with what normal use sends (it fits) and one byte past it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { libraryFetch } from "./libraryFetch.ts";
+import { libraryFetch } from "./library-fetch.ts";
 import {
   atproto,
   atprotoBlobUpload,

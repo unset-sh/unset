@@ -1,8 +1,8 @@
 // The rate-limit primitive (P1.06) against a fake clock and the book's test table.
 import { describe, expect, test } from "vitest";
-import { ClientIp } from "../clientIp.ts";
+import { ClientIp } from "../client-ip.ts";
 import { definePolicies, type PolicyTable } from "./policy.ts";
-import { createRateLimiter } from "./rateLimit.ts";
+import { createRateLimiter } from "./rate-limit.ts";
 
 const perMin = (n: number) => n / 60;
 /** The P1.06 values, as P1.06p will set them for `web`, plus a ten-minute window for the idle-gap test. */

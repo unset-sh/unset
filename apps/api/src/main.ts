@@ -14,7 +14,11 @@ import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "./adapters/postgres/db.ts";
 import { createRequestLock } from "./adapters/postgres/lock.ts";
-import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./adapters/postgres/oauthStores.ts";
+import {
+  createOAuthSessionStore,
+  createOAuthStateStore,
+  oauthSessionExists,
+} from "./adapters/postgres/oauth-stores.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "./adapters/seal/index.ts";
 import { backendConfig } from "./config.ts";

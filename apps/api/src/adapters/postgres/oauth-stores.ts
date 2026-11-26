@@ -10,7 +10,7 @@ import { SealError, type Sealer } from "../seal/index.ts";
 import { compile, createDb, type Db } from "./db.ts";
 import type { Pool } from "./pool.ts";
 import { oauthSession, oauthState } from "./schema.ts";
-import { sealedContext } from "./sealedColumns.ts";
+import { sealedContext } from "./sealed-columns.ts";
 
 /**
  * `get`'s second argument is `GetOptions` from @atproto-labs/simple-store 0.5.1 (`dist/simple-store.d.ts`):

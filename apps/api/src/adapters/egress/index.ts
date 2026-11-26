@@ -3,7 +3,7 @@
 // inside this folder).
 export { type Classification, classifyAddress, isInternalName } from "./classify.ts";
 export { resolveTxt, type TxtOptions, type TxtResolver } from "./dns.ts";
-export { type Fetch, type FetchDefaults, guardedFetch, libraryFetch } from "./libraryFetch.ts";
+export { type Fetch, type FetchDefaults, guardedFetch, libraryFetch } from "./library-fetch.ts";
 export {
   atproto,
   atprotoBlobUpload,

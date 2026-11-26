@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TLSSocket } from "node:tls";
 import { gzipSync } from "node:zlib";
-import { guardedFetch, libraryFetch } from "./libraryFetch.ts";
+import { guardedFetch, libraryFetch } from "./library-fetch.ts";
 import { atproto, plc } from "./policies.ts";
 import {
   type FakeServer,

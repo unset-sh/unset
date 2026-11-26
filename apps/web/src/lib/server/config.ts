@@ -41,7 +41,7 @@ const backendConfig = {
 };
 
 /**
- * The store every copy of web shares its per-address and per-member rate limits through (http/limits/sharedLimit.ts;
+ * The store every copy of web shares its per-address and per-member rate limits through (http/limits/shared-limit.ts;
  * Alex, 2026-11-26). Unset, each process limits from its own memory, which is right for one copy. Set, it needs the
  * server's password and the key every copy derives its bucket names from (32 random bytes or more, the same file
  * for every copy), and outside dev and test it is `rediss:`: TLS, verified against VALKEY_TLS_CA when given.

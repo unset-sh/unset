@@ -5,7 +5,7 @@
 // stores, and skips a pending file older than the newest applied one (drizzle-orm issues #874, #6706, #5769), so this
 // wrapper adds those three checks around it: a session advisory lock on the one connection, an edited-file refusal
 // against `readMigrationFiles`' hashes, and a "database ahead" rule for rollback deploys. It also keeps the expand /
-// contract lint (sqlLint.ts) on every file before anything runs.
+// contract lint (sql-lint.ts) on every file before anything runs.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SQL } from "bun";
@@ -14,7 +14,7 @@ import { migrate as drizzleMigrate } from "drizzle-orm/bun-sql/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Connection } from "./config.ts";
-import { type LintProblem, lintMigration, type Phase, type QueryFiles } from "./sqlLint.ts";
+import { type LintProblem, lintMigration, type Phase, type QueryFiles } from "./sql-lint.ts";
 
 /** The advisory lock key every run takes: "unse" in ASCII. */
 export const MIGRATE_LOCK_ID = 0x756e7365;
