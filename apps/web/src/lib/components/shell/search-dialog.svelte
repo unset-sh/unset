@@ -19,6 +19,7 @@
   import CommandItem from "#lib/components/ui/command/command-item.svelte";
   import CommandLinkItem from "#lib/components/ui/command/command-link-item.svelte";
   import CommandList from "#lib/components/ui/command/command-list.svelte";
+  import CommandSeparator from "#lib/components/ui/command/command-separator.svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
   import { type Action, type Command as Cmd, commandsFor, GROUPS, matches, parseQuery } from "#lib/shell/commands.ts";
@@ -36,8 +37,11 @@
   const actions = $derived(commands.filter((command): command is Action => command.group === "do"));
 
   let query = $state("");
+  // A stack of opened views, as Bits UI's own demo keeps (https://bits-ui.com/docs/components/command): picking a command
+  // with choices pushes it, Backspace in an empty box pops it. Choices are leaves today, so it is one deep.
+  let views = $state<Action[]>([]);
   /** The command whose choices are open, in place of the list. */
-  let within = $state<Action | null>(null);
+  const within = $derived(views.at(-1) ?? null);
   /** The theme this page wears, to mark it among Theme's choices. */
   let worn = $state<string | undefined>(undefined);
 
@@ -64,7 +68,7 @@
   function changed(next: boolean): void {
     if (next) return;
     query = "";
-    within = null;
+    views = [];
   }
   function close(): void {
     open = false;
@@ -74,7 +78,7 @@
   function run(command: Cmd): void {
     if (command.group === "goto") return close();
     if (command.choose !== undefined) {
-      within = command;
+      views.push(command);
       worn = document.documentElement.dataset.theme;
       query = "";
       return;
@@ -93,7 +97,7 @@
   function back(event: KeyboardEvent): void {
     if (event.key !== "Backspace" || within === null || query !== "") return;
     event.preventDefault();
-    within = null;
+    views.pop();
   }
 
   /**
@@ -162,7 +166,8 @@
             </CommandPrimitive.GroupItems>
           </CommandPrimitive.Group>
         {:else}
-          {#each groups as group (group.id)}
+          {#each groups as group, index (group.id)}
+            {#if index > 0}<CommandSeparator forceMount />{/if}
             <CommandPrimitive.Group class="cn-command-group" value={group.id}>
               <CommandPrimitive.GroupHeading
                 class="flex items-center justify-between px-2 py-1.5 text-xs font-medium text-muted-foreground"

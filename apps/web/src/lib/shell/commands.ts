@@ -58,7 +58,7 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
       group: "do",
       label: "Theme",
       icon: "bulb-on",
-      keywords: ["appearance", "dark", "light", "system"],
+      keywords: ["appearance", "dark mode", "light mode", "system"],
       action: "/settings/appearance",
       choose: { field: "theme", choices: THEMES },
     },

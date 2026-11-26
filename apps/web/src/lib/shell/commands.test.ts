@@ -57,3 +57,10 @@ describe("matches", () => {
     expect(matches(item, "")).toBe(true);
   });
 });
+
+describe("aliases", () => {
+  test("dark_mode_finds_theme", () => {
+    const theme = commandsFor(true).find((c) => c.id === "theme");
+    expect(theme !== undefined && matches(theme, "dark mode")).toBe(true);
+  });
+});
