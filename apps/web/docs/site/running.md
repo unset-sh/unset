@@ -73,14 +73,14 @@ what it shows can differ for each browser.
 Pages under `src/routes/(app)/` share one layout: a top bar that stays in place while the page scrolls, and a row
 of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
 member also sees Create, Messages, Notifications and an account menu with Sign out. Controls for features that do
-not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, Ctrl+K or Cmd+K),
+not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, which the search bar shows, Ctrl+K or Cmd+K),
 which says search is coming soon for now; without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone. **Profile** edits the display name and description. **Privacy** chooses
-who sees the profile. **Appearance** picks dark or light for this browser: the `__Host-theme` cookie, which the gate
+who sees the profile. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
 applies to every private page rendered for it (a page a shared cache may keep is always dark). **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
 browser out; deleting the unset.sh account is coming soon.
 

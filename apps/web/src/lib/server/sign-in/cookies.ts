@@ -27,8 +27,8 @@ const COOKIES = {
   nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 600, shape: BASE64URL },
   /** The authorization URL waiting for /login/continue: Strict, because only our own 303 leads there. */
   target: { name: "__Host-login_target", sameSite: "strict", maxAge: 120, shape: BASE64URL },
-  /** The member's theme (Settings › Appearance), for a year. Only these two values count; any other is no choice. */
-  theme: { name: "__Host-theme", sameSite: "lax", maxAge: 31_536_000, shape: /^(?:dark|light)$/ },
+  /** The member's theme (Settings › Appearance), for a year. Only these three values count; any other is no choice. */
+  theme: { name: "__Host-theme", sameSite: "lax", maxAge: 31_536_000, shape: /^(?:dark|light|system)$/ },
 } as const;
 
 export type BrowserCookie = keyof typeof COOKIES;

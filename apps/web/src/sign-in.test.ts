@@ -470,7 +470,7 @@ describe("the app shell", () => {
       /__Host-theme=light; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax/,
     );
     expect((await browser.call("/settings/profile")).body).toMatch(/<html [^>]*data-theme="light"/);
-    const refused = await browser.call("/settings/appearance", { form: { theme: "system" } });
+    const refused = await browser.call("/settings/appearance", { form: { theme: "blue" } });
     expect(refused.status).toBe(400);
     expect(browser.jar.get("__Host-theme")).toBe("light");
   });

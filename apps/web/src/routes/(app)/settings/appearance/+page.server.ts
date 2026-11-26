@@ -15,7 +15,8 @@ export const load: PageServerLoad = ({ request }) => ({
 export const actions: Actions = {
   default: async ({ request, cookies }) => {
     const theme = single(await request.formData(), "theme");
-    if (theme !== "dark" && theme !== "light") return fail(400, { error: messageOf("prefs.invalid") });
+    if (theme !== "dark" && theme !== "light" && theme !== "system")
+      return fail(400, { error: messageOf("prefs.invalid") });
     putCookie(cookies, "theme", theme);
     return { saved: theme };
   },

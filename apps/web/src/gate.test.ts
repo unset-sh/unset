@@ -207,10 +207,12 @@ describe("the app shell", () => {
     const light = { cookie: "__Host-theme=light" };
     const themeOf = (body: string) => [
       /<html [^>]*data-theme="(\w+)"/.exec(body)?.[1],
-      /color-scheme" content="(\w+)"/.exec(body)?.[1],
+      /color-scheme" content="([\w ]+)"/.exec(body)?.[1],
     ];
     expect(themeOf((await call("/")).body)).toEqual(["dark", "dark"]);
     expect(themeOf((await call("/", { headers: light })).body)).toEqual(["light", "light"]);
+    const system = { cookie: "__Host-theme=system" };
+    expect(themeOf((await call("/", { headers: system })).body)).toEqual(["system", "light dark"]);
     // Only the two values count, and two cookies mean no choice.
     for (const cookie of ["__Host-theme=blue", '__Host-theme="><script>', "__Host-theme=light; __Host-theme=dark"])
       expect(themeOf((await call("/", { headers: { cookie } })).body), cookie).toEqual(["dark", "dark"]);

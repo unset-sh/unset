@@ -99,17 +99,19 @@ const gate: Handle = async ({ event, resolve }) => {
 };
 
 /**
- * Fills app.html's `%unset.theme%` (the html element's data-theme and the color-scheme meta) with the member's theme
+ * Fills app.html's `%unset.theme%` (the html element's data-theme) and `%unset.scheme%` (the color-scheme meta) with the member's theme
  * (Settings › Appearance), as the old app's lib/server/theme.ts did with SvelteKit's `transformPageChunk` (kit 3.2.0,
  * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
  * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
- * dark. Only "dark" or "light" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
+ * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
  * brand's default theme.
  */
 function themed(policy: RoutePolicy, cookieHeader: string | null): (input: { html: string }) => string {
   const personal = policy.group === "app" || policy.session !== undefined;
   const theme = (personal ? cookieValue(cookieHeader, "theme") : null) ?? "dark";
-  return ({ html }) => html.replaceAll("%unset.theme%", theme);
+  // The system theme lets the browser pick either scheme for its own controls (color-scheme, CSS Color Adjustment 1).
+  const scheme = theme === "system" ? "light dark" : theme;
+  return ({ html }) => html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme);
 }
 
 /**
