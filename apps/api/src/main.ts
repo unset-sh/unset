@@ -14,7 +14,11 @@ import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "./adapters/postgres/db.ts";
 import { createRequestLock } from "./adapters/postgres/lock.ts";
-import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./adapters/postgres/oauthStores.ts";
+import {
+  createOAuthSessionStore,
+  createOAuthStateStore,
+  oauthSessionExists,
+} from "./adapters/postgres/oauth-stores.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "./adapters/seal/index.ts";
 import { backendConfig } from "./config.ts";
@@ -111,7 +115,7 @@ const auth = createAuth({
 });
 
 // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
-// the sessions on it with it (migration 0007).
+// the sessions on it with it (migration 0006).
 const { pdsCall } = createPdsCall({
   client,
   endSessions: (did) => sessionStore.del(did),

@@ -1,6 +1,6 @@
 // Better Auth in backend (org-0015; first slice §3): the Unset session, on Better Auth 1.7.25 with the bearer plugin and
 // the `atproto` plugin. Its HTTP handler is not mounted: the internal API calls `auth.api.*` from its own routes, which
-// carry the contract (api/internal/openapi.yaml), so no Better Auth route is reachable in this slice. Web keeps the
+// carry the contract (internal/openapi.yaml), so no Better Auth route is reachable in this slice. Web keeps the
 // session token in its own cookie and sends it as `Authorization: Bearer`; Better Auth's cookies never leave backend.
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
@@ -14,6 +14,11 @@ import type { Grant } from "../atproto/oauth/grant.ts";
 import { atproto } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "./schema.ts";
+
+/** A session ends after this long without use: seven days, Better Auth's default until 2026-11-25. */
+export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
+/** A use at least this long after the session's last renewal renews it: one day, the same default. */
+export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
 
 /**
  * Better Auth reads these at start, and `telemetry.enabled: false` does not hold once both are set
@@ -47,8 +52,15 @@ export function createAuth(options: AuthOptions) {
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
-    // The DID whose token set the session rides on; migration 0007 deletes the session with that token set.
-    session: { additionalFields: { did: { type: "string", required: true, input: false } } },
+    // The DID whose token set the session rides on; migration 0006 deletes the session with that token set.
+    session: {
+      additionalFields: { did: { type: "string", required: true, input: false } },
+      // Better Auth's sliding expiry (Alex, 2026-11-24), written out so an upgrade cannot change it unseen: a session
+      // ends after SESSION_EXPIRES_IN_S without use, and a use at least SESSION_UPDATE_AGE_S after the last renewal
+      // moves its end forward (better-auth 1.7.25 dist/api/routes/session.mjs, `shouldBeUpdated`).
+      expiresIn: SESSION_EXPIRES_IN_S,
+      updateAge: SESSION_UPDATE_AGE_S,
+    },
     telemetry: { enabled: false },
     // Web is the only caller, so every request has web's address: a limit keyed on it would throttle every member
     // together, and Better Auth would store it on each session. Web's own request gate limits members.
@@ -58,12 +70,14 @@ export function createAuth(options: AuthOptions) {
       disableOriginCheck: false,
       disableCSRFCheck: false,
       ipAddress: { disableIpTracking: true },
-      // Members are keyed by a UUID that Postgres makes (migration 0008; docs/api-conventions.md "Identifiers").
+      // Members are keyed by a UUID that Postgres makes (migration 0007; docs/api-conventions.md "Identifiers").
       database: { generateId: "uuid" },
     },
     // Better Auth's messages can carry request data, so only their level is logged.
     logger: { level: "warn", log: (level) => log.warn("auth.library", { kind: level }) },
-    plugins: [bearer(), atproto(options.grant, options.facts)],
+    // Only a signed token is accepted (atproto-plugin.ts `signedToken`). Without this the bearer plugin signs an unsigned
+    // token itself (better-auth 1.7.25 dist/plugins/bearer/index.mjs), so the raw `auth.session.token` would work alone.
+    plugins: [bearer({ requireSignature: true }), atproto(options.grant, options.facts)],
   });
 }
 

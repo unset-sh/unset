@@ -1,4 +1,4 @@
-/* brand 0.1.1's README order for Tailwind v4 and shadcn-svelte. The dark variant follows data-theme, as shadcn.css's
+/* brand 0.1.1's README order for Tailwind v4 and shadcn-svelte. The dark variant follows data-theme (system included), as shadcn.css's
    dark: classes need. No colour or font is written here: every value is brand's. */
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -6,21 +6,36 @@
 @import "@unset-sh/brand/shadcn.css";
 @import "@unset-sh/brand/tailwind.css";
 @import "@unset-sh/brand/recipes.css";
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
-
-html {
-  background: var(--ground);
-  color: var(--ink);
+/* Brand's README: dark, and the system theme on a device that prefers dark. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) {
+      @slot;
+    }
+  }
 }
 
-body {
-  font-family: var(--font-sans);
-}
+/* In Tailwind's base layer, so a utility class on an element wins over these defaults: an unlayered rule would beat
+   every layered utility (https://tailwindcss.com/docs/adding-custom-styles#adding-base-styles), and a link drawn as a
+   button or a menu row would keep the link colour. */
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--ink);
+  }
 
-a {
-  color: var(--link);
-}
+  body {
+    font-family: var(--font-sans);
+  }
 
-a:visited {
-  color: var(--link-visited);
+  a {
+    color: var(--link);
+  }
+
+  a:visited {
+    color: var(--link-visited);
+  }
 }

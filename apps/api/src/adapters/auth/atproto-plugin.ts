@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
+import { makeSignature } from "better-auth/crypto";
 import type { AccessFacts } from "../../domains/access/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
@@ -30,6 +31,15 @@ const QUERY_MAX = 4096;
  * so the value is not the DID in disguise (Alex, 2026-11-23). Migration 0007 refuses any other shape.
  */
 export const placeholderEmail = (did: Did): string => `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
+
+/**
+ * The session token web keeps: Better Auth's token and its HMAC under BETTER_AUTH_SECRET, `<token>.<signature>`, the
+ * value Better Auth's own session cookie carries (better-call 1.4.5 dist/crypto.mjs `signCookieValue`, before its URI
+ * encoding). The bearer plugin is set to accept only this form (better-auth.ts), so the raw token stored in
+ * `auth.session` is not a credential by itself: a copy of the table also needs the secret.
+ */
+const signedToken = async (token: string, secret: string): Promise<string> =>
+  `${token}.${await makeSignature(token, secret)}`;
 
 export type CompleteResult =
   { readonly ok: true; readonly sessionToken: string } | { readonly ok: false; readonly reason: FinishFailure };
@@ -93,7 +103,7 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                   );
                   userId = created.user.id;
                 } catch (cause) {
-                  // A second callback for the same new DID created it first; the unique key (migration 0007) refused ours.
+                  // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
                   userId = (await adapter.findAccountByKey(key))?.userId;
                   if (userId === undefined) throw cause;
                 }
@@ -106,7 +116,7 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                 return { ok: false, reason: "failed" };
               }
               const session = await adapter.createSession(userId, false, { did });
-              return { ok: true, sessionToken: session.token };
+              return { ok: true, sessionToken: await signedToken(session.token, ctx.context.secret) };
             },
           );
           if (outcome.ok) return outcome;
@@ -117,7 +127,9 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
             const remaining = async () => {
               const owner = (await adapter.findAccountByKey({ providerId: PROVIDER_ID, accountId: stray }))?.userId;
               if (owner === undefined) return 0;
-              return (await adapter.listSessions(owner)).filter((s) => (s as { did?: unknown }).did === stray).length;
+              return (await adapter.listSessions(owner, { onlyActiveSessions: true })).filter(
+                (s) => (s as { did?: unknown }).did === stray,
+              ).length;
             };
             // A failure here leaves a grant with no session; the next sign-in for that account replaces it.
             await grant
@@ -130,7 +142,7 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
 
       /**
        * Ends the caller's session only. The grant it rides on ends with the account's last session: deleting the token
-       * set would end every other session of the account too (migration 0007), signing out its other browsers.
+       * set would end every other session of the account too (migration 0006), signing out its other browsers.
        *
        * The grant is settled before the session row goes: when ending it fails, the session stays and the caller gets
        * `failed`, so web's retry still holds a token that reaches this endpoint and finishes the job. Deleting the row
@@ -143,10 +155,11 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
           const did = parseDid(String((session as { did?: unknown }).did ?? ""));
           const adapter = ctx.context.internalAdapter;
           if (did !== null) {
-            // The account's other live sessions: Better Auth 1.7.25 internal-adapter.mjs `listSessions` reads
-            // expiresAt > now. This session still exists, so it is left out of the count.
+            // The account's other live sessions. Better Auth 1.7.25 internal-adapter.mjs `listSessions` returns expired
+            // rows too unless `onlyActiveSessions` is set, and an expired row is deleted only when its token comes back.
+            // This session still exists, so it is left out of the count.
             const others = async () =>
-              (await adapter.listSessions(session.userId)).filter(
+              (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
                 (s) => (s as { did?: unknown }).did === did && s.token !== session.token,
               ).length;
             try {

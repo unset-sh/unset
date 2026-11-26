@@ -91,5 +91,5 @@ export async function completeSignIn(request: Request, cookies: Cookies, deadlin
   dropCookie(cookies, "target");
   putCookie(cookies, "session", completed.token);
   log.info("auth.login_succeeded", {});
-  redirect(303, "/profile");
+  redirect(303, "/settings/profile");
 }

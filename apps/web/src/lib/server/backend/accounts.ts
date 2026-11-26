@@ -1,5 +1,5 @@
 // The accounts contract (../accounts) over the server's internal API, through Eden Treaty on the type the server
-// generates from its routes (apps/api/api/internal/app.d.ts, exported as `@unset-sh/api/app`; org-0017, org-0020). Server-side only: the session token travels as a bearer header, never a
+// generates from its routes (apps/api/internal/app.d.ts, exported as `@unset-sh/api/app`; org-0017, org-0020). Server-side only: the session token travels as a bearer header, never a
 // cookie, so backend's Origin rule for cookies does not apply (org-0015). Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
 // Eden Treaty 1.4.10 (node_modules/@elysia/eden/dist/chunk-TTKI5TQ7.mjs, treaty2): every call answers `{ data, error }`,
@@ -173,7 +173,7 @@ export function createBackendAccounts(options: {
     memberOf: (token, deadline) =>
       call(async () => {
         const result = await api.me.session.get(as(token, deadline));
-        if (!result.error) return { did: result.data.did };
+        if (!result.error) return { did: result.data.did, expiresAt: result.data.expiresAt };
         if (result.error.status === 401) return null;
         throw new AppError("service.unavailable");
       }),

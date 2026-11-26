@@ -3,7 +3,7 @@
 
 import { building } from "$app/env";
 import { bootOrExit } from "./config/index.ts";
-import { schema, type WebConfig } from "./config.ts";
+import { schema, type WebConfig } from "./config/web.ts";
 import { publishedNote, type RequestNote, type Shutdown } from "./note.ts";
 
 const note = publishedNote();
@@ -12,6 +12,8 @@ export const config: WebConfig = note?.config ?? (building ? ({} as WebConfig) :
 export const requestNote = (): RequestNote | undefined => note?.requests.getStore();
 /** Shutdown steps; under `vite dev` nobody runs them. */
 export const shutdown: Shutdown = note?.shutdown ?? { draining: [], close: [] };
+/** The shared rate-limit store server.ts built, if any; none under `vite dev`. */
+export const sharedBuckets = note?.sharedBuckets;
 /** The build's stylesheet path for the gate's refusal page (server.ts sets it once it has loaded the build, so it is
  * read here per call); none under `vite dev`. */
 export const stylesheet = (): string | undefined => note?.stylesheet;

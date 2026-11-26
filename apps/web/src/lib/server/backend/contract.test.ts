@@ -1,5 +1,5 @@
 // Web reads the server's internal API type from the workspace (`@unset-sh/api/app`, the server's generated
-// api/internal/app.d.ts; org-0017, org-0020), so there is no copy to fall behind. The server's own check fails when that
+// apps/api/internal/app.d.ts; org-0017, org-0020), so there is no copy to fall behind. The server's own check fails when that
 // file no longer matches its routes, and web's type check fails when a route's problem codes change without
 // backend/accounts.ts mapping them. What stays to check here: the type holds for one exact Elysia version, and web's
 // tsconfig points the type's `elysia` import at web's own copy (Eden's `treaty<App>` takes only an Elysia from the
@@ -16,11 +16,11 @@ const version = (app: string) => json<{ version: string }>(join(app, "node_modul
 
 describe("the server's internal API type", () => {
   const server = json<{ exports: Record<string, unknown> }>(join(SERVER, "package.json"));
-  const types = read(join(SERVER, "api/internal/app.d.ts"));
+  const types = read(join(SERVER, "internal/app.d.ts"));
   const generatedFor = /It holds for elysia (\d+\.\d+\.\d+) exactly\./.exec(types)?.[1];
 
   test("the_server_exports_only_the_type_so_web_never_loads_its_code", () => {
-    expect(server.exports).toEqual({ "./app": { types: "./api/internal/app.d.ts" } });
+    expect(server.exports).toEqual({ "./app": { types: "./internal/app.d.ts" } });
     expect(realpathSync(join(WEB, "node_modules/@unset-sh/api"))).toBe(realpathSync(SERVER));
   });
 

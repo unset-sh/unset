@@ -32,6 +32,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
   "login.session_ended": "That sign-in ended. Sign in again.",
   "logout.failed": "Could not sign you out, try again.",
+  "prefs.invalid": "Choose one of the options and save again.",
   "profile.invalid": "Something in your profile could not be read. Check it and try again.",
   "profile.too_long": "Part of your profile is too long.",
   "profile.conflict": "Your profile changed somewhere else since you opened it. Reload to see it, then save again.",

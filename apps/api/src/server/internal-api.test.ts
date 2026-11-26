@@ -131,7 +131,11 @@ describe("every refusal is an RFC 9457 problem document", () => {
 
   test("a success is plain JSON", async () => {
     const app = internalApi(
-      testDeps({ sessions: { current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did }) } }),
+      testDeps({
+        sessions: {
+          current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+        },
+      }),
     );
     const response = await app.handle(new Request("http://backend/me/session"));
     expect(response.headers.get("content-type")).toStartWith("application/json");
@@ -141,7 +145,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
 describe("the caller's profile", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-  const signedIn = { current: async () => ({ did: ME }) };
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
   const allowed = { may: async () => "allow" as const };
   const patch = (app: ReturnType<typeof internalApi>, body: unknown) =>
     app.handle(
@@ -304,7 +308,7 @@ describe("the caller's profile", () => {
 
 describe("who sees the caller's profile", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME }) };
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
   const allowed = { may: async () => "allow" as const };
   const patch = (app: ReturnType<typeof internalApi>, body: unknown) =>
     app.handle(

@@ -68,7 +68,8 @@ a { color: var(--link); }
 a:visited { color: var(--link-visited); }
 ```
 
-Set `data-theme="light"` or `data-theme="dark"` on the root element; dark is the
+Set `data-theme="light"` or `data-theme="dark"` on the root element, or
+`data-theme="system"` to follow the device's light or dark preference; dark is the
 default. CSS includes font declarations. Let the bundler resolve relative font
 URLs; static Hugo copies must preserve the CSS file's `../fonts/` directory.
 
@@ -86,8 +87,17 @@ For Tailwind v4 and shadcn-svelte:
 The optional shadcn adapter targets the pinned Vega markup used in the gallery.
 Install `tw-animate-css` in a Tailwind consumer and put `class="style-vega"` on
 the root element. Add `data-recipes="true"` to opt into the additional recipes.
-Use `@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));`
-when consuming dark variants.
+When consuming dark variants, match both dark and a system theme on a device that
+prefers dark:
+
+```css
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) { @slot; }
+  }
+}
+```
 
 Recipes style documented markup and states. Check the consuming component
 version and markup; CSS does not update copied shadcn source or its behaviour.

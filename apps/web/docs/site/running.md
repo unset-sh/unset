@@ -38,6 +38,11 @@ the process with exit code 78 and names the setting, never its value.
 | `BACKEND_TLS_CERT_FILE` | with `https:`    | A file holding web's client certificate (PEM), `web.crt`.                                                                                                                                                                                                                                 |
 | `BACKEND_TLS_KEY_FILE`  | with `https:`    | A file holding that certificate's private key (PEM), `web.key`.                                                                                                                                                                                                                           |
 | `BACKEND_TLS_CA_FILE`   | with `https:`    | A file holding the CA that signed backend's certificate (PEM), `server-ca.crt`. Web trusts only this CA for backend.                                                                                                                                                                      |
+| `VALKEY_URL`            | no               | The Valkey server every copy of web shares its per-address and per-member rate limits through, such as `rediss://valkey:6379`, with no credentials in it. Unset, each process limits from its own memory. Outside `dev` and `test` it must be `rediss:` (TLS).                            |
+| `VALKEY_PASSWORD_FILE`  | with Valkey      | A file holding Valkey's password, 32 bytes or more.                                                                                                                                                                                                                                       |
+| `RATE_LIMIT_KEY_FILE`   | with Valkey      | A file holding 32 random bytes or more, the same for every copy: the copies derive the day's bucket names from it, so no name holds an address or a DID.                                                                                                                                  |
+| `VALKEY_TLS_CA_FILE`    | no               | With `rediss:`, the CA that signed Valkey's certificate (PEM). Unset, the public CAs.                                                                                                                                                                                                     |
+| `VALKEY_TIMEOUT_MS`     | no               | How long to wait for Valkey, 10 to 2000. Default 250.                                                                                                                                                                                                                                     |
 
 The three certificate files come from `unset-sh/deployment`'s `scripts/internal-tls.sh`, which Alex runs once per
 environment; its runbook (`docs/site/internal-tls.md` there) says where each file goes and how to renew it. Staging
@@ -50,7 +55,9 @@ and production each have their own certificates. All three are set or none is: a
 - Security headers on every response, files and refusals included: a Content-Security-Policy, `nosniff`,
   `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS.
 - A rate limit per client address and a site-wide ceiling. In `socket` mode only the ceilings apply, because every
-  request comes from the edge.
+  request comes from the edge. With `VALKEY_URL` set, the per-address and per-member limits are shared by every copy
+  of web, and each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own
+  memory until it does, and logs `ratelimit.shared_unavailable` at most once a minute.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
 - A deadline. Past it the visitor gets 503.
@@ -58,7 +65,24 @@ and production each have their own certificates. All three are set or none is: a
   the path, a query, an address or an account.
 
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
-limit. A route without one is refused.
+limit. A route without one is refused. A page whose route reads the session is sent `private, no-store`, because
+what it shows can differ for each browser.
+
+## The app shell
+
+Pages under `src/routes/(app)/` share one layout: a top bar that stays in place while the page scrolls, and a row
+of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
+member also sees Create, Messages, Notifications and an account menu with Sign out. Controls for features that do
+not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, which the search bar shows, Ctrl+K or Cmd+K),
+which says search is coming soon for now; without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
+Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
+`/health` sit outside the shell, and run no script.
+
+Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
+or above it as a row of tabs on a phone. **Profile** edits the display name and description. **Privacy** chooses
+who sees the profile. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
+applies to every private page rendered for it (a page a shared cache may keep is always dark). **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
+browser out; deleting the unset.sh account is coming soon.
 
 `/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
@@ -67,14 +91,14 @@ new connections, lets requests in flight finish within the grace period, and exi
 
 Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `Secure` and `HttpOnly`:
 
-- `__Host-sid`: the session token backend issued, sent to backend as a bearer header on every call for the member.
+- `__Host-sid`: the signed session token backend issued, sent to backend as a bearer header on every call for the member.
 - `__Host-oauth_nonce`: for ten minutes during a sign-in, the random value backend checks at the callback, so a
   callback another browser started is refused.
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`.
-`/profile` needs a session; without one it sends the visitor to `/login`. `POST /logout` ends this browser's session
+The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 
 ## The image

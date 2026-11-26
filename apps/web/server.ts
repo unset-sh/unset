@@ -9,13 +9,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { BODY_CAP } from "./src/lib/server/body-cap.ts";
+import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import { bootOrExit, exitOnConfigError } from "./src/lib/server/config/index.ts";
-import { schema } from "./src/lib/server/config.ts";
-import { STATIC_CSP } from "./src/lib/server/csp.ts";
+import { schema } from "./src/lib/server/config/web.ts";
+import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import { drain, exitOnSignals, hostAllowed, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
 import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/note.ts";
+import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
 
 const config = bootOrExit(schema);
 const log = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -53,10 +54,26 @@ async function buildStylesheet(): Promise<string | undefined> {
   }
 }
 
+/**
+ * The shared rate-limit store (config/web.ts VALKEY_URL). Its first connection gets VALKEY_TIMEOUT_MS before the handler
+ * loads; a store that is down never stops the start: the gate limits from process memory until it answers.
+ */
+const valkey =
+  config.VALKEY_URL === undefined || config.VALKEY_PASSWORD === undefined
+    ? undefined
+    : createValkeyBuckets({
+        url: config.VALKEY_URL,
+        password: config.VALKEY_PASSWORD.reveal(),
+        ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
+        timeoutMs: config.VALKEY_TIMEOUT_MS,
+      });
+await valkey?.ready();
+
 const note: ProcessNote = {
   config,
   requests: new AsyncLocalStorage<RequestNote>(),
-  shutdown: { draining: [], close: [] },
+  shutdown: { draining: [], close: valkey ? [async () => valkey.close()] : [] },
+  ...(valkey ? { sharedBuckets: valkey } : {}),
 };
 (globalThis as Record<symbol, unknown>)[NOTE_KEY] = note;
 

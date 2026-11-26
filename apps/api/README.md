@@ -25,7 +25,7 @@ Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg`
 
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
 `service.ts` the port it calls. `src/server/internal-api.ts` mounts them. The route schemas are the contract;
-`api/internal/openapi.yaml` and `api/internal/app.d.ts` are generated from them; web imports the second as
+`internal/openapi.yaml` and `internal/app.d.ts` are generated from them; web imports the second as
 `@unset-sh/api/app`, types only. Naming, status codes and the
 Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
 
@@ -35,9 +35,10 @@ From the repository root, `bun install`. Then, in this folder:
 
 ```sh
 bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
-bun run openapi   # rewrite api/internal/openapi.yaml after changing a route's schema
-bun run app-types # rewrite api/internal/app.d.ts, web's Eden type, after the same change
-bun run migrate   # apply the migrations as migrator
+bun run openapi   # rewrite internal/openapi.yaml after changing a route's schema
+bun run app-types # rewrite internal/app.d.ts, web's Eden type, after the same change
+bun run migrate   # apply the migrations as migrator (Drizzle's migrate(), under our lock and checks)
+bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
 bun run auth:generate # rewrite src/adapters/auth/schema.ts with Better Auth's CLI; auth:check verifies it
 ```
 

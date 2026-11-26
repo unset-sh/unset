@@ -12,13 +12,14 @@ import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks"
 import { building, dev } from "$app/env";
 import { AppError, ERROR_CODES } from "./lib/errors/index.ts";
 import { services, startServices } from "./lib/server/compose.ts";
-import { narrowed, zeroScriptCsp } from "./lib/server/csp.ts";
+import { narrowed, zeroScriptCsp } from "./lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver } from "./lib/server/http/index.ts";
-import type { PolicyName } from "./lib/server/limits.ts";
-import type { PageGroup, RoutePolicy } from "./lib/server/policy.ts";
-import { refusalPage, wantsPage } from "./lib/server/refusal-page.ts";
-import { policyOf } from "./lib/server/route-table.ts";
+import type { PolicyName } from "./lib/server/http/limits/policies.ts";
+import type { PageGroup, RoutePolicy } from "./lib/server/http/policy.ts";
+import { refusalPage, wantsPage } from "./lib/server/http/refusal-page.ts";
+import { policyOf } from "./lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "./lib/server/runtime.ts";
+import { cookieValue } from "./lib/server/sign-in/cookies.ts";
 import { memberOf } from "./lib/server/sign-in/session.ts";
 
 /** Only these bodies are accepted. SvelteKit's Origin check covers exactly the form types, so refusing every other
@@ -65,8 +66,11 @@ function requestProblem(request: Request, policy: RoutePolicy): Response | undef
 const limitOf = (request: Request, policy: RoutePolicy): PolicyName =>
   request.method === "POST" && policy.writeLimit !== undefined ? policy.writeLimit : policy.limit;
 
-function limited(name: PolicyName, subject: { ip: ClientIp | null } | { did: string }): Response | undefined {
-  const verdict = services().limiter.consume(name, subject);
+async function limited(
+  name: PolicyName,
+  subject: { ip: ClientIp | null } | { did: string },
+): Promise<Response | undefined> {
+  const verdict = await services().limiter.consume(name, subject);
   return verdict.ok ? undefined : plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
 }
 
@@ -81,14 +85,34 @@ const gate: Handle = async ({ event, resolve }) => {
   if (problem) return problem;
   const byIp = policy.probe
     ? undefined
-    : limited(limitOf(event.request, policy), { ip: clientIpOf(event.request.headers, event.getClientAddress()) });
+    : await limited(limitOf(event.request, policy), {
+        ip: clientIpOf(event.request.headers, event.getClientAddress()),
+      });
   if (byIp) return byIp;
   return withDeadline(
     event,
     policy,
-    async (deadline) => (await sessionProblem(event, policy, deadline)) ?? resolve(event),
+    async (deadline) =>
+      (await sessionProblem(event, policy, deadline)) ??
+      resolve(event, { transformPageChunk: themed(policy, event.request.headers.get("cookie")) }),
   );
 };
+
+/**
+ * Fills app.html's `%unset.theme%` (the html element's data-theme) and `%unset.scheme%` (the color-scheme meta) with the member's theme
+ * (Settings › Appearance), as the old app's lib/server/theme.ts did with SvelteKit's `transformPageChunk` (kit 3.2.0,
+ * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
+ * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
+ * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
+ * brand's default theme.
+ */
+function themed(policy: RoutePolicy, cookieHeader: string | null): (input: { html: string }) => string {
+  const personal = policy.group === "app" || policy.session !== undefined;
+  const theme = (personal ? cookieValue(cookieHeader, "theme") : null) ?? "dark";
+  // The system theme lets the browser pick either scheme for its own controls (color-scheme, CSS Color Adjustment 1).
+  const scheme = theme === "system" ? "light dark" : theme;
+  return ({ html }) => html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme);
+}
 
 /**
  * The session part of the gate (the old app's `sessionProblem`): who is asking, where a visitor goes, and the
@@ -170,26 +194,32 @@ export const handle: Handle = async (input) => {
     services().log.logError(error);
     response = caughtResponse(error);
   }
-  const group = policyOf(event.route.id)?.group ?? "static";
+  const policy = policyOf(event.route.id);
+  const group = policy?.group ?? "static";
+  // A page that reads the session may differ per browser even in the public group (the shell shows a member's own
+  // controls), so it is cached like an app page.
+  const personal = policy?.session !== undefined;
   const refused = REFUSALS.get(response);
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
     response = refusalPage(refused, response.status, response.headers, styled ? stylesheet() : undefined);
     // A styled refusal page runs no script and loads only the build's styles and our fonts: the public policy. The app
     // group's fallback (default-src 'none') would block its stylesheet.
-    if (styled) return withGroupHeaders(response, group, event.isDataRequest, "public");
+    if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
   }
-  return withGroupHeaders(response, group, event.isDataRequest);
+  return withGroupHeaders(response, group, personal, event.isDataRequest);
 };
 
 /**
  * An `app` page keeps SvelteKit's CSP, narrowed to our paths; every other response gets its group's fixed one. An
  * `app` page, and the data its client loads (__data.json), may differ per member, so it is private, never stored and
- * varies on Cookie. So is any response that sets a cookie, whatever the page asked for.
+ * varies on Cookie. So is a page of any group whose route reads the session (`personal`), and any response that sets
+ * a cookie, whatever the page asked for.
  */
 function withGroupHeaders(
   response: Response,
   group: PageGroup,
+  personal: boolean,
   dataRequest: boolean,
   cspGroup: PageGroup = group,
 ): Response {
@@ -200,7 +230,7 @@ function withGroupHeaders(
   if (out.status >= 300 && out.status < 400 && !out.headers.has("cache-control")) {
     out.headers.set("cache-control", "no-store");
   }
-  if ((group === "app" && (html || dataRequest)) || out.headers.has("set-cookie")) {
+  if (((group === "app" || personal) && (html || dataRequest)) || out.headers.has("set-cookie")) {
     out.headers.set("cache-control", "private, no-store");
     out.headers.append("vary", "Cookie");
   }

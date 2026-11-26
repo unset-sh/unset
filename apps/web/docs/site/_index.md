@@ -14,7 +14,7 @@ params:
 `apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset) is Unset's SvelteKit application: routes, server
 rendering, layouts, screens, web sessions and the web image build.
 
-The running app serves sign-in, the signed-in profile, logout and health. The browser talks only to this process.
+The running app serves sign-in, the app shell, settings, logout and health. The browser talks only to this process.
 This process calls the server's internal API and holds no account record of its own. How the process starts, which
 settings it reads, and what it does with a request is in [Running the web server](running.md).
 

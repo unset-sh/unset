@@ -1,6 +1,6 @@
 // backend/accounts.ts: what each backend answer becomes for a route. A refusal backend documents is its catalog code;
 // a session that is gone says so; anything outside the contract, or a backend that does not answer, is unavailable.
-// The answers below are the server's own shapes (apps/api/api/internal/openapi.yaml).
+// The answers below are the server's own shapes (apps/api/internal/openapi.yaml).
 import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
@@ -100,8 +100,9 @@ describe("backend accounts", () => {
   });
 
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
-    const { accounts, seen } = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" });
-    expect(await accounts.memberOf(TOKEN, deadline())).toEqual({ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" });
+    const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: "2026-12-03T01:00:00.000Z" };
+    const { accounts, seen } = over(200, session);
+    expect(await accounts.memberOf(TOKEN, deadline())).toEqual(session);
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/session");
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);

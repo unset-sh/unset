@@ -1,6 +1,6 @@
 // Signing in, the profile and signing out, on the built server (`bun server.ts`, as production starts it) against a
-// stand-in for backend that answers its documented shapes (api/internal/openapi.yaml at
-// src/lib/server/backend/source.json's commit). The browser is played by hand: each request sends exactly the cookies
+// stand-in for backend that answers its documented shapes (apps/api/internal/openapi.yaml). The
+// browser is played by hand: each request sends exactly the cookies
 // a browser would, so every cookie the server sets or clears is checked. With no build this file fails, never skips.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -33,6 +33,8 @@ const state = {
   visibility: "public" as string,
   calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
   issued: 0,
+  /** When every session ends, as `/me/session` answers it: 3 days from the start of the run. */
+  expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
   /** Set to make every route answer 500, as a backend that has failed. */
   broken: false,
 };
@@ -55,7 +57,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
     if (!state.started.some((s) => s.nonce === body.nonce)) return problem(400, "state_mismatch");
-    const issued = `t${state.issued++}${"x".repeat(31)}`;
+    // Backend's shape: Better Auth's 32-character token, a dot, a base64 HMAC (cookies.ts SESSION_TOKEN).
+    const issued = `${`t${state.issued++}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
     state.tokens.add(issued);
     return json(200, { sessionToken: issued });
   }
@@ -66,7 +69,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (!live) return problem(401, "no_session");
-  if (method === "GET" && path === "/me/session") return json(200, { did: DID });
+  if (method === "GET" && path === "/me/session") return json(200, { did: DID, expiresAt: state.expiresAt });
   const profile = () => ({
     did: DID,
     handle: "alice.example.com",
@@ -260,10 +263,10 @@ describe("signing in", () => {
 
   test("the_callback_gives_a_session_cookie_and_the_profile", async () => {
     const browser = await signedIn();
-    const token = browser.jar.get("__Host-sid") ?? "";
+    const token = decodeURIComponent(browser.jar.get("__Host-sid") ?? "");
     expect(state.tokens.has(token)).toBe(true);
     expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
-    const profile = await browser.call("/profile");
+    const profile = await browser.call("/settings/profile");
     expect(profile.status).toBe(200);
     expect(profile.body).toContain("@alice.example.com");
     expect(profile.body).toContain(DID);
@@ -271,7 +274,7 @@ describe("signing in", () => {
     const reads = state.calls.filter((c) => c.path.startsWith("/me/"));
     expect(reads.every((c) => c.authorization === `Bearer ${token}` && c.cookie === undefined)).toBe(true);
     // A signed-in member has nothing to sign in to.
-    expect((await browser.call("/login")).headers.location).toBe("/profile");
+    expect((await browser.call("/login")).headers.location).toBe("/settings/profile");
   });
 
   test("a_callback_in_a_browser_that_started_no_sign_in_never_reaches_backend", async () => {
@@ -315,21 +318,33 @@ describe("signing in", () => {
 
 describe("the profile", () => {
   test("a_visitor_goes_to_sign_in_and_a_stale_cookie_is_cleared", async () => {
-    expect((await new Browser().call("/profile")).headers.location).toBe("/login");
+    expect((await new Browser().call("/settings/profile")).headers.location).toBe("/login");
     const stale = new Browser();
-    stale.jar.set("__Host-sid", "gone");
-    const answer = await stale.call("/profile");
+    stale.jar.set("__Host-sid", `${"g".repeat(32)}.${"s".repeat(43)}=`);
+    const answer = await stale.call("/settings/profile");
     expect(answer.headers.location).toBe("/login");
     expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");
   });
 
+  test("the_session_cookie_ends_when_backend_says_the_session_does", async () => {
+    const browser = await signedIn();
+    const token = browser.jar.get("__Host-sid");
+    const answer = await browser.call("/settings/profile");
+    expect(answer.status).toBe(200);
+    // Set again with the same token, ending with the session (3 days here), so it follows the session as it slides.
+    const line = cookieLine(answer, "__Host-sid") ?? "";
+    expect(line).toContain(`__host-sid=${(token ?? "").toLowerCase()};`);
+    const maxAge = Number(/max-age=(\d+)/.exec(line)?.at(1));
+    expect(Math.abs(maxAge - (Date.parse(state.expiresAt) - Date.now()) / 1000)).toBeLessThan(60);
+  });
+
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {
     const browser = await signedIn();
-    const saved = await browser.call("/profile", { form: { displayName: "  Alice  " } });
+    const saved = await browser.call("/settings/profile", { form: { displayName: "  Alice  " } });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
     expect(state.displayName).toBe("Alice");
-    const long = await browser.call("/profile", { form: { displayName: "a".repeat(65) } });
+    const long = await browser.call("/settings/profile", { form: { displayName: "a".repeat(65) } });
     expect(long.status).toBe(400);
     expect(long.body).toContain("Part of your profile is too long.");
     expect(state.displayName).toBe("Alice");
@@ -338,9 +353,11 @@ describe("the profile", () => {
   test("the_description_keeps_its_line_breaks_and_a_refusal_shows_under_it", async () => {
     const browser = await signedIn();
     const form = { displayName: "Alice", description: " Designer\r\nand writer " };
-    expect((await browser.call("/profile", { form })).status).toBe(200);
+    expect((await browser.call("/settings/profile", { form })).status).toBe(200);
     expect(state.description).toBe("Designer\nand writer");
-    const long = await browser.call("/profile", { form: { displayName: "Alice", description: "a".repeat(257) } });
+    const long = await browser.call("/settings/profile", {
+      form: { displayName: "Alice", description: "a".repeat(257) },
+    });
     expect(long.status).toBe(400);
     expect(long.body).toContain('id="description-error"');
     expect(long.body).not.toContain('id="name-error"');
@@ -351,7 +368,7 @@ describe("the profile", () => {
     // 256 graphemes of three UTF-8 bytes each, each byte sent as %XX: past the old 4 KiB limit, within the lexicon.
     const browser = await signedIn();
     const description = "日".repeat(256);
-    const saved = await browser.call("/profile", { form: { displayName: "Alice", description } });
+    const saved = await browser.call("/settings/profile", { form: { displayName: "Alice", description } });
     expect(saved.status).toBe(200);
     expect(state.description).toBe(description);
   });
@@ -359,7 +376,7 @@ describe("the profile", () => {
   test("a_session_backend_ended_sends_the_member_to_sign_in", async () => {
     const browser = await signedIn();
     state.tokens.clear();
-    const answer = await browser.call("/profile");
+    const answer = await browser.call("/settings/profile");
     expect(answer.headers.location).toBe("/login");
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
@@ -367,7 +384,7 @@ describe("the profile", () => {
   test("a_backend_that_fails_is_unavailable_and_keeps_the_cookie", async () => {
     const browser = await signedIn();
     state.broken = true;
-    const answer = await browser.call("/profile");
+    const answer = await browser.call("/settings/profile");
     expect(answer.status).toBe(503);
     expect(browser.jar.has("__Host-sid")).toBe(true);
   });
@@ -404,6 +421,69 @@ describe("who sees the profile", () => {
   });
 });
 
+describe("the app shell", () => {
+  test("a_member_gets_their_controls_on_every_page_and_sign_out_posts_to_logout", async () => {
+    const browser = await signedIn();
+    for (const path of ["/", "/settings/profile", "/settings/privacy", "/settings/account"]) {
+      const page = await browser.call(path);
+      expect(page.status, path).toBe(200);
+      for (const control of ["Account menu", "Messages", "Notifications", 'action="/logout"'])
+        expect(page.body, `${path} ${control}`).toContain(control);
+      expect(page.body, path).not.toMatch(/<a [^>]*href="[./]*login"/);
+    }
+    // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
+    expect((await browser.call("/settings/profile")).body).toMatch(
+      /<a href="\.\.\/settings\/profile"[^>]*aria-current="page"/,
+    );
+  });
+
+  test("settings_open_on_profile_and_list_every_settings_page", async () => {
+    const browser = await signedIn();
+    expect((await browser.call("/settings")).headers.location).toBe("/settings/profile");
+    const page = await browser.call("/settings/privacy");
+    expect(page.body).toMatch(/<nav aria-label="Settings"/);
+    for (const href of ["../settings/profile", "../settings/privacy", "../settings/account"])
+      expect(page.body, href).toContain(`href="${href}"`);
+    expect(page.body).toMatch(/<a href="\.\.\/settings\/privacy" aria-current="page"/);
+    // The member's own page is parked until the public profile page (Alex, 2026-11-26).
+    expect((await browser.call("/profile")).status).toBe(404);
+  });
+
+  test("the_account_page_shows_who_the_member_is_and_signs_this_browser_out", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/settings/account");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("@alice.example.com");
+    expect(page.body).toContain(DID);
+    expect(page.body).toMatch(/<form method="POST" action="\/logout"/);
+    expect(page.body).toContain("Delete your unset.sh account");
+    expect(page.body).not.toContain("everywhere");
+  });
+
+  test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
+    const browser = await signedIn();
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*checked/);
+    const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
+    expect(saved.status).toBe(200);
+    expect(browser.jar.get("__Host-theme")).toBe("light");
+    expect(String(saved.headers["set-cookie"])).toMatch(
+      /__Host-theme=light; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax/,
+    );
+    expect((await browser.call("/settings/profile")).body).toMatch(/<html [^>]*data-theme="light"/);
+    const refused = await browser.call("/settings/appearance", { form: { theme: "blue" } });
+    expect(refused.status).toBe(400);
+    expect(browser.jar.get("__Host-theme")).toBe("light");
+  });
+
+  test("after_signing_out_the_shell_is_a_visitor's", async () => {
+    const browser = await signedIn();
+    await browser.call("/logout", { form: {} });
+    const page = await browser.call("/signed-out");
+    expect(page.body).not.toContain("Account menu");
+    expect(page.body).toMatch(/<a [^>]*href="[./]*login"/);
+  });
+});
+
 describe("signing out", () => {
   test("ends_this_browser's_session_only", async () => {
     const [here, there] = [await signedIn(), await signedIn()];
@@ -412,8 +492,8 @@ describe("signing out", () => {
     expect(answer.headers.location).toBe("/signed-out");
     expect(answer.headers["clear-site-data"]).toBe('"storage"');
     expect(here.jar.has("__Host-sid")).toBe(false);
-    expect((await here.call("/profile")).headers.location).toBe("/login");
-    expect((await there.call("/profile")).status).toBe(200);
+    expect((await here.call("/settings/profile")).headers.location).toBe("/login");
+    expect((await there.call("/settings/profile")).status).toBe(200);
     expect((await here.call("/signed-out")).body).toContain("You are signed out of Unset");
   });
 

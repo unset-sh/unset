@@ -1,5 +1,5 @@
 // The runtime roles' passwords, copied from the old app (Undefined6799/unset@60228f5,
-// infrastructure/postgres/roles.ts, P1.12p) and moved to Bun.sql. For each runtime role (migration 0003) `migrator`
+// infrastructure/postgres/roles.ts, P1.12p) and moved to Bun.sql. For each runtime role (migration 0002) `migrator`
 // sends `ALTER ROLE <role> PASSWORD '<SCRAM verifier>'`. The verifier is computed here, so the cleartext never reaches
 // the server, its log or pg_stat_activity: PostgreSQL stores a password string already in SCRAM format as it is
 // (https://www.postgresql.org/docs/18/sql-createrole.html, PASSWORD), in the form
@@ -23,7 +23,7 @@ const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/]+={0,2}\$[A-Za-z0-9+/]{43}=:[
 
 export type RosterEntry = { readonly name: string; readonly passwordFrom: string };
 
-/** The login roles migration 0003 creates, each with the secret file deployment mounts for it. */
+/** The login roles migration 0002 creates, each with the secret file deployment mounts for it. */
 export const ROSTER: readonly RosterEntry[] = [
   { name: "backend", passwordFrom: "pg_backend_password" },
   { name: "backend_auth", passwordFrom: "pg_backend_auth_password" },

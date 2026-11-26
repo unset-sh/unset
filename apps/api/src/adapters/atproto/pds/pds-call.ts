@@ -42,7 +42,7 @@ type OauthClient = { restore(sub: string): Promise<SessionFetch> };
 export type PdsCallDeps = {
   /** The one OAuth client. `restore` is called only in this file (the guard scans for `client.restore(`). */
   readonly client: OauthClient;
-  /** Ends every session on the DID's grant: deleting its token set cascades to them (migration 0007). */
+  /** Ends every session on the DID's grant: deleting its token set cascades to them (migration 0006). */
   readonly endSessions: (did: Did) => Promise<void>;
   /** One SELECT: the token set is still stored. A 401 with the set gone is `auth_dead`. */
   readonly tokenSetRemains: (did: Did) => Promise<boolean>;

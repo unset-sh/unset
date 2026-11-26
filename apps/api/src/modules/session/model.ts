@@ -15,7 +15,9 @@ export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
 export const CallbackBody = closed({ query: t.String({ minLength: 1, maxLength: 4096 }), nonce: Nonce });
 export const SessionToken = closed({ sessionToken: t.String({ minLength: 1 }) });
-export const SessionInfo = closed({ did: t.String({ minLength: 1 }) });
+/** Whose session it is, and when it ends unless used again (Better Auth slides it forward on use), so web's cookie
+ * can end with it. */
+export const SessionInfo = closed({ did: t.String({ minLength: 1 }), expiresAt: t.String({ format: "date-time" }) });
 
 /** Status for each start refusal: the member's input (400), a sign-in that went wrong (502), or a server that could
  * not be reached (503). The handler answers with this status; the schemas below list only the codes each one carries. */

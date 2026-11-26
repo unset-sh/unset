@@ -8,7 +8,7 @@ params:
 
 Every route backend serves follows these conventions. A route that breaks one says why in its pull request. The
 contract itself is the route schemas in each feature module's `src/modules/<feature>/model.ts`, and
-`api/internal/openapi.yaml` is generated from them (`bun run openapi`). This page covers what the schemas cannot show: how a route gets its name and its answers.
+`internal/openapi.yaml` is generated from them (`bun run openapi`). This page covers what the schemas cannot show: how a route gets its name and its answers.
 
 Status: agreed with Alex on 2026-11-23 (problem+json errors, `/me`, `/users/:did`, the member id and the Better
 Auth wrappers below). The routes follow it; nothing checks the naming rules automatically yet.
@@ -17,7 +17,7 @@ Auth wrappers below). The routes follow it; nothing checks the naming rules auto
 
 | Group          | Caller                                            | Where                                                     | Contract                                              |
 | -------------- | ------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
-| Internal       | Unset's web server only, over the private network | no public address                                         | `api/internal/openapi.yaml`, unversioned              |
+| Internal       | Unset's web server only, over the private network | no public address                                         | `internal/openapi.yaml`, unversioned                  |
 | Public (later) | other clients, with scoped tokens                 | `api.unset.sh`, routed at the edge to its own route group | its own contract and decision record, not written yet |
 
 The browser never calls backend. A route never moves from internal to public by being exposed. A public route is
@@ -113,6 +113,10 @@ mapper in `src/server/`:
 
 - Web sends the member's session token as `Authorization: Bearer <token>`. Routes that need a session say so in
   their schema and answer `401` with code `no_session` without one.
+- The token is signed: Better Auth's token, a dot, and its HMAC under backend's secret, the form Better Auth's own
+  session cookie carries. Backend accepts no unsigned token, so the token stored in `auth.session` is not a credential
+  without the secret.
+- A session ends seven days after its last renewal; a use at least a day after the last renewal renews it.
 - A request that carries a cookie must come from web's origin, or it is refused with `403` and code `untrusted_origin`,
   before any route runs.
 - Better Auth's own routes are not mounted. Backend's routes call Better Auth from inside (see below).
@@ -120,7 +124,7 @@ mapper in `src/server/`:
 ## Routes that wrap Better Auth
 
 Better Auth's own HTTP routes are not mounted, so web cannot reach them. Every route web calls is backend's own,
-with a contract in `api/internal/openapi.yaml`, and calls Better Auth inside through `auth.api.*`. The wrapper
+with a contract in `internal/openapi.yaml`, and calls Better Auth inside through `auth.api.*`. The wrapper
 exists so that:
 
 - the contract web codes against is ours, and does not change when Better Auth's routes do;
@@ -164,7 +168,7 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 
 The internal contract has one caller, so it is not versioned. Change it in an order that keeps the running pair
 working: add the new field or route in backend, move web to it, then remove the old one in a later release
-(expand, then contract). Commit the regenerated `api/internal/openapi.yaml` in the same pull request as the
+(expand, then contract). Commit the regenerated `internal/openapi.yaml` in the same pull request as the
 route. CI fails when they differ.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.

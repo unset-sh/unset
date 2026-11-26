@@ -38,7 +38,7 @@ and a check that does not answer is refused.
 ## Contracts and consumers
 
 `apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.
-`api/internal/openapi.yaml` and `api/internal/app.d.ts` are generated from them, and the check fails when they
+`internal/openapi.yaml` and `internal/app.d.ts` are generated from them, and the check fails when they
 drift. The server validates `sh.unset.*` records with `@unset-sh/lexicons`.
 
 [Deployment](https://github.com/unset-sh/deployment) runs the released images. This folder defines its migrations

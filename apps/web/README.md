@@ -23,7 +23,7 @@ operations stay in `apps/api`.
 
 Browser code and server rendering do not import the server's database drivers or domain modules. Server rendering
 calls the internal API through Eden Treaty over mutual TLS, forwarding the member's session, against the type
-`@unset-sh/api/app` (the generated `apps/api/api/internal/app.d.ts`). Eden, Elysia and that type are imported
+`@unset-sh/api/app` (the generated `apps/api/internal/app.d.ts`). Eden, Elysia and that type are imported
 only from `src/lib/server/backend/`.
 
 ## What it is built with
