@@ -127,7 +127,9 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
             const remaining = async () => {
               const owner = (await adapter.findAccountByKey({ providerId: PROVIDER_ID, accountId: stray }))?.userId;
               if (owner === undefined) return 0;
-              return (await adapter.listSessions(owner)).filter((s) => (s as { did?: unknown }).did === stray).length;
+              return (await adapter.listSessions(owner, { onlyActiveSessions: true })).filter(
+                (s) => (s as { did?: unknown }).did === stray,
+              ).length;
             };
             // A failure here leaves a grant with no session; the next sign-in for that account replaces it.
             await grant
@@ -153,10 +155,11 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
           const did = parseDid(String((session as { did?: unknown }).did ?? ""));
           const adapter = ctx.context.internalAdapter;
           if (did !== null) {
-            // The account's other live sessions: Better Auth 1.7.25 internal-adapter.mjs `listSessions` reads
-            // expiresAt > now. This session still exists, so it is left out of the count.
+            // The account's other live sessions. Better Auth 1.7.25 internal-adapter.mjs `listSessions` returns expired
+            // rows too unless `onlyActiveSessions` is set, and an expired row is deleted only when its token comes back.
+            // This session still exists, so it is left out of the count.
             const others = async () =>
-              (await adapter.listSessions(session.userId)).filter(
+              (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
                 (s) => (s as { did?: unknown }).did === did && s.token !== session.token,
               ).length;
             try {
