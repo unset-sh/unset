@@ -106,6 +106,7 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
 | `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
 | `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
+| `deploy`             | How the stack runs: one folder per service, one per environment (org-0023)                             |
 
 `apps/web` calls `apps/api` over the internal API and never imports its database or domain code; the browser
 never calls the server directly. `apps/worker` (background jobs) and `packages/db` (the shared database schema)
@@ -113,6 +114,7 @@ are planned and arrive with their first code.
 
 - [docs/README.md](docs/README.md): how the pieces connect, where files go and how a feature is wired.
 - [docs/stack.md](docs/stack.md): each tool, its version and how this tree uses it.
+- [deploy/](deploy/README.md): how the stack runs, by service and by environment.
 - [Running the web process](apps/web/docs/site/running.md) and
   [how the server's routes answer](apps/api/docs/api-conventions.md).
 - [CLAUDE.md](CLAUDE.md): the rules for working here. Each folder's own `CLAUDE.md` adds its ownership and

@@ -16,7 +16,7 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 | Eden Treaty  | 1.4.10                    | `apps/web` calls the internal API            | Generated type in `apps/api/internal/app.d.ts`                                                                                       |
 | Better Auth  | 1.7.25                    | `apps/api/src/adapters/auth/`                | Called through `auth.api`, with the bearer plugin                                                                                    |
 | OpenFGA      | server v1.22.1, SDK 0.9.8 | `packages/access` and `compose.yaml`         | Checks go through `may()`                                                                                                            |
-| Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Local only; real environments are in deployment                                                                                      |
+| Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Tests only; environments are in `deploy/`                                                                                            |
 
 **Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and a catalog for the versions those packages share. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits seven days before taking a third-party release. A workspace depends on another with `workspace:*`.
 
