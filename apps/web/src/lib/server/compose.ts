@@ -5,7 +5,7 @@ import type { Accounts } from "./accounts/index.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
 import { createHealth, createRateLimiter } from "./http/index.ts";
 import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-limit.ts";
-import { policiesFor } from "./limits.ts";
+import { policiesFor } from "./http/limits/policies.ts";
 import { createLogger, type Logger } from "./log/index.ts";
 import { config, sharedBuckets, shutdown } from "./runtime.ts";
 
@@ -56,7 +56,7 @@ function build(): Services {
   shutdown.draining.push(() => health.setState("draining"));
   shutdown.close.push(async () => clearInterval(sweeper));
   // Backend's own readiness is not web's: a page that needs it answers service.unavailable while it is down.
-  // config.ts holds all three files for an https backend and none for plain http (dev and test only).
+  // config/web.ts holds all three files for an https backend and none for plain http (dev and test only).
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
   const accounts = createBackendAccounts({ url: config.BACKEND_URL, ...(tls ? { tls } : {}) });

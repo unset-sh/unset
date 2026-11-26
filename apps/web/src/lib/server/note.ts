@@ -2,7 +2,7 @@
 // request. server.ts publishes it on globalThis before it imports the built handler, because importing the handler runs
 // SvelteKit's init, which loads the hooks. This file has no side effects, so both sides can import it.
 import type { AsyncLocalStorage } from "node:async_hooks";
-import type { WebConfig } from "./config.ts";
+import type { WebConfig } from "./config/web.ts";
 import type { CloseHook } from "./http/index.ts";
 import type { SharedBuckets } from "./http/limits/shared-limit.ts";
 
