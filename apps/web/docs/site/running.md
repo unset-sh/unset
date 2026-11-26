@@ -38,6 +38,11 @@ the process with exit code 78 and names the setting, never its value.
 | `BACKEND_TLS_CERT_FILE` | with `https:`    | A file holding web's client certificate (PEM), `web.crt`.                                                                                                                                                                                                                                 |
 | `BACKEND_TLS_KEY_FILE`  | with `https:`    | A file holding that certificate's private key (PEM), `web.key`.                                                                                                                                                                                                                           |
 | `BACKEND_TLS_CA_FILE`   | with `https:`    | A file holding the CA that signed backend's certificate (PEM), `server-ca.crt`. Web trusts only this CA for backend.                                                                                                                                                                      |
+| `VALKEY_URL`            | no               | The Valkey server every copy of web shares its per-address and per-member rate limits through, such as `rediss://valkey:6379`, with no credentials in it. Unset, each process limits from its own memory. Outside `dev` and `test` it must be `rediss:` (TLS).                            |
+| `VALKEY_PASSWORD_FILE`  | with Valkey      | A file holding Valkey's password, 32 bytes or more.                                                                                                                                                                                                                                       |
+| `RATE_LIMIT_KEY_FILE`   | with Valkey      | A file holding 32 random bytes or more, the same for every copy: the copies derive the day's bucket names from it, so no name holds an address or a DID.                                                                                                                                  |
+| `VALKEY_TLS_CA_FILE`    | no               | With `rediss:`, the CA that signed Valkey's certificate (PEM). Unset, the public CAs.                                                                                                                                                                                                     |
+| `VALKEY_TIMEOUT_MS`     | no               | How long to wait for Valkey, 10 to 2000. Default 250.                                                                                                                                                                                                                                     |
 
 The three certificate files come from `unset-sh/deployment`'s `scripts/internal-tls.sh`, which Alex runs once per
 environment; its runbook (`docs/site/internal-tls.md` there) says where each file goes and how to renew it. Staging
@@ -50,7 +55,9 @@ and production each have their own certificates. All three are set or none is: a
 - Security headers on every response, files and refusals included: a Content-Security-Policy, `nosniff`,
   `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS.
 - A rate limit per client address and a site-wide ceiling. In `socket` mode only the ceilings apply, because every
-  request comes from the edge.
+  request comes from the edge. With `VALKEY_URL` set, the per-address and per-member limits are shared by every copy
+  of web, and each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own
+  memory until it does, and logs `ratelimit.shared_unavailable` at most once a minute.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
 - A deadline. Past it the visitor gets 503.

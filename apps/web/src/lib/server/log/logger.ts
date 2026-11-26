@@ -21,6 +21,8 @@ const EVENTS = [
   "proxy.untrusted_peer",
   // P1.06, the rate limiter: a limiter error, which denies.
   "ratelimit.error",
+  // The shared rate-limit store did not answer, so the process limited from its own memory (at most once a minute).
+  "ratelimit.shared_unavailable",
   // P1.07, the CSRF gate: a request other than GET or HEAD it denied, with a fixed reason word.
   "csrf.denied",
   // P2.05, starting a sign-in: a failure that is none of the expected ones (the error class as kind, never its message).

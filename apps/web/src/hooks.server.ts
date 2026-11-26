@@ -65,8 +65,11 @@ function requestProblem(request: Request, policy: RoutePolicy): Response | undef
 const limitOf = (request: Request, policy: RoutePolicy): PolicyName =>
   request.method === "POST" && policy.writeLimit !== undefined ? policy.writeLimit : policy.limit;
 
-function limited(name: PolicyName, subject: { ip: ClientIp | null } | { did: string }): Response | undefined {
-  const verdict = services().limiter.consume(name, subject);
+async function limited(
+  name: PolicyName,
+  subject: { ip: ClientIp | null } | { did: string },
+): Promise<Response | undefined> {
+  const verdict = await services().limiter.consume(name, subject);
   return verdict.ok ? undefined : plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
 }
 
@@ -81,7 +84,9 @@ const gate: Handle = async ({ event, resolve }) => {
   if (problem) return problem;
   const byIp = policy.probe
     ? undefined
-    : limited(limitOf(event.request, policy), { ip: clientIpOf(event.request.headers, event.getClientAddress()) });
+    : await limited(limitOf(event.request, policy), {
+        ip: clientIpOf(event.request.headers, event.getClientAddress()),
+      });
   if (byIp) return byIp;
   return withDeadline(
     event,

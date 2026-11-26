@@ -74,7 +74,7 @@ export function oneOf<const V extends string>(values: readonly V[], options: { d
   return withDefault({ kind: "oneOf", parse, allowed: values.join(", ") }, options.default);
 }
 
-type Protocols = readonly ("https:" | "http:")[];
+type Protocols = readonly ("https:" | "http:" | "redis:" | "rediss:")[];
 
 /** A URL parsed by WHATWG rules, refused when its protocol is not listed or it carries credentials. */
 function parseUrl(raw: string, protocols: Protocols): URL | undefined {
@@ -96,6 +96,12 @@ export function url(options: { protocols: Protocols; default?: string }): Field<
   };
   return withDefault({ kind: "url", parse, allowed: options.protocols.join(" or ") }, options.default);
 }
+
+/** A `url` that may be left unset, for a feature its presence turns on: unset, it loads as `undefined`. */
+export const optionalUrl = (options: { protocols: Protocols }): Field<string | undefined> => ({
+  ...url(options),
+  optional: true,
+});
 
 /** Scheme, host and optional port, written exactly as the origin serialises (no path, not even `/`). */
 export function origin(options: { protocols?: Protocols; default?: string } = {}): Field<string> {

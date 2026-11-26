@@ -30,3 +30,46 @@ describe("backend settings", () => {
     expect(refused({ UNSET_ENV: "test", ...partial })).toEqual(KEYS);
   });
 });
+
+// The shared rate-limit store (Alex, 2026-11-26): unset, nothing else is set; set, it needs the password and the
+// bucket key, and outside dev and test it is TLS.
+const VALKEY = ["VALKEY_URL", "VALKEY_PASSWORD", "VALKEY_TLS_CA", "RATE_LIMIT_KEY"];
+const secretValue = { reveal: () => "x".repeat(64) };
+const valkeyRefused = (config: Record<string, unknown>) =>
+  schema.rules.filter((rule) => VALKEY.includes(rule.key) && !rule.holds(config as never)).map((rule) => rule.key);
+
+describe("shared rate-limit store settings", () => {
+  const secrets = { VALKEY_PASSWORD: secretValue, RATE_LIMIT_KEY: secretValue };
+
+  test("none_set_is_fine_and_a_secret_without_the_store_is_refused", () => {
+    expect(valkeyRefused({ UNSET_ENV: "prod" })).toEqual([]);
+    expect(valkeyRefused({ UNSET_ENV: "prod", RATE_LIMIT_KEY: secretValue })).toEqual(VALKEY);
+    expect(valkeyRefused({ UNSET_ENV: "prod", VALKEY_TLS_CA: secretValue })).toEqual(VALKEY);
+  });
+
+  test("the_store_needs_its_password_and_the_bucket_key", () => {
+    const url = "rediss://valkey.internal:6379/";
+    expect(valkeyRefused({ UNSET_ENV: "prod", VALKEY_URL: url })).toEqual(VALKEY);
+    expect(valkeyRefused({ UNSET_ENV: "prod", VALKEY_URL: url, VALKEY_PASSWORD: secretValue })).toEqual(VALKEY);
+    expect(valkeyRefused({ UNSET_ENV: "prod", VALKEY_URL: url, ...secrets })).toEqual([]);
+    expect(valkeyRefused({ UNSET_ENV: "prod", VALKEY_URL: url, ...secrets, VALKEY_TLS_CA: secretValue })).toEqual([]);
+  });
+
+  test("plain_redis_only_in_dev_and_test_and_never_with_a_ca", () => {
+    const url = "redis://127.0.0.1:6379/";
+    expect(valkeyRefused({ UNSET_ENV: "prod", VALKEY_URL: url, ...secrets })).toEqual(VALKEY);
+    for (const env of ["dev", "test"]) {
+      expect(valkeyRefused({ UNSET_ENV: env, VALKEY_URL: url, ...secrets })).toEqual([]);
+      expect(valkeyRefused({ UNSET_ENV: env, VALKEY_URL: url, ...secrets, VALKEY_TLS_CA: secretValue })).toEqual(
+        VALKEY,
+      );
+    }
+  });
+
+  test("the_url_never_carries_credentials", () => {
+    const field = schema.fields.VALKEY_URL;
+    expect(field.parse("rediss://valkey.internal:6379/")).toBe("rediss://valkey.internal:6379/");
+    expect(field.parse("rediss://:pw@valkey.internal:6379/")).toBeUndefined();
+    expect(field.parse("https://valkey.internal/")).toBeUndefined();
+  });
+});

@@ -1,7 +1,16 @@
 // The web process's settings (old app ADR 0054 decision 3): the shared config loader, so the cross-field rules and
 // exit 78 hold here too. server.ts loads them with bootOrExit before it imports SvelteKit's handler and shares them
 // through the process note (note.ts). A step adds the fields its routes need.
-import { type Config, defineEntrypointConfig, oneOf, optionalSecretFile, origin, withRule } from "./config/index.ts";
+import {
+  type Config,
+  defineEntrypointConfig,
+  int,
+  oneOf,
+  optionalSecretFile,
+  optionalUrl,
+  origin,
+  withRule,
+} from "./config/index.ts";
 import { httpKitConfig } from "./http/index.ts";
 
 /**
@@ -31,10 +40,35 @@ const backendConfig = {
   BACKEND_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), backendHolds),
 };
 
+/**
+ * The store every copy of web shares its per-address and per-member rate limits through (http/limits/sharedLimit.ts;
+ * Alex, 2026-11-26). Unset, each process limits from its own memory, which is right for one copy. Set, it needs the
+ * server's password and the key every copy derives its bucket names from (32 random bytes or more, the same file
+ * for every copy), and outside dev and test it is `rediss:`: TLS, verified against VALKEY_TLS_CA when given.
+ */
+const VALKEY_SECRETS = ["VALKEY_PASSWORD", "RATE_LIMIT_KEY"] as const;
+const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const url = config.VALKEY_URL;
+  if (url === undefined)
+    return VALKEY_SECRETS.every((key) => config[key] === undefined) && config.VALKEY_TLS_CA === undefined;
+  const tls = String(url).startsWith("rediss:");
+  const relaxed = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  return VALKEY_SECRETS.every((key) => config[key] !== undefined) && (tls || relaxed) && (tls || !config.VALKEY_TLS_CA);
+};
+const sharedLimitConfig = {
+  VALKEY_URL: withRule(optionalUrl({ protocols: ["redis:", "rediss:"] }), valkeyHolds),
+  VALKEY_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), valkeyHolds),
+  VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), valkeyHolds),
+  RATE_LIMIT_KEY: withRule(optionalSecretFile({ minBytes: 32 }), valkeyHolds),
+  /** How long the gate waits for the store before it limits from process memory instead. */
+  VALKEY_TIMEOUT_MS: int({ min: 10, max: 2_000, default: 250 }),
+};
+
 export const schema = defineEntrypointConfig({
   ...httpKitConfig,
   ...searchConfig,
   ...backendConfig,
+  ...sharedLimitConfig,
 });
 
 export type WebConfig = Config<(typeof schema)["fields"]>;

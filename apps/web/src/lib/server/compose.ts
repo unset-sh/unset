@@ -3,26 +3,45 @@
 // readiness check and its shutdown step. Built once by the `init` hook (hooks.server.ts), before server.ts listens.
 import type { Accounts } from "./accounts/index.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
-import { createHealth, createRateLimiter, type RateLimiter } from "./http/index.ts";
+import { createHealth, createRateLimiter } from "./http/index.ts";
+import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/sharedLimit.ts";
 import { policiesFor } from "./limits.ts";
 import { createLogger, type Logger } from "./log/index.ts";
-import { config, shutdown } from "./runtime.ts";
+import { config, sharedBuckets, shutdown } from "./runtime.ts";
 
 /** How often idle rate-limit buckets are swept. */
 const SWEEP_MS = 10_000;
+/** A store that stays down is logged at most this often. */
+const SHARED_DOWN_LOG_MS = 60_000;
 
 export type Services = {
   readonly log: Logger;
-  readonly limiter: RateLimiter;
+  readonly limiter: Limiter;
   readonly health: ReturnType<typeof createHealth>;
   readonly accounts: Accounts;
 };
 
 function build(): Services {
   const log: Logger = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
-  const limiter: RateLimiter = createRateLimiter(policiesFor(config.TRUSTED_PROXY_MODE), {
-    maxKeys: config.RATE_LIMIT_MAX_KEYS,
-    onError: () => log.error("ratelimit.error", {}),
+  const table = policiesFor(config.TRUSTED_PROXY_MODE);
+  const local = (policies: typeof table) =>
+    createRateLimiter(policies, {
+      maxKeys: config.RATE_LIMIT_MAX_KEYS,
+      onError: () => log.error("ratelimit.error", {}),
+    });
+  let downLoggedAt = Number.NEGATIVE_INFINITY;
+  const rateKey = config.RATE_LIMIT_KEY;
+  const limiter = createLimiter(table, {
+    local: local(table),
+    ceilings: local(ceilingsOf(table)),
+    ...(sharedBuckets && rateKey
+      ? { shared: { buckets: sharedBuckets, key: Buffer.from(rateKey.reveal(), "utf8") } }
+      : {}),
+    onSharedDown: () => {
+      if (performance.now() - downLoggedAt < SHARED_DOWN_LOG_MS) return;
+      downLoggedAt = performance.now();
+      log.warn("ratelimit.shared_unavailable", {});
+    },
   });
   const sweeper = setInterval(() => limiter.sweep(), SWEEP_MS);
   sweeper.unref();
