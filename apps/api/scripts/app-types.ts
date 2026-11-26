@@ -1,4 +1,4 @@
-// Writes api/internal/app.d.ts, the internal API's type for Eden Treaty in web (org-0017), from scripts/app-type.ts,
+// Writes internal/app.d.ts, the internal API's type for Eden Treaty in web (org-0017), from scripts/app-type.ts,
 // or with --check fails when the committed file differs, so a route change without its type cannot pass
 // `bun run check`. tsc writes the declaration to a temporary folder; only the one file is kept. TypeScript 7.0.2's
 // package exports no compiler API (its "." entry is lib/version.cjs), so the binary runs instead.
@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const TYPES_PATH = new URL("../api/internal/app.d.ts", import.meta.url);
+export const TYPES_PATH = new URL("../internal/app.d.ts", import.meta.url);
 const ROOT = new URL("..", import.meta.url).pathname;
 
 /** The installed elysia version: the exact peer a consumer of the type must run. */
@@ -42,7 +42,7 @@ if (import.meta.main) {
   if (process.argv.includes("--check")) {
     const committed = readFileSync(TYPES_PATH, "utf8");
     if (committed !== text) {
-      process.stderr.write("api/internal/app.d.ts is out of date: run `bun scripts/app-types.ts`.\n");
+      process.stderr.write("internal/app.d.ts is out of date: run `bun scripts/app-types.ts`.\n");
       process.exit(1);
     }
   } else {

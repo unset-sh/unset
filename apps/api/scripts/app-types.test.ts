@@ -1,10 +1,10 @@
-// The internal API's published type (api/internal/app.d.ts, org-0017), used the way web will use it: Eden Treaty over
+// The internal API's published type (internal/app.d.ts, org-0017), used the way web will use it: Eden Treaty over
 // the committed declaration, never the source. The calls run against the real routes with test ports, so a type that
 // stopped matching what the routes answer fails here, in types (`bun run typecheck`) or in values (`bun test`).
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { treaty } from "@elysia/eden";
-import type { App } from "../api/internal/app.d.ts";
+import type { App } from "../internal/app.d.ts";
 import { type Did, parseDid } from "../src/domains/identity/index.ts";
 import { internalApi } from "../src/server/internal-api.ts";
 import { testDeps } from "../src/server/test-deps.ts";

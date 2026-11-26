@@ -101,7 +101,7 @@ export default defineConfig(
       // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
       // Generated: written by their generators and compared byte for byte by their `--check`.
-      "apps/api/api/**",
+      "apps/api/internal/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
       "apps/api/src/adapters/auth/schema.ts",
       "packages/lexicons/src/generated/**",

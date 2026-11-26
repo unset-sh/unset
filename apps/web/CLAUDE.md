@@ -28,7 +28,7 @@ workspace holds and its shared rules; these add web's own.
 - Consume public brand artifacts instead of maintaining token copies. Validate untrusted runtime inputs; static
   types do not replace validation or backend authorization. Add meaningful browser/server import checks with code.
 - The server's internal API type comes from the workspace as `@unset-sh/api/app` (its generated
-  `api/internal/app.d.ts`, types only), never a copy. Map every problem code a route declares in
+  `apps/api/internal/app.d.ts`, types only), never a copy. Map every problem code a route declares in
   `src/lib/server/backend/accounts.ts`; the type check fails until you do. Routes take their types from `./$types`.
 - Own web image builds and configuration/health contracts; deployment owns selected releases and environment wiring.
 - Human guides belong under `docs/` when needed. AI working notes and artifacts belong in agent-kit. Do not claim

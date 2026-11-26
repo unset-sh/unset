@@ -51,7 +51,7 @@ ignorePatterns = [
   "apps/web/src/lib/components/ui/UPSTREAM-LICENSE.md",
   "apps/web/src/lib/components/icon-placeholder/",
   "apps/web/src/lib/utils.ts",
-  "apps/api/api/",
+  "apps/api/internal/",
   "apps/api/src/adapters/auth/schema.ts",
   "apps/api/src/adapters/postgres/migrations/meta/",
   "packages/lexicons/src/generated/",
