@@ -1,6 +1,6 @@
 // The one atproto OAuth client (P2.04; plan §2 rules 3, 6, §3, §5.3 "OAuth client"), on the runtime-neutral
 // @atproto/oauth-client 0.9.3 (org-0015: not NodeOAuthClient). DPoP-bound tokens; state and token sets live in the
-// sealed Postgres stores (src/adapters/postgres/oauthStores.ts); a refresh is serialised across replicas by the
+// sealed Postgres stores (src/adapters/postgres/oauth-stores.ts); a refresh is serialised across replicas by the
 // advisory lock; every request goes through the egress guard; identities resolve through the identity domain
 // (identity-resolvers.ts). Constructor options: dist/oauth-client.d.ts `OAuthClientOptions` at 0.9.3.
 //

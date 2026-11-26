@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { inspect } from "node:util";
 import { describe, expect, test } from "vitest";
-import { ClientIp } from "./clientIp.ts";
+import { ClientIp } from "./client-ip.ts";
 
 describe("ClientIp", () => {
   test("not_printable", () => {

@@ -4,7 +4,7 @@
 import type { Accounts } from "./accounts/index.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
 import { createHealth, createRateLimiter } from "./http/index.ts";
-import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/sharedLimit.ts";
+import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-limit.ts";
 import { policiesFor } from "./limits.ts";
 import { createLogger, type Logger } from "./log/index.ts";
 import { config, sharedBuckets, shutdown } from "./runtime.ts";

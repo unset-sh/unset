@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Logger } from "../../shared/log/index.ts";
 import { createSealer, parseKeyring } from "../seal/index.ts";
-import { createOAuthSessionStore, createOAuthStateStore } from "./oauthStores.ts";
+import { createOAuthSessionStore, createOAuthStateStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));

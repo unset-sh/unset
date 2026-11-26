@@ -36,7 +36,7 @@ says what the workspace holds and its shared rules; these add the server's own.
 - Migrations are Drizzle Kit's (Alex, 2026-11-25): change a Drizzle schema, then `bun run db:generate --name <what>`
   writes the SQL and its snapshot into `src/adapters/postgres/migrations/`; `--custom` gives an empty file for what a
   schema cannot say (roles, grants, domains, checks). Each file starts with `-- phase: expand` or `-- phase: contract`
-  and passes `sqlLint.ts`. `bun run db:check` fails when a schema has no migration. `migrate.ts` applies them with
+  and passes `sql-lint.ts`. `bun run db:check` fails when a schema has no migration. `migrate.ts` applies them with
   drizzle-orm's `migrate()` under our lock and checks; never run `drizzle-kit migrate` or `push`.
 - Maintain human documentation under `docs/` when it has an audience. Keep AI working notes and review artifacts
   in agent-kit, following organisation rules.

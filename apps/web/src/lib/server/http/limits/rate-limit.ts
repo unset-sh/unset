@@ -2,7 +2,7 @@
 // salted HMAC of the client's IP rate key or DID, so the map is never a record of who visited. The salt is 32 random
 // bytes, replaced every 24 h; it is never written, logged or exported.
 import { createHmac, randomBytes } from "node:crypto";
-import type { ClientIp } from "../clientIp.ts";
+import type { ClientIp } from "../client-ip.ts";
 import { definePolicies, type PolicyEntry, type PolicyName, type PolicyTable } from "./policy.ts";
 
 export type RateSubject = { ip: ClientIp | null } | { did: string };
@@ -31,7 +31,7 @@ export const pseudonymOf = (salt: Uint8Array, text: string): string =>
 
 /**
  * Step 1: the bucket key and capacity for one entry, or none when the entry's scope is not this subject's. Shared with
- * the store that holds buckets for every copy of web (sharedLimit.ts), so both name a bucket the same way.
+ * the store that holds buckets for every copy of web (shared-limit.ts), so both name a bucket the same way.
  */
 export function bucketKey(
   prefix: string,

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lintMigration } from "./sqlLint.ts";
+import { lintMigration } from "./sql-lint.ts";
 
 const root = mkdtempSync(join(tmpdir(), "unset-sqllint-"));
 mkdirSync(join(root, "domains", "x"), { recursive: true });

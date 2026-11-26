@@ -5,7 +5,7 @@
 // request is always limited and an outage of the store never takes the site down.
 import { createHmac } from "node:crypto";
 import { definePolicies, type PolicyName, type PolicyTable } from "./policy.ts";
-import { bucketKey, pseudonymOf, type RateLimiter, type RateSubject, type RateVerdict } from "./rateLimit.ts";
+import { bucketKey, pseudonymOf, type RateLimiter, type RateSubject, type RateVerdict } from "./rate-limit.ts";
 
 /** One shared bucket: `capacity` at once, refilled at `refillPerSec`, under a key that names no one. */
 export type SharedBucket = Readonly<{ key: string; capacity: number; refillPerSec: number }>;
