@@ -36,37 +36,10 @@ describe("schemas and roles", () => {
     expect(await can("backend", "auth")).toBe("f");
     expect(await can("backend_auth", "auth")).toBe("t");
     expect(await can("backend_auth", "app")).toBe("f");
-    expect(await can("worker", "app")).toBe("t");
-    expect(await can("worker", "auth")).toBe("f");
-  });
-
-  test("the worker may only read expires_at and delete in app.oauth_state", async () => {
-    const column = (name: string) =>
-      postgres.sql(database, `SELECT has_column_privilege('worker', 'app.oauth_state', '${name}', 'SELECT')`);
-    expect(await column("expires_at")).toBe("t");
-    expect(await column("key")).toBe("f");
-    expect(await column("sealed")).toBe("f");
-    const table = (privilege: string, name = "app.oauth_state") =>
-      postgres.sql(database, `SELECT has_table_privilege('worker', '${name}', '${privilege}')`);
-    expect(await table("DELETE")).toBe("t");
-    expect(await table("INSERT")).toBe("f");
-    expect(await table("UPDATE")).toBe("f");
-    expect(await table("SELECT", "app.oauth_session")).toBe("f");
-    expect(await table("DELETE", "app.oauth_session")).toBe("f");
-  });
-
-  test("the worker's sweep runs as the worker and removes only expired states", async () => {
-    await postgres.sql(
-      database,
-      `INSERT INTO app.oauth_state VALUES ('old', 's1.k1.x', now() - interval '1 second'), ('new', 's1.k1.x', now() + interval '1 hour')`,
-    );
-    await postgres.sql(database, `SET ROLE worker; DELETE FROM app.oauth_state WHERE expires_at <= now()`);
-    expect(await postgres.sql(database, `SELECT key FROM app.oauth_state`)).toBe("new");
-    await expect(postgres.sql(database, `SET ROLE worker; SELECT key FROM app.oauth_state`)).rejects.toThrow();
   });
 
   test("no runtime role may create in a schema or use public", async () => {
-    for (const role of ["backend", "backend_auth", "worker"]) {
+    for (const role of ["backend", "backend_auth"]) {
       for (const schema of ["app", "auth"]) {
         expect(await postgres.sql(database, `SELECT has_schema_privilege('${role}', '${schema}', 'CREATE')`)).toBe("f");
       }
@@ -78,9 +51,9 @@ describe("schemas and roles", () => {
     const rows = await postgres.sql(
       database,
       `SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, 'search_path=""' = ANY (rolconfig)
-         FROM pg_roles WHERE rolname IN ('backend', 'backend_auth', 'worker') ORDER BY rolname`,
+         FROM pg_roles WHERE rolname IN ('backend', 'backend_auth') ORDER BY rolname`,
     );
-    expect(rows).toBe("backend|f|f|f|f|t\nbackend_auth|f|f|f|f|t\nworker|f|f|f|f|t");
+    expect(rows).toBe("backend|f|f|f|f|t\nbackend_auth|f|f|f|f|t");
   });
 
   test("PUBLIC may not connect", async () => {

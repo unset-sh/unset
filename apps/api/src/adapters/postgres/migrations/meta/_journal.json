@@ -57,13 +57,6 @@
       "when": 1795647187413,
       "tag": "0007_auth_uuid_ids",
       "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1795647948057,
-      "tag": "0008_worker_role",
-      "breakpoints": true
     }
   ]
 }
