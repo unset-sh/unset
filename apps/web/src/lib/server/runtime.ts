@@ -3,7 +3,7 @@
 
 import { building } from "$app/env";
 import { bootOrExit } from "./config/index.ts";
-import { schema, type WebConfig } from "./config.ts";
+import { schema, type WebConfig } from "./config/web.ts";
 import { publishedNote, type RequestNote, type Shutdown } from "./note.ts";
 
 const note = publishedNote();

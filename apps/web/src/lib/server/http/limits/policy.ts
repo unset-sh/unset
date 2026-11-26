@@ -1,5 +1,5 @@
 // Rate-limit policies (P1.06; plan §5.2): the shape and its startup check only. The values live with the app that
-// owns the routes (src/lib/server/limits.ts, P1.06p), so no policy value lives in the kit.
+// owns the routes (policies.ts beside this file, P1.06p), so no policy value lives in the kit.
 
 export type PolicyScope = "ip" | "did" | "global";
 /** One token bucket: `capacity` requests at once, refilled at `refillPerSec`, keyed by the client's IP, DID or neither. */

@@ -34,7 +34,7 @@ return 0
 `;
 
 export type ValkeyBucketsOptions = {
-  /** `redis:` or `rediss:` with no credentials (config.ts refuses them in the URL). */
+  /** `redis:` or `rediss:` with no credentials (config/web.ts refuses them in the URL). */
   url: string;
   password: string;
   /** The CA that signed Valkey's certificate, for `rediss:`; none trusts the public CAs. */

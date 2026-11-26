@@ -82,7 +82,7 @@ describe("the build context", () => {
   });
 
   test("leaves out the tests", () => {
-    for (const file of ["src/gate.test.ts", "src/lib/server/config.test.ts"]) expect(included(file)).toBe(false);
+    for (const file of ["src/gate.test.ts", "src/lib/server/config/web.test.ts"]) expect(included(file)).toBe(false);
   });
 
   test("holds every file server.ts imports, and the runtime stage copies each", () => {

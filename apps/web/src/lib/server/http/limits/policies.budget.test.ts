@@ -9,8 +9,8 @@
 // edge holds each address to its zones, and here only the site-wide and per-member buckets stay.
 
 import { describe, expect, test } from "vitest";
-import { createClientIpResolver, createRateLimiter, type PolicyName } from "./http/index.ts";
-import { policiesFor } from "./limits.ts";
+import { createClientIpResolver, createRateLimiter, type PolicyName } from "../index.ts";
+import { policiesFor } from "./policies.ts";
 
 type Request = { at: number; policy: PolicyName; address: string; did?: string };
 

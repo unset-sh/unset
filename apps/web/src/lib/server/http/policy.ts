@@ -1,7 +1,7 @@
 // What each route needs from the request gate (hooks.server.ts). Every route folder holds a policy.ts beside its
 // +page/+server file: `export const policy = definePolicy({ ... })`. route-table.ts gathers them by route id, so a
 // page and its rules live together and no shared table needs editing. This file imports nothing that imports it.
-import type { PolicyName } from "./limits.ts";
+import type { PolicyName } from "./limits/policies.ts";
 
 /**
  * The CSP group of a response (csp.ts). `app` pages run SvelteKit's client under its script policy; a `public` page
@@ -11,7 +11,7 @@ export type PageGroup = "app" | "public" | "static";
 
 export type RoutePolicy = Readonly<{
   group: PageGroup;
-  /** The rate-limit policy (a key of limits.ts `policies`). */
+  /** The rate-limit policy (a key of http/limits/policies.ts `policies`). */
   limit: PolicyName;
   /** The policy a POST counts against instead of `limit`, address and member buckets both (a page whose writes cost
    * more than its reads). */

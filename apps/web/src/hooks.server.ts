@@ -12,12 +12,12 @@ import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks"
 import { building, dev } from "$app/env";
 import { AppError, ERROR_CODES } from "./lib/errors/index.ts";
 import { services, startServices } from "./lib/server/compose.ts";
-import { narrowed, zeroScriptCsp } from "./lib/server/csp.ts";
+import { narrowed, zeroScriptCsp } from "./lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver } from "./lib/server/http/index.ts";
-import type { PolicyName } from "./lib/server/limits.ts";
-import type { PageGroup, RoutePolicy } from "./lib/server/policy.ts";
-import { refusalPage, wantsPage } from "./lib/server/refusal-page.ts";
-import { policyOf } from "./lib/server/route-table.ts";
+import type { PolicyName } from "./lib/server/http/limits/policies.ts";
+import type { PageGroup, RoutePolicy } from "./lib/server/http/policy.ts";
+import { refusalPage, wantsPage } from "./lib/server/http/refusal-page.ts";
+import { policyOf } from "./lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "./lib/server/runtime.ts";
 import { cookieValue } from "./lib/server/sign-in/cookies.ts";
 import { memberOf } from "./lib/server/sign-in/session.ts";
