@@ -8,14 +8,14 @@ import type { Actions, PageServerLoad } from "./$types";
 export const load: PageServerLoad = ({ url, locals }) => {
   const error = readErrorParam(url.searchParams);
   // A signed-in visitor has nothing to sign in to, unless a failed sign-in brought them back to read why.
-  if (locals.member !== undefined && error === null) redirect(303, "/profile");
+  if (locals.member !== undefined && error === null) redirect(303, "/settings/profile");
   return { error: error === null ? null : messageOf(error) };
 };
 
 export const actions: Actions = {
   // A signed-in browser goes to its profile, as on GET, and no authorization starts to replace its session.
   default: async ({ request, cookies, locals }) => {
-    if (locals.member !== undefined) redirect(303, "/profile");
+    if (locals.member !== undefined) redirect(303, "/settings/profile");
     return startSignIn(request, cookies, locals.deadline);
   },
 };

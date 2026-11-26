@@ -264,12 +264,17 @@
       <li>
         <!-- Autofocus: focus belongs inside the menu it opens, so Escape returns it to the button. -->
         <!-- svelte-ignore a11y_autofocus -->
-        <a href={resolve("/(app)/profile")} class={row} autofocus aria-current={current("/(app)/profile")}>
+        <a
+          href={resolve("/(app)/settings/profile")}
+          class={row}
+          autofocus
+          aria-current={current("/(app)/settings/profile")}
+        >
           <Icon name="profile" size={20} /><span>{T.yourProfile}</span>
         </a>
       </li>
       <li>
-        <a href={resolve("/(app)/settings/privacy")} class={row} aria-current={current("/(app)/settings/privacy")}>
+        <a href={resolve("/(app)/settings")} class={row}>
           <Icon name="settings" size={20} /><span>{T.settings}</span>
         </a>
       </li>

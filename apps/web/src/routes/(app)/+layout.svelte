@@ -33,6 +33,6 @@
   <TopBar shell={data.shell} />
   <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
     <TabRow tabs={data.shell.tabs} />
-    <div class="mx-auto w-full max-w-3xl flex-1 px-4 py-8">{@render children()}</div>
+    <div class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</div>
   </main>
 </div>

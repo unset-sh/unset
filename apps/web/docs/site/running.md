@@ -78,6 +78,11 @@ which says search is coming soon for now; without script, the search buttons ope
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 
+Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
+or above it as a row of tabs on a phone. **Profile** edits the display name and description. **Privacy** chooses
+who sees the profile. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
+browser out; deleting the unset.sh account is coming soon.
+
 `/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
 
@@ -92,7 +97,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
   so only our own sign-in form leads there.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`.
-`/profile` needs a session; without one it sends the visitor to `/login`. `POST /logout` ends this browser's session
+The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 
 ## The image
