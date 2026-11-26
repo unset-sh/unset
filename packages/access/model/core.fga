@@ -18,3 +18,10 @@ type profile
     define signed_in_viewer: [member:*]
     define can_read: owner or public_viewer or signed_in_viewer
     define can_update: owner
+
+# A member's unset.sh account: how they sign in (passkeys, later two-factor codes), their browsers, their data. It
+# belongs to the member alone; nobody else, not an organization admin, may change how they sign in.
+type account
+  relations
+    define owner: [member]
+    define can_manage_security: owner

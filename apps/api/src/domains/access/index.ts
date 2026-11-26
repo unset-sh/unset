@@ -11,6 +11,8 @@ export type Principal = { readonly kind: "member"; readonly did: Did } | { reado
 /** Each kind of resource and its actions. A new kind comes with the model and tests that use it (packages/access). */
 export type Resources = {
   readonly profile: { readonly actions: "read" | "update" };
+  /** A member's unset.sh account; its id is the owner's DID. `manage_security`: their passkeys, later their codes. */
+  readonly account: { readonly actions: "manage_security" };
 };
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
@@ -37,11 +39,12 @@ export type ProfileVisibility = "public" | "signed-in" | "owner-only";
 
 /**
  * What backend tells the engine as its own data changes; the engine decides only from what was recorded. A member owns
- * their profile from the sign-in that finds or creates them. Recording again is harmless. Throws when it could not
+ * their profile and their account from the sign-in that finds or creates them. Recording again is harmless. Throws when it could not
  * record, so the caller refuses rather than leave a member who cannot reach their own profile.
  */
 export type AccessFacts = {
   recordProfileOwner(did: Did): Promise<void>;
+  recordAccountOwner(did: Did): Promise<void>;
   /** Who sees the profile from now on; replaces the level recorded before, in one write. */
   recordProfileVisibility(did: Did, visibility: ProfileVisibility): Promise<void>;
 };
@@ -52,3 +55,6 @@ export const principalOf = (session: { readonly did: Did } | null): Principal =>
 
 /** A member's own profile, the one resource the `/me/profile` routes act on. */
 export const ownProfile = (did: Did): Resource<"profile"> => ({ kind: "profile", id: did });
+
+/** A member's own account, the one resource the `/me/passkeys` routes act on. */
+export const ownAccount = (did: Did): Resource<"account"> => ({ kind: "account", id: did });

@@ -34,7 +34,7 @@ beforeAll(async () => {
     secret: new Secret("s".repeat(48)),
     webOrigin: "https://web.test",
     grant: {} as Grant,
-    facts: { recordProfileOwner: async () => undefined },
+    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     log,
   });
 });

@@ -48,13 +48,18 @@ const tokens: string[] = [];
 const ended: Did[] = [];
 /** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
 let grantDown = false;
-/** The owners sign-in recorded in the authorization engine, and whether the engine refuses the next one. */
+/** The profile and account owners sign-in recorded in the authorization engine, and whether it refuses the next. */
 const owners: Did[] = [];
+const accountOwners: Did[] = [];
 let engineDown = false;
 const facts = {
   async recordProfileOwner(did: Did) {
     if (engineDown) throw new Error("openfga down");
     owners.push(did);
+  },
+  async recordAccountOwner(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    accountOwners.push(did);
   },
 };
 
@@ -271,10 +276,12 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
-  test("a sign-in records the member as their profile's owner before it makes a session", async () => {
+  test("a sign-in records the member as their profile's and account's owner before it makes a session", async () => {
     owners.length = 0;
+    accountOwners.length = 0;
     await signIn(DID_B);
     expect(owners).toEqual([DID_B]);
+    expect(accountOwners).toEqual([DID_B]);
   });
 
   test("a sign-in the authorization engine cannot record makes no session, and the next one does", async () => {

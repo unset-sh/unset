@@ -70,7 +70,7 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
-export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwner">) {
+export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwner" | "recordAccountOwner">) {
   return {
     id: "atproto",
     endpoints: {
@@ -108,10 +108,12 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                   if (userId === undefined) throw cause;
                 }
               }
-              // The member owns their profile in the authorization engine before any session exists (org-0022), so a
-              // session never meets a profile it cannot reach. Not recorded: no session; the next sign-in records it.
+              // The member owns their profile and account in the authorization engine before any session exists
+              // (org-0022), so a session never meets either one it cannot reach. Not recorded: no session; the next
+              // sign-in records them.
               try {
                 await facts.recordProfileOwner(did);
+                await facts.recordAccountOwner(did);
               } catch {
                 return { ok: false, reason: "failed" };
               }

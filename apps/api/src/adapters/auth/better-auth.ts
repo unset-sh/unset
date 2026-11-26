@@ -37,8 +37,8 @@ export type AuthOptions = {
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
-  /** Where a sign-in records that the member owns their profile (domains/access). */
-  readonly facts: Pick<AccessFacts, "recordProfileOwner">;
+  /** Where a sign-in records that the member owns their profile and account (domains/access). */
+  readonly facts: Pick<AccessFacts, "recordProfileOwner" | "recordAccountOwner">;
   readonly log: Logger;
 };
 

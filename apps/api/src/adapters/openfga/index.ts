@@ -1,7 +1,7 @@
 // The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/access (agent-kit
 // org-0022). The only folder here that imports @unset-sh/access/openfga; @openfga/sdk itself stays inside that package.
 // Every failure is `unavailable` there (packages/access src/openfga/index.ts `openFgaAuthorizer`); this adds the log
-// line, readiness, the owner fact recorded at sign-in and the visibility the member chooses.
+// line, readiness, the owner facts recorded at sign-in and the visibility the member chooses.
 import type * as Engine from "@unset-sh/access";
 import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/access/openfga";
 import type * as Domain from "../../domains/access/index.ts";
@@ -70,6 +70,7 @@ export function createOpenFgaAccess(options: OpenFgaOptions): { authorizer: Auth
     facts: {
       // Owner only: who else sees the profile is the member's choice, recorded when they make it.
       recordProfileOwner: (did) => writer.record({ kind: "profile-owner", did }),
+      recordAccountOwner: (did) => writer.record({ kind: "account-owner", did }),
       recordProfileVisibility: (did, visibility) => writer.record({ kind: "profile-visibility", did, visibility }),
     },
   };
