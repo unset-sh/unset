@@ -20,6 +20,7 @@
   import CommandLinkItem from "#lib/components/ui/command/command-link-item.svelte";
   import CommandList from "#lib/components/ui/command/command-list.svelte";
   import CommandSeparator from "#lib/components/ui/command/command-separator.svelte";
+  import CommandShortcut from "#lib/components/ui/command/command-shortcut.svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
   import {
@@ -175,7 +176,9 @@
   {:else}
     <CommandItem value={command.id} onSelect={() => run(command)}>
       <Icon name={command.icon} />{label}
-      {#if "items" in command || command.choose !== undefined}<Icon name="next" class="ml-auto" />{/if}
+      <!-- In the shortcut slot, which ends the row and stands in for the item's hidden check mark. -->
+      {#if "items" in command || command.choose !== undefined}<CommandShortcut><Icon name="next" /></CommandShortcut
+        >{/if}
     </CommandItem>
   {/if}
 {/snippet}
