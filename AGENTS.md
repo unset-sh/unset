@@ -28,7 +28,8 @@ copies of a release of `unset-sh/agent-kit` and are checked by CI. Never edit th
 Review only what needs judgment. Skip anything `bun run check` already enforces: formatting, ESLint, types,
 dependency-cruiser boundaries, tests, generated-file drift (OpenAPI, Eden type, Better Auth schema, Drizzle
 migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. A breach of a rule below
-is P1: other features copy what lands.
+is P1: other features copy what lands. Name the rule or the documentation page behind each finding, and leave out
+a finding you cannot back with one.
 
 ### Placement and layout
 
@@ -57,6 +58,15 @@ is P1: other features copy what lands.
   protocol or upstream fixes (`+page.svelte`, `README.md`, `Dockerfile`, a lexicon named for its NSID such as
   `authProfile.json`, a vendored font).
 - Web imports shared code as `#lib/...`, never `$lib`. No deprecated alias or API kept for compatibility.
+
+### Vendors stay behind adapters
+
+- A vendor SDK is listed only by the app or package folder that wraps it and imported only there (`@openfga/*` in
+  `packages/access/src/openfga/`, Better Auth in `apps/api/src/adapters/auth/`). Its types, errors and option
+  names never cross that folder: callers see our port. Flag a leak in a signature, a thrown error or a config shape.
+- A new vendor arrives with its adapter folder and its dependency-cruiser rule in the same pull request.
+- Prefer the vendor's official plugin or integration (an Elysia, Better Auth, Drizzle or SvelteKit plugin or
+  adapter) over our own code, and wrap it in the adapter. Swapping the vendor should change only that folder.
 
 ### Use tools as their developers intend
 
