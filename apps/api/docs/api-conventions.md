@@ -141,14 +141,18 @@ a handle can change or pass to someone else, so a route that shows one checks it
 
 Each wrapping route's OpenAPI description names the Better Auth call it makes and why it wraps it. They are:
 
-| Route                                  | Better Auth call                                           | What the wrapper adds                                                           |
-| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `POST /auth/sign-in/atproto`           | `auth.api.atprotoSignIn` (our server-only plugin endpoint) | handle checks, the PDS authorization URL                                        |
-| `POST /auth/sign-in/atproto/callback`  | `auth.api.atprotoCallback`                                 | the OAuth callback; finds or creates the member, starts the session             |
-| `POST /auth/sign-out`                  | `auth.api.atprotoSignOut`                                  | ends this browser's session; revokes the PDS grant with the account's last one  |
-| `GET /me/session`                      | `auth.api.getSession`                                      | a cheap signed-in check that answers the DID only                               |
-| `GET /me/profile`, `PATCH /me/profile` | `auth.api.getSession`                                      | the caller's DID; the profile itself is their PDS record                        |
-| `GET /me/page`, `PATCH /me/page`       | `auth.api.getSession`                                      | the caller's DID; the level is on their main page, recorded with the authorizer |
+| Route                                  | Better Auth call                                           | What the wrapper adds                                                            |
+| -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `POST /auth/sign-in/atproto`           | `auth.api.atprotoSignIn` (our server-only plugin endpoint) | handle checks, the PDS authorization URL                                         |
+| `POST /auth/sign-in/atproto/callback`  | `auth.api.atprotoCallback`                                 | the OAuth callback; finds or creates the member, starts the session              |
+| `POST /auth/sign-out`                  | `auth.api.atprotoSignOut`                                  | ends this browser's session; revokes the PDS grant with the account's last one   |
+| `GET /me/session`                      | `auth.api.getSession`                                      | a cheap signed-in check that answers the DID only                                |
+| `GET /me/profile`, `PATCH /me/profile` | `auth.api.getSession`                                      | the caller's DID; the profile itself is their PDS record                         |
+| `GET /me/page`, `PATCH /me/page`       | `auth.api.getSession`                                      | the caller's DID; the level is on their main page, recorded with the authorizer  |
+| `GET /me/passkeys`                     | `auth.api.listPasskeys` (passkey plugin)                   | no public key or credential id; the authenticator's maker when known             |
+| `POST /me/passkey-registrations`       | `auth.api.generatePasskeyRegistrationOptions`              | the challenge cookie handed to web as `ceremony`; the account labelled by handle |
+| `POST /me/passkeys`                    | `auth.api.verifyPasskeyRegistration`                       | `ceremony` sent back as the plugin's cookie                                      |
+| `PATCH`, `DELETE /me/passkeys/:id`     | `auth.api.updatePasskey`, `auth.api.deletePasskey`         | another member's passkey is `not_found`, as one that does not exist              |
 
 ## The internal routes
 
@@ -163,6 +167,11 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 | `PATCH /me/profile`                   | yes     | the updated profile, for `{displayName?, description?}` (at least one); 400 names the refused `field`; 409 when the record changed meanwhile                                  |
 | `GET /me/page`                        | yes     | `{visibility}`: who sees the profile, `public`, `signed-in` or `owner-only`                                                                                                   |
 | `PATCH /me/page`                      | yes     | `{visibility}` for `{visibility}`; 409 when the page changed meanwhile; 503 `authorization_unavailable` means try again, and the profile is never left more open than chosen  |
+| `GET /me/passkeys`                    | yes     | `{data: [{id, name?, provider?, synced, createdAt}]}`                                                                                                                         |
+| `POST /me/passkey-registrations`      | yes     | 201 `{options, ceremony}`: `options` for the browser's `navigator.credentials.create`; 403 `sign_in_again` when the session started more than a day ago                       |
+| `POST /me/passkeys`                   | yes     | 201 the new passkey, for `{ceremony, response, name?}`; 400 `ceremony_expired` or `passkey_refused`; 403 `sign_in_again`                                                      |
+| `PATCH /me/passkeys/:id`              | yes     | the renamed passkey, for `{name}`; 404 when it is not the caller's                                                                                                            |
+| `DELETE /me/passkeys/:id`             | yes     | 204; 404 when it is not the caller's                                                                                                                                          |
 
 ## Changing a route
 
