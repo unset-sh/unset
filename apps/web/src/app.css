@@ -8,19 +8,24 @@
 @import "@unset-sh/brand/recipes.css";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-html {
-  background: var(--ground);
-  color: var(--ink);
-}
+/* In Tailwind's base layer, so a utility class on an element wins over these defaults: an unlayered rule would beat
+   every layered utility (https://tailwindcss.com/docs/adding-custom-styles#adding-base-styles), and a link drawn as a
+   button or a menu row would keep the link colour. */
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--ink);
+  }
 
-body {
-  font-family: var(--font-sans);
-}
+  body {
+    font-family: var(--font-sans);
+  }
 
-a {
-  color: var(--link);
-}
+  a {
+    color: var(--link);
+  }
 
-a:visited {
-  color: var(--link-visited);
+  a:visited {
+    color: var(--link-visited);
+  }
 }
