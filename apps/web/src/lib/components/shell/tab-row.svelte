@@ -22,7 +22,7 @@
 
 <nav
   aria-label={T.mainNav}
-  class="flex min-h-11.5 items-stretch gap-2 border-b px-5 max-md:px-3 max-sm:gap-1 max-sm:px-2"
+  class="flex min-h-11.5 items-stretch gap-2 border-b bg-secondary px-5 max-md:px-3 max-sm:gap-1 max-sm:px-2"
 >
   {#each tabs as item (item.label)}
     {#if item.route !== undefined}
