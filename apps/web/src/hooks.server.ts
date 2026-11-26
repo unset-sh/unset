@@ -19,6 +19,7 @@ import type { PageGroup, RoutePolicy } from "./lib/server/http/policy.ts";
 import { refusalPage, wantsPage } from "./lib/server/http/refusal-page.ts";
 import { policyOf } from "./lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "./lib/server/runtime.ts";
+import { cookieValue } from "./lib/server/sign-in/cookies.ts";
 import { memberOf } from "./lib/server/sign-in/session.ts";
 
 /** Only these bodies are accepted. SvelteKit's Origin check covers exactly the form types, so refusing every other
@@ -91,9 +92,27 @@ const gate: Handle = async ({ event, resolve }) => {
   return withDeadline(
     event,
     policy,
-    async (deadline) => (await sessionProblem(event, policy, deadline)) ?? resolve(event),
+    async (deadline) =>
+      (await sessionProblem(event, policy, deadline)) ??
+      resolve(event, { transformPageChunk: themed(policy, event.request.headers.get("cookie")) }),
   );
 };
+
+/**
+ * Fills app.html's `%unset.theme%` (the html element's data-theme) and `%unset.scheme%` (the color-scheme meta) with the member's theme
+ * (Settings › Appearance), as the old app's lib/server/theme.ts did with SvelteKit's `transformPageChunk` (kit 3.2.0,
+ * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
+ * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
+ * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
+ * brand's default theme.
+ */
+function themed(policy: RoutePolicy, cookieHeader: string | null): (input: { html: string }) => string {
+  const personal = policy.group === "app" || policy.session !== undefined;
+  const theme = (personal ? cookieValue(cookieHeader, "theme") : null) ?? "dark";
+  // The system theme lets the browser pick either scheme for its own controls (color-scheme, CSS Color Adjustment 1).
+  const scheme = theme === "system" ? "light dark" : theme;
+  return ({ html }) => html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme);
+}
 
 /**
  * The session part of the gate (the old app's `sessionProblem`): who is asking, where a visitor goes, and the

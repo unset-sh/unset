@@ -33,6 +33,7 @@ export const ERROR_CODES = {
   "login.account_mismatch": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
+  "prefs.invalid": { status: 400, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },

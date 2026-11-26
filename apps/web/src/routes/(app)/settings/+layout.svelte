@@ -10,6 +10,7 @@
   const PAGES: readonly { label: string; route: RouteId & `/(app)/settings/${string}`; icon: IconName }[] = [
     { label: "Profile", route: "/(app)/settings/profile", icon: "profile" },
     { label: "Privacy", route: "/(app)/settings/privacy", icon: "private" },
+    { label: "Appearance", route: "/(app)/settings/appearance", icon: "bulb-on" },
     { label: "Account", route: "/(app)/settings/account", icon: "settings" },
   ];
 </script>

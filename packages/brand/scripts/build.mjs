@@ -40,7 +40,9 @@ export async function generate() {
     return `@font-face {font-family:${JSON.stringify(family.name)};src:url(${JSON.stringify('../' + source.path)}) format("woff2");font-weight:${family.weights};font-style:${family.style};font-display:${family.loading};}`;
   }).join('\n');
   const banner = `/* Generated from src/contract.json (${pkg.version}). Run bun run build; do not edit. */\n`;
-  const css = `${banner}${faces}\n:root {\n  color-scheme: dark;\n${declarations('dark')}\n}\n:root[data-theme="light"] {\n  color-scheme: light;\n${declarations('light')}\n}\n`;
+  // data-theme="system" follows the device's preference (prefers-color-scheme, Media Queries Level 5): dark from
+  // :root, and the light values when the device asks for light.
+  const css = `${banner}${faces}\n:root {\n  color-scheme: dark;\n${declarations('dark')}\n}\n:root[data-theme="light"] {\n  color-scheme: light;\n${declarations('light')}\n}\n@media (prefers-color-scheme: light) {\n:root[data-theme="system"] {\n  color-scheme: light;\n${declarations('light')}\n}\n}\n`;
   const tailwindEntries = cssTokens.flatMap(token => {
     if (token.type === 'color') return [`  --color-${token.cssVariable.slice(2)}: var(${token.cssVariable});`];
     if (/^--(font|radius)-/.test(token.cssVariable)) return [`  ${token.cssVariable}: var(${token.cssVariable});`];

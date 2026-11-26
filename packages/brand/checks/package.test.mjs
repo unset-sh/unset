@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,4 +54,12 @@ test('the archive contains only static outputs, assets and documentation', () =>
   for (const required of ['dist/tokens.css', 'dist/contract.json', 'dist/shadcn.css', 'dist/recipes.css', 'dist/syntax/moss-clay-dark.json', 'fonts/SpaceGrotesk-Variable.woff2', 'icons/tabler/LICENSE.md', 'LICENSE']) {
     assert(files.includes(required), required);
   }
+});
+
+test('the system theme takes the light values only when the device prefers light', () => {
+  const css = readFileSync(new URL('../dist/tokens.css', import.meta.url), 'utf8');
+  const light = css.match(/:root\[data-theme="light"\] \{([^}]*)\}/)?.[1];
+  const system = css.match(/@media \(prefers-color-scheme: light\) \{\n:root\[data-theme="system"\] \{([^}]*)\}\n\}/)?.[1];
+  assert.ok(light && system);
+  assert.equal(system, light);
 });
