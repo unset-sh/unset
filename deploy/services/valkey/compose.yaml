@@ -1,0 +1,24 @@
+# Valkey 9.0.8, the store every copy of web shares its rate limits through (apps/web/src/lib/server/valkey/).
+# Image by tag digest (docker.io/valkey/valkey:9.0.8, read 2026-11-26), the one CI and the root compose.yaml pin.
+#
+# Secrets: Valkey has no *_FILE setting for its password, but valkey-server takes a config file as its first
+# argument (https://valkey.io/topics/valkey.conf/). The environment mounts one as a secret, holding `requirepass`,
+# so the password is never in a command line or an environment variable. Rate limits are rebuilt from nothing in
+# a minute, so Valkey keeps nothing on disk: no snapshot, no append-only file, no volume.
+services:
+  valkey:
+    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+    command: ["valkey-server", "/run/secrets/valkey_config"]
+    secrets: [valkey_config]
+    healthcheck:
+      # Answers PONG, or NOAUTH when a password is set, either way proving the server is up without the password
+      # appearing in the check.
+      test: ["CMD-SHELL", "valkey-cli ping | grep -qE 'PONG|NOAUTH'"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [data]
+
+networks:
+  data:
+    internal: true
