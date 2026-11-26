@@ -42,6 +42,15 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
+  "security.sign_in_again":
+    "To add a passkey, you need to have signed in within the last day. Sign out, sign in again, then add it.",
+  "security.expired": "That took too long, or the page was used twice. Start adding the passkey again.",
+  "security.refused":
+    "Your passkey could not be checked. It must confirm it's you with a face, fingerprint or PIN. Try again or use another.",
+  "security.invalid": "Give the passkey a name, up to 64 characters.",
+  "security.not_found": "That passkey is not on your account any more. Reload to see your passkeys.",
+  "security.forbidden": "Your account is not allowed to change its passkeys.",
+  "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
 };
 
 /** What a page says for `code`; a code no page may show reads as the generic failure. */

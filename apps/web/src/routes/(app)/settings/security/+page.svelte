@@ -1,0 +1,144 @@
+<script lang="ts">
+  // Settings › Security: the member's passkeys and security keys (Alex, 2026-11-26). Both are WebAuthn credentials, and
+  // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
+  // the server to start, hands its options to the browser's own WebAuthn JSON methods
+  // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3
+  // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
+  // the answer back. Renaming and removing are plain forms that work with no script.
+  import { Icon } from "#lib/components/icon/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import * as Card from "#lib/components/ui/card/index.js";
+  import * as Field from "#lib/components/ui/field/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
+  import { enhance } from "$app/forms";
+  import { onMount } from "svelte";
+  import type { SubmitFunction } from "$app/forms";
+  import type { PageProps } from "./$types";
+
+  let { data, form }: PageProps = $props();
+
+  /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
+  let supported = $state(false);
+  onMount(() => {
+    supported = typeof PublicKeyCredential === "function" && "parseCreationOptionsFromJSON" in PublicKeyCredential;
+  });
+
+  /** Set by the browser's own WebAuthn prompt: a cancel or a refusal there never reaches the server. */
+  let prompt = $state<string | null>(null);
+  const error = $derived(prompt ?? form?.error ?? data.error);
+
+  let answer = $state<HTMLInputElement>();
+  let addForm = $state<HTMLFormElement>();
+  let busy = $state(false);
+
+  /**
+   * The start's options go to the browser's passkey prompt; its answer is posted to `?/add`, bound by the cookie the
+   * start set. With no answer (the member cancelled, or the authenticator refused) nothing is posted.
+   */
+  const starting: SubmitFunction = () => {
+    prompt = null;
+    busy = true;
+    return async ({ result, update }) => {
+      const options = result.type === "success" ? result.data?.["options"] : undefined;
+      if (options === undefined) {
+        busy = false;
+        return update();
+      }
+      try {
+        const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(
+          options as PublicKeyCredentialCreationOptionsJSON,
+        );
+        const credential = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+        if (credential === null || answer === undefined) throw new Error("no credential");
+        answer.value = JSON.stringify(credential.toJSON());
+        addForm?.requestSubmit();
+      } catch {
+        prompt = "No passkey was added. Try again when you're ready, or use another passkey or security key.";
+        busy = false;
+      }
+    };
+  };
+  const finished: SubmitFunction =
+    () =>
+    async ({ update }) => {
+      busy = false;
+      await update();
+    };
+
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
+  const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
+</script>
+
+<svelte:head><title>Security · Unset</title></svelte:head>
+
+<Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">
+  <Card.Header>
+    <Card.Title><h1 id="passkeys-title">Passkeys and security keys</h1></Card.Title>
+    <Card.Description>
+      A passkey confirms it's you with your face, a fingerprint or a PIN. It can live in your phone, your computer or a
+      password manager. A security key is a small device you plug in or tap. Both work only on unset.sh, and we keep no
+      secret from them, only a public key.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content>
+    {#if data.passkeys !== null}
+      {#if data.passkeys.length === 0}
+        <p class="m-0 text-sm text-muted-foreground">You have no passkeys yet.</p>
+      {:else}
+        <ul class="m-0 list-none divide-y p-0">
+          {#each data.passkeys as passkey (passkey.id)}
+            <li class={row}>
+              <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span class="font-medium">{passkey.name ?? passkey.provider ?? "Passkey"}</span>
+                <span class="text-sm text-muted-foreground">
+                  {passkey.synced ? "Synced between your devices" : "On one device or key"} · Added
+                  <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time>
+                </span>
+              </div>
+              <form method="POST" action="?/rename" class="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <input type="hidden" name="id" value={passkey.id} />
+                <Field.Field class="sm:flex-1">
+                  <Field.Label for={`name-${passkey.id}`}>Name</Field.Label>
+                  <Input
+                    id={`name-${passkey.id}`}
+                    name="name"
+                    maxlength={64}
+                    required
+                    value={passkey.name ?? passkey.provider ?? ""}
+                  />
+                </Field.Field>
+                <div class="flex gap-2">
+                  <Button type="submit" variant="outline"><Icon name="edit" size={16} />Rename</Button>
+                  <Button type="submit" variant="outline" formaction="?/remove" formnovalidate>
+                    <Icon name="delete" size={16} />Remove
+                  </Button>
+                </div>
+              </form>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+    {#if error !== null}<p role="alert" class="mt-4">{error}</p>{/if}
+    {#if form?.signInAgain}
+      <form method="POST" action="/logout" class="mt-2">
+        <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+      </form>
+    {/if}
+    {#if form?.added}<p role="status" class="mt-4">Passkey added.</p>{/if}
+    {#if form?.renamed}<p role="status" class="mt-4">Renamed.</p>{/if}
+    {#if form?.removed}<p role="status" class="mt-4">Passkey removed.</p>{/if}
+    {#if form?.options && !supported}
+      <p role="alert" class="mt-4">Adding a passkey needs JavaScript and a browser that supports passkeys.</p>
+    {/if}
+  </Card.Content>
+  <Card.Footer class="flex flex-col items-start gap-2">
+    <form method="POST" action="?/start" use:enhance={starting}>
+      <Button type="submit" disabled={busy}><Icon name="add" size={16} />Add a passkey or security key</Button>
+    </form>
+    <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>
+      <input type="hidden" name="response" bind:this={answer} />
+    </form>
+    <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
+  </Card.Footer>
+</Card.Root>

@@ -1,4 +1,4 @@
-// The browser's cookies for signing in, the session and the theme, adapted from the old app (Undefined6799/unset at 60228f5,
+// The browser's cookies for signing in, the session, the theme and adding a passkey, adapted from the old app (Undefined6799/unset at 60228f5,
 // interfaces/web/src/lib/server/session.ts and sign-in-state.ts). Each is host-only by its `__Host-` prefix (Secure,
 // Path=/, no Domain; RFC 6265bis §4.1.3.2) and HttpOnly. They are written through SvelteKit's `cookies` API (kit 3.2.0
 // src/runtime/server/cookie.js) and read from the raw header, because `cookies.get` silently takes the first of two.
@@ -29,6 +29,12 @@ const COOKIES = {
   target: { name: "__Host-login_target", sameSite: "strict", maxAge: 120, shape: BASE64URL },
   /** The member's theme (Settings › Appearance), for a year. Only these three values count; any other is no choice. */
   theme: { name: "__Host-theme", sameSite: "lax", maxAge: 31_536_000, shape: /^(?:dark|light|system)$/ },
+  /**
+   * The passkey registration this browser started (Settings › Security): backend's `ceremony`, Better Auth's signed
+   * challenge id, which binds the authenticator's answer to the start. Strict, as only this site's own pages post it;
+   * five minutes, the plugin's own limit for the challenge (@better-auth/passkey 1.7.25 `MAX_AGE_IN_SECONDS`).
+   */
+  passkey: { name: "__Host-passkey", sameSite: "strict", maxAge: 300, shape: /^[A-Za-z0-9._~%+/=-]{1,512}$/ },
 } as const;
 
 export type BrowserCookie = keyof typeof COOKIES;

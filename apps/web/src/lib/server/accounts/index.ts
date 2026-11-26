@@ -14,6 +14,23 @@ export type Profile = {
 /** Who sees a member's profile: everyone, signed-in members, or only them. */
 export type Visibility = "public" | "signed-in" | "owner-only";
 
+/** A passkey or security key, as the Security page lists it. */
+export type Passkey = {
+  readonly id: string;
+  readonly name?: string;
+  /** Who made the authenticator, when its model is known. */
+  readonly provider?: string;
+  /** Kept in a password manager that syncs it between the member's devices. */
+  readonly synced: boolean;
+  readonly createdAt: string;
+};
+
+/**
+ * A started registration: `options` for the browser's `navigator.credentials.create`, and `ceremony`, which binds its
+ * answer to this start. Web keeps `ceremony` in an HttpOnly cookie, never in the page.
+ */
+export type PasskeyRegistration = { readonly options: Record<string, unknown>; readonly ceremony: string };
+
 /** The profile fields a member edits. */
 export type ProfileField = "displayName" | "description";
 
@@ -54,4 +71,23 @@ export type Accounts = {
     visibility: Visibility,
     deadline: AbortSignal,
   ): Promise<{ ok: true; visibility: Visibility } | Refusal>;
+  passkeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: Passkey[] } | Refusal>;
+  /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
+  startPasskey(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; registration: PasskeyRegistration } | Refusal>;
+  /** Finishes it with the authenticator's answer, WebAuthn's `RegistrationResponseJSON`, checked by backend. */
+  addPasskey(
+    token: string,
+    answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly name?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; passkey: Passkey } | Refusal>;
+  renamePasskey(
+    token: string,
+    id: string,
+    name: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; passkey: Passkey } | Refusal>;
+  removePasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
 };

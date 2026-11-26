@@ -9,5 +9,6 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { label: "Profile", route: "/(app)/settings/profile", icon: "profile" },
   { label: "Privacy", route: "/(app)/settings/privacy", icon: "private" },
   { label: "Appearance", route: "/(app)/settings/appearance", icon: "bulb-on" },
+  { label: "Security", route: "/(app)/settings/security", icon: "tabler:shield" },
   { label: "Account", route: "/(app)/settings/account", icon: "settings" },
 ];
