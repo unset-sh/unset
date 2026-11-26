@@ -11,6 +11,7 @@
 <script lang="ts">
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Kbd } from "#lib/components/ui/kbd/index.js";
   import SearchDialog from "./search-dialog.svelte";
   import { type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
@@ -122,6 +123,8 @@
       class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
     >
       <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
+      <!-- The shortcut, as GitHub's search shows it (Alex, 2026-11-26); aria-keyshortcuts names it to assistive tech. -->
+      <Kbd class="ml-auto" aria-hidden="true">/</Kbd>
     </button>
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
       <Button
