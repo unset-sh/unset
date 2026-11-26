@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { BODY_CAP } from "./src/lib/server/body-cap.ts";
 import { bootOrExit, exitOnConfigError } from "./src/lib/server/config/index.ts";
-import { schema } from "./src/lib/server/config.ts";
+import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/csp.ts";
 import { drain, exitOnSignals, hostAllowed, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
 import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
@@ -55,7 +55,7 @@ async function buildStylesheet(): Promise<string | undefined> {
 }
 
 /**
- * The shared rate-limit store (config.ts VALKEY_URL). Its first connection gets VALKEY_TIMEOUT_MS before the handler
+ * The shared rate-limit store (config/web.ts VALKEY_URL). Its first connection gets VALKEY_TIMEOUT_MS before the handler
  * loads; a store that is down never stops the start: the gate limits from process memory until it answers.
  */
 const valkey =

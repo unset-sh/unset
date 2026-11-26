@@ -14,7 +14,7 @@ import { AppError, ERROR_CODES } from "./lib/errors/index.ts";
 import { services, startServices } from "./lib/server/compose.ts";
 import { narrowed, zeroScriptCsp } from "./lib/server/csp.ts";
 import { type ClientIp, createClientIpResolver } from "./lib/server/http/index.ts";
-import type { PolicyName } from "./lib/server/limits.ts";
+import type { PolicyName } from "./lib/server/http/limits/policies.ts";
 import type { PageGroup, RoutePolicy } from "./lib/server/policy.ts";
 import { refusalPage, wantsPage } from "./lib/server/refusal-page.ts";
 import { policyOf } from "./lib/server/route-table.ts";

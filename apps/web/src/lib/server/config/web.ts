@@ -10,8 +10,8 @@ import {
   optionalUrl,
   origin,
   withRule,
-} from "./config/index.ts";
-import { httpKitConfig } from "./http/index.ts";
+} from "./index.ts";
+import { httpKitConfig } from "../http/index.ts";
 
 /**
  * Search and AI listing for the whole site (old app P1.21b). Off, the default, so a stack that leaves it unset is never

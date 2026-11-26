@@ -1,7 +1,7 @@
 // The web process's rate-limit policies, from the old app's web limits (its P1.06p and ADR 0042). Each entry is a
 // token bucket: `capacity` at once, refilled at `refillPerSec`. A page names one of these in its policy.ts; a page that
 // needs a new policy adds it here.
-import { definePolicies, type PolicyTable } from "./http/index.ts";
+import { definePolicies, type PolicyTable } from "../index.ts";
 
 /**
  * The site-wide page ceiling (ADR 0042; sized for thousands of members by P1.21j, Proposed ADR 0071, from 3000 at once

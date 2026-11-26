@@ -1,7 +1,7 @@
-// config.ts: backend over https takes web's three TLS files; plain http takes none, and only in dev and test (Alex,
+// web.ts: backend over https takes web's three TLS files; plain http takes none, and only in dev and test (Alex,
 // 2026-11-24: mutual TLS between web and backend, staging included; staging runs as prod).
 import { describe, expect, test } from "vitest";
-import { schema } from "./config.ts";
+import { schema } from "./web.ts";
 
 const TLS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as const;
 const KEYS = ["BACKEND_URL", ...TLS];
