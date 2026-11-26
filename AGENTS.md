@@ -22,3 +22,52 @@ do not create a replacement copy in this repository.
 
 Files under `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/` are
 copies of a release of `unset-sh/agent-kit` and are checked by CI. Never edit them here.
+
+## Code Review Rules
+
+Review only what needs judgment. Skip anything `bun run check` already enforces: formatting, ESLint, types,
+dependency-cruiser boundaries, tests, generated-file drift (OpenAPI, Eden type, Better Auth schema, Drizzle
+migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. A breach of a rule below
+is P1: other features copy what lands.
+
+### Placement and layout
+
+- One folder per concept, named for what it does, not for the tool. Flag a file that sits in the wrong layer:
+  - `apps/api/src/modules/<feature>/`: `index.ts` the Elysia route (one `new Elysia({ name })` chain), `model.ts`
+    its schemas, `service.ts` the port (no Elysia). No product rule here: unlike Elysia's example, the rule
+    lives in `domains/`, because modules share it.
+  - `apps/api/src/domains/<feature>/`: the rule. No Elysia, database or vendor SDK.
+  - `apps/api/src/adapters/<system>/`: one folder per outside system; the only place its SDK is imported.
+  - `apps/api/src/main.ts` wires dependencies; a feature never builds its own database or client.
+  - `apps/web/src/routes/<feature>/` decodes the request and presents the result; `lib/<feature>/` is browser
+    code; `lib/server/<feature>/` stays on the web server; `lib/server/backend/` is the only code that calls the API.
+  - `packages/*` only for code two apps share; `apps/worker` for background jobs; `deploy/services/<name>/` by
+    service, with per-environment values in `deploy/environments/`.
+- Each app keeps the layout its own tool generates (`sv create`, Elysia's feature modules). Flag a homemade
+  structure where the framework has a default, and a new folder made before it has a file.
+- Suggest a clearer layout when one exists, with the concrete move.
+
+### Names and contracts
+
+- API routes follow `apps/api/docs/api-conventions.md`: plural kebab nouns, verb in the method, `/me` for the
+  caller, `/users/:did` with the full DID, PATCH for partial edits, RFC 9457 problems with `code` and `field`,
+  `{data, cursor}` lists. A member is a DID outside the API; the internal UUID never leaves it.
+- AT Protocol data uses Lexicon and XRPC, not REST. A breaking lexicon change needs a new NSID.
+- File and folder names are kebab-case (`profile-store.ts`, `sign-in-lock.test.ts`), except names a tool
+  fixes (`+page.svelte`, `README.md`, `Dockerfile`).
+- Web imports shared code as `#lib/...`, never `$lib`. No deprecated alias or API kept for compatibility.
+
+### Use tools as their developers intend
+
+- Check the change against the official docs for the pinned version (README's stack table): Bun, SvelteKit,
+  Svelte, Elysia, Eden, Better Auth, Drizzle, OpenFGA, AT Protocol. Flag hand-written code that the tool's own
+  generator, CLI or built-in feature already does, and usage the docs advise against. Link the page.
+- Bun only: no npm, Node-only APIs where Bun has its own, or Node fallbacks.
+- Drizzle for everything that touches the database. Better Auth through `auth.api.*` behind our own routes.
+  Every permission check through `may()`, which refuses when OpenFGA cannot answer.
+
+### Simpler or better
+
+- Point out a simpler design that keeps responsibilities clear: an abstraction, factory, layer or dependency
+  with no second user yet, or a new dependency where Bun or an existing one already covers it.
+- Say what to do instead, not only what is wrong.
