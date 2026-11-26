@@ -1,0 +1,236 @@
+<!--
+  The app shell's top bar (routes/(app)/+layout.svelte): the menu button, the wordmark, search, and at the right edge
+  Create, Messages, Notifications and the account menu for a member, or Sign in for a visitor, with the panels they
+  open. It stays at the top while the page scrolls. Ported from the old app's core shell ("Clean tabs", Alex
+  2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte). Every menu is a native popover:
+  it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
+  (https://html.spec.whatwg.org/multipage/popover.html).
+-->
+<script lang="ts">
+  import { Icon } from "#lib/components/icon/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import type { RouteId } from "$app/types";
+
+  let { shell }: { shell: Shell } = $props();
+
+  const MENU = "core-menu";
+  const SEARCH = "search-menu";
+  const CREATE = "create-menu";
+  const ACTIONS = "actions-menu";
+  const ACCOUNT = "account-menu";
+
+  /** The route a link points to is the page's own. */
+  const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
+
+  // The header's icon controls: 34px on a mouse, a 44px target on touch (Clean tabs handoff).
+  const control = "pointer-coarse:size-11";
+  // Every header panel: a native popover under the top bar, the popover surface, a title row, then rows.
+  const panel =
+    "fixed top-18 bottom-auto m-0 w-80 max-w-[calc(100vw-1rem)] flex-col gap-1 rounded-lg border bg-popover p-2 text-popover-foreground shadow-md open:flex max-sm:w-auto";
+  // A menu row: a link drawn as a row, not as text, so it keeps the foreground colour and no underline.
+  const row =
+    "flex items-center gap-3 rounded-md px-3 py-2 text-foreground no-underline hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
+</script>
+
+{#snippet soonRow(item: Destination)}
+  <li>
+    <button type="button" disabled class="{row} w-full text-muted-foreground opacity-60">
+      <!-- One string for assistive technology, since a gap between two flex items reads as a space. -->
+      <Icon name={item.icon} size={20} /><span aria-hidden="true">{item.label}</span>
+      <span class="ml-auto text-xs" aria-hidden="true">{T.comingSoon}</span><span class="sr-only"
+        >{item.label}, {T.comingSoon}</span
+      >
+    </button>
+  </li>
+{/snippet}
+
+{#snippet panelTitle(id: string, title: string, focusClose: boolean)}
+  <div class="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
+    <h2 id="{id}-title" class="font-semibold">{title}</h2>
+    {#if focusClose}
+      <!-- Nothing in this panel runs yet, so focus lands on its close button. -->
+      <Button variant="ghost" size="icon-sm" autofocus popovertarget={id} popovertargetaction="hide" class={control}>
+        <Icon name="close" size={20} label="{T.close} {title}" />
+      </Button>
+    {:else}
+      <Button variant="ghost" size="icon-sm" popovertarget={id} popovertargetaction="hide" class={control}>
+        <Icon name="close" size={20} label="{T.close} {title}" />
+      </Button>
+    {/if}
+  </div>
+{/snippet}
+
+<header class="sticky top-0 z-10 border-b bg-secondary">
+  <div class="flex min-h-18 items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2">
+    <div class="flex items-center gap-3.5 max-md:gap-2.5 max-sm:gap-1.5">
+      <Button variant="outline" size="icon-sm" popovertarget={MENU} popovertargetaction="toggle" class={control}>
+        <Icon name="menu" size={20} label={T.menu} />
+      </Button>
+      <a
+        href={resolve("/(app)")}
+        class="font-mono text-xl font-semibold whitespace-nowrap text-foreground no-underline max-sm:text-lg"
+        aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
+      >
+    </div>
+    <button
+      type="button"
+      disabled
+      class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground opacity-60 pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
+    >
+      <Icon name="search" size={16} /><span class="truncate" aria-hidden="true">{T.search}</span>
+      <span class="sr-only">{T.search}, {T.comingSoon}</span>
+    </button>
+    <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
+      <!-- On a phone a disabled icon says nothing to a finger, so it opens a panel that says search is coming. -->
+      <Button
+        variant="outline"
+        size="icon-sm"
+        popovertarget={SEARCH}
+        popovertargetaction="toggle"
+        class="{control} sm:hidden"
+      >
+        <Icon name="search" size={20} label="{T.search}, {T.comingSoon}" />
+      </Button>
+      {#if shell.signedIn}
+        <Button
+          variant="outline"
+          size="sm"
+          popovertarget={CREATE}
+          popovertargetaction="toggle"
+          class="h-8 gap-1 px-2 pointer-coarse:h-11 max-sm:hidden"
+        >
+          <Icon name="add" size={20} label={T.create} /><Icon name="open" size={16} />
+        </Button>
+        {#each shell.panels as button (button.id)}
+          <Button
+            variant="outline"
+            size="icon-sm"
+            popovertarget={button.id}
+            popovertargetaction="toggle"
+            class="{control} max-sm:hidden"
+          >
+            <Icon name={button.icon} size={20} label={button.label} />
+          </Button>
+        {/each}
+        <!-- On a phone, Create, Messages and Notifications fold into one menu. -->
+        <Button
+          variant="outline"
+          size="icon-sm"
+          popovertarget={ACTIONS}
+          popovertargetaction="toggle"
+          class="{control} sm:hidden"
+        >
+          <Icon name="more" size={20} label={T.moreActions} />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          popovertarget={ACCOUNT}
+          popovertargetaction="toggle"
+          class="{control} rounded-full bg-muted"
+        >
+          <Icon name="profile" size={20} label={T.accountMenu} />
+        </Button>
+      {:else}
+        <Button
+          variant="outline"
+          size="sm"
+          href={resolve("/login")}
+          class="h-8 gap-1.5 px-2.5 text-foreground pointer-coarse:h-11"
+        >
+          <Icon name="profile" size={16} /><span>{T.signIn}</span>
+        </Button>
+      {/if}
+    </div>
+  </div>
+</header>
+
+<section
+  id={MENU}
+  popover="auto"
+  aria-labelledby="{MENU}-title"
+  class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2"
+>
+  {@render panelTitle(MENU, T.more, true)}
+  <ul class="flex flex-col gap-1">
+    {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
+  </ul>
+</section>
+<section id={SEARCH} popover="auto" aria-labelledby="{SEARCH}-title" class="{panel} right-2 left-2 w-auto sm:hidden">
+  {@render panelTitle(SEARCH, T.search, true)}
+  <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
+</section>
+{#if shell.signedIn}
+  <section
+    id={CREATE}
+    popover="auto"
+    aria-labelledby="{CREATE}-title"
+    class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
+  >
+    {@render panelTitle(CREATE, T.create, true)}
+    <ul class="flex flex-col gap-1">
+      {#each shell.create as item (item.label)}{@render soonRow(item)}{/each}
+    </ul>
+  </section>
+  {#each shell.panels as button (button.id)}
+    <section
+      id={button.id}
+      popover="auto"
+      aria-labelledby="{button.id}-title"
+      class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
+    >
+      {@render panelTitle(button.id, button.label, true)}
+      <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
+      <ul class="flex flex-col gap-1 border-t pt-1">{@render soonRow({ label: button.all, icon: "next" })}</ul>
+    </section>
+  {/each}
+  <section id={ACTIONS} popover="auto" aria-labelledby="{ACTIONS}-title" class="{panel} right-2 left-2 w-auto">
+    {@render panelTitle(ACTIONS, T.moreActions, false)}
+    <ul class="flex flex-col gap-1">
+      <li>
+        <!-- Autofocus: focus belongs inside the menu it opens. -->
+        <!-- svelte-ignore a11y_autofocus -->
+        <button type="button" popovertarget={CREATE} popovertargetaction="show" class="{row} w-full" autofocus>
+          <Icon name="add" size={20} /><span>{T.create}</span>
+        </button>
+      </li>
+      {#each shell.panels as button (button.id)}
+        <li>
+          <button type="button" popovertarget={button.id} popovertargetaction="show" class="{row} w-full">
+            <Icon name={button.icon} size={20} /><span>{button.label}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </section>
+  <section
+    id={ACCOUNT}
+    popover="auto"
+    aria-labelledby="{ACCOUNT}-title"
+    class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
+  >
+    {@render panelTitle(ACCOUNT, T.account, false)}
+    <ul class="flex flex-col gap-1">
+      <li>
+        <!-- Autofocus: focus belongs inside the menu it opens, so Escape returns it to the button. -->
+        <!-- svelte-ignore a11y_autofocus -->
+        <a href={resolve("/(app)/profile")} class={row} autofocus aria-current={current("/(app)/profile")}>
+          <Icon name="profile" size={20} /><span>{T.yourProfile}</span>
+        </a>
+      </li>
+      <li>
+        <a href={resolve("/(app)/settings/privacy")} class={row} aria-current={current("/(app)/settings/privacy")}>
+          <Icon name="settings" size={20} /><span>{T.settings}</span>
+        </a>
+      </li>
+    </ul>
+    <form method="POST" action="/logout" class="mt-1 border-t pt-1">
+      <Button type="submit" variant="ghost" class="h-auto w-full justify-start gap-3 px-3 py-2 font-normal">
+        <Icon name="signout" size={20} /><span>{T.signOut}</span>
+      </Button>
+    </form>
+  </section>
+{/if}

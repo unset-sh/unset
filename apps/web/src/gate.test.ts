@@ -172,6 +172,28 @@ describe("csp", () => {
   });
 });
 
+describe("the app shell", () => {
+  test("a_visitor_gets_the_shell_with_sign_in_and_no_member_controls", async () => {
+    const answer = await call("/");
+    expect(answer.status).toBe(200);
+    expect(answer.body).toContain('<header class="sticky top-0');
+    expect(answer.body).toMatch(/<main id="main"[^>]*>\s*<nav aria-label="Main"/);
+    // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
+    expect(answer.body).toMatch(/<a [^>]*href="\.\/login"[^>]*>[\s\S]*?Sign in/);
+    expect(answer.body).toMatch(/<a href="\.\/" aria-current="page"/);
+    for (const member of ["Messages", "Notifications", "Account menu", "Sign out", 'action="/logout"'])
+      expect(answer.body, member).not.toContain(member);
+  });
+
+  test("a_page_that_reads_the_session_is_never_stored", async () => {
+    for (const path of ["/", "/signed-out"]) {
+      const answer = await call(path);
+      expect(answer.headers["cache-control"], path).toBe("private, no-store");
+      expect(String(answer.headers.vary), path).toContain("Cookie");
+    }
+  });
+});
+
 describe("requests", () => {
   test("only_get_head_and_post_are_allowed", async () => {
     // A mutating request with no content type and another origin is SvelteKit's CSRF 403 first (kit 3.2.0

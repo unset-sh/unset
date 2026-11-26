@@ -1,0 +1,41 @@
+<!--
+  The app shell's tab row: the main destinations, at the top of the content area, so it scrolls away with the page
+  (Alex, 2026-11-26). A destination that runs today is a link; the rest are drawn as coming soon. Ported from the old
+  app's core shell ("Clean tabs", Alex 2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte).
+-->
+<script lang="ts">
+  import { Icon } from "#lib/components/icon/index.js";
+  import { type Destination, SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import type { RouteId } from "$app/types";
+
+  let { tabs }: { tabs: readonly Destination[] } = $props();
+
+  /** The route a link points to is the page's own. */
+  const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
+
+  // The current page is bold and underlined in the primary colour.
+  const tab =
+    "relative flex items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap text-foreground no-underline transition-colors duration-120 hover:bg-muted motion-reduce:transition-none aria-[current=page]:font-semibold aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.75 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
+</script>
+
+<nav
+  aria-label={T.mainNav}
+  class="flex min-h-11.5 items-stretch gap-2 border-b px-5 max-md:px-3 max-sm:gap-1 max-sm:px-2"
+>
+  {#each tabs as item (item.label)}
+    {#if item.route !== undefined}
+      <a href={resolve(item.route)} aria-current={current(item.route)} class={tab}>
+        <Icon name={item.icon} size={16} class="text-muted-foreground" /><span>{item.label}</span>
+      </a>
+    {:else}
+      <!-- Muted text with no extra fading: unlike a disabled button, plain text is held to 4.5:1 (WCAG 1.4.3). -->
+      <span class="flex items-center gap-2 px-3 text-sm whitespace-nowrap text-muted-foreground max-sm:px-2.5"
+        ><Icon name={item.icon} size={16} /><span aria-hidden="true">{item.label}</span><span class="sr-only"
+          >{item.label}, {T.comingSoon}</span
+        ></span
+      >
+    {/if}
+  {/each}
+</nav>

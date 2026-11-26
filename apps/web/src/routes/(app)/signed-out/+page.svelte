@@ -6,7 +6,7 @@
 
 <svelte:head><title>Signed out · Unset</title></svelte:head>
 
-<main class="mx-auto flex min-h-svh w-full max-w-md items-center px-4">
+<div class="mx-auto w-full max-w-md">
   <Card.Root class="w-full" role="region" aria-labelledby="signed-out-title">
     <Card.Header>
       <Card.Title><h1 id="signed-out-title">You are signed out of Unset</h1></Card.Title>
@@ -17,4 +17,4 @@
     </Card.Header>
     <Card.Footer><Button href="/login" variant="outline">Sign in again</Button></Card.Footer>
   </Card.Root>
-</main>
+</div>

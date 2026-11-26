@@ -1,4 +1,4 @@
 import { definePolicy } from "../../../lib/server/policy.ts";
 
-// Anyone may read it; it reads no cookie.
-export const policy = definePolicy({ group: "public", limit: "default" });
+// Anyone may read it. It reads the session, as every page in the shell does, so the shell shows the right controls.
+export const policy = definePolicy({ group: "public", limit: "default", session: "optional" });
