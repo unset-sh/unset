@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@types/bun": "catalog:",
     "dependency-cruiser": "18.7.2",
     "eslint": "10.15.0",
     "eslint-plugin-svelte": "3.24.1",
