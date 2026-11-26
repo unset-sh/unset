@@ -67,9 +67,9 @@
   // Every header panel: a native popover under the top bar, the popover surface, a title row, then rows.
   const panel =
     "fixed top-18 bottom-auto m-0 w-80 max-w-[calc(100vw-1rem)] flex-col gap-1 rounded-lg border bg-popover p-2 text-popover-foreground shadow-md open:flex max-sm:w-auto";
-  // A menu row: a link drawn as a row, not as text, so it keeps the foreground colour and no underline.
+  // A menu row. A link row also takes brand's nav-link role, so it reads as a row, not as underlined text.
   const row =
-    "flex items-center gap-3 rounded-md px-3 py-2 text-foreground no-underline hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
+    "flex items-center gap-3 rounded-md px-3 py-2 text-foreground hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
 </script>
 
 <svelte:window onkeydown={shortcut} />
@@ -110,7 +110,8 @@
       </Button>
       <a
         href={resolve("/(app)")}
-        class="font-mono text-xl font-semibold whitespace-nowrap text-foreground no-underline max-sm:text-lg"
+        class="font-mono text-xl font-semibold whitespace-nowrap text-foreground max-sm:text-lg"
+        data-role="nav-link"
         aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
     </div>
@@ -212,7 +213,7 @@
   {@render panelTitle(SEARCH, T.search, true)}
   <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
 </section>
-<SearchDialog bind:open={searching} />
+<SearchDialog bind:open={searching} signedIn={shell.signedIn} />
 {#if shell.signedIn}
   <section
     id={CREATE}
@@ -270,6 +271,7 @@
         <a
           href={resolve("/(app)/settings/profile")}
           class={row}
+          data-role="nav-link"
           autofocus
           aria-current={current("/(app)/settings/profile")}
         >
@@ -277,7 +279,7 @@
         </a>
       </li>
       <li>
-        <a href={resolve("/(app)/settings")} class={row}>
+        <a href={resolve("/(app)/settings")} class={row} data-role="nav-link">
           <Icon name="settings" size={20} /><span>{T.settings}</span>
         </a>
       </li>

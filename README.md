@@ -103,14 +103,15 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | `apps/web`           | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
 | `apps/api`           | Product operations, the internal API (Elysia), domain rules, database migrations and the server image  |
 | `packages/access`    | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
+| `packages/db`        | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
 | `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
 | `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
 | `deploy`             | How the stack runs: one folder per service, one per environment (org-0023)                             |
 
 `apps/web` calls `apps/api` over the internal API and never imports its database or domain code; the browser
-never calls the server directly. `apps/worker` (background jobs) and `packages/db` (the shared database schema)
-are planned and arrive with their first code.
+never calls the server directly. `apps/worker` (background jobs) is planned and arrives with its first
+code.
 
 - [docs/README.md](docs/README.md): how the pieces connect, where files go and how a feature is wired.
 - [docs/stack.md](docs/stack.md): each tool, its version and how this tree uses it.

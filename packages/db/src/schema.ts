@@ -1,3 +1,5 @@
+// The `app` schema's tables, as migrations 0005 and later create them. Drizzle Kit reads this file through
+// apps/api/drizzle.config.ts and writes each change's migration into apps/api, which still applies them.
 import { pgSchema, text, timestamp } from "drizzle-orm/pg-core";
 
 const app = pgSchema("app");

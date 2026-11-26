@@ -29,9 +29,15 @@ export default defineConfig({
           "default-src": ["none"],
           "script-src": ["self"],
           "style-src": ["self"],
-          // One fixed style attribute, allowed by exact hash only: SvelteKit's route announcer
-          // (kit src/runtime/components/root.svelte).
-          "style-src-attr": ["unsafe-hashes", "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo="],
+          // Two fixed style attributes, allowed by exact hash only: SvelteKit's route announcer
+          // (kit src/runtime/components/root.svelte), and `display: contents;` on the wrappers Bits UI 2.20.6's
+          // Command puts round its groups and items (dist/bits/command/components/command-{group-items,item,
+          // link-item}.svelte), which the command palette uses.
+          "style-src-attr": [
+            "unsafe-hashes",
+            "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=",
+            "sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=",
+          ],
           "img-src": ["self"],
           "font-src": ["self"],
           "connect-src": ["self"],

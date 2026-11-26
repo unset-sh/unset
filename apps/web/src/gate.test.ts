@@ -157,6 +157,14 @@ describe("csp", () => {
     expect(answer.body).toContain("<script");
   });
 
+  test("a_shell_page_allows_only_the_two_known_style_attributes", async () => {
+    const csp = String((await call("/")).headers["content-security-policy"]);
+    // SvelteKit's route announcer, and Bits UI Command's `display: contents;` wrappers (vite.config.ts).
+    expect(csp).toContain(
+      "style-src-attr 'unsafe-hashes' 'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=' 'sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=';",
+    );
+  });
+
   test("a_page_loads_brand_styles_and_fonts_from_the_build_only", async () => {
     const answer = await call("/");
     const csp = String(answer.headers["content-security-policy"]);

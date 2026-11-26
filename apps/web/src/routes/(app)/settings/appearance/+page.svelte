@@ -5,16 +5,11 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
+  import { THEMES } from "#lib/theme.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
   const current = $derived(form?.saved ?? data.theme);
-
-  const CHOICES = [
-    { value: "dark", label: "Dark" },
-    { value: "light", label: "Light" },
-    { value: "system", label: "System" },
-  ] as const;
 </script>
 
 <svelte:head><title>Appearance · Unset</title></svelte:head>
@@ -29,7 +24,7 @@
       <Field.Set>
         <Field.Legend>Theme</Field.Legend>
         <Field.Group>
-          {#each CHOICES as choice (choice.value)}
+          {#each THEMES as choice (choice.value)}
             <Field.Field orientation="horizontal">
               <input
                 type="radio"
