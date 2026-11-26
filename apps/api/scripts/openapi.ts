@@ -23,6 +23,13 @@ export function internalSpec(): string {
     sessions: { start: unserved, complete: unserved, current: unserved, signOut: unserved },
     profiles: { get: unserved, edit: unserved },
     pages: { get: unserved, set: unserved },
+    passkeys: {
+      list: unserved,
+      startRegistration: unserved,
+      finishRegistration: unserved,
+      rename: unserved,
+      remove: unserved,
+    },
     authorizer: { may: unserved, ready: unserved },
   });
   const { paths, components } = toOpenAPISchema(app, undefined, undefined, undefined, OPENAPI_VERSION);

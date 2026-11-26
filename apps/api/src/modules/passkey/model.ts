@@ -1,0 +1,48 @@
+// The passkey routes' request and response schemas.
+import { t } from "elysia";
+import { Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
+
+/** A passkey or security key as the member's settings list it: never its public key or credential id. */
+export const PasskeyBody = closed({
+  id: t.String({ format: "uuid" }),
+  name: t.Optional(t.String({ minLength: 1 })),
+  /** Who made the authenticator, when its model is known. */
+  provider: t.Optional(t.String({ minLength: 1 })),
+  /** Kept in a password manager that syncs it between the member's devices, rather than bound to one device or key. */
+  synced: t.Boolean(),
+  createdAt: t.String({ format: "date-time" }),
+});
+export const PasskeyList = closed({ data: t.Array(PasskeyBody) });
+export const PasskeyId = closed({ id: t.String({ minLength: 1, maxLength: 64 }) });
+
+/** The name a member gives a passkey: at least one character that is not a space. */
+const Name = t.String({ minLength: 1, maxLength: 64, pattern: "\\S" });
+/**
+ * WebAuthn's own JSON forms (https://www.w3.org/TR/webauthn-3/, `PublicKeyCredentialCreationOptionsJSON` and
+ * `RegistrationResponseJSON`), passed between the browser and Better Auth's passkey plugin, which checks them
+ * (@better-auth/passkey 1.7.25 with @simplewebauthn/server 13). Not described here, so this contract does not mirror
+ * WebAuthn's.
+ */
+const WebAuthnJson = t.Record(t.String(), t.Unknown());
+/** What binds an answer to the registration it answers; web keeps it server-side between the two calls. */
+const Ceremony = t.String({ minLength: 1, maxLength: 512 });
+
+export const RegistrationStarted = closed({ options: WebAuthnJson, ceremony: Ceremony });
+export const RegistrationAnswer = closed({ ceremony: Ceremony, response: WebAuthnJson, name: t.Optional(Name) });
+export const PasskeyRename = closed({ name: Name });
+
+/** Refusals every passkey route shares: no session, not allowed, or no decision to be had. */
+export const PasskeyRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden"]),
+  503: Problem(503, ["authorization_unavailable"]),
+} as const;
+/** Adding a passkey needs a session signed in within the day (Better Auth's `freshAge`). */
+export const AddRefused = {
+  ...PasskeyRefused,
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again"]),
+} as const;
+/** The authenticator's answer: its registration ran out or was used (`ceremony_expired`), or it did not verify. */
+export const AnswerRefused = Problem(400, ["invalid_request", "ceremony_expired", "passkey_refused"]);
+export const NotFound = Problem(404, ["not_found"]);

@@ -1,9 +1,10 @@
-// Better Auth in backend (org-0015; first slice §3): the Unset session, on Better Auth 1.7.25 with the bearer plugin and
-// the `atproto` plugin. Its HTTP handler is not mounted: the internal API calls `auth.api.*` from its own routes, which
+// Better Auth in backend (org-0015; first slice §3): the Unset session, on Better Auth 1.7.25 with the bearer plugin,
+// the `atproto` plugin and the passkey plugin (@better-auth/passkey 1.7.25). Its HTTP handler is not mounted: the internal API calls `auth.api.*` from its own routes, which
 // carry the contract (internal/openapi.yaml), so no Better Auth route is reachable in this slice. Web keeps the
 // session token in its own cookie and sends it as `Authorization: Bearer`; Better Auth's cookies never leave backend.
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
+import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer } from "better-auth/plugins/bearer";
@@ -19,6 +20,12 @@ import * as schema from "./schema.ts";
 export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
 /** A use at least this long after the session's last renewal renews it: one day, the same default. */
 export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
+/**
+ * A sensitive action (adding a passkey now; deleting the account later) needs a session signed in this recently: one
+ * day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
+ * dist/api/routes/session.mjs `freshSessionMiddleware`). Alex, 2026-11-26: this once-a-day check, and no idle check.
+ */
+export const SESSION_FRESH_AGE_S = 24 * 60 * 60;
 
 /**
  * Better Auth reads these at start, and `telemetry.enabled: false` does not hold once both are set
@@ -60,6 +67,7 @@ export function createAuth(options: AuthOptions) {
       // moves its end forward (better-auth 1.7.25 dist/api/routes/session.mjs, `shouldBeUpdated`).
       expiresIn: SESSION_EXPIRES_IN_S,
       updateAge: SESSION_UPDATE_AGE_S,
+      freshAge: SESSION_FRESH_AGE_S,
     },
     telemetry: { enabled: false },
     // Web is the only caller, so every request has web's address: a limit keyed on it would throttle every member
@@ -77,7 +85,20 @@ export function createAuth(options: AuthOptions) {
     logger: { level: "warn", log: (level) => log.warn("auth.library", { kind: level }) },
     // Only a signed token is accepted (atproto-plugin.ts `signedToken`). Without this the bearer plugin signs an unsigned
     // token itself (better-auth 1.7.25 dist/plugins/bearer/index.mjs), so the raw `auth.session.token` would work alone.
-    plugins: [bearer({ requireSignature: true }), atproto(options.grant, options.facts)],
+    plugins: [
+      bearer({ requireSignature: true }),
+      atproto(options.grant, options.facts),
+      // Passkeys and security keys, both WebAuthn credentials, held to web's origin and its host as the relying party
+      // (@better-auth/passkey 1.7.25 dist/index.mjs `getRpID`, `getExpectedOrigins`). Every use asks for user
+      // verification (a face, a fingerprint or the key's PIN), so a passkey alone is two factors (NIST SP 800-63B
+      // rev 4, AAL2); a key that cannot verify its user is refused. Discoverable, so it can later sign in by itself.
+      passkey({
+        rpName: "Unset",
+        rpID: new URL(options.webOrigin).hostname,
+        origin: options.webOrigin,
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      }),
+    ],
   });
 }
 

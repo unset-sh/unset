@@ -7,6 +7,7 @@
 import { Elysia, ElysiaCustomStatusResponse } from "elysia";
 import { HEALTH_ACCESS, type HealthDeps, healthRoutes } from "../modules/health/index.ts";
 import { PAGE_ACCESS, type PageDeps, pageRoutes } from "../modules/page/index.ts";
+import { PASSKEY_ACCESS, type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { PROFILE_ACCESS, type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { SESSION_ACCESS, type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
@@ -15,7 +16,8 @@ import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 export type InternalApiDeps = HealthDeps &
   SessionDeps &
   ProfileDeps &
-  PageDeps & {
+  PageDeps &
+  PasskeyDeps & {
     /** Web's origin: a request that carries a cookie must come from it (org-0015). */
     readonly webOrigin: string;
   };
@@ -25,7 +27,13 @@ export type InternalApiDeps = HealthDeps &
  * more, for a route that only says who the caller is; or the resource and action the authorizer is asked about.
  * Each module lists its own; internal-api.test.ts fails a route missing here, so no route can skip the question.
  */
-export const ROUTE_ACCESS = { ...HEALTH_ACCESS, ...SESSION_ACCESS, ...PROFILE_ACCESS, ...PAGE_ACCESS } as const;
+export const ROUTE_ACCESS = {
+  ...HEALTH_ACCESS,
+  ...SESSION_ACCESS,
+  ...PROFILE_ACCESS,
+  ...PAGE_ACCESS,
+  ...PASSKEY_ACCESS,
+} as const;
 
 export function internalApi(deps: InternalApiDeps) {
   return (
@@ -71,5 +79,6 @@ export function internalApi(deps: InternalApiDeps) {
       .use(sessionRoutes(deps))
       .use(profileRoutes(deps))
       .use(pageRoutes(deps))
+      .use(passkeyRoutes(deps))
   );
 }

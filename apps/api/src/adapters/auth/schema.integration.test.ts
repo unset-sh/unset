@@ -45,11 +45,11 @@ afterAll(async () => {
 });
 
 describe("Better Auth's tables", () => {
-  test("ids are uuids Postgres makes (0008), and 0007's checks are still there", async () => {
+  test("ids are uuids Postgres makes (0007), and the checks 0006 and 0008 add are there", async () => {
     const ids = await admin(`SELECT table_name, data_type, column_default FROM information_schema.columns
       WHERE table_schema = 'auth' AND column_name = 'id' ORDER BY table_name`);
     expect(ids.split("\n")).toEqual(
-      ["account", "session", "user", "verification"].map((t) => `${t}|uuid|gen_random_uuid()`),
+      ["account", "passkey", "session", "user", "verification"].map((t) => `${t}|uuid|gen_random_uuid()`),
     );
     const checks = await admin(`SELECT conrelid::regclass, pg_get_constraintdef(oid) FROM pg_constraint
       WHERE connamespace = 'auth'::regnamespace AND contype = 'c' ORDER BY conrelid, pg_get_constraintdef(oid) COLLATE "C"`);
@@ -61,6 +61,8 @@ describe("Better Auth's tables", () => {
       `auth.account|CHECK (("providerId" = 'atproto'::text))`,
       `auth.account|CHECK (("refreshToken" IS NULL))`,
       `auth.account|CHECK ((password IS NULL))`,
+      `auth.passkey|CHECK (("deviceType" = ANY (ARRAY['singleDevice'::text, 'multiDevice'::text])))`,
+      `auth.passkey|CHECK ((counter >= 0))`,
     ]);
   });
 });
@@ -97,6 +99,27 @@ describe("an insert through Better Auth's adapter", () => {
     }
     return "accepted";
   };
+
+  test("is refused for a passkey whose credential another passkey has", async () => {
+    const { id } = await create("user", user(placeholderEmail("did:plc:passkeys" as never)));
+    const passkey = {
+      userId: id,
+      publicKey: "AQID",
+      credentialID: "credential-1",
+      counter: 0,
+      deviceType: "multiDevice",
+      backedUp: true,
+      createdAt: new Date(),
+    };
+    await create("passkey", passkey);
+    let code: string | undefined;
+    try {
+      await create("passkey", passkey);
+    } catch (error) {
+      code = ((error as { cause?: { code?: string } }).cause as { code?: string } | undefined)?.code;
+    }
+    expect(code).toBe("23505");
+  });
 
   test("is refused for a real email address", async () => {
     expect(await refusedBy(create("user", user("alice@example.com")))).toBe("user_email_check");

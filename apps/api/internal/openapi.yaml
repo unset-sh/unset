@@ -1020,6 +1020,892 @@ paths:
       summary: Choose who sees the caller's profile
       tags:
         - page
+  /me/passkey-registrations:
+    post:
+      description: "Wraps the passkey plugin's `auth.api.generatePasskeyRegistrationOptions`. `options` go to the browser's `navigator.credentials.create` as they are; `ceremony` binds its answer to this start, once, for five minutes. Every passkey must verify its user. `sign_in_again`: the session started more than a day ago (Better Auth's `freshAge`), so the member signs in again first."
+      operationId: postMePasskey-registrations
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  ceremony:
+                    maxLength: 512
+                    minLength: 1
+                    type: string
+                  options:
+                    patternProperties:
+                      ^(.*)$: {}
+                    type: object
+                required:
+                  - options
+                  - ceremony
+                type: object
+          description: Response for status 201
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: no_session
+                    enum:
+                      - no_session
+                    type: string
+                  status:
+                    const: 401
+                    type: number
+                  title:
+                    const: Unauthorized
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 401
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                      - forbidden
+                      - sign_in_again
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 500
+                    type: number
+                  title:
+                    const: Internal Server Error
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 500
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: authorization_unavailable
+                    enum:
+                      - authorization_unavailable
+                    type: string
+                  status:
+                    const: 503
+                    type: number
+                  title:
+                    const: Service Unavailable
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 503
+      summary: Start adding a passkey or security key
+      tags:
+        - passkey
+  /me/passkeys:
+    get:
+      description: Wraps the passkey plugin's `auth.api.listPasskeys`. Each one's public key and credential id stay in backend; `provider` is the authenticator's maker when its model is known.
+      operationId: getMePasskeys
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        createdAt:
+                          format: date-time
+                          type: string
+                        id:
+                          format: uuid
+                          type: string
+                        name:
+                          minLength: 1
+                          type: string
+                        provider:
+                          minLength: 1
+                          type: string
+                        synced:
+                          type: boolean
+                      required:
+                        - id
+                        - synced
+                        - createdAt
+                      type: object
+                    type: array
+                required:
+                  - data
+                type: object
+          description: Response for status 200
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: no_session
+                    enum:
+                      - no_session
+                    type: string
+                  status:
+                    const: 401
+                    type: number
+                  title:
+                    const: Unauthorized
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 401
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                      - forbidden
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 500
+                    type: number
+                  title:
+                    const: Internal Server Error
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 500
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: authorization_unavailable
+                    enum:
+                      - authorization_unavailable
+                    type: string
+                  status:
+                    const: 503
+                    type: number
+                  title:
+                    const: Service Unavailable
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 503
+      summary: The caller's passkeys and security keys
+      tags:
+        - passkey
+    post:
+      description: "Wraps the passkey plugin's `auth.api.verifyPasskeyRegistration`, which checks the authenticator's answer against the started registration, web's origin and its host, and that it verified its user. `passkey_refused`: it did not."
+      operationId: postMePasskeys
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                ceremony:
+                  maxLength: 512
+                  minLength: 1
+                  type: string
+                name:
+                  maxLength: 64
+                  minLength: 1
+                  pattern: \S
+                  type: string
+                response:
+                  patternProperties:
+                    ^(.*)$: {}
+                  type: object
+              required:
+                - ceremony
+                - response
+              type: object
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  createdAt:
+                    format: date-time
+                    type: string
+                  id:
+                    format: uuid
+                    type: string
+                  name:
+                    minLength: 1
+                    type: string
+                  provider:
+                    minLength: 1
+                    type: string
+                  synced:
+                    type: boolean
+                required:
+                  - id
+                  - synced
+                  - createdAt
+                type: object
+          description: Response for status 201
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: invalid_request
+                    enum:
+                      - invalid_request
+                      - ceremony_expired
+                      - passkey_refused
+                    type: string
+                  status:
+                    const: 400
+                    type: number
+                  title:
+                    const: Bad Request
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 400
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: no_session
+                    enum:
+                      - no_session
+                    type: string
+                  status:
+                    const: 401
+                    type: number
+                  title:
+                    const: Unauthorized
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 401
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                      - forbidden
+                      - sign_in_again
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: invalid_request
+                    enum:
+                      - invalid_request
+                    type: string
+                  status:
+                    const: 422
+                    type: number
+                  title:
+                    const: Unprocessable Content
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 422
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 500
+                    type: number
+                  title:
+                    const: Internal Server Error
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 500
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: authorization_unavailable
+                    enum:
+                      - authorization_unavailable
+                    type: string
+                  status:
+                    const: 503
+                    type: number
+                  title:
+                    const: Service Unavailable
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 503
+      summary: Finish adding a passkey or security key
+      tags:
+        - passkey
+  /me/passkeys/{id}:
+    delete:
+      description: "Wraps the passkey plugin's `auth.api.deletePasskey`. Removing the last one is allowed: the member then confirms a sensitive action by signing in again. Another member's passkey is `not_found`."
+      operationId: deleteMePasskeysById
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            minLength: 1
+            type: string
+      responses:
+        "204":
+          content:
+            type: undefined
+          description: Response for status 204
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: no_session
+                    enum:
+                      - no_session
+                    type: string
+                  status:
+                    const: 401
+                    type: number
+                  title:
+                    const: Unauthorized
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 401
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                      - forbidden
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: not_found
+                    enum:
+                      - not_found
+                    type: string
+                  status:
+                    const: 404
+                    type: number
+                  title:
+                    const: Not Found
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 404
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 500
+                    type: number
+                  title:
+                    const: Internal Server Error
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 500
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: authorization_unavailable
+                    enum:
+                      - authorization_unavailable
+                    type: string
+                  status:
+                    const: 503
+                    type: number
+                  title:
+                    const: Service Unavailable
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 503
+      summary: Remove one of the caller's passkeys
+      tags:
+        - passkey
+    patch:
+      description: Wraps the passkey plugin's `auth.api.updatePasskey`. Another member's passkey is `not_found`, as one that does not exist.
+      operationId: patchMePasskeysById
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                name:
+                  maxLength: 64
+                  minLength: 1
+                  pattern: \S
+                  type: string
+              required:
+                - name
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  createdAt:
+                    format: date-time
+                    type: string
+                  id:
+                    format: uuid
+                    type: string
+                  name:
+                    minLength: 1
+                    type: string
+                  provider:
+                    minLength: 1
+                    type: string
+                  synced:
+                    type: boolean
+                required:
+                  - id
+                  - synced
+                  - createdAt
+                type: object
+          description: Response for status 200
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: no_session
+                    enum:
+                      - no_session
+                    type: string
+                  status:
+                    const: 401
+                    type: number
+                  title:
+                    const: Unauthorized
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 401
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: untrusted_origin
+                    enum:
+                      - untrusted_origin
+                      - forbidden
+                    type: string
+                  status:
+                    const: 403
+                    type: number
+                  title:
+                    const: Forbidden
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 403
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: not_found
+                    enum:
+                      - not_found
+                    type: string
+                  status:
+                    const: 404
+                    type: number
+                  title:
+                    const: Not Found
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 404
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: invalid_request
+                    enum:
+                      - invalid_request
+                    type: string
+                  status:
+                    const: 422
+                    type: number
+                  title:
+                    const: Unprocessable Content
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 422
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: failed
+                    enum:
+                      - failed
+                    type: string
+                  status:
+                    const: 500
+                    type: number
+                  title:
+                    const: Internal Server Error
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 500
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                additionalProperties: false
+                properties:
+                  code:
+                    default: authorization_unavailable
+                    enum:
+                      - authorization_unavailable
+                    type: string
+                  status:
+                    const: 503
+                    type: number
+                  title:
+                    const: Service Unavailable
+                    type: string
+                  type:
+                    const: about:blank
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                  - code
+                type: object
+          description: Response for status 503
+      summary: Rename one of the caller's passkeys
+      tags:
+        - passkey
   /me/profile:
     get:
       description: "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own `sh.unset.actor.profile/self` record, read from their PDS over their OAuth session. The handle is present only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every session on it with it."

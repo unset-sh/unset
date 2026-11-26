@@ -514,6 +514,282 @@ declare function routes(): import("elysia").default<"", {
             };
         };
     };
+} & {
+    me: {
+        passkeys: {
+            get: {
+                body: unknown;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    200: {
+                        data: {
+                            id: string;
+                            name?: string;
+                            provider?: string;
+                            synced: boolean;
+                            createdAt: string;
+                        }[];
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "untrusted_origin";
+                    };
+                    422: {
+                        type: 'validation';
+                        on: string;
+                        summary?: string;
+                        message?: string;
+                        found?: unknown;
+                        property?: string;
+                        expected?: string;
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable";
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        "passkey-registrations": {
+            post: {
+                body: unknown;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    201: {
+                        options: {
+                            [x: string]: unknown;
+                        };
+                        ceremony: string;
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "sign_in_again" | "untrusted_origin";
+                    };
+                    422: {
+                        type: 'validation';
+                        on: string;
+                        summary?: string;
+                        message?: string;
+                        found?: unknown;
+                        property?: string;
+                        expected?: string;
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable";
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        passkeys: {
+            post: {
+                body: {
+                    ceremony: string;
+                    response: {
+                        [x: string]: unknown;
+                    };
+                    name?: string;
+                };
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    201: {
+                        id: string;
+                        name?: string;
+                        provider?: string;
+                        synced: boolean;
+                        createdAt: string;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "ceremony_expired" | "invalid_request" | "passkey_refused";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "sign_in_again" | "untrusted_origin";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable";
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        passkeys: {
+            ":id": {
+                patch: {
+                    body: {
+                        name: string;
+                    };
+                    params: {
+                        id: string;
+                    };
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        200: {
+                            id: string;
+                            name?: string;
+                            provider?: string;
+                            synced: boolean;
+                            createdAt: string;
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable";
+                        };
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        passkeys: {
+            ":id": {
+                delete: {
+                    body: unknown;
+                    params: {
+                        id: string;
+                    };
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        204: undefined;
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        422: {
+                            type: 'validation';
+                            on: string;
+                            summary?: string;
+                            message?: string;
+                            found?: unknown;
+                            property?: string;
+                            expected?: string;
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable";
+                        };
+                    };
+                };
+            };
+        };
+    };
 }, {
     derive: {};
     resolve: {};
