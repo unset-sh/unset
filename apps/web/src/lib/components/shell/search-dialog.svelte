@@ -7,7 +7,9 @@
   What it offers comes from #lib/shell/commands.ts: pages to go to, and commands to run. A command posts a real form
   to its route, which checks its own policy. One with choices (Theme) opens them in place of the list; Backspace in
   an empty box goes back. Search of people and posts is not built yet, so a query nothing matches says it is coming.
-  Filtering is ours (`shouldFilter={false}`, Bits UI Command docs), so the prefix decides the group, not a fuzzy score.
+  Filtering is ours (`shouldFilter={false}`, https://bits-ui.com/docs/components/command, bits-ui 2.20.6), so the
+  prefix decides the group, not a fuzzy score. Choices open in place as in that page's view example (Backspace in an
+  empty box goes back); one level is all a command needs today.
 -->
 <script lang="ts">
   import { Icon } from "#lib/components/icon/index.js";
@@ -135,7 +137,7 @@
     <Dialog.Description>{T.searchSoon}</Dialog.Description>
   </Dialog.Header>
   <Dialog.Content class="cn-command-dialog top-1/3 translate-y-0 overflow-hidden p-0" showCloseButton={false}>
-    <Command shouldFilter={false} bind:value={highlighted}>
+    <Command shouldFilter={false} bind:value={highlighted} label={T.search}>
       <CommandInput placeholder={within?.label ?? T.search} bind:value={query} onkeydown={back} />
       <CommandList>
         {#if nothing}
