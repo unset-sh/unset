@@ -1,4 +1,4 @@
-// GET and POST /profile: the member's DID, handle, display name and description, and a form to change them. Backend reads and
+// GET and POST /settings/profile: the member's DID, handle, display name and description, and a form to change them. Backend reads and
 // writes the member's own record on their PDS; a session that has ended sends the member to sign in again.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
