@@ -13,9 +13,10 @@ test('the documented Tailwind consumer compiles public exports and local font UR
   const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
   const section = readme.split('For Tailwind v4 and shadcn-svelte:')[1];
   const css = section?.match(/```css\n([\s\S]*?)\n```/)?.[1];
-  const darkVariant = section?.match(/`(@custom-variant dark [^`]+)`/)?.[1];
+  // The dark variant is its own css block: dark, and the system theme on a device that prefers dark.
+  const darkVariant = section?.match(/```css\n(@custom-variant dark [\s\S]*?)\n```/)?.[1];
   assert(css, 'The README must provide the consumer CSS imports');
-  assert(darkVariant, 'The README must define the data-theme dark variant');
+  assert(darkVariant?.includes('[data-theme="system"]'), 'The README must define the data-theme dark variant, system included');
   const fixture = await mkdtemp(join(tmpdir(), 'unset-brand-consumer-'));
   try {
     // Resolve the package through its real exports, as a separate consumer would.
