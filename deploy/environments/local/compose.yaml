@@ -3,10 +3,15 @@
 include:
   - path: ../../services/postgres/compose.yaml
   - path: ../../services/openfga/compose.yaml
+  - path: ../../services/valkey/compose.yaml
 
 services:
   openfga:
     ports: ["127.0.0.1:8080:8080"]
+  # Published so web can run on this machine outside the stack until web joins it (next step).
+  valkey:
+    networks: [data, published]
+    ports: ["127.0.0.1:6379:6379"]
 
 secrets:
   postgres_password:
@@ -15,3 +20,5 @@ secrets:
     file: ./secrets/openfga-db-password
   openfga_config:
     file: ./secrets/openfga-config.yaml
+  valkey_config:
+    file: ./secrets/valkey.conf
