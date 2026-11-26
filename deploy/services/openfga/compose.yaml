@@ -1,0 +1,41 @@
+# OpenFGA v1.22.1, Unset's authorization engine (agent-kit org-0022), on Postgres in its own database.
+# Image by digest (docker.io/openfga/openfga:v1.22.1, pulled 2026-11-24).
+#
+# Secrets: OpenFGA has no *_FILE settings, but every command reads /etc/openfga/config.yaml
+# (openfga v1.22.1 cmd/root.go: config paths /etc/openfga, $HOME/.openfga, .). The environment mounts its
+# config.yaml there as a secret, holding the datastore URI with its password and the preshared key, so neither
+# is in an environment variable. The URI carries the password because `migrate` reads only `datastore.engine` and
+# `datastore.uri` from the file, not `datastore.password` (cmd/root.go, cmd/migrate/flags.go), and an
+# OPENFGA_DATASTORE_URI variable would override the file's URI.
+x-openfga: &openfga
+  image: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
+  environment:
+    OPENFGA_DATASTORE_ENGINE: postgres
+  secrets:
+    - source: openfga_config
+      target: /etc/openfga/config.yaml
+  networks: [data]
+
+services:
+  # Brings OpenFGA's tables up to this version, then exits (openfga v1.22.1 cmd/migrate).
+  openfga-migrate:
+    <<: *openfga
+    command: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  openfga:
+    <<: *openfga
+    command: run
+    environment:
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_AUTHN_METHOD: preshared
+      OPENFGA_PLAYGROUND_ENABLED: "false"
+    depends_on:
+      openfga-migrate:
+        condition: service_completed_successfully
+    networks: [data, published]
+
+networks:
+  published:
