@@ -4,6 +4,7 @@ include:
   - path: ../../services/postgres/compose.yaml
   - path: ../../services/openfga/compose.yaml
   - path: ../../services/valkey/compose.yaml
+  - path: ../../services/traefik/compose.yaml
 
 services:
   openfga:
@@ -12,6 +13,12 @@ services:
   valkey:
     networks: [data, published]
     ports: ["127.0.0.1:6379:6379"]
+  # https://unset.localhost:8443, routed by traefik/web.yaml to web on this machine.
+  traefik:
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - ./traefik:/etc/traefik/dynamic:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
 
 secrets:
   postgres_password:
