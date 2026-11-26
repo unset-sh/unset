@@ -85,9 +85,29 @@
       "sha256": "aacaa18ad8f603744155f188294a0ed6508187f501db05222720d3730a30a12e"
     },
     {
+      "path": "src/lib/components/ui/command/command-item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/command/command-item.svelte",
+      "sha256": "40dddbcb111b496d207ad329ef05a198741b6242ba4084367291cb2f8762b678"
+    },
+    {
+      "path": "src/lib/components/ui/command/command-link-item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/command/command-link-item.svelte",
+      "sha256": "e6c72cc6f1ce3deef0cc630baa030e3c896be737e5f975bcb6a34b23c99f5278"
+    },
+    {
       "path": "src/lib/components/ui/command/command-list.svelte",
       "from": "site/gallery/src/lib/registry/ui/command/command-list.svelte",
       "sha256": "234bd9280708ebd8fb2dd26cdef65f20f208174738abd177dc53fbdf71cd0080"
+    },
+    {
+      "path": "src/lib/components/ui/command/command-separator.svelte",
+      "from": "site/gallery/src/lib/registry/ui/command/command-separator.svelte",
+      "sha256": "c2f9876059921ad771680b6577e91abf734eb3111c850d49993dbb79dfd8dd3b"
+    },
+    {
+      "path": "src/lib/components/ui/command/command-shortcut.svelte",
+      "from": "site/gallery/src/lib/registry/ui/command/command-shortcut.svelte",
+      "sha256": "8d0fc694992d855f90b11e6e5b25c8f946bf4b6fcfd6a798e9d99d93175fd547"
     },
     {
       "path": "src/lib/components/ui/command/command.svelte",

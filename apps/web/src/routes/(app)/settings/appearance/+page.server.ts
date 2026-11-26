@@ -6,6 +6,7 @@ import { fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import { cookieValue, putCookie } from "#lib/server/sign-in/cookies.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
+import { isTheme } from "#lib/theme.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = ({ request }) => ({
@@ -15,8 +16,7 @@ export const load: PageServerLoad = ({ request }) => ({
 export const actions: Actions = {
   default: async ({ request, cookies }) => {
     const theme = single(await request.formData(), "theme");
-    if (theme !== "dark" && theme !== "light" && theme !== "system")
-      return fail(400, { error: messageOf("prefs.invalid") });
+    if (!isTheme(theme)) return fail(400, { error: messageOf("prefs.invalid") });
     putCookie(cookies, "theme", theme);
     return { saved: theme };
   },

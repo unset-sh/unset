@@ -212,7 +212,7 @@
   {@render panelTitle(SEARCH, T.search, true)}
   <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
 </section>
-<SearchDialog bind:open={searching} />
+<SearchDialog bind:open={searching} signedIn={shell.signedIn} />
 {#if shell.signedIn}
   <section
     id={CREATE}
