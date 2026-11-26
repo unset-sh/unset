@@ -37,7 +37,9 @@ export type GoTo = Base & Readonly<{ group: "goto"; route: RouteId }>;
 /** Posts a form to `action`; with `choose`, the member picks one of its choices first, sent as its `field`. */
 export type Action = Base &
   Readonly<{ group: "do"; action: string; choose?: Readonly<{ field: string; choices: readonly Choice[] }> }>;
-export type Command = GoTo | Action;
+/** Opens a list of more commands in place, such as Settings and its pages. */
+export type Menu = Base & Readonly<{ group: Group; items: readonly Command[] }>;
+export type Command = GoTo | Action | Menu;
 
 /** What the palette offers this caller. Hiding a command is only presentation: each route checks its own policy. */
 export function commandsFor(signedIn: boolean): readonly Command[] {
@@ -45,14 +47,20 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
   if (!signedIn) return [home, { id: "sign-in", group: "goto", label: "Sign in", icon: "profile", route: "/login" }];
   return [
     home,
-    ...SETTINGS_PAGES.map((page): GoTo => ({
-      id: `settings-${page.label.toLowerCase()}`,
+    {
+      id: "settings",
       group: "goto",
-      label: `${page.label} settings`,
-      icon: page.icon,
-      route: page.route,
-      keywords: ["settings"],
-    })),
+      label: "Settings",
+      icon: "settings",
+      keywords: ["preferences"],
+      items: SETTINGS_PAGES.map((page): GoTo => ({
+        id: `settings-${page.label.toLowerCase()}`,
+        group: "goto",
+        label: page.label,
+        icon: page.icon,
+        route: page.route,
+      })),
+    },
     {
       id: "theme",
       group: "do",
@@ -74,6 +82,34 @@ export function parseQuery(input: string): Query {
   if (first in PREFIXES) return { group: PREFIXES[first as Prefix], text: input.trimStart().slice(1).trim() };
   return { text: input.trim() };
 }
+
+/** A row the palette draws: a command, and the name it is shown by. */
+export type Row = Readonly<{ command: Command; label: string }>;
+
+/**
+ * The rows for what was typed, outside any opened menu. With no text, the commands themselves. With text, a menu's
+ * own commands match too, named by their path ("Settings › Privacy"), so a page is found without opening its menu.
+ * Text with "/" walks menus like a path (Alex, 2026-11-26: "/settings/profile"): each part before the last picks the
+ * menu its label starts with, and the last part matches inside it ("settings/" lists every settings page).
+ */
+export function rowsFor(commands: readonly Command[], text: string): readonly Row[] {
+  const slash = text.indexOf("/");
+  if (slash >= 0) {
+    const part = text.slice(0, slash).trim().toLowerCase();
+    return commands.flatMap((command) =>
+      "items" in command && part !== "" && command.label.toLowerCase().startsWith(part)
+        ? rowsFor(command.items, text.slice(slash + 1).trim()).map((row) => named(command, row))
+        : [],
+    );
+  }
+  if (text === "") return commands.map((command) => ({ command, label: command.label }));
+  return commands.flatMap((command) => [
+    ...(matches(command, text) ? [{ command, label: command.label }] : []),
+    ...("items" in command ? rowsFor(command.items, text).map((row) => named(command, row)) : []),
+  ]);
+}
+
+const named = (menu: Command, row: Row): Row => ({ ...row, label: `${menu.label} › ${row.label}` });
 
 /** Whether a command or choice matches the text: case-blind, on its label or a keyword. */
 export function matches(item: Readonly<{ label: string; keywords?: readonly string[] }>, text: string): boolean {

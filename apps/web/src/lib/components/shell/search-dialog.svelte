@@ -22,7 +22,16 @@
   import CommandSeparator from "#lib/components/ui/command/command-separator.svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
-  import { type Action, type Command as Cmd, commandsFor, GROUPS, matches, parseQuery } from "#lib/shell/commands.ts";
+  import {
+    type Action,
+    type Command as Cmd,
+    commandsFor,
+    GROUPS,
+    matches,
+    type Menu,
+    parseQuery,
+    rowsFor,
+  } from "#lib/shell/commands.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { isTheme, type Theme } from "#lib/theme.ts";
   import { enhance } from "$app/forms";
@@ -34,12 +43,19 @@
   let { open = $bindable(false), signedIn }: { open?: boolean; signedIn: boolean } = $props();
 
   const commands = $derived(commandsFor(signedIn));
-  const actions = $derived(commands.filter((command): command is Action => command.group === "do"));
+  /** Every command that posts a form, menus' included, so each has its form. */
+  const actions = $derived(
+    (function flat(list: readonly Cmd[]): Action[] {
+      return list.flatMap((command) =>
+        "items" in command ? flat(command.items) : "action" in command ? [command] : [],
+      );
+    })(commands),
+  );
 
   let query = $state("");
   // A stack of opened views, as Bits UI's own demo keeps (https://bits-ui.com/docs/components/command): picking a command
   // with choices pushes it, Backspace in an empty box pops it. Choices are leaves today, so it is one deep.
-  let views = $state<Action[]>([]);
+  let views = $state<(Action | Menu)[]>([]);
   /** The command whose choices are open, in place of the list. */
   const within = $derived(views.at(-1) ?? null);
   /** The theme this page wears, to mark it among Theme's choices. */
@@ -50,14 +66,24 @@
     GROUPS.filter((group) => parsed.group === undefined || parsed.group === group.id)
       .map((group) => ({
         ...group,
-        items: commands.filter((command) => command.group === group.id && matches(command, parsed.text)),
+        rows: rowsFor(commands, parsed.text).filter((row) => row.command.group === group.id),
       }))
-      .filter((group) => group.items.length > 0),
+      .filter((group) => group.rows.length > 0),
   );
-  const choices = $derived((within?.choose?.choices ?? []).filter((choice) => matches(choice, query.trim())));
-  const nothing = $derived(within === null ? groups.length === 0 : choices.length === 0);
+  /** An opened menu's rows, or an opened command's choices, matched on the text as typed. */
+  const inner = $derived(within !== null && "items" in within ? rowsFor(within.items, query.trim()) : []);
+  const choices = $derived(
+    (within !== null && "choose" in within ? (within.choose?.choices ?? []) : []).filter((choice) =>
+      matches(choice, query.trim()),
+    ),
+  );
+  const nothing = $derived(within === null ? groups.length === 0 : inner.length + choices.length === 0);
   /** The first row shown, which the highlight goes back to whenever the rows change under it. */
-  const first = $derived(within === null ? (groups[0]?.items[0]?.id ?? "") : `${within.id}:${choices[0]?.value ?? ""}`);
+  const first = $derived(
+    within === null
+      ? (groups[0]?.rows[0]?.command.id ?? "")
+      : (inner[0]?.command.id ?? `${within.id}:${choices[0]?.value ?? ""}`),
+  );
   // A writable $derived: the arrow keys move it, and new rows put it back on the first (Svelte 5.25+).
   let highlighted = $derived(first);
 
@@ -76,8 +102,8 @@
   }
 
   function run(command: Cmd): void {
-    if (command.group === "goto") return close();
-    if (command.choose !== undefined) {
+    if ("route" in command) return close();
+    if ("items" in command || command.choose !== undefined) {
       views.push(command);
       worn = document.documentElement.dataset.theme;
       query = "";
@@ -135,6 +161,25 @@
   {/if}
 {/each}
 
+{#snippet item(command: Cmd, label: string)}
+  {#if "route" in command}
+    <!-- A link drawn as a row, not as text: the foreground colour and no underline, as the shell's menus. -->
+    <CommandLinkItem
+      class="text-foreground no-underline"
+      value={command.id}
+      href={resolve(command.route)}
+      onSelect={() => run(command)}
+    >
+      <Icon name={command.icon} />{label}
+    </CommandLinkItem>
+  {:else}
+    <CommandItem value={command.id} onSelect={() => run(command)}>
+      <Icon name={command.icon} />{label}
+      {#if "items" in command || command.choose !== undefined}<Icon name="next" class="ml-auto" />{/if}
+    </CommandItem>
+  {/if}
+{/snippet}
+
 <Dialog.Root bind:open onOpenChange={changed}>
   <Dialog.Header class="sr-only">
     <Dialog.Title>{T.search}</Dialog.Title>
@@ -154,15 +199,18 @@
               {command.label}
             </CommandPrimitive.GroupHeading>
             <CommandPrimitive.GroupItems>
-              {#each choices as choice (choice.value)}
-                <CommandItem
-                  value={`${command.id}:${choice.value}`}
-                  data-checked={worn === choice.value}
-                  onSelect={() => choose(command, choice.value)}
-                >
-                  {choice.label}
-                </CommandItem>
-              {/each}
+              {#each inner as row (row.command.id)}{@render item(row.command, row.label)}{/each}
+              {#if "choose" in command}
+                {#each choices as choice (choice.value)}
+                  <CommandItem
+                    value={`${command.id}:${choice.value}`}
+                    data-checked={worn === choice.value}
+                    onSelect={() => choose(command, choice.value)}
+                  >
+                    {choice.label}
+                  </CommandItem>
+                {/each}
+              {/if}
             </CommandPrimitive.GroupItems>
           </CommandPrimitive.Group>
         {:else}
@@ -175,23 +223,7 @@
                 {group.heading}<Kbd aria-hidden="true">{group.prefix}</Kbd>
               </CommandPrimitive.GroupHeading>
               <CommandPrimitive.GroupItems>
-                {#each group.items as command (command.id)}
-                  {#if command.group === "goto"}
-                    <!-- A link drawn as a row, not as text: the foreground colour and no underline, as the shell's menus. -->
-                    <CommandLinkItem
-                      class="text-foreground no-underline"
-                      value={command.id}
-                      href={resolve(command.route)}
-                      onSelect={() => run(command)}
-                    >
-                      <Icon name={command.icon} />{command.label}
-                    </CommandLinkItem>
-                  {:else}
-                    <CommandItem value={command.id} onSelect={() => run(command)}>
-                      <Icon name={command.icon} />{command.label}
-                    </CommandItem>
-                  {/if}
-                {/each}
+                {#each group.rows as row (row.command.id)}{@render item(row.command, row.label)}{/each}
               </CommandPrimitive.GroupItems>
             </CommandPrimitive.Group>
           {/each}
