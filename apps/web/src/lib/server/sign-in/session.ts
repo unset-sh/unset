@@ -3,7 +3,7 @@
 // cleared here.
 import type { Cookies } from "@sveltejs/kit";
 import { services } from "../compose.ts";
-import { cookieValue, dropCookie } from "./cookies.ts";
+import { cookieValue, dropCookie, putCookie } from "./cookies.ts";
 
 /** A signed-in member: their DID, and the token every call for them carries. */
 export type Member = { readonly did: string; readonly token: string };
@@ -17,5 +17,9 @@ export async function memberOf(request: Request, cookies: Cookies, deadline: Abo
     dropCookie(cookies, "session");
     return undefined;
   }
+  // The cookie is set again for its full Max-Age on every use, so it never ends before the session does: backend's
+  // session slides forward while it is used (Better Auth `updateAge`), and a cookie set only at sign-in would sign an
+  // active member out after 30 days (Alex, 2026-11-24: no absolute cap). Backend's expiry still decides.
+  putCookie(cookies, "session", token);
   return { did: found.did, token };
 }

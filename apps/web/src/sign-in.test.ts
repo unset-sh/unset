@@ -324,6 +324,16 @@ describe("the profile", () => {
     expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");
   });
 
+  test("each_use_keeps_the_session_cookie_for_another_thirty_days", async () => {
+    const browser = await signedIn();
+    const token = browser.jar.get("__Host-sid");
+    const answer = await browser.call("/profile");
+    expect(answer.status).toBe(200);
+    // Set again with the same token and its full Max-Age, so a member who keeps using Unset is never signed out by it.
+    expect(cookieLine(answer, "__Host-sid")).toContain(`__host-sid=${(token ?? "").toLowerCase()};`);
+    expect(cookieLine(answer, "__Host-sid")).toContain("max-age=2592000");
+  });
+
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {
     const browser = await signedIn();
     const saved = await browser.call("/profile", { form: { displayName: "  Alice  " } });
