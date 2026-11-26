@@ -164,13 +164,7 @@
 
 {#snippet item(command: Cmd, label: string)}
   {#if "route" in command}
-    <!-- A link drawn as a row, not as text: the foreground colour and no underline, as the shell's menus. -->
-    <CommandLinkItem
-      class="text-foreground no-underline"
-      value={command.id}
-      href={resolve(command.route)}
-      onSelect={() => run(command)}
-    >
+    <CommandLinkItem value={command.id} href={resolve(command.route)} onSelect={() => run(command)}>
       <Icon name={command.icon} />{label}
     </CommandLinkItem>
   {:else}
@@ -220,9 +214,7 @@
           {#each groups as group, index (group.id)}
             {#if index > 0}<CommandSeparator forceMount />{/if}
             <CommandPrimitive.Group class="cn-command-group" value={group.id}>
-              <CommandPrimitive.GroupHeading
-                class="flex items-center justify-between px-2 py-1.5 text-xs font-medium text-muted-foreground"
-              >
+              <CommandPrimitive.GroupHeading class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
                 {group.heading}<Kbd aria-hidden="true">{group.prefix}</Kbd>
               </CommandPrimitive.GroupHeading>
               <CommandPrimitive.GroupItems>
