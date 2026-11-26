@@ -13,6 +13,12 @@ const SDK_HOMES = [
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
 ];
 
+/**
+ * Bun's own modules (`import … from "bun"`) exist under `bun server.ts` only, never in
+ * Vite's build or dev server: only the Valkey client uses them, and only server.ts imports it (note.ts).
+ */
+const BUN_HOME = "^src/lib/server/valkey/";
+
 module.exports = {
   forbidden: [
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
@@ -28,6 +34,14 @@ module.exports = {
           sdk === "@unset-sh/api" ? "(^|/)node_modules/@unset-sh/api/|(^|/)\\.\\./api/" : `(^|/)node_modules/${sdk}/`,
       },
     })),
+    {
+      name: "bun-home",
+      severity: "error",
+      comment: `Bun's own modules are imported only from ${BUN_HOME}.`,
+      from: { path: "^(src|scripts)/", pathNot: BUN_HOME },
+      // Resolved through @types/bun with the tsconfig, and as Bun's core module without it.
+      to: { path: "^bun$|(^|/)node_modules/@types/bun/" },
+    },
   ],
   options: {
     doNotFollow: { path: "node_modules" },

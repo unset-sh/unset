@@ -4,6 +4,7 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 import type { WebConfig } from "./config.ts";
 import type { CloseHook } from "./http/index.ts";
+import type { SharedBuckets } from "./http/limits/sharedLimit.ts";
 
 /** Per request: the route the hook matched and the request id, for server.ts's log line. */
 export type RequestNote = { route?: string; reqId: string };
@@ -19,6 +20,11 @@ export type ProcessNote = {
    */
   stylesheet?: string | undefined;
   readonly requests: AsyncLocalStorage<RequestNote>;
+  /**
+   * The rate-limit store every copy of web shares, when VALKEY_URL names one. server.ts builds it because its client
+   * is Bun's own (`bun`), which Vite's build and dev server cannot load; under `vite dev` there is none.
+   */
+  readonly sharedBuckets?: SharedBuckets;
   readonly shutdown: Shutdown;
 };
 
