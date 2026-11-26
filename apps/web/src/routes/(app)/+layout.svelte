@@ -9,9 +9,10 @@
   offer comes from the layout load (#lib/shell/nav.ts): a visitor gets the menu, the wordmark, search and Sign in; a
   member also gets Create, Messages, Notifications and their account menu.
 
-  Everything works with no script: links, a plain form for Sign out, and native popovers for the menus, which open
-  from their button, close on Escape or a click outside, and give focus back to their button
-  (https://html.spec.whatwg.org/multipage/popover.html). Styling is brand's tokens through the shadcn-svelte classes.
+  The shell's pages run SvelteKit's client (./+layout.ts) for the search palette. The rest still needs no script: links,
+  a plain form for Sign out, and native popovers for the menus, which open from their button, close on Escape or a
+  click outside, and give focus back to their button (https://html.spec.whatwg.org/multipage/popover.html). Styling
+  is brand's tokens through the shadcn-svelte classes.
 -->
 <script lang="ts">
   import TabRow from "#lib/components/shell/tab-row.svelte";
