@@ -1,5 +1,5 @@
-# Traefik's static configuration, the same in every environment (Traefik v3.8 install configuration:
-# https://doc.traefik.io/traefik/v3.8/reference/install-configuration/). Routes come from the environment's files in
+# Traefik's static configuration, the same in every environment (Traefik v3.7 install configuration:
+# https://doc.traefik.io/traefik/v3.7/reference/install-configuration/). Routes come from the environment's files in
 # /etc/traefik/dynamic (the file provider); Traefik never reads the container runtime's socket, which would hand it
 # control of every container.
 entryPoints:
@@ -9,7 +9,7 @@ entryPoints:
     http:
       tls: {}
       # A header whose name only looks like another (X_Forwarded_For for X-Forwarded-For) is dropped, so no client
-      # can pass one off as a header Traefik sets (traefik v3.8.0 --help, entrypoints.<name>.http.aliasheadersstrategy).
+      # can pass one off as a header Traefik sets (traefik v3.7.19 --help, entrypoints.<name>.http.aliasheadersstrategy).
       aliasHeadersStrategy: delete
 providers:
   file:
