@@ -58,7 +58,16 @@ and production each have their own certificates. All three are set or none is: a
   the path, a query, an address or an account.
 
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
-limit. A route without one is refused.
+limit. A route without one is refused. A page whose route reads the session is sent `private, no-store`, because
+what it shows can differ for each browser.
+
+## The app shell
+
+Pages under `src/routes/(app)/` share one layout: a top bar that stays in place while the page scrolls, and a row
+of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
+member also sees Create, Messages, Notifications and an account menu with Sign out. Controls for features that do
+not exist yet are drawn disabled and marked "coming soon". The menus open with no script. Sign-in, the sign-in
+callback, sign-out and `/health` sit outside the shell.
 
 `/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
