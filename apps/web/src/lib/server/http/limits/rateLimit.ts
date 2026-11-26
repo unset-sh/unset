@@ -25,6 +25,28 @@ const IDLE_MS = 60_000;
 /** The unknown client and the overflow bucket get a tenth of the policy's capacity, at least 1. */
 const strict = (capacity: number) => Math.max(1, Math.floor(capacity / 10));
 
+/** A salted HMAC of `text`, so a bucket key never names an address or a DID. */
+export const pseudonymOf = (salt: Uint8Array, text: string): string =>
+  createHmac("sha256", salt).update(text).digest("base64url").slice(0, 22);
+
+/**
+ * Step 1: the bucket key and capacity for one entry, or none when the entry's scope is not this subject's. Shared with
+ * the store that holds buckets for every copy of web (sharedLimit.ts), so both name a bucket the same way.
+ */
+export function bucketKey(
+  prefix: string,
+  entry: PolicyEntry,
+  subject: RateSubject,
+  pseudonym: (text: string) => string,
+): { key: string; capacity: number } | null {
+  if (entry.scope === "global") return "ip" in subject ? { key: `${prefix}g`, capacity: entry.capacity } : null;
+  if (entry.scope === "did")
+    return "did" in subject ? { key: `${prefix}did:${pseudonym(subject.did)}`, capacity: entry.capacity } : null;
+  if (!("ip" in subject)) return null;
+  if (subject.ip === null) return { key: `${prefix}ip:unknown`, capacity: strict(entry.capacity) };
+  return { key: `${prefix}ip:${pseudonym(subject.ip.rateKey())}`, capacity: entry.capacity };
+}
+
 export function createRateLimiter(table: PolicyTable, options: RateLimiterOptions) {
   const policies = definePolicies(table);
   const now = options.now ?? (() => performance.now());
@@ -33,17 +55,8 @@ export function createRateLimiter(table: PolicyTable, options: RateLimiterOption
   let salt = randomBytes(32);
   let saltAt = now();
 
-  const pseudonym = (text: string) => createHmac("sha256", salt).update(text).digest("base64url").slice(0, 22);
-
-  /** Step 1: the bucket key and capacity for one entry, or none when the entry's scope is not this subject's. */
-  function keyFor(prefix: string, entry: PolicyEntry, subject: RateSubject): { key: string; capacity: number } | null {
-    if (entry.scope === "global") return "ip" in subject ? { key: `${prefix}g`, capacity: entry.capacity } : null;
-    if (entry.scope === "did")
-      return "did" in subject ? { key: `${prefix}did:${pseudonym(subject.did)}`, capacity: entry.capacity } : null;
-    if (!("ip" in subject)) return null;
-    if (subject.ip === null) return { key: `${prefix}ip:unknown`, capacity: strict(entry.capacity) };
-    return { key: `${prefix}ip:${pseudonym(subject.ip.rateKey())}`, capacity: entry.capacity };
-  }
+  const keyFor = (prefix: string, entry: PolicyEntry, subject: RateSubject) =>
+    bucketKey(prefix, entry, subject, (text) => pseudonymOf(salt, text));
 
   /** Step 2: the bucket, refilled to `at`. A new key past the cap shares the entry's strict overflow bucket. */
   function bucketFor(key: string, prefix: string, capacity: number, entry: PolicyEntry, at: number): Bucket {
