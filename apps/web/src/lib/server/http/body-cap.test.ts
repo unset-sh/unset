@@ -8,7 +8,7 @@ import { BODY_CAP } from "./body-cap.ts";
 import type { RoutePolicy } from "./policy.ts";
 
 async function routePolicies(): Promise<RoutePolicy[]> {
-  const routes = join(import.meta.dirname, "..", "..", "routes");
+  const routes = join(import.meta.dirname, "..", "..", "..", "routes");
   const files = readdirSync(routes, { recursive: true, encoding: "utf8" }).filter(
     (file) => file === "policy.ts" || file.endsWith("/policy.ts"),
   );

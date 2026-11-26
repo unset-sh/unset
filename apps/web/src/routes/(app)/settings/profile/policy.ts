@@ -1,4 +1,4 @@
-import { definePolicy } from "../../../../lib/server/policy.ts";
+import { definePolicy } from "../../../../lib/server/http/policy.ts";
 
 // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
 // The largest form the lexicon allows: a name of 640 UTF-8 bytes and a description of 2560, each byte sent as up to
