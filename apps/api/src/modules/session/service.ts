@@ -27,6 +27,6 @@ export type SessionsPort = {
     query: string,
     nonce: string,
   ): Promise<{ ok: true; sessionToken: string } | { ok: false; reason: CompleteFailure }>;
-  current(headers: Headers): Promise<{ readonly did: Did } | null>;
+  current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   signOut(headers: Headers): Promise<"ok" | "no_session" | "failed">;
 };

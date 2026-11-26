@@ -23,7 +23,8 @@ function client() {
   const app = internalApi(
     testDeps({
       sessions: {
-        current: async (headers) => (headers.get("authorization") === `Bearer ${TOKEN}` ? { did: DID } : null),
+        current: async (headers) =>
+          headers.get("authorization") === `Bearer ${TOKEN}` ? { did: DID, expiresAt: new Date() } : null,
       },
       profiles: {
         get: async (did) => ({ ok: true, profile: { did, handle: "alice.example.com" } }),

@@ -128,15 +128,18 @@ export function sessionRoutes({ sessions }: SessionDeps) {
       "/me/session",
       async ({ request, status }) => {
         const session = await sessions.current(request.headers);
-        return session === null ? status(401, problem(401, "no_session")) : { did: session.did };
+        return session === null
+          ? status(401, problem(401, "no_session"))
+          : { did: session.did, expiresAt: session.expiresAt.toISOString() };
       },
       {
         response: { 200: SessionInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
-          summary: "The caller's session: whose it is",
+          summary: "The caller's session: whose it is and when it ends",
           description:
             "Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers " +
-            "the DID alone, so web never sees Better Auth's session or user objects.",
+            "the DID and the session's current end, which moves forward while it is used, so web's cookie can end " +
+            "with it. Web never sees Better Auth's session or user objects.",
           tags: ["auth"],
         },
       },

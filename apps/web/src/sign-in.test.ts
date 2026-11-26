@@ -33,6 +33,8 @@ const state = {
   visibility: "public" as string,
   calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
   issued: 0,
+  /** When every session ends, as `/me/session` answers it: 3 days from the start of the run. */
+  expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
   /** Set to make every route answer 500, as a backend that has failed. */
   broken: false,
 };
@@ -67,7 +69,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (!live) return problem(401, "no_session");
-  if (method === "GET" && path === "/me/session") return json(200, { did: DID });
+  if (method === "GET" && path === "/me/session") return json(200, { did: DID, expiresAt: state.expiresAt });
   const profile = () => ({
     did: DID,
     handle: "alice.example.com",
@@ -322,6 +324,18 @@ describe("the profile", () => {
     const answer = await stale.call("/profile");
     expect(answer.headers.location).toBe("/login");
     expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");
+  });
+
+  test("the_session_cookie_ends_when_backend_says_the_session_does", async () => {
+    const browser = await signedIn();
+    const token = browser.jar.get("__Host-sid");
+    const answer = await browser.call("/profile");
+    expect(answer.status).toBe(200);
+    // Set again with the same token, ending with the session (3 days here), so it follows the session as it slides.
+    const line = cookieLine(answer, "__Host-sid") ?? "";
+    expect(line).toContain(`__host-sid=${(token ?? "").toLowerCase()};`);
+    const maxAge = Number(/max-age=(\d+)/.exec(line)?.at(1));
+    expect(Math.abs(maxAge - (Date.parse(state.expiresAt) - Date.now()) / 1000)).toBeLessThan(60);
   });
 
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {

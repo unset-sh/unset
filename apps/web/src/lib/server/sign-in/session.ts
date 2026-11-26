@@ -3,7 +3,7 @@
 // cleared here.
 import type { Cookies } from "@sveltejs/kit";
 import { services } from "../compose.ts";
-import { cookieValue, dropCookie } from "./cookies.ts";
+import { cookieValue, dropCookie, putCookie } from "./cookies.ts";
 
 /** A signed-in member: their DID, and the token every call for them carries. */
 export type Member = { readonly did: string; readonly token: string };
@@ -17,5 +17,9 @@ export async function memberOf(request: Request, cookies: Cookies, deadline: Abo
     dropCookie(cookies, "session");
     return undefined;
   }
+  // The cookie ends when the session does. Backend's session moves its end forward while it is used (Better Auth
+  // `updateAge`), so a cookie set only at sign-in would sign an active member out (Alex, 2026-11-24: no absolute cap);
+  // moving the cookie's end to the session's on each use keeps the two together. Backend's answer still decides.
+  putCookie(cookies, "session", token, new Date(found.expiresAt));
   return { did: found.did, token };
 }

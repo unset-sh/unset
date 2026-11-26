@@ -38,8 +38,9 @@ export type Accounts = {
   completeSignIn(query: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; token: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
   signOut(token: string, deadline: AbortSignal): Promise<"ok" | "ended" | Refusal>;
-  /** The DID of a live session, or null for none. Throws an AppError when backend cannot answer. */
-  memberOf(token: string, deadline: AbortSignal): Promise<{ did: string } | null>;
+  /** The DID of a live session and when it ends unless used again, or null for none. Throws an AppError when backend
+   * cannot answer. */
+  memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
   editProfile(
     token: string,

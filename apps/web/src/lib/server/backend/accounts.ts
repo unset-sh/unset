@@ -173,7 +173,7 @@ export function createBackendAccounts(options: {
     memberOf: (token, deadline) =>
       call(async () => {
         const result = await api.me.session.get(as(token, deadline));
-        if (!result.error) return { did: result.data.did };
+        if (!result.error) return { did: result.data.did, expiresAt: result.data.expiresAt };
         if (result.error.status === 401) return null;
         throw new AppError("service.unavailable");
       }),
