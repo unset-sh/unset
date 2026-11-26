@@ -19,7 +19,7 @@
 
 <svelte:head><title>Your profile · Unset</title></svelte:head>
 
-<main class="mx-auto flex min-h-svh w-full max-w-md items-center px-4">
+<div class="mx-auto w-full max-w-md">
   <Card.Root class="w-full" role="region" aria-labelledby="profile-title">
     <Card.Header>
       <Card.Title><h1 id="profile-title">{data.profile?.displayName ?? "Your profile"}</h1></Card.Title>
@@ -82,4 +82,4 @@
       <form method="POST" action="/logout"><Button type="submit" variant="outline">Sign out</Button></form>
     </Card.Footer>
   </Card.Root>
-</main>
+</div>

@@ -109,6 +109,7 @@ export default defineConfig(
       // shadcn-svelte files copied from brand, pinned by hash in apps/web/src/lib/components/ui/source.json.
       "apps/web/src/lib/components/ui/**/*.svelte",
       "apps/web/src/lib/components/ui/**/index.ts",
+      "apps/web/src/lib/components/icon-placeholder/**",
       "apps/web/src/lib/utils.ts",
     ],
   },

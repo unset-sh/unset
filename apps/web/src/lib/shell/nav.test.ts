@@ -1,0 +1,29 @@
+// What the shell offers each caller: a visitor gets no Create, Messages or Notifications, a member gets them all.
+import { describe, expect, test } from "vitest";
+import { shellFor } from "./nav.ts";
+
+describe("shellFor", () => {
+  test("a_visitor_gets_tabs_and_the_menu_but_nothing_a_member_does", () => {
+    const shell = shellFor(false);
+    expect(shell.signedIn).toBe(false);
+    expect(shell.tabs.map((t) => t.label)).toEqual(["Home", "Community", "Explore"]);
+    expect(shell.create).toEqual([]);
+    expect(shell.panels).toEqual([]);
+    expect(shell.menu.map((m) => m.label)).toEqual(["Help"]);
+  });
+
+  test("a_member_also_gets_create_messages_and_notifications", () => {
+    const shell = shellFor(true);
+    expect(shell.signedIn).toBe(true);
+    expect(shell.create.length).toBeGreaterThan(0);
+    expect(shell.panels.map((p) => p.label)).toEqual(["Messages", "Notifications"]);
+  });
+
+  test("only_home_is_a_link_today", () => {
+    for (const signedIn of [false, true]) {
+      const { tabs, menu, create } = shellFor(signedIn);
+      const links = [...tabs, ...menu, ...create].filter((d) => d.route !== undefined).map((d) => d.route);
+      expect(links).toEqual(["/(app)"]);
+    }
+  });
+});

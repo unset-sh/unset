@@ -175,26 +175,32 @@ export const handle: Handle = async (input) => {
     services().log.logError(error);
     response = caughtResponse(error);
   }
-  const group = policyOf(event.route.id)?.group ?? "static";
+  const policy = policyOf(event.route.id);
+  const group = policy?.group ?? "static";
+  // A page that reads the session may differ per browser even in the public group (the shell shows a member's own
+  // controls), so it is cached like an app page.
+  const personal = policy?.session !== undefined;
   const refused = REFUSALS.get(response);
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
     response = refusalPage(refused, response.status, response.headers, styled ? stylesheet() : undefined);
     // A styled refusal page runs no script and loads only the build's styles and our fonts: the public policy. The app
     // group's fallback (default-src 'none') would block its stylesheet.
-    if (styled) return withGroupHeaders(response, group, event.isDataRequest, "public");
+    if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
   }
-  return withGroupHeaders(response, group, event.isDataRequest);
+  return withGroupHeaders(response, group, personal, event.isDataRequest);
 };
 
 /**
  * An `app` page keeps SvelteKit's CSP, narrowed to our paths; every other response gets its group's fixed one. An
  * `app` page, and the data its client loads (__data.json), may differ per member, so it is private, never stored and
- * varies on Cookie. So is any response that sets a cookie, whatever the page asked for.
+ * varies on Cookie. So is a page of any group whose route reads the session (`personal`), and any response that sets
+ * a cookie, whatever the page asked for.
  */
 function withGroupHeaders(
   response: Response,
   group: PageGroup,
+  personal: boolean,
   dataRequest: boolean,
   cspGroup: PageGroup = group,
 ): Response {
@@ -205,7 +211,7 @@ function withGroupHeaders(
   if (out.status >= 300 && out.status < 400 && !out.headers.has("cache-control")) {
     out.headers.set("cache-control", "no-store");
   }
-  if ((group === "app" && (html || dataRequest)) || out.headers.has("set-cookie")) {
+  if (((group === "app" || personal) && (html || dataRequest)) || out.headers.has("set-cookie")) {
     out.headers.set("cache-control", "private, no-store");
     out.headers.append("vary", "Cookie");
   }

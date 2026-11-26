@@ -19,7 +19,7 @@
 
 <svelte:head><title>Privacy · Unset</title></svelte:head>
 
-<main class="mx-auto flex min-h-svh w-full max-w-md items-center px-4">
+<div class="mx-auto w-full max-w-md">
   <Card.Root class="w-full" role="region" aria-labelledby="privacy-title">
     <Card.Header>
       <Card.Title><h1 id="privacy-title">Who sees your profile</h1></Card.Title>
@@ -64,4 +64,4 @@
       <Button href="/profile" variant="outline">Back to your profile</Button>
     </Card.Footer>
   </Card.Root>
-</main>
+</div>

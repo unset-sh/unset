@@ -419,6 +419,29 @@ describe("who sees the profile", () => {
   });
 });
 
+describe("the app shell", () => {
+  test("a_member_gets_their_controls_on_every_page_and_sign_out_posts_to_logout", async () => {
+    const browser = await signedIn();
+    for (const path of ["/", "/profile", "/settings/privacy"]) {
+      const page = await browser.call(path);
+      expect(page.status, path).toBe(200);
+      for (const control of ["Account menu", "Messages", "Notifications", 'action="/logout"'])
+        expect(page.body, `${path} ${control}`).toContain(control);
+      expect(page.body, path).not.toMatch(/<a [^>]*href="[./]*login"/);
+    }
+    // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
+    expect((await browser.call("/profile")).body).toMatch(/<a href="\.\/profile"[^>]*aria-current="page"/);
+  });
+
+  test("after_signing_out_the_shell_is_a_visitor's", async () => {
+    const browser = await signedIn();
+    await browser.call("/logout", { form: {} });
+    const page = await browser.call("/signed-out");
+    expect(page.body).not.toContain("Account menu");
+    expect(page.body).toMatch(/<a [^>]*href="[./]*login"/);
+  });
+});
+
 describe("signing out", () => {
   test("ends_this_browser's_session_only", async () => {
     const [here, there] = [await signedIn(), await signedIn()];

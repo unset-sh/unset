@@ -4,7 +4,7 @@ import type { RoutePolicy } from "./policy.ts";
 
 const files = import.meta.glob<{ policy: RoutePolicy }>("/src/routes/**/policy.ts", { eager: true });
 
-/** "/src/routes/settings/profile/policy.ts" → "/settings/profile"; the routes root → "/". */
+/** "/src/routes/(app)/profile/policy.ts" → "/(app)/profile", as SvelteKit names the route (groups included); the routes root → "/". */
 export function routeIdOf(file: string): string {
   const id = file.slice("/src/routes".length, -"/policy.ts".length);
   return id === "" ? "/" : id;

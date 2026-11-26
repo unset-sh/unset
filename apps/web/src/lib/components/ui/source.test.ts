@@ -43,6 +43,10 @@ describe("copied components", () => {
     expect(source.rewrites).toEqual({
       "$lib/registry/ui/": `${components.aliases.ui}/`,
       "$lib/utils.js": `${components.aliases.utils}.js`,
+      // Brand's IconPlaceholder, which its gallery's components import, sits under the components alias; it reads
+      // brand's icon maps through the gallery's `$brand-icons` Vite alias, here through the package's `./icons/*` export.
+      "$lib/components/": `${components.aliases.components}/`,
+      "$brand-icons/": "@unset-sh/brand/icons/tabler/",
     });
   });
 });

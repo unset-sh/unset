@@ -139,12 +139,22 @@ describe("hosts and headers", () => {
 
 describe("csp", () => {
   test("a_page_that_runs_no_script_allows_none_and_ships_none", async () => {
-    const answer = await call("/");
-    expect(answer.status).toBe(200);
+    // Every page in the app shell runs SvelteKit's client now; a path no route matches is still a public page.
+    const answer = await call("/no-such-page");
+    expect(answer.status).toBe(404);
     const csp = String(answer.headers["content-security-policy"]);
     expect(csp).toContain("default-src 'none'");
     expect(csp).not.toContain("script-src");
     expect(answer.body).not.toContain("<script");
+  });
+
+  test("a_shell_page_runs_sveltekit's_client_under_its_hashed_policy", async () => {
+    const answer = await call("/");
+    const csp = String(answer.headers["content-security-policy"]);
+    expect(csp).toMatch(/script-src [^;]*'sha256-/);
+    expect(csp).not.toContain("unsafe-inline");
+    expect(csp).toContain("require-trusted-types-for 'script'");
+    expect(answer.body).toContain("<script");
   });
 
   test("a_page_loads_brand_styles_and_fonts_from_the_build_only", async () => {
@@ -169,6 +179,36 @@ describe("csp", () => {
     expect((await call("/robots.txt")).headers["content-security-policy"]).toBe(
       "default-src 'none'; frame-ancestors 'none'",
     );
+  });
+});
+
+describe("the app shell", () => {
+  test("a_visitor_gets_the_shell_with_sign_in_and_no_member_controls", async () => {
+    const answer = await call("/");
+    expect(answer.status).toBe(200);
+    expect(answer.body).toContain('<header class="sticky top-0');
+    expect(answer.body).toMatch(/<main id="main"[^>]*>\s*<nav aria-label="Main"/);
+    // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
+    expect(answer.body).toMatch(/<a [^>]*href="\.\/login"[^>]*>[\s\S]*?Sign in/);
+    expect(answer.body).toMatch(/<a href="\.\/" aria-current="page"/);
+    for (const member of ["Messages", "Notifications", "Account menu", "Sign out", 'action="/logout"'])
+      expect(answer.body, member).not.toContain(member);
+  });
+
+  test("search_still_answers_without_script", async () => {
+    // With script the palette opens instead; without it, each search button opens a panel that says it is coming.
+    const answer = await call("/");
+    const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
+    expect(buttons.length).toBe(2);
+    expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
+  });
+
+  test("a_page_that_reads_the_session_is_never_stored", async () => {
+    for (const path of ["/", "/signed-out"]) {
+      const answer = await call(path);
+      expect(answer.headers["cache-control"], path).toBe("private, no-store");
+      expect(String(answer.headers.vary), path).toContain("Cookie");
+    }
   });
 });
 
