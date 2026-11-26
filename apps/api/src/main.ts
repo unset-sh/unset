@@ -12,7 +12,7 @@ import { createAuth, createAuthDatabase, createSessions, telemetryVariablesSet }
 import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
 import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
-import { ping } from "./adapters/postgres/db.ts";
+import { ping } from "@unset-sh/db";
 import { createRequestLock } from "./adapters/postgres/lock.ts";
 import {
   createOAuthSessionStore,

@@ -65,12 +65,14 @@ describe("the build context", () => {
       "!apps/web/package.json",
       "!packages/access/package.json",
       "!packages/brand/package.json",
+      "!packages/db/package.json",
       "!packages/lexicons/package.json",
       "!packages/rendering/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       "!packages/access/src/",
       "!packages/access/model/",
+      "!packages/db/src/",
       "!packages/lexicons/src/",
     ]);
   });

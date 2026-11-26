@@ -25,6 +25,7 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
 COPY packages/brand/package.json packages/brand/
+COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml).

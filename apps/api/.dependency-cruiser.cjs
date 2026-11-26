@@ -57,10 +57,18 @@ module.exports = {
       to: { path: "^\\.\\./\\.\\./packages/access/" },
     },
     {
+      name: "db-home",
+      severity: "error",
+      comment:
+        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and main.ts's ping.",
+      from: { path: "^(src|scripts)/", pathNot: "^src/(adapters/postgres/|main\\.ts$)" },
+      to: { path: "^\\.\\./\\.\\./packages/db/" },
+    },
+    {
       name: "sql-home",
       severity: "error",
-      comment: "Bun.sql (the `bun` module) is reached only through the Postgres adapter.",
-      from: { pathNot: "^src/adapters/postgres/" },
+      comment: "Bun.sql (the `bun` module) is reached only through the Postgres adapter and packages/db.",
+      from: { pathNot: "^(src/adapters/postgres/|\\.\\./\\.\\./packages/db/)" },
       // dependency-cruiser resolves `bun` to its type package, @types/bun.
       to: { path: "(^|/)node_modules/@types/bun/" },
     },

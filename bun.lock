@@ -25,6 +25,7 @@
         "@atproto/oauth-types": "0.7.7",
         "@elysia/openapi": "1.4.17",
         "@unset-sh/access": "workspace:*",
+        "@unset-sh/db": "workspace:*",
         "@unset-sh/lexicons": "workspace:*",
         "better-auth": "1.7.25",
         "drizzle-orm": "0.45.4",
@@ -114,6 +115,16 @@
         "tw-animate-css": "1.4.0",
         "vaul-svelte": "1.0.0-next.7",
         "vite": "8.3.5",
+      },
+    },
+    "packages/db": {
+      "name": "@unset-sh/db",
+      "dependencies": {
+        "drizzle-orm": "0.45.4",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
       },
     },
     "packages/lexicons": {
@@ -752,6 +763,8 @@
     "@unset-sh/api": ["@unset-sh/api@workspace:apps/api"],
 
     "@unset-sh/brand": ["@unset-sh/brand@workspace:packages/brand"],
+
+    "@unset-sh/db": ["@unset-sh/db@workspace:packages/db"],
 
     "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lexicons"],
 

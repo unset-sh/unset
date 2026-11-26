@@ -12,6 +12,7 @@ The short map of the stack is [docs/README.md](docs/README.md). How the stack ru
 | `apps/web`           | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
 | `apps/api`           | Product operations, the internal API, domain rules, database migrations and the server image           |
 | `packages/access`    | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
+| `packages/db`        | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
 | `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
 | `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
@@ -21,8 +22,8 @@ The short map of the stack is [docs/README.md](docs/README.md). How the stack ru
 The server asks `packages/access` before it acts, and reads protocol records through `packages/lexicons`.
 
 The apps, brand and rendering came in with their history from their old repositories, which stay as they are
-until Alex archives them. `apps/worker` (background jobs) and `packages/db` (the database schema) are planned and
-arrive with their first code.
+until Alex archives them. `apps/worker` (background jobs) is planned and arrives with
+its first code.
 
 ## How the stack is used
 
