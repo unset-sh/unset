@@ -1,4 +1,4 @@
-// The browser's cookies for signing in and the session, adapted from the old app (Undefined6799/unset at 60228f5,
+// The browser's cookies for signing in, the session and the theme, adapted from the old app (Undefined6799/unset at 60228f5,
 // interfaces/web/src/lib/server/session.ts and sign-in-state.ts). Each is host-only by its `__Host-` prefix (Secure,
 // Path=/, no Domain; RFC 6265bis §4.1.3.2) and HttpOnly. They are written through SvelteKit's `cookies` API (kit 3.2.0
 // src/runtime/server/cookie.js) and read from the raw header, because `cookies.get` silently takes the first of two.
@@ -27,6 +27,8 @@ const COOKIES = {
   nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 600, shape: BASE64URL },
   /** The authorization URL waiting for /login/continue: Strict, because only our own 303 leads there. */
   target: { name: "__Host-login_target", sameSite: "strict", maxAge: 120, shape: BASE64URL },
+  /** The member's theme (Settings › Appearance), for a year. Only these two values count; any other is no choice. */
+  theme: { name: "__Host-theme", sameSite: "lax", maxAge: 31_536_000, shape: /^(?:dark|light)$/ },
 } as const;
 
 export type BrowserCookie = keyof typeof COOKIES;

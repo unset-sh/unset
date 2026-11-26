@@ -80,7 +80,8 @@ Content-Security-Policy; the menus themselves are native popovers. Sign-in, the 
 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone. **Profile** edits the display name and description. **Privacy** chooses
-who sees the profile. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
+who sees the profile. **Appearance** picks dark or light for this browser: the `__Host-theme` cookie, which the gate
+applies to every private page rendered for it (a page a shared cache may keep is always dark). **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
 browser out; deleting the unset.sh account is coming soon.
 
 `/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops

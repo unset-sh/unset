@@ -460,6 +460,21 @@ describe("the app shell", () => {
     expect(page.body).not.toContain("everywhere");
   });
 
+  test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
+    const browser = await signedIn();
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*checked/);
+    const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
+    expect(saved.status).toBe(200);
+    expect(browser.jar.get("__Host-theme")).toBe("light");
+    expect(String(saved.headers["set-cookie"])).toMatch(
+      /__Host-theme=light; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax/,
+    );
+    expect((await browser.call("/settings/profile")).body).toMatch(/<html [^>]*data-theme="light"/);
+    const refused = await browser.call("/settings/appearance", { form: { theme: "system" } });
+    expect(refused.status).toBe(400);
+    expect(browser.jar.get("__Host-theme")).toBe("light");
+  });
+
   test("after_signing_out_the_shell_is_a_visitor's", async () => {
     const browser = await signedIn();
     await browser.call("/logout", { form: {} });

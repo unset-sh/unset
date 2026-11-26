@@ -203,6 +203,21 @@ describe("the app shell", () => {
     expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
   });
 
+  test("a_shell_page_wears_the_theme_cookie_and_is_never_stored", async () => {
+    const light = { cookie: "__Host-theme=light" };
+    const themeOf = (body: string) => [
+      /<html [^>]*data-theme="(\w+)"/.exec(body)?.[1],
+      /color-scheme" content="(\w+)"/.exec(body)?.[1],
+    ];
+    expect(themeOf((await call("/")).body)).toEqual(["dark", "dark"]);
+    expect(themeOf((await call("/", { headers: light })).body)).toEqual(["light", "light"]);
+    // Only the two values count, and two cookies mean no choice.
+    for (const cookie of ["__Host-theme=blue", '__Host-theme="><script>', "__Host-theme=light; __Host-theme=dark"])
+      expect(themeOf((await call("/", { headers: { cookie } })).body), cookie).toEqual(["dark", "dark"]);
+    // A page that wears it differs per browser, so no cache keeps it.
+    expect((await call("/", { headers: light })).headers["cache-control"]).toBe("private, no-store");
+  });
+
   test("a_page_that_reads_the_session_is_never_stored", async () => {
     for (const path of ["/", "/signed-out"]) {
       const answer = await call(path);
