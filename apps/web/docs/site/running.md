@@ -73,8 +73,10 @@ what it shows can differ for each browser.
 Pages under `src/routes/(app)/` share one layout: a top bar that stays in place while the page scrolls, and a row
 of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
 member also sees Create, Messages, Notifications and an account menu with Sign out. Controls for features that do
-not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, which the search bar shows, Ctrl+K or Cmd+K),
-which says search is coming soon for now; without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
+not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, which the search bar shows, Ctrl+K or Cmd+K).
+It lists pages to go to and commands to run: typing `/` first shows only pages (Home and each settings page), and
+`>` only commands (Theme, which offers Dark, Light and System, and Sign out). Backspace in an empty box leaves a
+command's choices. Searching people and posts is coming soon; without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 
