@@ -123,14 +123,15 @@ are planned and arrive with their first code.
 
 ```sh
 bun install
-docker compose up -d           # a local OpenFGA and Postgres for the tests
+docker compose up -d           # a local OpenFGA, Postgres and Valkey for the tests
 bun run check
 ```
 
 `bun run check` runs `bun fmt --check`, ESLint, the boundary rules, each workspace's type check, `bun test` from
 the root and the agent-kit copy check. CI runs the same command.
 
-Postgres tests fail, rather than skip, when Postgres is absent. From the repository root, after `docker compose up -d`:
-`PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`.
+Tests that need Postgres, OpenFGA or Valkey fail, rather than skip, when it is absent. From the repository root,
+after `docker compose up -d`: `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`,
+`VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD=local-only-valkey-password-for-tests`.
 
 Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
