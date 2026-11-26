@@ -55,7 +55,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
     if (!state.started.some((s) => s.nonce === body.nonce)) return problem(400, "state_mismatch");
-    const issued = `t${state.issued++}${"x".repeat(31)}`;
+    // Backend's shape: Better Auth's 32-character token, a dot, a base64 HMAC (cookies.ts SESSION_TOKEN).
+    const issued = `${`t${state.issued++}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
     state.tokens.add(issued);
     return json(200, { sessionToken: issued });
   }
@@ -260,7 +261,7 @@ describe("signing in", () => {
 
   test("the_callback_gives_a_session_cookie_and_the_profile", async () => {
     const browser = await signedIn();
-    const token = browser.jar.get("__Host-sid") ?? "";
+    const token = decodeURIComponent(browser.jar.get("__Host-sid") ?? "");
     expect(state.tokens.has(token)).toBe(true);
     expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
     const profile = await browser.call("/profile");
@@ -317,7 +318,7 @@ describe("the profile", () => {
   test("a_visitor_goes_to_sign_in_and_a_stale_cookie_is_cleared", async () => {
     expect((await new Browser().call("/profile")).headers.location).toBe("/login");
     const stale = new Browser();
-    stale.jar.set("__Host-sid", "gone");
+    stale.jar.set("__Host-sid", `${"g".repeat(32)}.${"s".repeat(43)}=`);
     const answer = await stale.call("/profile");
     expect(answer.headers.location).toBe("/login");
     expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");

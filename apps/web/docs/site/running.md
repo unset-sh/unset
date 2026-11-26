@@ -67,7 +67,7 @@ new connections, lets requests in flight finish within the grace period, and exi
 
 Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `Secure` and `HttpOnly`:
 
-- `__Host-sid`: the session token backend issued, sent to backend as a bearer header on every call for the member.
+- `__Host-sid`: the signed session token backend issued, sent to backend as a bearer header on every call for the member.
 - `__Host-oauth_nonce`: for ten minutes during a sign-in, the random value backend checks at the callback, so a
   callback another browser started is refused.
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
