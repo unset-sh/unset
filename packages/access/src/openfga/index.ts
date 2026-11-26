@@ -68,6 +68,7 @@ export const openFgaAuthorizer = (client: OpenFgaClient): Authorizer => ({
 type Tuple = { readonly user: string; readonly relation: string; readonly object: string };
 
 const profileOf = (did: string) => `profile:${encodeDid(did)}`;
+const accountOf = (did: string) => `account:${encodeDid(did)}`;
 
 /** The tuples each level of who sees a profile stands for; disjoint, so one write can swap one level for another. */
 export const visibilityTuples = (did: string, visibility: Visibility): Tuple[] => {
@@ -95,6 +96,11 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
         writes: [{ user: `member:${encodeDid(fact.did)}`, relation: "owner", object: profileOf(fact.did) }],
         deletes: [],
       };
+    case "account-owner":
+      return {
+        writes: [{ user: `member:${encodeDid(fact.did)}`, relation: "owner", object: accountOf(fact.did) }],
+        deletes: [],
+      };
     case "profile-visibility":
       return {
         writes: visibilityTuples(fact.did, fact.visibility),
@@ -107,7 +113,7 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
 
 /** What retracting a fact deletes. A retracted level leaves no viewer tuple: owner only. */
 const retractions = (fact: Fact): Tuple[] =>
-  fact.kind === "profile-owner" ? changes(fact).writes : visibilityTuples(fact.did, fact.visibility);
+  fact.kind === "profile-visibility" ? visibilityTuples(fact.did, fact.visibility) : changes(fact).writes;
 
 // Both calls are one Write request (the SDK's default transaction mode, @openfga/sdk 0.9.8 dist/client.js `write`), so
 // a level is swapped for another at once or not at all. Writing what exists and deleting what is gone are no-ops.

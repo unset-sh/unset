@@ -2,6 +2,7 @@
 // it uses.
 import type { Authorizer } from "../domains/access/index.ts";
 import type { PagesPort } from "../modules/page/service.ts";
+import type { PasskeysPort } from "../modules/passkey/service.ts";
 import type { ProfilesPort } from "../modules/profile/service.ts";
 import type { SessionsPort } from "../modules/session/service.ts";
 import type { InternalApiDeps } from "./internal-api.ts";
@@ -13,10 +14,11 @@ const unused = (name: string) => () => {
 export const WEB_ORIGIN = "http://127.0.0.1:8080";
 
 export function testDeps(
-  overrides: Partial<Omit<InternalApiDeps, "sessions" | "profiles" | "pages" | "authorizer">> & {
+  overrides: Partial<Omit<InternalApiDeps, "sessions" | "profiles" | "pages" | "passkeys" | "authorizer">> & {
     sessions?: Partial<SessionsPort>;
     profiles?: Partial<ProfilesPort>;
     pages?: Partial<PagesPort>;
+    passkeys?: Partial<PasskeysPort>;
     authorizer?: Partial<Authorizer>;
   } = {},
 ) {
@@ -37,6 +39,14 @@ export function testDeps(
     set: unused("pages.set"),
     ...overrides.pages,
   };
+  const passkeys: PasskeysPort = {
+    list: unused("passkeys.list"),
+    startRegistration: unused("passkeys.startRegistration"),
+    finishRegistration: unused("passkeys.finishRegistration"),
+    rename: unused("passkeys.rename"),
+    remove: unused("passkeys.remove"),
+    ...overrides.passkeys,
+  };
   const authorizer: Authorizer = {
     may: unused("authorizer.may"),
     ready: unused("authorizer.ready"),
@@ -49,6 +59,7 @@ export function testDeps(
     sessions,
     profiles,
     pages,
+    passkeys,
     authorizer,
   } satisfies InternalApiDeps;
 }

@@ -8,6 +8,7 @@ export type Principal = { readonly kind: "member"; readonly did: string } | { re
 /** Each kind of resource and its actions. A new kind comes with the model and tests that use it. */
 export type Resources = {
   readonly profile: { readonly actions: "read" | "update" };
+  readonly account: { readonly actions: "manage_security" };
 };
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = { readonly kind: K; readonly id: string };
@@ -28,11 +29,12 @@ export type Visibility = "public" | "signed-in" | "owner-only";
 
 /**
  * The facts the server and the worker write when something happens; the engine's relationships are derived from
- * these. `profile-owner`: the member owns their profile. `profile-visibility`: the one level of who sees it now;
+ * these. `profile-owner`: the member owns their profile. `account-owner`: the member owns their unset.sh account. `profile-visibility`: the one level of who sees it now;
  * recording a level replaces any other, and retracting it leaves the profile seen by its owner only.
  */
 export type Fact =
   | { readonly kind: "profile-owner"; readonly did: string }
+  | { readonly kind: "account-owner"; readonly did: string }
   | { readonly kind: "profile-visibility"; readonly did: string; readonly visibility: Visibility };
 
 export type FactWriter = { record(fact: Fact): Promise<void>; retract(fact: Fact): Promise<void> };

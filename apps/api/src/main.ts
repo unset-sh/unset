@@ -8,7 +8,13 @@ import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
-import { createAuth, createAuthDatabase, createSessions, telemetryVariablesSet } from "./adapters/auth/index.ts";
+import {
+  createAuth,
+  createAuthDatabase,
+  createPasskeys,
+  createSessions,
+  telemetryVariablesSet,
+} from "./adapters/auth/index.ts";
 import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
 import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -159,7 +165,15 @@ const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: 
 const tls =
   cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
 serve(
-  { ready, sessions: createSessions(auth), profiles, pages, authorizer, webOrigin: config.WEB_ORIGIN },
+  {
+    ready,
+    sessions: createSessions(auth),
+    passkeys: createPasskeys(auth),
+    profiles,
+    pages,
+    authorizer,
+    webOrigin: config.WEB_ORIGIN,
+  },
   log,
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,

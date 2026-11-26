@@ -65,6 +65,16 @@ describe("may() through OpenFGA", () => {
     expect(await readers()).toEqual(["allow", "deny", "deny"]);
   });
 
+  test("an account's owner, and nobody else, manages its security", async () => {
+    await facts.record({ kind: "account-owner", did: alice });
+    await facts.record({ kind: "account-owner", did: alice });
+    expect(await access.may(me(alice), "manage_security", { kind: "account", id: alice })).toBe("allow");
+    expect(await access.may(me(carol), "manage_security", { kind: "account", id: alice })).toBe("deny");
+    expect(await access.may({ kind: "anonymous" }, "manage_security", { kind: "account", id: alice })).toBe("deny");
+    await facts.retract({ kind: "account-owner", did: alice });
+    expect(await access.may(me(alice), "manage_security", { kind: "account", id: alice })).toBe("deny");
+  });
+
   test("recording twice and retracting are idempotent, and a retraction applies at once", async () => {
     await facts.record({ kind: "profile-owner", did: alice });
     await facts.record({ kind: "profile-visibility", did: alice, visibility: "signed-in" });

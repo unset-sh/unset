@@ -1,4 +1,5 @@
-// The Unset session as the internal API uses it: four calls over Better Auth (better-auth.ts) and its `atproto` plugin.
+// The Unset session as the internal API uses it: four calls over Better Auth (better-auth.ts) and its `atproto` plugin;
+// the member's passkeys are in passkeys.ts.
 // No Better Auth type leaves this folder.
 import { APIError } from "better-auth/api";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -8,6 +9,7 @@ import type { Auth } from "./better-auth.ts";
 
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
+export { createPasskeys } from "./passkeys.ts";
 
 export type SignOutOutcome = "ok" | "no_session" | "failed";
 

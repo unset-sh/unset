@@ -7,6 +7,7 @@ tuples:
   - { user: member:did%3Aplc%3Abob, relation: owner, object: profile:did%3Aplc%3Abob }
   - { user: member:did%3Aplc%3Acarol, relation: owner, object: profile:did%3Aplc%3Acarol }
   - { user: "member:*", relation: signed_in_viewer, object: profile:did%3Aplc%3Acarol }
+  - { user: member:did%3Aplc%3Aalice, relation: owner, object: account:did%3Aplc%3Aalice }
   - { user: member:did%3Aplc%3Aalice, relation: owner, object: organization:acme }
   - { user: member:did%3Aplc%3Acarol, relation: admin, object: organization:acme }
   - { user: member:did%3Aplc%3Adave, relation: member, object: organization:acme }
@@ -23,6 +24,16 @@ tuples:
     object: plan:pro
     condition: { name: not_expired, context: { expires_at: "2026-12-24T00:00:00Z" } }
 tests:
+  - name: an account's security is its owner's alone
+    check:
+      - { user: member:did%3Aplc%3Aalice, object: account:did%3Aplc%3Aalice, assertions: { can_manage_security: true } }
+      # carol is an admin of alice's organization, which gives her nothing on alice's account.
+      - {
+          user: member:did%3Aplc%3Acarol,
+          object: account:did%3Aplc%3Aalice,
+          assertions: { can_manage_security: false },
+        }
+      - { user: visitor:anonymous, object: account:did%3Aplc%3Aalice, assertions: { can_manage_security: false } }
   - name: profiles
     check:
       - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Aalice, assertions: { can_update: true } }

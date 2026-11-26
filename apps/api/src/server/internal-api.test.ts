@@ -400,6 +400,60 @@ describe("who sees the caller's profile", () => {
   });
 });
 
+describe("the caller's passkeys", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const routes = [
+    ["GET", "/me/passkeys", undefined],
+    ["POST", "/me/passkey-registrations", undefined],
+    ["POST", "/me/passkeys", { ceremony: "c", response: {} }],
+    ["PATCH", "/me/passkeys/x", { name: "Key" }],
+    ["DELETE", "/me/passkeys/x", undefined],
+  ] as const;
+  const send = (app: ReturnType<typeof internalApi>, [method, path, body]: (typeof routes)[number]) =>
+    app.handle(
+      new Request(`http://backend${path}`, {
+        method,
+        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      }),
+    );
+
+  test("every route asks to manage the caller's own account's security, and a refusal reaches no passkey", async () => {
+    for (const [decision, status, code] of [
+      ["deny", 403, "forbidden"],
+      ["unavailable", 503, "authorization_unavailable"],
+    ] as const) {
+      const asked: unknown[] = [];
+      // testDeps' passkeys fail the test if called, so reaching one fails here.
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: {
+            may: async (_principal, action, resource) => {
+              asked.push({ action, resource });
+              return decision;
+            },
+          },
+        }),
+      );
+      for (const route of routes) {
+        const response = await send(app, route);
+        expect({
+          route,
+          status: response.status,
+          code: ((await problemOf(response)) as { code: string }).code,
+        }).toEqual({ route, status, code });
+      }
+      expect(asked).toEqual(routes.map(() => ({ action: "manage_security", resource: { kind: "account", id: ME } })));
+    }
+  });
+
+  test("without a session, every route is 401 before the authorizer is asked", async () => {
+    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
+    for (const route of routes) expect((await send(app, route)).status).toBe(401);
+  });
+});
+
 describe("route access", () => {
   test("every route says what it needs, and every entry is a route", () => {
     const routes = internalApi(testDeps()).routes.map((r) => `${r.method} ${r.path}`);
@@ -413,6 +467,8 @@ describe("route access", () => {
       "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
       "PATCH /me/profile": { displayName: "Alice" },
       "PATCH /me/page": { visibility: "public" },
+      "POST /me/passkeys": { ceremony: "c", response: {} },
+      "PATCH /me/passkeys/:id": { name: "Key" },
     };
     const app = internalApi(testDeps());
     for (const route of Object.keys(ROUTE_ACCESS)) {

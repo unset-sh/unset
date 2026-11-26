@@ -1,5 +1,6 @@
 // The first slice's step 7 (sign-in and session) end to end through the internal API, against real Postgres: Better
-// Auth on its pg pool as `backend_auth`, the sealed OAuth stores as `backend`, migration 0006's links between them.
+// Auth on its pg pool as `backend_auth`, the sealed OAuth stores as `backend`, migration 0006's links between them;
+// and the passkeys a signed-in member adds, through Better Auth's passkey plugin, answered by a software authenticator.
 // Only the authorization server is a stand-in: `grant` plays the OAuth client's part, replacing the token set in the
 // real sealed store as the library does once it has checked the server's answer (sign-in.test.ts covers that part),
 // through the real sign-in lock on the real advisory lock.
@@ -9,7 +10,7 @@ import { createGrant, type FinishResult, type Grant } from "../adapters/atproto/
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
-import { createAuth, createAuthDatabase, createSessions } from "../adapters/auth/index.ts";
+import { createAuth, createAuthDatabase, createPasskeys, createSessions } from "../adapters/auth/index.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -48,13 +49,18 @@ const tokens: string[] = [];
 const ended: Did[] = [];
 /** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
 let grantDown = false;
-/** The owners sign-in recorded in the authorization engine, and whether the engine refuses the next one. */
+/** The profile and account owners sign-in recorded in the authorization engine, and whether it refuses the next. */
 const owners: Did[] = [];
+const accountOwners: Did[] = [];
 let engineDown = false;
 const facts = {
   async recordProfileOwner(did: Did) {
     if (engineDown) throw new Error("openfga down");
     owners.push(did);
+  },
+  async recordAccountOwner(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    accountOwners.push(did);
   },
 };
 
@@ -121,7 +127,19 @@ beforeAll(async () => {
     facts,
     log,
   });
-  app = createServer({ ...testDeps(), sessions: createSessions(auth) }, log);
+  app = createServer(
+    {
+      ...testDeps({
+        // Who may manage an account is OpenFGA's to decide (packages/access tests it); here every member may.
+        authorizer: { may: async () => "allow" },
+        // No PDS to read the handle from: the passkey is labelled with the DID.
+        profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
+      }),
+      sessions: createSessions(auth),
+      passkeys: createPasskeys(auth),
+    },
+    log,
+  );
 });
 afterAll(async () => {
   await closeAuth();
@@ -168,6 +186,189 @@ async function signOutEverywhere(did: Did): Promise<void> {
     expect((await call("POST", "/auth/sign-out", { headers: bearer(signed(token)) })).status).toBe(204);
   }
 }
+
+/** CBOR (RFC 8949) for the few shapes an attestation needs: unsigned and negative integers, bytes, text and maps. */
+function cbor(value: number | string | Uint8Array | Map<number | string, unknown>): Uint8Array {
+  const head = (major: number, n: number): number[] =>
+    n < 24 ? [(major << 5) | n] : n < 256 ? [(major << 5) | 24, n] : [(major << 5) | 25, n >> 8, n & 255];
+  if (typeof value === "number") return Uint8Array.from(value >= 0 ? head(0, value) : head(1, -1 - value));
+  if (typeof value === "string") {
+    const text = new TextEncoder().encode(value);
+    return Uint8Array.from([...head(3, text.length), ...text]);
+  }
+  if (value instanceof Uint8Array) return Uint8Array.from([...head(2, value.length), ...value]);
+  const parts = [...value].flatMap(([k, v]) => [cbor(k), cbor(v as never)]);
+  return Uint8Array.from([...head(5, value.size), ...parts.flatMap((part) => [...part])]);
+}
+const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+
+/**
+ * A software authenticator's answer to `navigator.credentials.create` (WebAuthn Level 3 §6.1, §6.5.4, "none"
+ * attestation), built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
+ * verified its user (flag UV); `origin`: where the browser says the ceremony ran.
+ */
+async function authenticatorAnswer(
+  options: { challenge: string; rp: { id: string } },
+  { verified = true, origin = WEB_ORIGIN }: { verified?: boolean; origin?: string } = {},
+) {
+  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
+  const coseKey = cbor(
+    new Map<number, unknown>([
+      [1, 2],
+      [3, -7],
+      [-1, 1],
+      [-2, Buffer.from(String(jwk.x), "base64url")],
+      [-3, Buffer.from(String(jwk.y), "base64url")],
+    ]),
+  );
+  const credentialId = crypto.getRandomValues(new Uint8Array(32));
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rp.id)));
+  // User present, user verified when `verified`, backup eligible and backed up (a synced passkey), attested data.
+  const flags = 0x01 | (verified ? 0x04 : 0) | 0x08 | 0x10 | 0x40;
+  const authData = Uint8Array.from([
+    ...rpIdHash,
+    flags,
+    0,
+    0,
+    0,
+    0,
+    ...new Uint8Array(16),
+    0,
+    credentialId.length,
+    ...credentialId,
+    ...coseKey,
+  ]);
+  const clientData = { type: "webauthn.create", challenge: options.challenge, origin, crossOrigin: false };
+  const attestation = cbor(
+    new Map<string, unknown>([
+      ["fmt", "none"],
+      ["attStmt", new Map()],
+      ["authData", authData],
+    ]),
+  );
+  return {
+    id: b64url(credentialId),
+    rawId: b64url(credentialId),
+    type: "public-key",
+    response: {
+      clientDataJSON: b64url(new TextEncoder().encode(JSON.stringify(clientData))),
+      attestationObject: b64url(attestation),
+      transports: ["internal"],
+    },
+    clientExtensionResults: {},
+    authenticatorAttachment: "platform",
+  };
+}
+
+type Started = {
+  options: { challenge: string; rp: { id: string; name: string }; user: Record<string, string> } & Record<
+    string,
+    unknown
+  >;
+  ceremony: string;
+};
+const startRegistration = async (token: string) => {
+  const response = await call("POST", "/me/passkey-registrations", { headers: bearer(token) });
+  return { status: response.status, body: (await response.json()) as Started & { code?: string } };
+};
+const addPasskey = async (token: string, started: Started, answer: unknown, name?: string) =>
+  call("POST", "/me/passkeys", {
+    headers: bearer(token),
+    body: { ceremony: started.ceremony, response: answer, ...(name === undefined ? {} : { name }) },
+  });
+const passkeysOf = async (token: string) =>
+  (
+    (await (await call("GET", "/me/passkeys", { headers: bearer(token) })).json()) as {
+      data: Record<string, unknown>[];
+    }
+  ).data;
+
+describe("passkeys", () => {
+  test("a member adds a passkey that verifies its user, held to web's origin and host", async () => {
+    const token = await signIn(DID_A);
+    expect(await passkeysOf(token)).toEqual([]);
+    const { status, body: started } = await startRegistration(token);
+    expect(status).toBe(201);
+    expect(started.options.rp).toEqual({ id: "127.0.0.1", name: "Unset" });
+    // Labelled with the DID (no handle here), never the placeholder email or the member's internal id.
+    expect([started.options.user.name, started.options.user.displayName]).toContain(DID_A);
+    expect(JSON.stringify(started.options)).not.toContain("@did.invalid");
+    expect(started.options.authenticatorSelection).toMatchObject({
+      residentKey: "required",
+      userVerification: "required",
+    });
+
+    const added = await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop");
+    expect(added.status).toBe(201);
+    const passkey = (await added.json()) as Record<string, unknown>;
+    expect(passkey).toEqual({ id: expect.any(String), name: "Laptop", synced: true, createdAt: expect.any(String) });
+    expect(await passkeysOf(token)).toEqual([passkey]);
+
+    // The ceremony is used once.
+    const again = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect([again.status, ((await again.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("an answer that did not verify its user, or came from another origin, is refused", async () => {
+    const token = await signIn(DID_A);
+    for (const how of [{ verified: false }, { origin: "https://evil.example" }]) {
+      const { body: started } = await startRegistration(token);
+      const refused = await addPasskey(token, started, await authenticatorAnswer(started.options, how));
+      expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([400, "passkey_refused"]);
+    }
+    const unknown = await addPasskey(
+      token,
+      { options: { challenge: "x", rp: { id: "127.0.0.1", name: "" }, user: {} }, ceremony: "nope" },
+      {},
+    );
+    expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
+    expect(await passkeysOf(token)).toEqual([]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("adding one needs a sign-in within the day; renaming or removing does not", async () => {
+    const token = await signIn(DID_A);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
+    const stored = String(token.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
+    const late = await startRegistration(token);
+    expect([late.status, late.body.code]).toEqual([403, "sign_in_again"]);
+    const [passkey] = await passkeysOf(token);
+    const renamed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
+      headers: bearer(token),
+      body: { name: "Phone" },
+    });
+    expect([renamed.status, ((await renamed.json()) as { name: string }).name]).toEqual([200, "Phone"]);
+    expect((await call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) })).status).toBe(204);
+    expect(await passkeysOf(token)).toEqual([]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a member cannot see, rename or remove another member's passkey", async () => {
+    const alice = await signIn(DID_A);
+    const { body: started } = await startRegistration(alice);
+    const added = (await (await addPasskey(alice, started, await authenticatorAnswer(started.options))).json()) as {
+      id: string;
+    };
+    const bob = await signIn(DID_B);
+    expect(await passkeysOf(bob)).toEqual([]);
+    const rename = await call("PATCH", `/me/passkeys/${added.id}`, { headers: bearer(bob), body: { name: "Mine" } });
+    const remove = await call("DELETE", `/me/passkeys/${added.id}`, { headers: bearer(bob) });
+    const nonsense = await call("DELETE", "/me/passkeys/not-a-uuid", { headers: bearer(bob) });
+    expect([rename.status, remove.status, nonsense.status]).toEqual([404, 404, 404]);
+    expect((await passkeysOf(alice)).map((p) => p.id)).toEqual([added.id]);
+    // Without a session, nothing.
+    expect((await call("GET", "/me/passkeys")).status).toBe(401);
+    expect((await call("POST", "/me/passkey-registrations")).status).toBe(401);
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+});
 
 describe("sign-in and session", () => {
   test("a session ends seven days after its last renewal, and a use a day later renews it", async () => {
@@ -271,10 +472,12 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
-  test("a sign-in records the member as their profile's owner before it makes a session", async () => {
+  test("a sign-in records the member as their profile's and account's owner before it makes a session", async () => {
     owners.length = 0;
+    accountOwners.length = 0;
     await signIn(DID_B);
     expect(owners).toEqual([DID_B]);
+    expect(accountOwners).toEqual([DID_B]);
   });
 
   test("a sign-in the authorization engine cannot record makes no session, and the next one does", async () => {
