@@ -1,0 +1,284 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { affectedIds, gateError, loadWorkspaces, outputLines } from "./affected-workspaces.ts";
+
+const repo = join(import.meta.dirname, "..");
+
+type Package = { name: string; deps?: Record<string, string> };
+
+function sorted(ids: ReadonlySet<string>): string[] {
+  return [...ids].sort();
+}
+
+function fixture(packages: Record<string, Package>): string {
+  const root = mkdtempSync(join(tmpdir(), "affected-"));
+  mkdirSync(join(root, "apps"), { recursive: true });
+  mkdirSync(join(root, "packages"), { recursive: true });
+  writeFileSync(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["apps/*", "packages/*"] } }));
+  for (const [dir, pkg] of Object.entries(packages)) {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, "package.json"), JSON.stringify({ name: pkg.name, dependencies: pkg.deps ?? {} }));
+  }
+  return root;
+}
+
+async function text(stream: ReadableStream<Uint8Array>): Promise<string> {
+  return await new Response(stream).text();
+}
+
+function inheritedEnv(values: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") env[key] = value;
+  }
+  return { ...env, ...values };
+}
+
+/** Run the script as a process, the way CI does. */
+async function run(
+  args: string[],
+  stdin: string,
+  env?: Record<string, string>,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const proc = Bun.spawn([process.execPath, join(repo, "scripts/affected-workspaces.ts"), ...args], {
+    cwd: repo,
+    stdin: new TextEncoder().encode(stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+    ...(env === undefined ? {} : { env }),
+  });
+  const stdout = await text(proc.stdout);
+  const stderr = await text(proc.stderr);
+  return { code: await proc.exited, stdout, stderr };
+}
+
+describe("workspace dependencies", () => {
+  test("reads workspace: specs from package.json and ignores every other spec", () => {
+    const root = fixture({
+      "packages/leaf": { name: "@example/leaf" },
+      "packages/other": { name: "@example/other" },
+      "apps/edge": {
+        name: "@example/edge",
+        deps: { "@example/leaf": "workspace:*", "@example/other": "workspace:^", elysia: "catalog:" },
+      },
+    });
+    try {
+      const workspaces = loadWorkspaces(root);
+      const edge = workspaces.find((workspace) => workspace.id === "edge");
+      expect(edge?.dependsOn).toEqual(["@example/leaf", "@example/other"]);
+      expect(sorted(affectedIds(["packages/leaf/src/a.ts"], workspaces))).toEqual(["edge", "leaf"]);
+      expect(sorted(affectedIds(["apps/edge/src/a.ts"], workspaces))).toEqual(["edge"]);
+      writeFileSync(join(root, "apps/edge/package.json"), JSON.stringify({ name: "@example/edge" }));
+      expect(sorted(affectedIds(["packages/leaf/src/a.ts"], loadWorkspaces(root)))).toEqual(["leaf"]);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
+  test("a workspace: dependency on a package that is not in the workspace fails", () => {
+    const root = fixture({ "apps/edge": { name: "@example/edge", deps: { "@example/missing": "workspace:*" } } });
+    try {
+      expect(() => affectedIds([], loadWorkspaces(root), true)).toThrow(/not a workspace/);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
+  test("two folders with the same name fail", () => {
+    const root = fixture({
+      "apps/shared": { name: "@example/app" },
+      "packages/shared": { name: "@example/pkg" },
+    });
+    try {
+      expect(() => loadWorkspaces(root)).toThrow(/share the folder name shared/);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+});
+
+describe("this repository", () => {
+  const workspaces = loadWorkspaces(repo);
+  const every = workspaces.map((workspace) => workspace.id).sort();
+
+  test("the graph is the workspace: dependencies each package.json declares", () => {
+    const edges = workspaces
+      .map((workspace) => [workspace.id, workspace.dependsOn] as const)
+      .sort((left, right) => left[0].localeCompare(right[0]));
+    expect(edges).toEqual([
+      ["access", []],
+      ["api", ["@unset-sh/access", "@unset-sh/lexicons"]],
+      ["brand", []],
+      ["lexicons", []],
+      ["rendering", ["@unset-sh/brand"]],
+      ["web", ["@unset-sh/api", "@unset-sh/brand"]],
+    ]);
+  });
+
+  test("a root install, type, lint or workflow file rechecks every workspace", () => {
+    for (const file of [
+      "package.json",
+      "bun.lock",
+      "bunfig.toml",
+      ".bun-version",
+      "tsconfig.base.json",
+      "tsconfig.json",
+      "eslint.config.js",
+      ".dependency-cruiser.cjs",
+      "apps/api/.dependency-cruiser.cjs",
+      "apps/api/tsconfig.json",
+      ".github/workflows/ci.yml",
+    ]) {
+      expect(sorted(affectedIds([file], workspaces))).toEqual(every);
+    }
+    expect(sorted(affectedIds(["README.md", "bun.lock"], workspaces))).toEqual(every);
+    expect(sorted(affectedIds([], workspaces, true))).toEqual(every);
+  });
+
+  test("a folder rechecks itself and the workspaces that depend on it", () => {
+    expect(sorted(affectedIds(["packages/brand/src/contract.json"], workspaces))).toEqual([
+      "brand",
+      "rendering",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
+    expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
+    expect(sorted(affectedIds(["packages/access/model/auth.fga"], workspaces))).toEqual(["access", "api", "web"]);
+    expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual(["api", "lexicons", "web"]);
+    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["rendering"]);
+    expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
+    expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
+    expect(
+      sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lexicons/src/index.ts"], workspaces)),
+    ).toEqual(["api", "lexicons", "rendering", "web"]);
+  });
+});
+
+describe("script output", () => {
+  test("a brand change", async () => {
+    const result = await run([], "packages/brand/src/contract.json\n");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      ["access=false", "api=false", "brand=true", "lexicons=false", "rendering=true", "web=true"].join("\n") + "\n",
+    );
+  });
+
+  test("an api change", async () => {
+    const result = await run([], "apps/api/src/main.ts\n");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      ["access=false", "api=true", "brand=false", "lexicons=false", "rendering=false", "web=true"].join("\n") + "\n",
+    );
+  });
+
+  test("a bun.lock change", async () => {
+    const result = await run([], "bun.lock\n");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      ["access=true", "api=true", "brand=true", "lexicons=true", "rendering=true", "web=true"].join("\n") + "\n",
+    );
+  });
+
+  test("--all selects every workspace", async () => {
+    const result = await run(["--all"], "");
+    expect(result.code).toBe(0);
+    const workspaces = loadWorkspaces(repo);
+    expect(result.stdout).toBe(outputLines(workspaces, new Set(workspaces.map((workspace) => workspace.id))));
+  });
+});
+
+describe("the ci gate", () => {
+  test("passes when unaffected jobs were skipped and the others succeeded", () => {
+    expect(
+      gateError([
+        { name: "changes", result: "success" },
+        { name: "root", result: "success" },
+        { name: "api", result: "skipped", affected: "false" },
+        { name: "web", result: "success", affected: "true" },
+      ]),
+    ).toBeUndefined();
+  });
+
+  test("fails on a failure, a cancellation, a skipped job that was affected, or an always-on job that did not succeed", () => {
+    expect(gateError([{ name: "brand", result: "failure", affected: "true" }])).toContain("brand");
+    expect(gateError([{ name: "api", result: "cancelled", affected: "false" }])).toContain("api");
+    expect(gateError([{ name: "api", result: "skipped", affected: "true" }])).toContain("api");
+    expect(
+      gateError([
+        { name: "changes", result: "failure" },
+        { name: "api", result: "skipped", affected: "" },
+      ]),
+    ).toContain("changes");
+    expect(gateError([{ name: "root", result: "" }])).toContain("root");
+  });
+
+  test("the workflow's environment is what --gate reads", async () => {
+    const values: Record<string, string> = { CHANGES: "success", ROOT: "success" };
+    for (const workspace of loadWorkspaces(repo)) {
+      values[workspace.id.toUpperCase()] = "success";
+      values[`${workspace.id.toUpperCase()}_AFFECTED`] = "false";
+    }
+    const passed = await run(["--gate"], "", inheritedEnv(values));
+    expect(passed.code).toBe(0);
+    const failed = await run(["--gate"], "", inheritedEnv({ ...values, API: "failure", API_AFFECTED: "true" }));
+    expect(failed.code).toBe(1);
+    expect(failed.stderr).toContain("api failure");
+  });
+});
+
+function jobBlock(yml: string, id: string): string {
+  const marker = `\n  ${id}:\n`;
+  const start = yml.indexOf(marker);
+  if (start < 0) throw new Error(`ci.yml has no ${id} job`);
+  const rest = yml.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}[a-z0-9-]+:\n/);
+  return next < 0 ? rest : rest.slice(0, next + 1);
+}
+
+describe("ci.yml", () => {
+  const yml = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
+
+  test("has a job for every workspace, the root checks, and a gate named ci", () => {
+    expect(yml.startsWith("name: ci\n")).toBe(true);
+    expect(yml).toContain("\npermissions: {}\n");
+    expect(yml).not.toContain("pull_request_target");
+    expect(jobBlock(yml, "ci")).toContain("\n    name: ci\n");
+    expect(jobBlock(yml, "ci")).toContain("bun scripts/affected-workspaces.ts --gate");
+    expect(jobBlock(yml, "root")).toContain("bun fmt --check");
+    expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
+    for (const workspace of loadWorkspaces(repo)) {
+      const block = jobBlock(yml, workspace.id);
+      const key = workspace.id.toUpperCase();
+      expect(block).toContain(`needs.changes.outputs.${workspace.id} == 'true'`);
+      expect(jobBlock(yml, "changes")).toContain(`${workspace.id}: \${{ steps.affected.outputs.${workspace.id} }}`);
+      expect(jobBlock(yml, "ci")).toContain(`${key}:`);
+      expect(jobBlock(yml, "ci")).toContain(`${key}_AFFECTED:`);
+    }
+    expect(jobBlock(yml, "ci")).toContain("CHANGES:");
+    expect(jobBlock(yml, "ci")).toContain("ROOT:");
+  });
+
+  test("api starts Postgres and OpenFGA, access starts OpenFGA, and the other folders start neither", () => {
+    const api = jobBlock(yml, "api");
+    expect(api).toContain("postgres-image:");
+    expect(api).toContain("openfga-image:");
+    expect(api).toContain("bun run --filter @unset-sh/api check");
+    const access = jobBlock(yml, "access");
+    expect(access).toContain("openfga-image:");
+    expect(access).not.toContain("postgres-image:");
+    expect(access).toContain("bun test packages/access");
+    for (const id of ["web", "brand", "lexicons", "rendering", "root"]) {
+      const block = jobBlock(yml, id);
+      expect(block).not.toContain("postgres-image:");
+      expect(block).not.toContain("openfga-image:");
+    }
+    expect(jobBlock(yml, "web")).toContain(
+      "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
+    );
+    expect(jobBlock(yml, "lexicons")).toContain("bun test packages/lexicons");
+    expect(jobBlock(yml, "brand")).toContain("bun run --filter @unset-sh/brand check");
+    expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
+  });
+});
