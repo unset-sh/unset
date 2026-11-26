@@ -8,7 +8,8 @@
 //
 // Coming soon (Alex, 2026-11-18: show them inactive, and keep a note so they are not forgotten). Each is drawn
 // disabled: not a link, not focusable, its name read with "coming soon". What each needs when its feature lands:
-// - Search: a search page or palette with its route and policy and honest results; then the field becomes a form.
+// - Search: the palette opens (Alex, 2026-11-26: shadcn's Command on Bits UI) and says search is coming; it needs a
+//   server route with its policy and honest results, then the palette lists them.
 // - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.
 // - Messages and Notifications: real lists with counts, loading and error states; until then they say it is coming.

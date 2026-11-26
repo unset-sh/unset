@@ -139,12 +139,22 @@ describe("hosts and headers", () => {
 
 describe("csp", () => {
   test("a_page_that_runs_no_script_allows_none_and_ships_none", async () => {
-    const answer = await call("/");
-    expect(answer.status).toBe(200);
+    // Every page in the app shell runs SvelteKit's client now; a path no route matches is still a public page.
+    const answer = await call("/no-such-page");
+    expect(answer.status).toBe(404);
     const csp = String(answer.headers["content-security-policy"]);
     expect(csp).toContain("default-src 'none'");
     expect(csp).not.toContain("script-src");
     expect(answer.body).not.toContain("<script");
+  });
+
+  test("a_shell_page_runs_sveltekit's_client_under_its_hashed_policy", async () => {
+    const answer = await call("/");
+    const csp = String(answer.headers["content-security-policy"]);
+    expect(csp).toMatch(/script-src [^;]*'sha256-/);
+    expect(csp).not.toContain("unsafe-inline");
+    expect(csp).toContain("require-trusted-types-for 'script'");
+    expect(answer.body).toContain("<script");
   });
 
   test("a_page_loads_brand_styles_and_fonts_from_the_build_only", async () => {

@@ -4,20 +4,36 @@
   open. It stays at the top while the page scrolls. Ported from the old app's core shell ("Clean tabs", Alex
   2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte). Every menu is a native popover:
   it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
-  (https://html.spec.whatwg.org/multipage/popover.html).
+  (https://html.spec.whatwg.org/multipage/popover.html). Search opens the Command palette (search-dialog.svelte),
+  which needs SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts).
 -->
 <script lang="ts">
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import SearchDialog from "./search-dialog.svelte";
   import { type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
+  import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import type { RouteId } from "$app/types";
 
   let { shell }: { shell: Shell } = $props();
 
+  // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in, as the old
+  // app's shell did (its Navigation.tsx, hidePopover on navigation).
+  afterNavigate(() => {
+    for (const open of document.querySelectorAll<HTMLElement>("[popover]:popover-open")) open.hidePopover();
+  });
+
+  /** The search palette is open: from either search button, or Ctrl+K / Cmd+K anywhere. */
+  let searching = $state(false);
+  function shortcut(event: KeyboardEvent): void {
+    if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    searching = !searching;
+  }
+
   const MENU = "core-menu";
-  const SEARCH = "search-menu";
   const CREATE = "create-menu";
   const ACTIONS = "actions-menu";
   const ACCOUNT = "account-menu";
@@ -34,6 +50,8 @@
   const row =
     "flex items-center gap-3 rounded-md px-3 py-2 text-foreground no-underline hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
 </script>
+
+<svelte:window onkeydown={shortcut} />
 
 {#snippet soonRow(item: Destination)}
   <li>
@@ -77,22 +95,14 @@
     </div>
     <button
       type="button"
-      disabled
-      class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground opacity-60 pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
+      onclick={() => (searching = true)}
+      class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
     >
-      <Icon name="search" size={16} /><span class="truncate" aria-hidden="true">{T.search}</span>
-      <span class="sr-only">{T.search}, {T.comingSoon}</span>
+      <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
     </button>
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
-      <!-- On a phone a disabled icon says nothing to a finger, so it opens a panel that says search is coming. -->
-      <Button
-        variant="outline"
-        size="icon-sm"
-        popovertarget={SEARCH}
-        popovertargetaction="toggle"
-        class="{control} sm:hidden"
-      >
-        <Icon name="search" size={20} label="{T.search}, {T.comingSoon}" />
+      <Button variant="outline" size="icon-sm" onclick={() => (searching = true)} class="{control} sm:hidden">
+        <Icon name="search" size={20} label={T.search} />
       </Button>
       {#if shell.signedIn}
         <Button
@@ -159,10 +169,7 @@
     {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
   </ul>
 </section>
-<section id={SEARCH} popover="auto" aria-labelledby="{SEARCH}-title" class="{panel} right-2 left-2 w-auto sm:hidden">
-  {@render panelTitle(SEARCH, T.search, true)}
-  <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
-</section>
+<SearchDialog bind:open={searching} />
 {#if shell.signedIn}
   <section
     id={CREATE}
