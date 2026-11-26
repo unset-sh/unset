@@ -1,0 +1,14 @@
+# Local routes (Traefik's file provider, https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/).
+# https://unset.localhost:8443 goes to web, which runs on this machine (`bun server.ts` on port 3000) until it joins
+# the stack. Traefik serves its own self-signed certificate here: the browser warns once.
+http:
+  routers:
+    web:
+      rule: "Host(`unset.localhost`)"
+      entryPoints: [websecure]
+      service: web
+  services:
+    web:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:3000"

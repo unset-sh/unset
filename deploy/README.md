@@ -35,3 +35,20 @@ OpenFGA then answers on `127.0.0.1:8080` with the key in `deploy/environments/lo
 Valkey answers on `127.0.0.1:6379` with the password in `deploy/environments/local/secrets/valkey-password`;
 web run on this machine reaches it with `VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD_FILE` and
 `RATE_LIMIT_KEY_FILE` pointing at `secrets/valkey-password` and `secrets/rate-limit-key`.
+
+## Web behind Traefik
+
+Traefik is the edge (`services/traefik/`): it ends HTTPS and adds the visitor's address to `X-Forwarded-For`,
+replacing any the visitor sent. It reads routes from the environment's files (`environments/local/traefik/`), never
+from the container runtime's socket, runs as an unprivileged user with a read-only filesystem, and keeps no access
+log.
+
+Locally it answers on `https://unset.localhost:8443` with its own self-signed certificate (the browser warns once)
+and forwards to web on this machine, port 3000, until web joins the stack. Start web with these settings so it
+trusts Traefik's address on Docker's networks and no other:
+
+```sh
+PUBLIC_ORIGIN=https://unset.localhost:8443 HTTP_ALLOWED_HOSTS=unset.localhost LISTEN_PORT=3000 \
+TRUSTED_PROXY_MODE=header TRUSTED_PROXY_HEADER=x-forwarded-for TRUSTED_PROXY_CIDRS=172.16.0.0/12 \
+bun apps/web/server.ts   # plus web's other settings (apps/web/docs/site/running.md)
+```
