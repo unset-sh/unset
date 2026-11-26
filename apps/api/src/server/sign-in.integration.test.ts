@@ -162,10 +162,11 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
  */
 const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET).update(stored).digest("base64")}`;
 
-/** A complete sign-in for `did`: the session token web would keep. */
-async function signIn(did: Did): Promise<string> {
+/** A complete sign-in for `did`: the session token web would keep. `userAgent`: the browser's, as web passes it on. */
+async function signIn(did: Did, userAgent?: string): Promise<string> {
   const response = await call("POST", "/auth/sign-in/atproto/callback", {
     body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+    ...(userAgent === undefined ? {} : { headers: { "user-agent": userAgent } }),
   });
   expect(response.status).toBe(200);
   const { sessionToken } = (await response.json()) as { sessionToken: string };
@@ -367,6 +368,100 @@ describe("passkeys", () => {
     await admin(`DELETE FROM auth.passkey`);
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
+  });
+});
+
+type Device = { id: string; current: boolean; userAgent?: string; createdAt: string; lastActiveAt: string };
+const devicesOf = async (token: string) => {
+  const response = await call("GET", "/me/sessions", { headers: bearer(token) });
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { data: Device[] }).data;
+};
+const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
+const SAFARI =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 " +
+  "Mobile/15E148 Safari/604.1";
+
+describe("devices", () => {
+  test("a member sees their signed-in browsers, newest first, each with its user agent and never a token", async () => {
+    const laptop = await signIn(DID_A, FIREFOX);
+    const phone = await signIn(DID_A, SAFARI);
+    const devices = await devicesOf(phone);
+    expect(devices.map(({ current, userAgent }) => ({ current, userAgent }))).toEqual([
+      { current: true, userAgent: SAFARI },
+      { current: false, userAgent: FIREFOX },
+    ]);
+    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual([
+      "createdAt",
+      "current",
+      "id",
+      "lastActiveAt",
+      "userAgent",
+    ]);
+    const stored = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
+    for (const token of stored) expect(JSON.stringify(devices)).not.toContain(token);
+    // The other browser sees itself as the current one.
+    expect((await devicesOf(laptop)).find((d) => d.current)?.userAgent).toBe(FIREFOX);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a sign-in with no user agent, or a very long one, keeps no more than 512 characters", async () => {
+    const plain = await signIn(DID_A);
+    await signIn(DID_A, "x".repeat(2000));
+    const [long, none] = await devicesOf(plain);
+    expect([long?.userAgent?.length, none?.userAgent]).toEqual([512, undefined]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a member signs out another browser; the grant stays with this one", async () => {
+    const laptop = await signIn(DID_A, FIREFOX);
+    const phone = await signIn(DID_A, SAFARI);
+    const other = (await devicesOf(phone)).find((d) => !d.current);
+    ended.length = 0;
+    expect((await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) })).status).toBe(204);
+    expect(await whoami(laptop)).toBe(401);
+    expect(await whoami(phone)).toBe(DID_A);
+    expect(ended).toEqual([]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(true);
+    expect((await devicesOf(phone)).length).toBe(1);
+    // Already gone, and this browser's own: neither ends here.
+    const again = await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) });
+    const own = (await devicesOf(phone))[0];
+    const self = await call("DELETE", `/me/sessions/${String(own?.id)}`, { headers: bearer(phone) });
+    expect([again.status, self.status, ((await self.json()) as { code: string }).code]).toEqual([
+      404,
+      409,
+      "current_session",
+    ]);
+    expect(await whoami(phone)).toBe(DID_A);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a member cannot see or end another member's browsers", async () => {
+    const alice = await signIn(DID_A);
+    const bob = await signIn(DID_B);
+    const [aliceSession] = await devicesOf(alice);
+    expect((await devicesOf(bob)).map((d) => d.id)).not.toContain(aliceSession?.id);
+    const response = await call("DELETE", `/me/sessions/${String(aliceSession?.id)}`, { headers: bearer(bob) });
+    expect(response.status).toBe(404);
+    expect(await whoami(alice)).toBe(DID_A);
+    expect((await call("GET", "/me/sessions")).status).toBe(401);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+
+  test("seeing or ending them needs a sign-in within the day (Better Auth's session list)", async () => {
+    const laptop = await signIn(DID_A);
+    const phone = await signIn(DID_A);
+    const other = (await devicesOf(phone)).find((d) => !d.current);
+    const stored = String(phone.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
+    const list = await call("GET", "/me/sessions", { headers: bearer(phone) });
+    const end = await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) });
+    expect([list.status, ((await list.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect([end.status, ((await end.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect(await whoami(laptop)).toBe(DID_A);
+    await signOutEverywhere(DID_A);
   });
 });
 

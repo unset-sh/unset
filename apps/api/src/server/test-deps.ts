@@ -27,6 +27,8 @@ export function testDeps(
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
     signOut: unused("sessions.signOut"),
+    list: unused("sessions.list"),
+    end: unused("sessions.end"),
     ...overrides.sessions,
   };
   const profiles: ProfilesPort = {

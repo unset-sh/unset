@@ -273,6 +273,124 @@ declare function routes(): import("elysia").default<"", {
     };
 } & {
     me: {
+        sessions: {
+            get: {
+                body: unknown;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    200: {
+                        data: {
+                            id: string;
+                            current: boolean;
+                            userAgent?: string;
+                            createdAt: string;
+                            lastActiveAt: string;
+                        }[];
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "sign_in_again" | "untrusted_origin";
+                    };
+                    422: {
+                        type: 'validation';
+                        on: string;
+                        summary?: string;
+                        message?: string;
+                        found?: unknown;
+                        property?: string;
+                        expected?: string;
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable";
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        sessions: {
+            ":id": {
+                delete: {
+                    body: unknown;
+                    params: {
+                        id: string;
+                    };
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        204: undefined;
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "sign_in_again" | "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        409: {
+                            type: "about:blank";
+                            title: "Conflict";
+                            status: 409;
+                            code: "current_session";
+                        };
+                        422: {
+                            type: 'validation';
+                            on: string;
+                            summary?: string;
+                            message?: string;
+                            found?: unknown;
+                            property?: string;
+                            expected?: string;
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable";
+                        };
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
         profile: {
             get: {
                 body: unknown;
