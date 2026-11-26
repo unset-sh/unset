@@ -179,6 +179,9 @@ describe("sign-in and session", () => {
         await admin(`SELECT extract(epoch FROM "expiresAt" - now())::int FROM auth.session WHERE token = '${stored}'`),
       );
     expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
+    // The session check answers that end, so web's cookie can end with it.
+    const info = (await (await call("GET", "/me/session", { headers: bearer(token) })).json()) as { expiresAt: string };
+    expect(Math.abs((Date.parse(info.expiresAt) - Date.now()) / 1000 - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
     // Used within a day of its renewal: unchanged.
     await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '6 days 12 hours' WHERE token = '${stored}'`);
     expect(await whoami(token)).toBe(DID_B);
@@ -297,7 +300,7 @@ describe("sign-in and session", () => {
     expect(await whoami(b)).toBe(DID_B);
     // The operations take no DID from the caller: a body or query naming another DID changes nothing.
     const response = await call("GET", `/me/session?did=${DID_B}`, { headers: bearer(a) });
-    expect(await response.json()).toEqual({ did: DID_A });
+    expect(((await response.json()) as { did: string }).did).toBe(DID_A);
   });
 
   test("a bearer call needs no Origin; a cookie needs web's", async () => {

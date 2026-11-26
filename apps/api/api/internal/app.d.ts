@@ -238,6 +238,7 @@ declare function routes(): import("elysia").default<"", {
                 response: {
                     200: {
                         did: string;
+                        expiresAt: string;
                     };
                     401: {
                         type: "about:blank";

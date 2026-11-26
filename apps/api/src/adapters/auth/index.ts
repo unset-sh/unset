@@ -15,7 +15,7 @@ export type Sessions = {
   start(handle: string, nonce: string): Promise<StartResult>;
   complete(query: string, nonce: string): Promise<CompleteResult>;
   /** The caller's session, from its `Authorization: Bearer` token; null when there is none or it ended. */
-  current(headers: Headers): Promise<{ readonly did: Did } | null>;
+  current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   signOut(headers: Headers): Promise<SignOutOutcome>;
 };
 
@@ -28,7 +28,7 @@ export function createSessions(auth: Auth): Sessions {
     async current(headers) {
       const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
       const did = found === null ? null : parseDid(found.session.did);
-      return did === null ? null : { did };
+      return did === null || found === null ? null : { did, expiresAt: new Date(found.session.expiresAt) };
     },
     async signOut(headers) {
       try {

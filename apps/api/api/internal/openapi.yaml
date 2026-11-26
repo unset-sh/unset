@@ -1487,7 +1487,7 @@ paths:
         - profile
   /me/session:
     get:
-      description: Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers the DID alone, so web never sees Better Auth's session or user objects.
+      description: Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers the DID and the session's current end, which moves forward while it is used, so web's cookie can end with it. Web never sees Better Auth's session or user objects.
       operationId: getMeSession
       responses:
         "200":
@@ -1499,8 +1499,12 @@ paths:
                   did:
                     minLength: 1
                     type: string
+                  expiresAt:
+                    format: date-time
+                    type: string
                 required:
                   - did
+                  - expiresAt
                 type: object
           description: Response for status 200
         "401":
@@ -1584,6 +1588,6 @@ paths:
                   - code
                 type: object
           description: Response for status 500
-      summary: "The caller's session: whose it is"
+      summary: "The caller's session: whose it is and when it ends"
       tags:
         - auth
