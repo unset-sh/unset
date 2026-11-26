@@ -99,6 +99,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    Matched by position: a wrapper such as Bits UI's Command.Input replaces the input's data-slot. */
 [data-recipes="true"] [data-slot="input-group"]:has(> :is(input,textarea):focus-visible) {outline:var(--focus-width) solid var(--component-focus-colour);outline-offset:var(--focus-offset)}
 [data-recipes="true"] [data-slot="input-group"] > :is(input,textarea):focus-visible {outline:none}
+/* A command row that is a link (Command.LinkItem) reads as a row like the others, not as text: no link colour or underline. */
+[data-recipes="true"] a[data-slot="command-item"] {color:inherit;text-decoration:none}
+/* A command group heading that shows a key (Kbd) puts it at the end of the heading. */
+[data-recipes="true"] [data-command-group-heading]:has(> [data-slot="kbd"]) {display:flex;align-items:center;justify-content:space-between}
 [data-recipes="true"] [data-slot="alert"][data-tone="success"] {color:var(--component-alert-success-foreground);background:var(--component-alert-success-background);border-color:var(--component-alert-success-foreground)}
 [data-recipes="true"] [data-slot="alert"][data-tone="warning"] {color:var(--component-alert-warning-foreground);background:var(--component-alert-warning-background);border-color:var(--component-alert-warning-foreground)}
 [data-recipes="true"] [data-slot="alert"][data-tone="danger"] {color:var(--component-alert-error-foreground);background:var(--component-alert-error-background);border-color:var(--component-alert-error-foreground)}
