@@ -195,6 +195,14 @@ describe("the app shell", () => {
       expect(answer.body, member).not.toContain(member);
   });
 
+  test("search_still_answers_without_script", async () => {
+    // With script the palette opens instead; without it, each search button opens a panel that says it is coming.
+    const answer = await call("/");
+    const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
+    expect(buttons.length).toBe(2);
+    expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
+  });
+
   test("a_page_that_reads_the_session_is_never_stored", async () => {
     for (const path of ["/", "/signed-out"]) {
       const answer = await call(path);

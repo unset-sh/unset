@@ -5,7 +5,8 @@
   2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte). Every menu is a native popover:
   it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
   (https://html.spec.whatwg.org/multipage/popover.html). Search opens the Command palette (search-dialog.svelte),
-  which needs SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts).
+  which needs SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the search
+  buttons open a plain panel that says search is coming instead.
 -->
 <script lang="ts">
   import { Icon } from "#lib/components/icon/index.js";
@@ -25,14 +26,33 @@
     for (const open of document.querySelectorAll<HTMLElement>("[popover]:popover-open")) open.hidePopover();
   });
 
-  /** The search palette is open: from either search button, or Ctrl+K / Cmd+K anywhere. */
+  /** The search palette is open: from either search button, from "/" (as on GitHub), or Ctrl+K / Cmd+K. */
   let searching = $state(false);
   function shortcut(event: KeyboardEvent): void {
-    if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
+    if (event.isComposing || event.defaultPrevented) return;
+    const toggle = event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey;
+    // "/" is a character people type, so it opens search only when focus is not somewhere that takes text.
+    const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
+    if (!toggle && !(slash && !searching)) return;
     event.preventDefault();
-    searching = !searching;
+    searching = toggle ? !searching : true;
+  }
+  function typing(target: EventTarget | null): boolean {
+    return (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null)
+    );
+  }
+  /**
+   * With script, a search button opens the palette. Cancelling the click stops the button's own action, which
+   * without script opens the plain search panel (https://html.spec.whatwg.org/multipage/popover.html).
+   */
+  function openSearch(event: MouseEvent): void {
+    event.preventDefault();
+    searching = true;
   }
 
+  const SEARCH = "search-menu";
   const MENU = "core-menu";
   const CREATE = "create-menu";
   const ACTIONS = "actions-menu";
@@ -95,13 +115,23 @@
     </div>
     <button
       type="button"
-      onclick={() => (searching = true)}
+      popovertarget={SEARCH}
+      popovertargetaction="toggle"
+      onclick={openSearch}
+      aria-keyshortcuts="/ Control+K Meta+K"
       class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
     >
       <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
     </button>
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
-      <Button variant="outline" size="icon-sm" onclick={() => (searching = true)} class="{control} sm:hidden">
+      <Button
+        variant="outline"
+        size="icon-sm"
+        popovertarget={SEARCH}
+        popovertargetaction="toggle"
+        onclick={openSearch}
+        class="{control} sm:hidden"
+      >
         <Icon name="search" size={20} label={T.search} />
       </Button>
       {#if shell.signedIn}
@@ -168,6 +198,16 @@
   <ul class="flex flex-col gap-1">
     {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
   </ul>
+</section>
+<!-- Without script: what the search buttons open. -->
+<section
+  id={SEARCH}
+  popover="auto"
+  aria-labelledby="{SEARCH}-title"
+  class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
+>
+  {@render panelTitle(SEARCH, T.search, true)}
+  <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
 </section>
 <SearchDialog bind:open={searching} />
 {#if shell.signedIn}
