@@ -424,6 +424,19 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_B)).toBe(false);
   });
 
+  test("an expired session is not a live browser: the last live one's sign-out ends the grant", async () => {
+    await signOutEverywhere(DID_B);
+    const stale = String((await signIn(DID_B)).split(".")[0]);
+    const live = await signIn(DID_B);
+    // A session that ran out and was never presented again keeps its row (Better Auth deletes it only on use).
+    await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stale}'`);
+    ended.length = 0;
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(live) })).status).toBe(204);
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    await admin(`DELETE FROM auth.session WHERE token = '${stale}'`);
+  });
+
   test("logs hold no DID, handle, email or token", () => {
     const text = lines.join("\n");
     expect(lines.length).toBeGreaterThan(0);
