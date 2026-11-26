@@ -75,7 +75,7 @@ export async function completeSignIn(request: Request, cookies: Cookies, deadlin
     dropCookie(cookies, "nonce");
     back("login.expired");
   }
-  const completed = await accounts.completeSignIn(query, nonce, deadline);
+  const completed = await accounts.completeSignIn(query, nonce, request.headers.get("user-agent"), deadline);
   if (!completed.ok) {
     if (completed.code !== "login.state_mismatch") dropCookie(cookies, "nonce");
     log.info("auth.login_denied", { code: completed.code });

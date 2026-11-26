@@ -7,7 +7,7 @@
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { treaty } from "@elysia/eden";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, Passkey, ProfileField, Refusal } from "../accounts/index.ts";
+import type { Accounts, Device, Passkey, ProfileField, Refusal } from "../accounts/index.ts";
 import type { App } from "@unset-sh/api/app";
 
 /**
@@ -29,6 +29,7 @@ type PasskeyCodes =
   | CodesOf<Api["me"]["passkey-registrations"]["post"]>
   | CodesOf<Api["me"]["passkeys"][":id"]["patch"]>
   | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>;
+type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
@@ -93,6 +94,15 @@ const PASSKEY = {
   not_found: "security.not_found",
   failed: "security.unavailable",
 } as const satisfies Record<PasskeyCodes, ErrorCode>;
+const DEVICE = {
+  no_session: "login.session_ended",
+  forbidden: "devices.forbidden",
+  authorization_unavailable: "devices.unavailable",
+  sign_in_again: "devices.sign_in_again",
+  current_session: "devices.current",
+  not_found: "devices.not_found",
+  failed: "devices.unavailable",
+} as const satisfies Record<DeviceCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -167,11 +177,12 @@ export function createBackendAccounts(options: {
         return { ok: true, url: result.data.url };
       }),
 
-    completeSignIn: (query, nonce, deadline) =>
+    completeSignIn: (query, nonce, userAgent, deadline) =>
       call(async () => {
+        // The member's browser's User-Agent goes as this call's own, which backend keeps with the session.
         const result = await api.auth["sign-in"].atproto.callback.post(
           { query, nonce },
-          { fetch: { signal: deadline } },
+          { fetch: { signal: deadline }, ...(userAgent ? { headers: { "user-agent": userAgent } } : {}) },
         );
         if (result.error) return mapped(result.error, COMPLETE);
         return { ok: true, token: result.data.sessionToken };
@@ -259,6 +270,20 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.passkeys({ id }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true };
+      }),
+
+    devices: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.sessions.get(as(token, deadline));
+        if (result.error) return mapped(result.error, DEVICE);
+        return { ok: true, devices: result.data.data.map((d): Device => ({ ...d })) };
+      }),
+
+    endDevice: (token, id, deadline) =>
+      call(async () => {
+        const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DEVICE);
         return { ok: true };
       }),
   };

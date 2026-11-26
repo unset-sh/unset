@@ -82,12 +82,14 @@ Content-Security-Policy; the menus themselves are native popovers. Sign-in, the 
 `/health` sit outside the shell, and run no script.
 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
-or above it as a row of tabs on a phone. **Profile** edits the display name and description. **Privacy** chooses
+or above it as a row of tabs on a phone, which scrolls sideways when it is wider than the screen. **Profile** edits the display name and description. **Privacy** chooses
 who sees the profile. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
 applies to every private page rendered for it (a page a shared cache may keep is always dark). **Security** lists
 the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
-backend started, so the authenticator's answer goes back to the same one. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
+backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
+signed in on, named from the User-Agent each sent at sign-in, and signs another one out; this browser signs out with
+the usual Sign out. It needs a sign-in from within the last day, as Better Auth's session list does. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
 browser out; deleting the unset.sh account is coming soon.
 
 `/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops

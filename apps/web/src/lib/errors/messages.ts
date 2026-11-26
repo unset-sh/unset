@@ -51,6 +51,12 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.not_found": "That passkey is not on your account any more. Reload to see your passkeys.",
   "security.forbidden": "Your account is not allowed to change its passkeys.",
   "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
+  "devices.sign_in_again":
+    "To see your devices, you need to have signed in within the last day. Sign out, sign in again, then come back.",
+  "devices.current": "To sign out this browser, use Sign out.",
+  "devices.not_found": "That browser is already signed out. Reload to see your devices.",
+  "devices.forbidden": "Your account is not allowed to see its devices.",
+  "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
 };
 
 /** What a page says for `code`; a code no page may show reads as the generic failure. */
