@@ -35,6 +35,10 @@ OpenFGA then answers on `127.0.0.1:8080` with the key in `deploy/environments/lo
 Valkey answers on `127.0.0.1:6379` with the password in `deploy/environments/local/secrets/valkey-password`;
 web run on this machine reaches it with `VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD_FILE` and
 `RATE_LIMIT_KEY_FILE` pointing at `secrets/valkey-password` and `secrets/rate-limit-key`.
+Garage answers S3 on `http://127.0.0.1:3900` (region `garage`, bucket `unset`), with the access key in
+`deploy/environments/local/secrets/garage.env`. It sets itself up on its first start and keeps its data in the
+`garage-data` volume. It has no admin API; `docker compose -f deploy/environments/local/compose.yaml exec garage
+/garage status` shows the node.
 
 ## Web behind Traefik
 

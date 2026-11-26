@@ -34,7 +34,7 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
   `@openfga/*` in `packages/access/src/openfga/`. Bun's isolated install refuses anything a workspace does not list;
   `.dependency-cruiser.cjs` names the rest. Keep it green; a new vendor comes with its folder and rule.
 - Versions are exact, shared ones in the root `catalog`. No lifecycle scripts, 7-day release age (`bunfig.toml`).
-- Tests run from the root with `bun test`. A test that needs Postgres, OpenFGA or Valkey fails, never skips, without it.
+- Tests run from the root with `bun test`. A test that needs Postgres, OpenFGA, Valkey or Garage fails, never skips, without it.
   Locally `docker compose up -d`; CI starts the same images.
 - `packages/brand` keeps its own checks; the root's `bun fmt` and ESLint skip it. Type-aware ESLint rules are off in
   `apps/api`, `apps/web` and `packages/rendering` until each folder's own pull request turns them on.
@@ -54,7 +54,8 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
 
 ```sh
 bun install
-docker compose up -d           # OpenFGA, Postgres and Valkey for the tests (PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only
-                               # VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests)
+docker compose up -d           # OpenFGA, Postgres, Valkey and Garage for the tests (PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only
+                               # VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests
+                               # and the S3_* variables compose.yaml lists)
 bun run check                  # format, lint, boundaries, each workspace's check, every test, the kit copy
 ```
