@@ -17,7 +17,7 @@
 
   // The current page is bold and underlined in the primary colour.
   const tab =
-    "relative flex items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap text-foreground no-underline transition-colors duration-120 hover:bg-muted motion-reduce:transition-none aria-[current=page]:font-semibold aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.75 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
+    "relative flex items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap text-foreground transition-colors duration-120 hover:bg-muted motion-reduce:transition-none aria-[current=page]:font-semibold aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.75 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
 </script>
 
 <nav
@@ -26,7 +26,7 @@
 >
   {#each tabs as item (item.label)}
     {#if item.route !== undefined}
-      <a href={resolve(item.route)} aria-current={current(item.route)} class={tab}>
+      <a href={resolve(item.route)} aria-current={current(item.route)} class={tab} data-role="nav-link">
         <Icon name={item.icon} size={16} class="text-muted-foreground" /><span>{item.label}</span>
       </a>
     {:else}
