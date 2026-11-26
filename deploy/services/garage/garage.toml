@@ -1,0 +1,14 @@
+# Garage's settings for one node (https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/,
+# v2.5.0). No secret is here: the RPC secret and the access key arrive as environment variables. There is no admin
+# API: the node is set up by its own single-node start (compose.yaml), so nothing needs one.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+# One node talks to no other; IPv4 because not every container network has IPv6.
+rpc_bind_addr = "0.0.0.0:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "0.0.0.0:3900"

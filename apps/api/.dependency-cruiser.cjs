@@ -66,12 +66,13 @@ module.exports = {
       to: { path: "^\\.\\./\\.\\./packages/db/" },
     },
     {
-      name: "sql-home",
+      name: "bun-home",
       severity: "error",
-      comment: "Bun.sql (the `bun` module) is reached only through the Postgres adapter and packages/db.",
-      from: { pathNot: "^(src/adapters/postgres/|\\.\\./\\.\\./packages/db/)" },
-      // dependency-cruiser resolves `bun` to its type package, @types/bun.
-      to: { path: "(^|/)node_modules/@types/bun/" },
+      comment:
+        "The `bun` module (Bun.sql, Bun's S3 client) is reached only through the Postgres and S3 adapters and packages/db.",
+      from: { pathNot: "^(src/adapters/(postgres|s3)/|\\.\\./\\.\\./packages/db/)" },
+      // dependency-cruiser resolves `bun` to its type package, @types/bun, or leaves it a bare core name without one.
+      to: { path: "^bun$|(^|/)node_modules/@types/bun/" },
     },
     {
       name: "egress-home",

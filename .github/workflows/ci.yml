@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@352ec0a088d9a6b03d258ed8193cd6731a15d123
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
     permissions:
       contents: read
       packages: read # the install step's token; @unset-sh packages arrive with brand
@@ -29,3 +29,6 @@ jobs:
       # web's shared rate-limit tests (apps/web/src/lib/server/valkey/). 9.0.8, tag digest read from Docker Hub on
       # 2026-11-26, the image compose.yaml runs.
       valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+      # apps/api's object store tests (apps/api/src/adapters/s3/). v2.5.0, tag digest read from Docker Hub on
+      # 2026-11-26, the image compose.yaml runs.
+      garage-image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
