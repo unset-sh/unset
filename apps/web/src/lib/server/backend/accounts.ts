@@ -7,7 +7,7 @@
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { treaty } from "@elysia/eden";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, ProfileField, Refusal } from "../accounts/index.ts";
+import type { Accounts, Passkey, ProfileField, Refusal } from "../accounts/index.ts";
 import type { App } from "@unset-sh/api/app";
 
 /**
@@ -23,6 +23,12 @@ type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
+type PasskeyCodes =
+  | CodesOf<Api["me"]["passkeys"]["get"]>
+  | CodesOf<Api["me"]["passkeys"]["post"]>
+  | CodesOf<Api["me"]["passkey-registrations"]["post"]>
+  | CodesOf<Api["me"]["passkeys"][":id"]["patch"]>
+  | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>;
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
@@ -76,6 +82,17 @@ const PAGE = {
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
 } as const satisfies Record<PageCodes, ErrorCode>;
+const PASSKEY = {
+  no_session: "login.session_ended",
+  forbidden: "security.forbidden",
+  authorization_unavailable: "security.unavailable",
+  sign_in_again: "security.sign_in_again",
+  ceremony_expired: "security.expired",
+  passkey_refused: "security.refused",
+  invalid_request: "security.invalid",
+  not_found: "security.not_found",
+  failed: "security.unavailable",
+} as const satisfies Record<PasskeyCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -208,6 +225,41 @@ export function createBackendAccounts(options: {
         const result = await api.me.page.patch({ visibility }, as(token, deadline));
         if (result.error) return mapped(result.error, PAGE);
         return { ok: true, visibility: result.data.visibility };
+      }),
+
+    passkeys: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.passkeys.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true, passkeys: result.data.data.map((p): Passkey => ({ ...p })) };
+      }),
+
+    startPasskey: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["passkey-registrations"].post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true, registration: result.data };
+      }),
+
+    addPasskey: (token, answer, deadline) =>
+      call(async () => {
+        const result = await api.me.passkeys.post(answer, as(token, deadline));
+        if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true, passkey: result.data };
+      }),
+
+    renamePasskey: (token, id, name, deadline) =>
+      call(async () => {
+        const result = await api.me.passkeys({ id }).patch({ name }, as(token, deadline));
+        if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true, passkey: result.data };
+      }),
+
+    removePasskey: (token, id, deadline) =>
+      call(async () => {
+        const result = await api.me.passkeys({ id }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true };
       }),
   };
 }
