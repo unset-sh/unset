@@ -1,15 +1,22 @@
-// The session routes: sign in with AT Protocol, sign out, and who the caller is. Each wraps one Better Auth server
+// The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers
+// (their Devices settings, Alex 2026-11-26). Each wraps Better Auth server
 // call (src/adapters/auth), so web codes against this contract and this error shape, never Better Auth's own routes,
 // which are not mounted (docs/api-conventions.md).
 import { Elysia, t } from "elysia";
+import { type Authorizer, ownAccount, principalOf } from "../../domains/access/index.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN, WITH_BODY } from "../../server/problem.ts";
 import {
   answers,
   CallbackBody,
   COMPLETE_STATUS,
   CompleteRefused,
+  CurrentSession,
+  DevicesRefused,
   NoSession,
+  SessionId,
   SessionInfo,
+  SessionList,
+  SessionNotFound,
   SessionToken,
   SignInBody,
   SignInStarted,
@@ -18,9 +25,9 @@ import {
   StartRefused,
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { SessionsPort } from "./service.ts";
+import type { SessionSummary, SessionsPort } from "./service.ts";
 
-export type SessionDeps = { readonly sessions: SessionsPort };
+export type SessionDeps = { readonly sessions: SessionsPort; readonly authorizer: Authorizer };
 
 /** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
 export const SESSION_ACCESS = {
@@ -28,9 +35,27 @@ export const SESSION_ACCESS = {
   "POST /auth/sign-in/atproto/callback": "public",
   "POST /auth/sign-out": "caller",
   "GET /me/session": "caller",
+  "GET /me/sessions": { resource: "account", action: "manage_security" },
+  "DELETE /me/sessions/:id": { resource: "account", action: "manage_security" },
 } as const;
 
-export function sessionRoutes({ sessions }: SessionDeps) {
+const body = (s: SessionSummary) => ({
+  ...s,
+  createdAt: s.createdAt.toISOString(),
+  lastActiveAt: s.lastActiveAt.toISOString(),
+});
+
+export function sessionRoutes({ sessions, authorizer }: SessionDeps) {
+  /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
+  async function allowed(headers: Headers) {
+    const session = await sessions.current(headers);
+    if (session === null) return "no_session";
+    const decision = await authorizer.may(principalOf(session), "manage_security", ownAccount(session.did));
+    if (decision === "unavailable") return "authorization_unavailable";
+    if (decision === "deny") return "forbidden";
+    return session;
+  }
+
   return new Elysia({ name: "session" })
     .post(
       "/auth/sign-in/atproto",
@@ -67,8 +92,8 @@ export function sessionRoutes({ sessions }: SessionDeps) {
     )
     .post(
       "/auth/sign-in/atproto/callback",
-      async ({ body, status }) => {
-        const result = await sessions.complete(body.query, body.nonce);
+      async ({ request, body, status }) => {
+        const result = await sessions.complete(body.query, body.nonce, request.headers.get("user-agent") ?? undefined);
         if (result.ok) return { sessionToken: result.sessionToken };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.
@@ -93,7 +118,8 @@ export function sessionRoutes({ sessions }: SessionDeps) {
           summary: "Complete a sign-in from the callback query: a session token",
           description:
             "Wraps Better Auth's `auth.api.atprotoCallback`: it finds or creates the member for the DID the " +
-            "authorization server vouched for and starts a Better Auth session tied to that DID's token set.",
+            "authorization server vouched for and starts a Better Auth session tied to that DID's token set. Web " +
+            "sends the member's browser's `User-Agent` as this request's own, kept with the session for Devices.",
           tags: ["auth"],
         },
       },
@@ -140,6 +166,80 @@ export function sessionRoutes({ sessions }: SessionDeps) {
             "Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers " +
             "the DID and the session's current end, which moves forward while it is used, so web's cookie can end " +
             "with it. Web never sees Better Auth's session or user objects.",
+          tags: ["auth"],
+        },
+      },
+    )
+    .get(
+      "/me/sessions",
+      async ({ request, status }) => {
+        const caller = await allowed(request.headers);
+        if (caller === "no_session") return status(401, problem(401, caller));
+        if (caller === "forbidden") return status(403, problem(403, caller));
+        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
+        const result = await sessions.list(request.headers);
+        if (result.ok) return { data: result.sessions.map(body) };
+        if (result.reason === "sign_in_again") return status(403, problem(403, result.reason));
+        return status(401, problem(401, result.reason));
+      },
+      {
+        response: {
+          200: SessionList,
+          401: DevicesRefused[401],
+          403: DevicesRefused[403],
+          503: DevicesRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The caller's signed-in browsers",
+          description:
+            "Wraps Better Auth's `auth.api.listSessions`: the member's live sessions, newest first, without their " +
+            "tokens. `sign_in_again`: the session started more than a day ago (Better Auth's `freshAge`, which its " +
+            "session list requires), so the member signs in again first.",
+          tags: ["auth"],
+        },
+      },
+    )
+    .delete(
+      "/me/sessions/:id",
+      async ({ request, params, status }) => {
+        const caller = await allowed(request.headers);
+        if (caller === "no_session") return status(401, problem(401, caller));
+        if (caller === "forbidden") return status(403, problem(403, caller));
+        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
+        const outcome = await sessions.end(request.headers, params.id);
+        switch (outcome) {
+          case "ok":
+            return status(204, undefined);
+          case "no_session":
+            return status(401, problem(401, outcome));
+          case "sign_in_again":
+            return status(403, problem(403, outcome));
+          case "current":
+            return status(409, problem(409, "current_session"));
+          case "not_found":
+            return status(404, problem(404, outcome));
+          default:
+            return unreachable(outcome);
+        }
+      },
+      {
+        params: SessionId,
+        response: {
+          204: t.Undefined(),
+          401: DevicesRefused[401],
+          403: DevicesRefused[403],
+          404: SessionNotFound,
+          409: CurrentSession,
+          503: DevicesRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Sign out another of the caller's browsers",
+          description:
+            "Wraps Better Auth's `auth.api.revokeSession` for a session found in the caller's own list. " +
+            "`current_session`: this browser's own, which signs out with `POST /auth/sign-out` instead, so the AT " +
+            "Protocol grant ends with the account's last session. Another member's session is `not_found`.",
           tags: ["auth"],
         },
       },

@@ -454,6 +454,51 @@ describe("the caller's passkeys", () => {
   });
 });
 
+describe("the caller's signed-in browsers", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const routes = [
+    ["GET", "/me/sessions"],
+    ["DELETE", "/me/sessions/x"],
+  ] as const;
+  const send = (app: ReturnType<typeof internalApi>, [method, path]: (typeof routes)[number]) =>
+    app.handle(new Request(`http://backend${path}`, { method }));
+
+  test("every route asks to manage the caller's own account's security, and a refusal reaches no session", async () => {
+    for (const [decision, status, code] of [
+      ["deny", 403, "forbidden"],
+      ["unavailable", 503, "authorization_unavailable"],
+    ] as const) {
+      const asked: unknown[] = [];
+      // testDeps' sessions.list and sessions.end fail the test if called, so reaching one fails here.
+      const app = internalApi(
+        testDeps({
+          sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+          authorizer: {
+            may: async (_principal, action, resource) => {
+              asked.push({ action, resource });
+              return decision;
+            },
+          },
+        }),
+      );
+      for (const route of routes) {
+        const response = await send(app, route);
+        expect({
+          route,
+          status: response.status,
+          code: ((await problemOf(response)) as { code: string }).code,
+        }).toEqual({ route, status, code });
+      }
+      expect(asked).toEqual(routes.map(() => ({ action: "manage_security", resource: { kind: "account", id: ME } })));
+    }
+  });
+
+  test("without a session, every route is 401 before the authorizer is asked", async () => {
+    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
+    for (const route of routes) expect((await send(app, route)).status).toBe(401);
+  });
+});
+
 describe("route access", () => {
   test("every route says what it needs, and every entry is a route", () => {
     const routes = internalApi(testDeps()).routes.map((r) => `${r.method} ${r.path}`);

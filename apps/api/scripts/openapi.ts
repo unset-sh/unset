@@ -20,7 +20,14 @@ export function internalSpec(): string {
   const app = internalApi({
     ready: async () => true,
     webOrigin: "http://127.0.0.1:8080",
-    sessions: { start: unserved, complete: unserved, current: unserved, signOut: unserved },
+    sessions: {
+      start: unserved,
+      complete: unserved,
+      current: unserved,
+      signOut: unserved,
+      list: unserved,
+      end: unserved,
+    },
     profiles: { get: unserved, edit: unserved },
     pages: { get: unserved, set: unserved },
     passkeys: {

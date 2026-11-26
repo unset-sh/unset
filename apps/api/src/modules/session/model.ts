@@ -67,3 +67,27 @@ export const CompleteRefused = {
 } as const;
 export const NoSession = Problem(401, ["no_session"]);
 export const SignOutFailed = Problem(503, ["failed"]);
+
+/** One of the member's signed-in browsers: never its token. */
+export const SessionBody = closed({
+  id: t.String({ format: "uuid" }),
+  /** The browser this request came from, which signs out instead of being ended here. */
+  current: t.Boolean(),
+  /** The browser's own User-Agent at sign-in, when it sent one; web shows a short label made from it. */
+  userAgent: t.Optional(t.String({ minLength: 1 })),
+  createdAt: t.String({ format: "date-time" }),
+  /** Within a day: Better Auth renews a session on its first use each day. */
+  lastActiveAt: t.String({ format: "date-time" }),
+});
+export const SessionList = closed({ data: t.Array(SessionBody) });
+export const SessionId = closed({ id: t.String({ minLength: 1, maxLength: 64 }) });
+
+/** Refusals both device routes share: no session, not allowed, a session older than a day, or no decision. */
+export const DevicesRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again"]),
+  503: Problem(503, ["authorization_unavailable"]),
+} as const;
+/** This browser's own session: sign out instead. */
+export const CurrentSession = Problem(409, ["current_session"]);
+export const SessionNotFound = Problem(404, ["not_found"]);

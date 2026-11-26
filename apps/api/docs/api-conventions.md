@@ -153,6 +153,8 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 | `POST /me/passkey-registrations`       | `auth.api.generatePasskeyRegistrationOptions`              | the challenge cookie handed to web as `ceremony`; the account labelled by handle |
 | `POST /me/passkeys`                    | `auth.api.verifyPasskeyRegistration`                       | `ceremony` sent back as the plugin's cookie                                      |
 | `PATCH`, `DELETE /me/passkeys/:id`     | `auth.api.updatePasskey`, `auth.api.deletePasskey`         | another member's passkey is `not_found`, as one that does not exist              |
+| `GET /me/sessions`                     | `auth.api.listSessions`                                    | no tokens; marks the caller's own browser                                        |
+| `DELETE /me/sessions/:id`              | `auth.api.revokeSession`                                   | names a session by id from the caller's own list; refuses the caller's own       |
 
 ## The internal routes
 
@@ -172,6 +174,8 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 | `POST /me/passkeys`                   | yes     | 201 the new passkey, for `{ceremony, response, name?}`; 400 `ceremony_expired` or `passkey_refused`; 403 `sign_in_again`                                                      |
 | `PATCH /me/passkeys/:id`              | yes     | the renamed passkey, for `{name}`; 404 when it is not the caller's                                                                                                            |
 | `DELETE /me/passkeys/:id`             | yes     | 204; 404 when it is not the caller's                                                                                                                                          |
+| `GET /me/sessions`                    | yes     | `{data: [{id, current, userAgent?, createdAt, lastActiveAt}]}`, newest first; 403 `sign_in_again` when the session started more than a day ago                                |
+| `DELETE /me/sessions/:id`             | yes     | 204, signing that browser out; 409 `current_session` for the caller's own (sign out instead); 404 when it is not the caller's; 403 `sign_in_again`                            |
 
 ## Changing a route
 
