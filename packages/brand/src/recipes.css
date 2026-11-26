@@ -95,6 +95,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-role="text-link"][data-preview="visited"] {color:var(--link-visited)}
 [data-recipes="true"] [data-role="text-link"][data-preview="unvisited"] {color:var(--link)}
 [data-recipes="true"] :focus-visible {outline:var(--focus-width) solid var(--component-focus-colour);outline-offset:var(--focus-offset);box-shadow:none}
+/* An input group is one field: its focus outline goes round the whole group, icons and buttons included, not round the bare input inside it.
+   Matched by position: a wrapper such as Bits UI's Command.Input replaces the input's data-slot. */
+[data-recipes="true"] [data-slot="input-group"]:has(> :is(input,textarea):focus-visible) {outline:var(--focus-width) solid var(--component-focus-colour);outline-offset:var(--focus-offset)}
+[data-recipes="true"] [data-slot="input-group"] > :is(input,textarea):focus-visible {outline:none}
 [data-recipes="true"] [data-slot="alert"][data-tone="success"] {color:var(--component-alert-success-foreground);background:var(--component-alert-success-background);border-color:var(--component-alert-success-foreground)}
 [data-recipes="true"] [data-slot="alert"][data-tone="warning"] {color:var(--component-alert-warning-foreground);background:var(--component-alert-warning-background);border-color:var(--component-alert-warning-foreground)}
 [data-recipes="true"] [data-slot="alert"][data-tone="danger"] {color:var(--component-alert-error-foreground);background:var(--component-alert-error-background);border-color:var(--component-alert-error-foreground)}
