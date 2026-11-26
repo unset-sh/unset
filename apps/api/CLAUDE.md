@@ -24,7 +24,7 @@ says what the workspace holds and its shared rules; these add the server's own.
   `service.ts` the port it calls (no Elysia). Domains and adapters stay where they are; `src/server/internal-api.ts`
   adds the shared hooks and mounts each module. A new route group is a new module listed in `ROUTE_ACCESS`.
 - Write each Elysia route group as one plain `new Elysia({ name })` chain, not built by a generic factory or
-  plugin function: web's Eden client reads `api/internal/app.d.ts`, and a factory's generics can widen it to `any`.
+  plugin function: web's Eden client reads `internal/app.d.ts`, and a factory's generics can widen it to `any`.
 - Keep public API contracts, private domain ports and client UI interfaces distinct. Choose the public schema
   format with the first reviewed operation; this foundation does not select one.
 - Preserve separate privileged processes, least-privilege database roles and device key custody. A repository
@@ -47,8 +47,8 @@ From this folder, after `bun install --frozen-lockfile` at the repository root:
 
 ```sh
 bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
-bun run openapi   # rewrite api/internal/openapi.yaml after changing a route's schema
-bun run app-types # rewrite api/internal/app.d.ts, web's Eden type (`@unset-sh/api/app`), after the same change
+bun run openapi   # rewrite internal/openapi.yaml after changing a route's schema
+bun run app-types # rewrite internal/app.d.ts, web's Eden type (`@unset-sh/api/app`), after the same change
 bun run migrate   # apply the migrations as `migrator` (PG_* settings, PG_PASSWORD_FILE)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change
 ```
@@ -60,6 +60,6 @@ The Postgres tests run against a real server and fail, never skip, without one: 
 superuser) and, if needed, `PGPORT` and `PGPASSWORD` for a disposable Postgres (`docker compose up -d postgres` at
 the root). CI gets one from tooling's check.
 
-The internal API's route schemas are its contract; commit the regenerated `api/internal/openapi.yaml` and
-`api/internal/app.d.ts` with the route. That file is the package's only export (`./app`, types only), so web
+The internal API's route schemas are its contract; commit the regenerated `internal/openapi.yaml` and
+`internal/app.d.ts` with the route. That file is the package's only export (`./app`, types only), so web
 reads the routes' types and never loads server code. The root's ESLint and `bun fmt` lint and format this folder.

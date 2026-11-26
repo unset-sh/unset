@@ -1,4 +1,4 @@
-// Writes the internal API's contract, api/internal/openapi.yaml, from its Elysia route schemas, or with --check
+// Writes the internal API's contract, internal/openapi.yaml, from its Elysia route schemas, or with --check
 // fails when the committed file differs, so a route change without its contract cannot pass `bun run check`.
 // Keys are sorted before writing, so the bytes depend on the schemas alone and not on registration order
 // and repeated schemas are written out, not aliased (yaml 2.9.1 `sortMapEntries`, `aliasDuplicateObjects`).
@@ -8,7 +8,7 @@ import { stringify } from "yaml";
 import { internalApi } from "../src/server/internal-api.ts";
 import { PROBLEM_CONTENT_TYPE } from "../src/server/problem.ts";
 
-export const SPEC_PATH = new URL("../api/internal/openapi.yaml", import.meta.url);
+export const SPEC_PATH = new URL("../internal/openapi.yaml", import.meta.url);
 
 const OPENAPI_VERSION = "3.1.2";
 
@@ -67,7 +67,7 @@ if (import.meta.main) {
     const file = Bun.file(SPEC_PATH);
     const committed = (await file.exists()) ? await file.text() : "";
     if (committed !== spec) {
-      process.stderr.write("api/internal/openapi.yaml is out of date: run `bun run openapi` and commit the result.\n");
+      process.stderr.write("internal/openapi.yaml is out of date: run `bun run openapi` and commit the result.\n");
       process.exit(1);
     }
   } else {

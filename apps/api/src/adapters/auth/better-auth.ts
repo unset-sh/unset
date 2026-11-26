@@ -1,6 +1,6 @@
 // Better Auth in backend (org-0015; first slice §3): the Unset session, on Better Auth 1.7.25 with the bearer plugin and
 // the `atproto` plugin. Its HTTP handler is not mounted: the internal API calls `auth.api.*` from its own routes, which
-// carry the contract (api/internal/openapi.yaml), so no Better Auth route is reachable in this slice. Web keeps the
+// carry the contract (internal/openapi.yaml), so no Better Auth route is reachable in this slice. Web keeps the
 // session token in its own cookie and sends it as `Authorization: Bearer`; Better Auth's cookies never leave backend.
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).

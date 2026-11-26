@@ -7,7 +7,7 @@
   "type": "module",
   "exports": {
     "./app": {
-      "types": "./api/internal/app.d.ts"
+      "types": "./internal/app.d.ts"
     }
   },
   "scripts": {
