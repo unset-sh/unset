@@ -53,8 +53,9 @@ is P1: other features copy what lands.
   caller, `/users/:did` with the full DID, PATCH for partial edits, RFC 9457 problems with `code` and `field`,
   `{data, cursor}` lists. A member is a DID outside the API; the internal UUID never leaves it.
 - AT Protocol data uses Lexicon and XRPC, not REST. A breaking lexicon change needs a new NSID.
-- File and folder names are kebab-case (`profile-store.ts`, `sign-in-lock.test.ts`), except names a tool
-  fixes (`+page.svelte`, `README.md`, `Dockerfile`).
+- File and folder names are kebab-case (`profile-store.ts`, `sign-in-lock.test.ts`), except names a tool,
+  protocol or upstream fixes (`+page.svelte`, `README.md`, `Dockerfile`, a lexicon named for its NSID such as
+  `authProfile.json`, a vendored font).
 - Web imports shared code as `#lib/...`, never `$lib`. No deprecated alias or API kept for compatibility.
 
 ### Use tools as their developers intend
