@@ -23,13 +23,43 @@ do not create a replacement copy in this repository.
 Files under `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/` are
 copies of a release of `unset-sh/agent-kit` and are checked by CI. Never edit them here.
 
+## Follow the documented approach
+
+Treat Alex's engineering guidance and preferences as defaults, open to evidence and context. If official
+documentation, established expert guidance or a well-maintained project's practice shows a better approach,
+explain the evidence and tradeoff. Prefer the simpler supported solution when applying a preference literally
+would require excessive customization. Make meaningful departures clear rather than enforcing a preference
+mechanically or hiding the difference.
+
+Keep code simple and use tools as their developers intend. Before implementing or reviewing a change:
+
+1. Check the official documentation for the pinned version, including its conventions, recommended structure,
+   configuration and intended usage. Use the matching upstream source when the documentation leaves a gap.
+2. Prefer the documented built-in feature or standard integration. In web, this includes SvelteKit routing and
+   forms, Svelte state and Bits UI filtering, selection and keyboard navigation.
+3. Check official plugins, adapters and frameworks already used in the project before adding a dependency or
+   writing a replacement. Investigate an official integration when the existing stack does not cover the need.
+4. If those approaches do not support the feature, explain the limitation and the proposed adaptation, why it is
+   necessary, how its behaviour differs and what we would maintain. Discuss substantial custom integration
+   before implementing it. An ordinary feature request is not permission to silently replace a library's behaviour.
+
+Custom code can be appropriate when the documented options do not fit. Keep it focused and record the reason;
+do not add speculative abstractions or make a complicated workaround when a supported approach already exists.
+
+## Git history
+
+Keep commit messages short and in the project's existing style. Add no AI or Codex co-author trailers,
+"Generated with" lines or other attribution suggesting that commits or messages were AI-generated.
+
 ## Code Review Rules
 
 Review only what needs judgment. Skip anything `bun run check` already enforces: formatting, ESLint, types,
 dependency-cruiser boundaries, tests, generated-file drift (OpenAPI, Eden type, Better Auth schema, Drizzle
-migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. A breach of a rule below
-is P1: other features copy what lands. Name the rule or the documentation page behind each finding, and leave out
-a finding you cannot back with one.
+migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. Name the rule or official
+documentation page behind each finding and point to the affected code. Explain the concrete mismatch, its impact
+and the simpler documented correction. Account for justified departures from preferences. Assign severity from
+demonstrated impact, not from personal preference. Leave
+out unsupported claims; identify an unresolved documentation question as a question rather than a proven defect.
 
 ### Placement and layout
 
@@ -67,12 +97,20 @@ a finding you cannot back with one.
 - A new vendor arrives with its adapter folder and its dependency-cruiser rule in the same pull request.
 - Prefer the vendor's official plugin or integration (an Elysia, Better Auth, Drizzle or SvelteKit plugin or
   adapter) over our own code, and wrap it in the adapter. Swapping the vendor should change only that folder.
+- Product rules depend on a small capability-oriented port, not a provider's identity or configuration. For
+  object storage, the app uses its object-store port and an S3 adapter; RustFS belongs in deployment configuration
+  and integration fixtures. Do not hardcode RustFS URLs, credentials or provider-specific behaviour in features.
+  Replacing it with another S3-compatible service should change configuration; changing protocols should replace
+  the adapter, not the product rules. Keep the boundary focused instead of building a speculative general platform.
 
 ### Use tools as their developers intend
 
-- Check the change against the official docs for the pinned version (README's stack table): Bun, SvelteKit,
-  Svelte, Elysia, Eden, Better Auth, Drizzle, OpenFGA, AT Protocol. Flag hand-written code that the tool's own
+- Check the change against the official docs for the pinned version ([docs/stack.md](docs/stack.md)): Bun, SvelteKit,
+  Svelte, Bits UI, Elysia, Eden, Better Auth, Drizzle, OpenFGA, AT Protocol. Flag hand-written code that the tool's own
   generator, CLI or built-in feature already does, and usage the docs advise against. Link the page.
+- Inspect the actual configuration and behaviour, including disabled defaults, overrides and custom interaction
+  code. Importing a vendor component does not make its behaviour standard. Compare with the pinned defaults and
+  check that any departure was disclosed; do not call an integration native or default without that evidence.
 - Bun only: no npm, Node-only APIs where Bun has its own, or Node fallbacks.
 - Drizzle for everything that touches the database. Better Auth through `auth.api.*` behind our own routes.
   Every permission check through `may()`, which refuses when OpenFGA cannot answer.
