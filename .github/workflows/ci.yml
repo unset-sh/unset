@@ -67,7 +67,7 @@ jobs:
           fi
 
   root:
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -78,7 +78,7 @@ jobs:
   api:
     needs: changes
     if: needs.changes.outputs.api == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -91,14 +91,14 @@ jobs:
       # Postgres 18, as the previous check ran it.
       postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
       # apps/api's object store tests (apps/api/src/adapters/s3/). RustFS 1.0.7, index digest from
-      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 77d3162 starts it.
+      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 4b9eef4 consumes the complete readiness log.
       rustfs-image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
       command: bun run --filter @unset-sh/api check
 
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -113,7 +113,7 @@ jobs:
   access:
     needs: changes
     if: needs.changes.outputs.access == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -126,7 +126,7 @@ jobs:
   brand:
     needs: changes
     if: needs.changes.outputs.brand == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -137,7 +137,7 @@ jobs:
   db:
     needs: changes
     if: needs.changes.outputs.db == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -148,7 +148,7 @@ jobs:
   lexicons:
     needs: changes
     if: needs.changes.outputs.lexicons == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -159,7 +159,7 @@ jobs:
   rendering:
     needs: changes
     if: needs.changes.outputs.rendering == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
