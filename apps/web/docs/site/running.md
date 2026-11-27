@@ -32,7 +32,6 @@ the process with exit code 78 and names the setting, never its value.
 | `TRUSTED_PROXY_HOPS`    | no               | How many trusted proxies append to the header. Default 1.                                                                                                                                                                                                                                 |
 | `REQUEST_DEADLINE_MS`   | no               | How long a request may run, 5000 to 60000. Default 30000.                                                                                                                                                                                                                                 |
 | `SHUTDOWN_GRACE_MS`     | no               | How long requests in flight may finish after SIGTERM. Default 10000.                                                                                                                                                                                                                      |
-| `HTTP_BODY_LIMIT_BYTES` | no               | The default body limit. Default 65536.                                                                                                                                                                                                                                                    |
 | `RATE_LIMIT_MAX_KEYS`   | no               | Rate-limit buckets held at once. Default 100000.                                                                                                                                                                                                                                          |
 | `SEARCH_LISTING`        | no               | `off` (the default) puts `noindex` on every response.                                                                                                                                                                                                                                     |
 | `BACKEND_URL`           | yes              | Backend's internal API as an origin, reached on the private network only. The browser never calls it. Outside `dev` and `test` it must be `https:`, and web shows its client certificate (mutual TLS); plain `http:`, such as `http://backend:3000`, is allowed only in `dev` and `test`. |
@@ -83,7 +82,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   the path, a query, an address or an account.
 
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
-limit. A route without one is refused. A page whose route reads the session is sent `private, no-store`, because
+limit (`maxBody`). `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
+environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
 what it shows can differ for each browser.
 
 ## The app shell
