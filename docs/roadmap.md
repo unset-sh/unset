@@ -88,7 +88,6 @@ These ideas are still research:
 
 The pieces below are already filed. They are direction too.
 
-- Move object storage from Garage to RustFS ([#74](https://github.com/unset-sh/unset/issues/74)) and remove Garage from this repository ([#75](https://github.com/unset-sh/unset/issues/75)).
 - Update Bun ([#65](https://github.com/unset-sh/unset/issues/65)) and OpenFGA ([#67](https://github.com/unset-sh/unset/issues/67)).
 - Broaden the fail-closed test coverage for OpenFGA checks ([#63](https://github.com/unset-sh/unset/issues/63)).
 - Tighten API and web security defaults ([#68](https://github.com/unset-sh/unset/issues/68), [#69](https://github.com/unset-sh/unset/issues/69), [#70](https://github.com/unset-sh/unset/issues/70), [#71](https://github.com/unset-sh/unset/issues/71), [#72](https://github.com/unset-sh/unset/issues/72), [#73](https://github.com/unset-sh/unset/issues/73)).

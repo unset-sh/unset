@@ -268,34 +268,22 @@ describe("ci.yml", () => {
   });
 
   test("api starts Postgres, OpenFGA and RustFS, access starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
-    const api = jobBlock(yml, "api");
-    expect(api).toContain("postgres-image:");
-    expect(api).toContain("openfga-image:");
-    expect(api).toContain("rustfs-image:");
-    expect(api).not.toContain("garage-image:");
-    expect(api).not.toContain("valkey-image:");
-    expect(api).toContain("bun run --filter @unset-sh/api check");
-    const access = jobBlock(yml, "access");
-    expect(access).toContain("openfga-image:");
-    expect(access).not.toContain("postgres-image:");
-    expect(access).not.toContain("garage-image:");
-    expect(access).not.toContain("rustfs-image:");
-    expect(access).not.toContain("valkey-image:");
-    expect(access).toContain("bun test packages/access");
-    const web = jobBlock(yml, "web");
-    expect(web).toContain("valkey-image:");
-    expect(web).not.toContain("postgres-image:");
-    expect(web).not.toContain("openfga-image:");
-    expect(web).not.toContain("garage-image:");
-    expect(web).not.toContain("rustfs-image:");
-    for (const id of ["brand", "db", "lexicons", "rendering", "root"]) {
-      const block = jobBlock(yml, id);
-      expect(block).not.toContain("postgres-image:");
-      expect(block).not.toContain("openfga-image:");
-      expect(block).not.toContain("garage-image:");
-      expect(block).not.toContain("rustfs-image:");
-      expect(block).not.toContain("valkey-image:");
+    const imagesByJob = {
+      api: ["openfga", "postgres", "rustfs"],
+      access: ["openfga"],
+      web: ["valkey"],
+      brand: [],
+      db: [],
+      lexicons: [],
+      rendering: [],
+      root: [],
+    };
+    for (const [id, images] of Object.entries(imagesByJob)) {
+      const inputs = [...jobBlock(yml, id).matchAll(/^\s+(\S+)-image:/gm)].map((match) => match[1]).sort();
+      expect(inputs).toEqual(images);
     }
+    expect(jobBlock(yml, "api")).toContain("bun run --filter @unset-sh/api check");
+    expect(jobBlock(yml, "access")).toContain("bun test packages/access");
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );
