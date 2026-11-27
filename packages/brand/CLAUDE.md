@@ -11,7 +11,7 @@ moves here. The owner superseded the sheet-copy-only workflow in
 - **Belongs here:** contract/schema, generated tokens and optional style adapters, pinned assets and provenance,
   brand guidelines, the Hugo guide and private Svelte gallery, build/check/release tooling.
 - **Does not belong here:** business rules, authentication, data fetching, app state or another component
-  behaviour library (that is the consumer: `apps/web`, `apps/server`); previews and share cards drawn from data
+  behaviour library (that is the consumer: `apps/web`, `apps/api`); previews and share cards drawn from data
   (that is `packages/rendering`); shared workflow implementations (that is `unset-sh/tooling`).
 - **Used by:** `apps/web` through the workspace link; rendering, docs and the planned PDS integration at exact
   package versions. Do not claim an integration migrated before its own changes are verified.
