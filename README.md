@@ -31,7 +31,7 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 
 | Piece        | Version                   | Where                                        | Documentation                                                                                                                        |
 | ------------ | ------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Bun          | 1.4.4 (`.bun-version`)    | The runtime, the install and `bun test`      | [Workspaces](https://bun.com/docs/pm/workspaces), [test runner](https://bun.com/docs/test), [SQL](https://bun.com/docs/runtime/sql)  |
+| Bun          | 1.4.5 (`.bun-version`)    | The runtime, the install and `bun test`      | [Workspaces](https://bun.com/docs/pm/workspaces), [test runner](https://bun.com/docs/test), [SQL](https://bun.com/docs/runtime/sql)  |
 | TypeScript   | 6.0.3 and 7.0.2           | See below                                    | [SvelteKit 3 migration](https://svelte.dev/docs/kit/migrating-to-sveltekit-3) requires TypeScript 6 or newer                         |
 | Svelte       | 5.57.3                    | `apps/web` screens, runes such as `$props()` | SvelteKit 3 requires Svelte 5.57.1 or newer                                                                                          |
 | SvelteKit    | 3.2.0                     | `apps/web`                                   | [Migration](https://svelte.dev/docs/kit/migrating-to-sveltekit-3), [`sveltekit()`](https://svelte.dev/docs/kit/@sveltejs-kit-vite)   |

@@ -111,7 +111,7 @@ only, and the account's other browsers stay signed in.
 
 ## The image
 
-`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.4 stage
+`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.5 stage
 that runs `bun server.ts` as uid 65532 with no `node_modules`, because the build bundles every dependency. The image
 takes every setting above from its environment and holds no secret. Its health check calls `/health` on
 `LISTEN_PORT`.

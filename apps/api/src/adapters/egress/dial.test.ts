@@ -1,5 +1,5 @@
 // The Bun dial (org-0015): the guard connects to the vetted address itself and keeps the name for Host, SNI and the
-// certificate check (Bun 1.4.4 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). These pin the
+// certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). These pin the
 // parts the old app's undici tests could not see: the name, not the dialled IP, is what the certificate must cover;
 // every vetted address is tried in order; the environment's proxy is never used.
 

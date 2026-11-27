@@ -142,7 +142,7 @@ async function call<T>(run: () => Promise<T>): Promise<T> {
 export type BackendTls = { readonly cert: string; readonly key: string; readonly ca: string };
 
 /**
- * `fetch` that shows web's certificate and trusts only `tls.ca` for backend's (Bun 1.4.4 `fetch` option `tls`,
+ * `fetch` that shows web's certificate and trusts only `tls.ca` for backend's (Bun 1.4.5 `fetch` option `tls`,
  * bun-types globals.d.ts `BunFetchRequestInitTLS`: `ca` replaces the public CAs, and the host name is checked
  * against backend's certificate as usual).
  */

@@ -1,5 +1,5 @@
 // The object store: files the app keeps outside the database, in any S3-compatible bucket (Garage locally and in
-// tests, deploy/services/garage/). It speaks S3 through Bun's built-in client (Bun 1.4.4 docs/runtime/s3.mdx;
+// tests, deploy/services/garage/). It speaks S3 through Bun's built-in client (Bun 1.4.5 docs/runtime/s3.mdx;
 // bun-types s3.d.ts), so there is no SDK to install, and every setting is passed in: the client would otherwise
 // fill a missing one from S3_* or AWS_* environment variables.
 import { S3Client } from "bun";
@@ -53,7 +53,7 @@ export function createObjectStore(options: ObjectStoreOptions): ObjectStore {
       try {
         return await file.bytes();
       } catch (error) {
-        // The service's own error arrives as an S3Error carrying its code (Bun 1.4.4 docs/runtime/s3.mdx "Error codes").
+        // The service's own error arrives as an S3Error carrying its code (Bun 1.4.5 docs/runtime/s3.mdx "Error codes").
         if ((error as { code?: unknown }).code === "NoSuchKey") return undefined;
         throw error;
       }

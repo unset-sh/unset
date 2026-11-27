@@ -37,7 +37,7 @@ the internal API through Eden Treaty, against the type the server generates.
 ## What it uses
 
 SvelteKit 3 on Svelte 5, Vite 8 and Tailwind 4. Configuration is the `sveltekit()` plugin in `vite.config.ts`.
-The production process is adapter-node's handler, started by `server.ts` on Bun 1.4.4.
+The production process is adapter-node's handler, started by `server.ts` on Bun 1.4.5.
 
 - `@unset-sh/brand` tokens, fonts and assets, from the workspace package.
 - `apps/api`'s internal API. Protocol records reach web through it; web does not import `@unset-sh/lexicons`.

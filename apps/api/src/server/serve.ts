@@ -53,7 +53,7 @@ export type InternalTls = { readonly cert: string; readonly key: string; readonl
 
 /**
  * Bun.serve's TLS for `tls`: a client must show a certificate from `clientCa`, or the handshake fails before any
- * request reaches a route. Bun 1.4.4 bun-types `TLSOptions`: `requestCert` asks for the certificate, and a server's
+ * request reaches a route. Bun 1.4.5 bun-types `TLSOptions`: `requestCert` asks for the certificate, and a server's
  * `rejectUnauthorized` (true by default) refuses one that does not verify against `ca`, which replaces the public CAs.
  */
 export const serverTls = (tls: InternalTls) =>

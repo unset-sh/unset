@@ -1,4 +1,4 @@
-// The shared rate-limit buckets (http/limits/shared-limit.ts) in Valkey, over Bun's built-in Redis client (Bun 1.4.4
+// The shared rate-limit buckets (http/limits/shared-limit.ts) in Valkey, over Bun's built-in Redis client (Bun 1.4.5
 // docs/runtime/redis.mdx; bun-types redis.d.ts). Only server.ts imports this file: `bun` exists under `bun server.ts`
 // but not in Vite's build or dev server, so SvelteKit's side reaches the store through the process note (note.ts).
 // One Lua script takes from every bucket at once or from none, on Valkey's own clock (TIME), so copies of web whose

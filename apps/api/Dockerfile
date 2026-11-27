@@ -8,12 +8,13 @@
 # The context is limited by Dockerfile.dockerignore beside this file, which BuildKit reads in place of the root's
 # (docs.docker.com/build/concepts/context/#filename-and-location).
 #
-# Both stages use the official Bun 1.4.4 images (.bun-version), pinned by their multi-arch index digests
-# (https://hub.docker.com/r/oven/bun, tags 1.4.4-slim and 1.4.4-distroless, published 2026-10-22). The install stage
-# needs a shell; the runtime stage is distroless (no shell, no package manager). scripts/image.test.ts holds every
-# FROM to a digest. The image carries no secret: deployment supplies each <KEY>_FILE at run time.
+# Both stages use the official Bun 1.4.5 images (.bun-version), pinned by their multi-arch index digests
+# (https://hub.docker.com/r/oven/bun, tags 1.4.5-slim and 1.4.5-distroless, published 2026-11-19; digests read
+# 2026-11-26). The install stage needs a shell; the runtime stage is distroless (no shell, no package manager).
+# scripts/image.test.ts holds every FROM to a digest. The image carries no secret: deployment supplies each
+# <KEY>_FILE at run time.
 
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS deps
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the server's production tree is installed, with no
@@ -27,7 +28,7 @@ COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
-FROM oven/bun:1.4.4-distroless@sha256:153a951ae40106e125898103e6e990ee0f38e6aee7f561029e26cf9fbed23470 AS runtime
+FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
