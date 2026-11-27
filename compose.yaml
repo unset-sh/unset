@@ -1,8 +1,8 @@
 # Local services for development and tests only. Real environments are defined in unset-sh/deployment.
-# OpenFGA v1.22.1 by digest (docker.io/openfga/openfga, pulled 2026-11-24); in-memory store, preshared key for local use.
+# OpenFGA v1.23.0 by digest (docker.io/openfga/openfga, pulled 2026-11-27); in-memory store, preshared key for local use.
 services:
   openfga:
-    image: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
+    image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
     command: run
     environment:
       OPENFGA_DATASTORE_ENGINE: memory
