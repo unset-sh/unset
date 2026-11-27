@@ -19,7 +19,8 @@ import type { PageGroup, RoutePolicy } from "./lib/server/http/policy.ts";
 import { refusalPage, wantsPage } from "./lib/server/http/refusal-page.ts";
 import { policyOf } from "./lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "./lib/server/runtime.ts";
-import { cookieValue } from "./lib/server/sign-in/cookies.ts";
+import { cookieValue, dropCookie } from "./lib/server/sign-in/cookies.ts";
+import { isTheme } from "./lib/theme.ts";
 import { memberOf } from "./lib/server/sign-in/session.ts";
 
 /** Only these bodies are accepted. SvelteKit's Origin check covers exactly the form types, so refusing every other
@@ -93,8 +94,7 @@ const gate: Handle = async ({ event, resolve }) => {
     event,
     policy,
     async (deadline) =>
-      (await sessionProblem(event, policy, deadline)) ??
-      resolve(event, { transformPageChunk: themed(policy, event.request.headers.get("cookie")) }),
+      (await sessionProblem(event, policy, deadline)) ?? resolve(event, { transformPageChunk: themed(policy, event) }),
   );
 };
 
@@ -106,12 +106,24 @@ const gate: Handle = async ({ event, resolve }) => {
  * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
  * brand's default theme.
  */
-function themed(policy: RoutePolicy, cookieHeader: string | null): (input: { html: string }) => string {
+function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input: { html: string }) => string {
   const personal = policy.group === "app" || policy.session !== undefined;
-  const theme = (personal ? cookieValue(cookieHeader, "theme") : null) ?? "dark";
-  // The system theme lets the browser pick either scheme for its own controls (color-scheme, CSS Color Adjustment 1).
-  const scheme = theme === "system" ? "light dark" : theme;
-  return ({ html }) => html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme);
+  // Kit's cookie reader keeps only the first duplicate. Clear an invalid incoming choice before the action, so
+  // its cookies.set can replace it; shared-cache pages neither read nor change this personal preference.
+  if (
+    personal &&
+    cookies.get("__Host-theme") !== undefined &&
+    cookieValue(request.headers.get("cookie"), "theme") === null
+  ) {
+    dropCookie(cookies, "theme");
+  }
+  return ({ html }) => {
+    // Actions run inside resolve. Read their updated cookie now, when Kit renders the document, not before them.
+    const value = personal ? cookies.get("__Host-theme") : undefined;
+    const theme = isTheme(value) ? value : "dark";
+    const scheme = theme === "system" ? "light dark" : theme;
+    return html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme);
+  };
 }
 
 /**
