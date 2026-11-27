@@ -33,7 +33,8 @@ const state = {
   visibility: "public" as string,
   calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
   issued: 0,
-  /** When every session ends, as `/me/session` answers it: 3 days from the start of the run. */
+  callbackResult: undefined as Record<string, unknown> | undefined,
+  /** When every session ends, as `/me/session` answers it: 3 days from each test. */
   expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
   /** Set to make every route answer 500, as a backend that has failed. */
   broken: false,
@@ -61,10 +62,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
     if (!state.started.some((s) => s.nonce === body.nonce)) return problem(400, "state_mismatch");
-    // Backend's shape: Better Auth's 32-character token, a dot, a base64 HMAC (cookies.ts SESSION_TOKEN).
+    // Existing issued tokens remain compatible; individual tests also supply other opaque shapes.
     const issued = `${`t${state.issued++}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
-    state.tokens.add(issued);
-    return json(200, { sessionToken: issued });
+    const result = state.callbackResult ?? { sessionToken: issued, expiresAt: state.expiresAt };
+    if (typeof result.sessionToken === "string") state.tokens.add(result.sessionToken);
+    return json(200, result);
   }
   const live = token !== undefined && state.tokens.has(token);
   if (method === "POST" && path === "/auth/sign-out") {
@@ -240,6 +242,8 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  state.callbackResult = undefined;
+  state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
   state.broken = false;
   state.profileWriteBroken = false;
   state.profileReadBroken = false;
@@ -298,6 +302,55 @@ describe("signing in", () => {
     expect((await browser.call("/login")).headers.location).toBe("/settings/profile");
   });
 
+  test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
+    const browser = new Browser();
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    const answer = await browser.call("/auth/callback?code=c&state=s");
+    expect(answer.status).toBe(303);
+    const line = cookieLine(answer, "__Host-sid") ?? "";
+    expect(line).toContain(`expires=${new Date(state.expiresAt).toUTCString().toLowerCase()}`);
+    expect(line).not.toContain("max-age=");
+    for (const attribute of ["path=/", "httponly", "secure", "samesite=lax"]) expect(line).toContain(attribute);
+    expect(line).not.toContain("domain=");
+  });
+
+  test("an_opaque_maximum_length_token_round_trips_within_the_cookie_budget", async () => {
+    const token = "+/".repeat(511) + "==";
+    state.callbackResult = { sessionToken: token, expiresAt: state.expiresAt };
+    const browser = new Browser();
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    const answer = await browser.call("/auth/callback?code=c&state=s");
+    expect(answer.status).toBe(303);
+    const line = setCookies(answer).find((value) => value.startsWith("__Host-sid=")) ?? "";
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(4096);
+    expect(decodeURIComponent(browser.jar.get("__Host-sid") ?? "")).toBe(token);
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+    expect(state.calls.findLast((call) => call.path === "/me/session")?.authorization).toBe(`Bearer ${token}`);
+  });
+
+  test("a_malformed_callback_success_keeps_the_previous_session_and_cookie", async () => {
+    for (const result of [
+      { sessionToken: "new-token" },
+      { sessionToken: "new-token", expiresAt: "not a date" },
+      { sessionToken: "new-token", expiresAt: new Date(0).toISOString() },
+      { sessionToken: "bad;token", expiresAt: state.expiresAt },
+    ]) {
+      state.callbackResult = undefined;
+      const browser = await signedIn();
+      const first = browser.jar.get("__Host-sid") ?? "";
+      browser.jar.set("__Host-oauth_nonce", state.started.at(-1)?.nonce ?? "");
+      state.calls.length = 0;
+      state.callbackResult = result;
+      const answer = await browser.call("/auth/callback?code=c&state=s");
+      expect(answer.status).toBe(503);
+      expect(answer.body).toContain("service.unavailable");
+      expect(setCookies(answer).some((line) => line.startsWith("__Host-sid="))).toBe(false);
+      expect(browser.jar.get("__Host-sid")).toBe(first);
+      expect(state.tokens.has(decodeURIComponent(first))).toBe(true);
+      expect(state.calls.some((call) => call.path === "/auth/sign-out")).toBe(false);
+    }
+  });
+
   test("a_callback_in_a_browser_that_started_no_sign_in_never_reaches_backend", async () => {
     const answer = await new Browser().call("/auth/callback?code=c&state=s");
     expect(answer.headers.location).toBe("/login?error=login.state_mismatch");
@@ -350,13 +403,14 @@ describe("the profile", () => {
   test("the_session_cookie_ends_when_backend_says_the_session_does", async () => {
     const browser = await signedIn();
     const token = browser.jar.get("__Host-sid");
+    state.expiresAt = new Date(Date.now() + 90 * 86_400_000).toISOString();
     const answer = await browser.call("/settings/profile");
     expect(answer.status).toBe(200);
-    // Set again with the same token, ending with the session (3 days here), so it follows the session as it slides.
+    // Renewal follows API expiry even beyond the old seven-day web cap.
     const line = cookieLine(answer, "__Host-sid") ?? "";
     expect(line).toContain(`__host-sid=${(token ?? "").toLowerCase()};`);
-    const maxAge = Number(/max-age=(\d+)/.exec(line)?.at(1));
-    expect(Math.abs(maxAge - (Date.parse(state.expiresAt) - Date.now()) / 1000)).toBeLessThan(60);
+    expect(line).toContain(`expires=${new Date(state.expiresAt).toUTCString().toLowerCase()}`);
+    expect(line).not.toContain("max-age=");
   });
 
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {

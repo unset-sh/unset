@@ -3,8 +3,8 @@
 // authorization with it; the authorization URL waits for /login/continue in a Strict cookie, never in the query, so
 // that page only sends a browser where its own POST pointed it. The callback sends the cookie's nonce back with the
 // query, and backend refuses a callback another browser started. Nothing here holds a grant: backend does.
-import { type Cookies, redirect } from "@sveltejs/kit";
-import { type ErrorCode, withErrorParam } from "../../errors/index.ts";
+import { type Cookies, error, redirect } from "@sveltejs/kit";
+import { AppError, type ErrorCode, withErrorParam } from "../../errors/index.ts";
 import { services } from "../compose.ts";
 import { config } from "../runtime.ts";
 import {
@@ -15,6 +15,7 @@ import {
   NONCE,
   newNonce,
   putCookie,
+  putSessionCookie,
   safeTarget,
 } from "./cookies.ts";
 import { typedHandle } from "./handle.ts";
@@ -75,7 +76,13 @@ export async function completeSignIn(request: Request, cookies: Cookies, deadlin
     dropCookie(cookies, "nonce");
     back("login.expired");
   }
-  const completed = await accounts.completeSignIn(query, nonce, request.headers.get("user-agent"), deadline);
+  const completed = await accounts
+    .completeSignIn(query, nonce, request.headers.get("user-agent"), deadline)
+    .catch((cause: unknown) => {
+      // Kit handles endpoint errors inside resolve; use its HttpError, as logout does, to retain the known status.
+      if (cause instanceof AppError) error(cause.status, { message: cause.code });
+      throw cause;
+    });
   if (!completed.ok) {
     if (completed.code !== "login.state_mismatch") dropCookie(cookies, "nonce");
     log.info("auth.login_denied", { code: completed.code });
@@ -89,7 +96,7 @@ export async function completeSignIn(request: Request, cookies: Cookies, deadlin
   }
   dropCookie(cookies, "nonce");
   dropCookie(cookies, "target");
-  putCookie(cookies, "session", completed.token);
+  putSessionCookie(cookies, completed.token, new Date(completed.expiresAt));
   log.info("auth.login_succeeded", {});
   redirect(303, "/settings/profile");
 }

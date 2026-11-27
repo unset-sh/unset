@@ -3,6 +3,12 @@
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
 
+/** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
+ * This checks transport only; the API decides authenticity. The last assertion requires the actual end of input,
+ * unlike JavaScript's `$`, which also accepts a final newline. */
+export const isSessionToken = (value: unknown): value is string =>
+  typeof value === "string" && value.length <= 1024 && /^[A-Za-z0-9._~+/-]+=*(?![\s\S])/.test(value);
+
 /** A member's own profile, as the profile page shows it. `handle` only when it verifies both ways. */
 export type Profile = {
   readonly did: string;
@@ -64,15 +70,15 @@ export type Accounts = {
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
-   * The session token for the callback's `query`, when `nonce` is the one the sign-in started with. `userAgent`: the
-   * member's browser's, kept with the session so the Devices page can name it.
+   * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
+   * `userAgent`: the member's browser's, kept with the session so the Devices page can name it.
    */
   completeSignIn(
     query: string,
     nonce: string,
     userAgent: string | null,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; token: string } | Refusal>;
+  ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
   signOut(token: string, deadline: AbortSignal): Promise<"ok" | "ended" | Refusal>;
   /** The DID of a live session and when it ends unless used again, or null for none. Throws an AppError when backend
