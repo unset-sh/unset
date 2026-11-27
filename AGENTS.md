@@ -122,7 +122,9 @@ For changes to boundaries, contracts, data ownership or deployment, apply these 
 [Fundamentals of Software Architecture](https://www.oreilly.com/library/view/fundamentals-of-software/9781492043447/)
 (first edition, chapters 3–6) and
 [Software Architecture: The Hard Parts](https://www.oreilly.com/library/view/software-architecture-the/9781492086888/)
-(chapters 2, 9 and 15). Use the relevant material; reading both books in full is not a prerequisite for each review.
+(chapters 2, 9 and 15), plus
+[Solution Architecture Patterns for Enterprise](https://link.springer.com/book/10.1007/978-1-4842-8948-8)
+(chapters 2 and 7). Use the relevant material; reading every book in full is not a prerequisite for each review.
 
 - Identify the actual requirement and the few qualities that drive the choice, such as security, availability,
   response time or ease of change. State how the relevant claim can be checked; do not invent targets or design
@@ -136,6 +138,8 @@ For changes to boundaries, contracts, data ownership or deployment, apply these 
 - Keep responsibilities clear without forcing more services or layers. Separate folders alone do not prove
   independence. Check a concrete workflow and relevant failure case, and record material assumptions,
   trade-offs and migration or reversal constraints in the PR, in proportion to the risk.
+- For integration changes, check how failures are detected, diagnosed and recovered using the existing logging,
+  monitoring and error handling. New infrastructure needs a concrete operational reason, not merely a pattern diagram.
 
 An architectural preference alone is not a defect. Findings must identify the affected requirement or a concrete
 failure or maintenance cost, and explain why the proposed correction improves that trade-off in this project.
