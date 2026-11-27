@@ -31,6 +31,7 @@ import { backendConfig } from "./config.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { serve } from "./server/serve.ts";
+import { startOAuthStateCleanup } from "./server/oauth-state-cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "./shared/config/index.ts";
 import { createLogger } from "./shared/log/index.ts";
 
@@ -78,12 +79,13 @@ const resolveDid = createDidResolver({
   cacheMax: config.DID_DOC_CACHE_MAX,
 });
 const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
+const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
 // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
 // set in place and a last sign-out cannot race it (sign-in-lock.ts).
 const signInLock = createSignInLock({ store: sessionStore, lock: createRequestLock({ pool: lockPool, log }) });
 const { client } = createOAuthClient({
   redirectUri: `${config.WEB_ORIGIN}/auth/callback`,
-  stateStore: createOAuthStateStore<SavedState>({ pool, sealer, log }),
+  stateStore,
   sessionStore: signInLock.tokenSets,
   requestLock: signInLock.requestLock,
   fetch: libraryFetch(guard),
@@ -164,6 +166,7 @@ const ready = async (): Promise<boolean> => {
 const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: clientCa } = config;
 const tls =
   cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
+const stateCleanup = startOAuthStateCleanup({ sweep: stateStore.sweep, log });
 serve(
   {
     ready,
@@ -177,4 +180,5 @@ serve(
   log,
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
+  stateCleanup.stop,
 );

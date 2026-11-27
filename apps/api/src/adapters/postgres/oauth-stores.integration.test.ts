@@ -100,7 +100,7 @@ describe("oauth stores", () => {
     await state.set("sweep-live", { verifier: "live" });
     await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'sweep-expired'");
     const counts = await Promise.all([state.sweep(), setup().state.sweep()]);
-    expect(counts[0]! + counts[1]!).toBe(1);
+    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(1);
     expect(await state.sweep()).toBe(0);
     expect(await state.get("sweep-live")).toEqual({ verifier: "live" });
   });

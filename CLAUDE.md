@@ -9,7 +9,8 @@ This is `unset-sh/unset`: the Unset product, its apps and the packages they shar
 (agent-kit org-0020).
 
 - **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/api` (Elysia: product operations,
-  its API groups, Better Auth, migrations), `apps/worker` (every background job, planned), later `apps/mobile`; and
+  its API groups, Better Auth, migrations, expired OAuth state housekeeping), `apps/worker` (other background jobs,
+  planned), later `apps/mobile`; and
   `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db` (the app schema and Drizzle helpers), `brand` (still published),
   `rendering`, `lexicons` (the `sh.unset.*` schemas, edited here, and their generated code). Each app's image build.
   `deploy/` (org-0023): each service's compose file under `services/<name>/`, each environment under
@@ -29,6 +30,10 @@ repository uses or ships, or renames or archives it, open a pull request on `uns
 `repos.json` (run `bun run map` there) and update this section to match.
 
 ## Rules
+
+- Expired OAuth state cleanup runs in the API at startup and hourly using Bun's native cron. This is the narrow
+  housekeeping exception to worker ownership accepted by Alex on 2026-11-27: cleanup may pause while the API is
+  down and catch up at startup. Other background workloads retain their worker boundary.
 
 - Each app keeps the layout its own tool makes (`bunx sv create`, `bun create elysia` with Elysia's
   `src/modules/<feature>/{index,service,model}.ts`). Where the tools' docs disagree, follow Bun's (Alex,

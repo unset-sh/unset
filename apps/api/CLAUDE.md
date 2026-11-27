@@ -29,6 +29,9 @@ says what the workspace holds and its shared rules; these add the server's own.
   format with the first reviewed operation; this foundation does not select one.
 - Preserve separate privileged processes, least-privilege database roles and device key custody. A repository
   boundary is not a security boundary. AppView projections must not become the only copy of authoritative state.
+- The API owns its expired OAuth state housekeeping, using its existing database role at startup and hourly.
+  Alex accepted this narrow worker-rule exception on 2026-11-27: deletion pauses with the API; expired state stays
+  invalid and startup catches up. Keep independently operated background workloads in `apps/worker`.
 - The server owns its migration definitions and image build; deployment owns environment wiring and execution order.
 - Better Auth runs on its Drizzle adapter. `src/adapters/auth/schema.ts` is written by Better Auth's CLI
   (`bun run auth:generate`), never by hand; `bun run auth:check` (`auth check schema`, in `bun run check`) fails when
