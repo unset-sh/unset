@@ -125,9 +125,9 @@ mapper in `src/server/`:
   authenticity: the API still verifies the signature and live session.
 - A session ends seven days after its last renewal; a use at least a day after the last renewal renews it.
   The callback returns `{sessionToken, expiresAt}` using the created session's expiry. `/me/session` returns
-  `{did, expiresAt}` after reading the current session. Both expiry values are UTC ISO date-times in
-  `Date.toISOString()` form. Web uses this expiry for its initial cookie and subsequent renewal, without its own
-  lifetime default or cap.
+  `{did, expiresAt}` after reading the current session. Both expiry values are UTC ISO date-times with four-digit
+  years in `Date.toISOString()` form. Web uses this expiry for its initial cookie and subsequent renewal, without
+  its own lifetime default or cap.
 - A request that carries a cookie must come from web's origin, or it is refused with `403` and code `untrusted_origin`,
   before any route runs.
 - Better Auth's own routes are not mounted. Backend's routes call Better Auth from inside (see below).

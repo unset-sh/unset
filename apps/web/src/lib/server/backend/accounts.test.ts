@@ -127,6 +127,7 @@ describe("backend accounts", () => {
       "not a date",
       "2099",
       "2099-02-30T00:00:00.000Z",
+      "+010000-01-01T00:00:00.000Z",
       new Date(0).toISOString(),
     ]) {
       const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;

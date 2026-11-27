@@ -160,10 +160,10 @@ export function mutualTlsFetch(tls: BackendTls, base: typeof fetch = fetch): typ
   return Object.assign(withTls, { preconnect: base.preconnect });
 }
 
-/** Both session responses publish UTC Date.toISOString() values. Reject missing, malformed or elapsed expiry
- * at this boundary, before a callback can revoke or replace the browser's existing session. */
+/** Both session responses publish four-digit-year UTC Date.toISOString() values. Reject missing, malformed or
+ * elapsed expiry before replacing a session; cookie 2.0.2 also refuses years above 9999 during serialization. */
 function futureExpiry(value: unknown): value is string {
-  if (typeof value !== "string") return false;
+  if (typeof value !== "string" || value.length !== 24) return false;
   const date = new Date(value);
   return date.getTime() > Date.now() && date.toISOString() === value;
 }

@@ -245,7 +245,7 @@ paths:
                   sessionToken:
                     maxLength: 1024
                     minLength: 1
-                    pattern: ^[A-Za-z0-9._~+/-]+=*(?![\s\S])
+                    pattern: ^[A-Za-z0-9._~+/-]+=*$
                     type: string
                 required:
                   - sessionToken

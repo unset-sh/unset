@@ -14,10 +14,9 @@ export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: 2
 export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
 export const CallbackBody = closed({ query: t.String({ minLength: 1, maxLength: 4096 }), nonce: Nonce });
-/** Unset's opaque bearer transport (RFC 6750 §2.1), bounded for web's cookie; authentication stays in the adapter.
- * The final assertion rejects even a trailing newline, which JavaScript's `$` alone permits. */
+/** Unset's opaque bearer transport (RFC 6750 §2.1), bounded for web's cookie; authentication stays in the adapter. */
 export const SessionToken = closed({
-  sessionToken: t.String({ minLength: 1, maxLength: 1024, pattern: "^[A-Za-z0-9._~+/-]+=*(?![\\s\\S])" }),
+  sessionToken: t.String({ minLength: 1, maxLength: 1024, pattern: "^[A-Za-z0-9._~+/-]+=*$" }),
   /** UTC ISO date-time from the session just created, in Date.toISOString() form, also used by SessionInfo. */
   expiresAt: t.String({ format: "date-time" }),
 });

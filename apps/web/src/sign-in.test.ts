@@ -333,6 +333,7 @@ describe("signing in", () => {
       { sessionToken: "new-token" },
       { sessionToken: "new-token", expiresAt: "not a date" },
       { sessionToken: "new-token", expiresAt: new Date(0).toISOString() },
+      { sessionToken: "new-token", expiresAt: "+010000-01-01T00:00:00.000Z" },
       { sessionToken: "bad;token", expiresAt: state.expiresAt },
     ]) {
       state.callbackResult = undefined;
@@ -342,11 +343,11 @@ describe("signing in", () => {
       state.calls.length = 0;
       state.callbackResult = result;
       const answer = await browser.call("/auth/callback?code=c&state=s");
+      expect(state.tokens.has(decodeURIComponent(first))).toBe(true);
       expect(answer.status).toBe(503);
       expect(answer.body).toContain("service.unavailable");
       expect(setCookies(answer).some((line) => line.startsWith("__Host-sid="))).toBe(false);
       expect(browser.jar.get("__Host-sid")).toBe(first);
-      expect(state.tokens.has(decodeURIComponent(first))).toBe(true);
       expect(state.calls.some((call) => call.path === "/auth/sign-out")).toBe(false);
     }
   });
