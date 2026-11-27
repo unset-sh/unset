@@ -53,6 +53,19 @@ Keep commit messages short and in the project's existing style. Add no AI or Cod
 
 ## Code Review Rules
 
+Every agent implementing or reviewing code must follow this section and apply the
+[Pragmatic Programmer skill](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md)
+and the playbooks relevant to the change. If the skill is not installed, read the pinned source and its linked
+playbooks. If a reference cannot be read, report that review gap; do not claim full compliance. Apply the
+principles with judgment under the user's requirements and this repository's rules, including official
+documentation, suitable framework defaults and disclosure of substantial custom integration. They must not
+prevent an explicitly requested behaviour change or turn a preference into an unsupported defect.
+
+Inspect the implementation, callers and contracts before judging a change. Check that a fix addresses its root
+cause, preserves unrelated behaviour and has evidence for the requested result. Consider relevant failure,
+authorization and concurrency paths. Keep proposed changes focused; reject speculative layers, unexplained
+workarounds and prototype code presented as production-ready. State unverified claims and remaining risks plainly.
+
 Review only what needs judgment. Skip anything `bun run check` already enforces: formatting, ESLint, types,
 dependency-cruiser boundaries, tests, generated-file drift (OpenAPI, Eden type, Better Auth schema, Drizzle
 migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. Name the rule or official
