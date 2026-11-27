@@ -34,7 +34,10 @@ async function untilAbort<T>(query: PromiseLike<T> & { cancel(): unknown }, sign
     query.cancel();
     throw new AppError("http.deadline");
   }
-  const onAbort = () => query.cancel();
+  // Bun's cancel() returns the rejecting query; an abort listener must not return that thenable to EventTarget.
+  const onAbort = () => {
+    query.cancel();
+  };
   signal.addEventListener("abort", onAbort, { once: true });
   try {
     return await query;
@@ -59,8 +62,10 @@ function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown):
   }
 }
 
-/** The state store, plus the sweep the hourly job runs: an abandoned login never reaches `del`. */
-export type OAuthStateStore<V> = SealedStore<V> & { sweep(): Promise<number> };
+/** The state store, plus API housekeeping's sweep: an abandoned login never reaches `del`. */
+export type OAuthStateStore<V> = SealedStore<V> & {
+  sweep(options?: { readonly signal?: AbortSignal }): Promise<number>;
+};
 
 export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
   const { pool } = options;
@@ -96,13 +101,13 @@ export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
     },
     del,
     /**
-     * Deletes every expired state and returns the count. It scans the table (no expiry index, P2.03i ruling): the
-     * table holds at most an hour of abandoned logins, and no login write pays for the scan.
+     * Deletes expired state and returns the count. The API runs this at startup and hourly: with the ten-minute
+     * TTL, healthy retention is about 70 minutes from creation. Outages extend it. Measure before adding an index.
      */
-    async sweep() {
-      const deleted = await compile<{ count: number }>(
-        pool,
-        db.delete(oauthState).where(sql`${oauthState.expiresAt} <= now()`),
+    async sweep(read) {
+      const deleted = await untilAbort(
+        compile<{ count: number }>(pool, db.delete(oauthState).where(sql`${oauthState.expiresAt} <= now()`)),
+        read?.signal,
       );
       return deleted.count;
     },
