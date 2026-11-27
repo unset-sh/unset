@@ -5,9 +5,9 @@ exact = true
 ignoreScripts = true
 linker = "isolated"
 minimumReleaseAge = 604800 # seconds: the organisation's 7-day wait
-# Our own packages are exempt (the organisation rule); Bun takes exact package names here, not scopes.
+# Bun takes exact package names here, not scopes. @unset-sh packages in this workspace are not installed
+# from a registry, so the release-age wait never applies to them.
 minimumReleaseAgeExcludes = [
-  "@unset-sh/brand",
   # One-off exception, approved by Alex on 2026-11-21 (moved here from unset-sh/rendering's bunfig.toml):
   # @takumi-rs/core 2.22.1 (published 2026-11-20) is the first release line that reports text no font can draw.
   # Only that exact version is exempt. Remove these lines on or after 2026-11-28.
