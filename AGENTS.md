@@ -25,6 +25,12 @@ copies of a release of `unset-sh/agent-kit` and are checked by CI. Never edit th
 
 ## Follow the documented approach
 
+Treat Alex's engineering guidance and preferences as defaults, open to evidence and context. If official
+documentation, established expert guidance or a well-maintained project's practice shows a better approach,
+explain the evidence and tradeoff. Prefer the simpler supported solution when applying a preference literally
+would require excessive customization. Make meaningful departures clear rather than enforcing a preference
+mechanically or hiding the difference.
+
 Keep code simple and use tools as their developers intend. Before implementing or reviewing a change:
 
 1. Check the official documentation for the pinned version, including its conventions, recommended structure,
@@ -34,8 +40,8 @@ Keep code simple and use tools as their developers intend. Before implementing o
 3. Check official plugins, adapters and frameworks already used in the project before adding a dependency or
    writing a replacement. Investigate an official integration when the existing stack does not cover the need.
 4. If those approaches do not support the feature, explain the limitation and the proposed adaptation, why it is
-   necessary, how its behaviour differs and what we would maintain. Get Alex's agreement before implementing
-   that departure. An ordinary feature request is not permission to silently replace a library's behaviour.
+   necessary, how its behaviour differs and what we would maintain. Discuss substantial custom integration
+   before implementing it. An ordinary feature request is not permission to silently replace a library's behaviour.
 
 Custom code can be appropriate when the documented options do not fit. Keep it focused and record the reason;
 do not add speculative abstractions or make a complicated workaround when a supported approach already exists.
@@ -51,7 +57,8 @@ Review only what needs judgment. Skip anything `bun run check` already enforces:
 dependency-cruiser boundaries, tests, generated-file drift (OpenAPI, Eden type, Better Auth schema, Drizzle
 migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. Name the rule or official
 documentation page behind each finding and point to the affected code. Explain the concrete mismatch, its impact
-and the simpler documented correction. Assign severity from that impact, not from personal preference. Leave
+and the simpler documented correction. Account for justified departures from preferences. Assign severity from
+demonstrated impact, not from personal preference. Leave
 out unsupported claims; identify an unresolved documentation question as a question rather than a proven defect.
 
 ### Placement and layout
