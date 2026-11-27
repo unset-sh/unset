@@ -7,7 +7,7 @@ import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } fro
 import type * as Domain from "../../domains/access/index.ts";
 import type { AccessFacts, Authorizer } from "../../domains/access/index.ts";
 import type { Secret } from "../../shared/config/index.ts";
-import { int, secretFile, str, url } from "../../shared/config/index.ts";
+import { int, secretFile, str, url, withRule } from "../../shared/config/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 // The domain's port (domains/access) and packages/access each spell out the resources, actions and decisions: the
@@ -26,9 +26,20 @@ export type PortsAgree = [
 /** An OpenFGA store or model id: a ULID (OpenFGA's `CreateStore` and `WriteAuthorizationModel` answer one). */
 const ULID = /[0-9A-HJKMNP-TV-Z]{26}/;
 
+/**
+ * Plain HTTP only in dev and test, which run on loopback. Staging runs as `prod` (config.ts) and must use HTTPS, so
+ * the store id, the model id and the preshared key are not sent in the clear and a Check answer cannot be rewritten
+ * on the path.
+ */
+const openFgaUrlIsLocalOrHttps = (config: Readonly<Record<string, unknown>>): boolean => {
+  const value = config.OPENFGA_URL;
+  if (typeof value !== "string") return false;
+  return config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || value.startsWith("https:");
+};
+
 export const openFgaFields = {
   /** OpenFGA's HTTP API, reachable only by backend. */
-  OPENFGA_URL: url({ protocols: ["http:", "https:"] }),
+  OPENFGA_URL: withRule(url({ protocols: ["http:", "https:"] }), openFgaUrlIsLocalOrHttps),
   OPENFGA_STORE_ID: str({ pattern: ULID }),
   /** The model backend checks against, written from packages/access/model by its `write-model` step. */
   OPENFGA_MODEL_ID: str({ pattern: ULID }),
