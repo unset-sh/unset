@@ -2,6 +2,7 @@
 // 2026-11-24: mutual TLS between web and backend, staging included; staging runs as prod).
 import { describe, expect, test } from "vitest";
 import { schema } from "./web.ts";
+import { ConfigError, loadConfig } from "./index.ts";
 
 const TLS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as const;
 const KEYS = ["BACKEND_URL", ...TLS];
@@ -72,4 +73,34 @@ describe("shared rate-limit store settings", () => {
     expect(field.parse("rediss://:pw@valkey.internal:6379/")).toBeUndefined();
     expect(field.parse("https://valkey.internal/")).toBeUndefined();
   });
+});
+
+describe("listen address", () => {
+  const env = {
+    UNSET_ENV: "test",
+    UNSET_SERVICE: "web",
+    UNSET_COMMIT: "c".repeat(40),
+    LISTEN_PORT: "3000",
+    PUBLIC_ORIGIN: "https://unset.test",
+    HTTP_ALLOWED_HOSTS: "unset.test",
+    TRUSTED_PROXY_MODE: "socket",
+    BACKEND_URL: "http://127.0.0.1:9",
+  };
+
+  test("defaults_to_ipv4_loopback", () => {
+    expect(loadConfig(schema, env).LISTEN_HOST).toBe("127.0.0.1");
+  });
+
+  test.each(["127.0.0.1", "::1", "0.0.0.0", "::", "192.0.2.7"])("accepts_explicit_ip %s", (host) => {
+    expect(loadConfig(schema, { ...env, LISTEN_HOST: host }).LISTEN_HOST).toBe(host);
+  });
+
+  test.each(["localhost", "127.0.0.1:3000", "[::1]", "999.1.1.1", " 127.0.0.1", "fe80::1%lo0"])(
+    "refuses_ambiguous_address %s",
+    (host) => {
+      expect(() => loadConfig(schema, { ...env, LISTEN_HOST: host })).toThrow(
+        new ConfigError([{ key: "LISTEN_HOST", reason: "invalid" }]),
+      );
+    },
+  );
 });

@@ -46,6 +46,8 @@ FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c23
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
+# Inside the container, accept the private network interface. Deployment restricts its network and published ports.
+ENV LISTEN_HOST=0.0.0.0
 WORKDIR /app
 # package.json for its `imports` map (#kit/handler, #kit/manifest), which server.ts resolves to build/.
 COPY bunfig.toml ./

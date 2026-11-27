@@ -201,7 +201,7 @@ server.once("error", () => {
   log.error("http.listen_failed", { kind: "listen" });
   process.exit(1);
 });
-server.listen(config.LISTEN_PORT, () => {
+server.listen(config.LISTEN_PORT, config.LISTEN_HOST, () => {
   exitOnSignals(async () => {
     log.info("http.drain", { phase: "start" });
     for (const step of note.shutdown.draining) step();

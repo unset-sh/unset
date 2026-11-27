@@ -14,7 +14,7 @@ services:
   valkey:
     networks: [data, published]
     ports: ["127.0.0.1:6379:6379"]
-  # https://unset.localhost:8443, routed by traefik/web.yaml to web on this machine.
+  # No web route is enabled. traefik/web.yaml.example is an optional Docker Desktop experiment (deploy/README.md).
   traefik:
     ports: ["127.0.0.1:8443:8443"]
     volumes:
