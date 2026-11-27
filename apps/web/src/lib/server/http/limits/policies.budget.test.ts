@@ -63,7 +63,7 @@ describe("one member", () => {
   });
 
   test("clicking_four_times_a_second_for_a_minute_passes_with_addresses_seen", () => {
-    // Local and test stacks run in header mode, where the per-address bucket holds (60 at once, 5 a second).
+    // When a trusted edge supplies client addresses, the per-address bucket holds (60 at once, 5 a second).
     const click = (at: number): Request => ({ at, policy: "default", address: address(1) });
     expect(refused("header", paced(240, 250, click))).toBe(0);
     expect(refused("header", paced(61, 0, click))).toBe(1);

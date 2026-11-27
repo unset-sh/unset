@@ -1,6 +1,7 @@
 // The web process's settings (old app ADR 0054 decision 3): the shared config loader, so the cross-field rules and
 // exit 78 hold here too. server.ts loads them with bootOrExit before it imports SvelteKit's handler and shares them
 // through the process note (note.ts). A step adds the fields its routes need.
+import { isIP } from "node:net";
 import {
   type Config,
   defineEntrypointConfig,
@@ -9,6 +10,7 @@ import {
   optionalSecretFile,
   optionalUrl,
   origin,
+  str,
   withRule,
 } from "./index.ts";
 import { httpKitConfig } from "../http/index.ts";
@@ -65,6 +67,12 @@ const sharedLimitConfig = {
 };
 
 export const schema = defineEntrypointConfig({
+  // Host processes stay on loopback unless deployment explicitly chooses another interface. A literal address
+  // avoids DNS changing the interface at boot; IPv6 zone identifiers are not deployment settings here.
+  LISTEN_HOST: withRule(str({ default: "127.0.0.1" }), (config) => {
+    const host = String(config.LISTEN_HOST);
+    return isIP(host) !== 0 && !host.includes("%");
+  }),
   ...httpKitConfig,
   ...searchConfig,
   ...backendConfig,

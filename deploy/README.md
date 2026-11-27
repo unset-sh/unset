@@ -42,19 +42,47 @@ console (9001), WebDAV, FTP, FTPS and SFTP stay off, and RustFS does not check f
 start creates the `unset` bucket and keeps objects in the `rustfs-data` volume. `curl --fail
 http://127.0.0.1:9000/health` checks the API; the compose healthcheck also checks that the bucket exists.
 
-## Web behind Traefik
+## Run web on this machine
 
-Traefik is the edge (`services/traefik/`): it ends HTTPS and adds the visitor's address to `X-Forwarded-For`,
-replacing any the visitor sent. It reads routes from the environment's files (`environments/local/traefik/`), never
-from the container runtime's socket, runs as an unprivileged user with a read-only filesystem, and keeps no access
-log.
-
-Locally it answers on `https://unset.localhost:8443` with its own self-signed certificate (the browser warns once)
-and forwards to web on this machine, port 3000, until web joins the stack. Start web with these settings so it
-trusts Traefik's address on Docker's networks and no other:
+Web binds to `127.0.0.1` by default. For local server development, build web and use its direct loopback URL:
 
 ```sh
-PUBLIC_ORIGIN=https://unset.localhost:8443 HTTP_ALLOWED_HOSTS=unset.localhost LISTEN_PORT=3000 \
-TRUSTED_PROXY_MODE=header TRUSTED_PROXY_HEADER=x-forwarded-for TRUSTED_PROXY_CIDRS=172.16.0.0/12 \
+UNSET_ENV=dev PUBLIC_ORIGIN=http://127.0.0.1:3000 HTTP_ALLOWED_HOSTS=127.0.0.1 LISTEN_PORT=3000 \
+TRUSTED_PROXY_MODE=socket \
 bun apps/web/server.ts   # plus web's other settings (apps/web/docs/site/running.md)
 ```
+
+Set the API's `WEB_ORIGIN` to the same `http://127.0.0.1:3000`. Its current OAuth client accepts only an HTTP
+`127.0.0.1` origin; `localhost` and HTTPS origins are not supported (`apps/api/src/config.ts`). This HTTP setup is
+for development only. Web keeps its `Secure`, `__Host-` cookies: sign-in and cookie-backed settings depend on the
+browser allowing secure cookies on HTTP loopback, which is not portable across browsers. Do not remove those
+cookie protections to make a browser accept this setup.
+
+`socket` mode ignores `X-Forwarded-For` and every other forwarded address header. It retains site-wide and
+per-member limits, but has no per-client IP limit. It is also required for the optional host proxy example below:
+Docker Desktop can relay connections from unrelated containers as loopback, so trusting `127.0.0.1` would trust
+those containers' forwarded claims too. A broad private-network CIDR is not a proxy identity either.
+
+Inside the web image, `LISTEN_HOST=0.0.0.0` explicitly accepts connections on the container interface. Restrict
+published ports to loopback for local use and put the container on a trusted private network behind its edge.
+Use `header` mode only where network controls ensure that the configured proxy addresses belong exclusively to
+the trusted edge, which replaces incoming forwarded headers. The host-proxy example does not provide that boundary.
+
+## Optional Docker Desktop TLS example
+
+Traefik remains in the local stack (`services/traefik/`), with its HTTPS port published on loopback. It reads routes
+from the environment's files, never the container runtime's socket, runs as an unprivileged user with a read-only
+filesystem, and keeps no access log. **No web route is enabled by default.**
+
+`environments/local/traefik/web.yaml.example` preserves the former route to `host.docker.internal:3000`. Traefik
+3.7.19's [directory provider](https://github.com/traefik/traefik/blob/v3.7.19/pkg/provider/file/file.go#L480-L486)
+ignores its `.example` extension. This is an optional Docker Desktop proxy experiment, not a supported portable
+local setup: on Linux, `host-gateway` reaches the host's bridge address, not its loopback-only listener. Do not
+widen the host listener to make that route work.
+
+To opt into the example on Docker Desktop, copy it to `web.yaml` in the same directory and run web with
+`PUBLIC_ORIGIN=https://unset.localhost:8443`, `HTTP_ALLOWED_HOSTS=unset.localhost` and
+`TRUSTED_PROXY_MODE=socket`. Keep the default `LISTEN_HOST=127.0.0.1`. Verify reachability on that Docker Desktop
+installation; this route has not been verified here. Traefik uses a self-signed certificate. The route cannot
+identify each client's IP, and the API's current OAuth origin restriction means it is not a complete sign-in setup.
+Remove the copied `web.yaml` to disable the experiment again.

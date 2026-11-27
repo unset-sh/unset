@@ -2,7 +2,7 @@
 // fails when the committed file differs, so a route change without its contract cannot pass `bun run check`.
 // Keys are sorted before writing, so the bytes depend on the schemas alone and not on registration order
 // and repeated schemas are written out, not aliased (yaml 2.9.1 `sortMapEntries`, `aliasDuplicateObjects`).
-// Bun 1.4.4 docs/runtime/yaml.mdx documents only `Bun.YAML.parse`, so Bun is not used to write it (org-0015).
+// Bun 1.4.5 docs/runtime/yaml.mdx documents only `Bun.YAML.parse`, so Bun is not used to write it (org-0015).
 import { toOpenAPISchema } from "@elysia/openapi";
 import { stringify } from "yaml";
 import { internalApi } from "../src/server/internal-api.ts";

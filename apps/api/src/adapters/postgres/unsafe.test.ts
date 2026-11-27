@@ -1,4 +1,4 @@
-// `sql.unsafe` sends text as written, with no parameter binding (Bun 1.4.4 docs/runtime/sql.mdx, "Unsafe Queries"), so
+// `sql.unsafe` sends text as written, with no parameter binding (Bun 1.4.5 docs/runtime/sql.mdx, "Unsafe Queries"), so
 // only the migration runner, which runs reviewed migration files, the role password sync, the tests' own database
 // setup and packages/db may call it.
 // packages/db `compile` sends the text Drizzle builds (`toSQL()`) with its values as an array, which Bun binds as `$1`, `$2`

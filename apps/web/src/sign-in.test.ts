@@ -460,6 +460,32 @@ describe("the app shell", () => {
     expect(page.body).not.toContain("everywhere");
   });
 
+  test("the_palette_forms_submit_each_theme_directly", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/");
+    // These are the forms selected commands submit, outside the dialog so closing it cannot remove them.
+    const forms = [
+      ...page.body.matchAll(/<form[^>]*method="POST"[^>]*action="([^"]+)"[^>]*hidden[^>]*>([\s\S]*?)<\/form>/g),
+    ];
+    const themes = forms.filter((form) => form[1] === "/settings/appearance");
+    expect(themes).toHaveLength(3);
+    for (const theme of ["dark", "light", "system"]) {
+      const form = themes.find((entry) => entry[2]?.includes(`value="${theme}"`));
+      expect(form, theme).toBeDefined();
+      expect(form?.[2]).toContain('name="theme"');
+      const saved = await browser.call(form?.[1] ?? "", { form: { theme } });
+      expect(saved.status, theme).toBe(200);
+      expect(browser.jar.get("__Host-theme")).toBe(theme);
+      expect((await browser.call("/")).body).toContain(`data-theme="${theme}"`);
+    }
+    const logout = forms.find((form) => form[1] === "/logout");
+    expect(logout).toBeDefined();
+    expect((await browser.call(logout?.[1] ?? "", { form: {} })).headers.location).toBe("/signed-out");
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+    const visitor = await new Browser().call("/");
+    expect(visitor.body).not.toMatch(/<form[^>]*hidden/);
+  });
+
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
     expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*checked/);

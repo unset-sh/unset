@@ -49,7 +49,7 @@ the data, it goes in brand. Everything else stays in the app: backend and web.
 Installing from GitHub Packages needs a read-only token, even to read. Point the `@unset-sh` scope at GitHub
 Packages in the consumer's `bunfig.toml` and give the token through `GITHUB_PACKAGES_TOKEN`, as this workspace's
 `bunfig.toml` does. Do not use `NPM_CONFIG_TOKEN`: Bun also sends it to the default registry, so the token would reach
-registry.npmjs.org (Bun 1.4.4 `docs/pm/npmrc.mdx`).
+registry.npmjs.org (Bun 1.4.5 `docs/pm/npmrc.mdx`).
 
 ```toml
 [install.scopes]

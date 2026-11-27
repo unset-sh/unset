@@ -1,7 +1,7 @@
 // Guarded outbound requests (P1.18a). Every caller-influenced HTTP request names a policy, connects only to
 // addresses vetted by resolveVetted, never follows a redirect, and is capped in time, bytes and decompressed bytes.
 // On Bun the connection is Bun's fetch to the vetted address itself, with the name kept for Host, SNI and the
-// certificate check (Bun 1.4.4 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). The old app's
+// certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). The old app's
 // undici Agent and pinned lookup are not used: Bun replaces undici with a shim whose connect hooks did nothing before
 // oven-sh/bun PR 38855, so a guard built on them would silently stop guarding (org-0015).
 import { isIP } from "node:net";

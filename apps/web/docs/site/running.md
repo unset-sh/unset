@@ -22,10 +22,11 @@ the process with exit code 78 and names the setting, never its value.
 | `UNSET_ENV`             | yes              | `dev`, `test` or `prod`. Plain `http:` origins are allowed only in `dev`.                                                                                                                                                                                                                 |
 | `UNSET_SERVICE`         | yes              | Always `web`.                                                                                                                                                                                                                                                                             |
 | `UNSET_COMMIT`          | yes              | The full commit the image was built from. All zeros is allowed only in `dev`.                                                                                                                                                                                                             |
+| `LISTEN_HOST`           | no               | Literal IPv4 or IPv6 address to bind. Default `127.0.0.1`; the container image explicitly sets `0.0.0.0`. Hostnames, ports and IPv6 zone identifiers are refused.                                                                                                                         |
 | `LISTEN_PORT`           | yes              | The port to listen on, 1024 to 65535.                                                                                                                                                                                                                                                     |
 | `PUBLIC_ORIGIN`         | yes              | The site's public origin, such as `https://unset.sh`.                                                                                                                                                                                                                                     |
 | `HTTP_ALLOWED_HOSTS`    | yes              | Comma-separated hosts the server answers for. It must include the public origin's host. A leading dot (`.example.sh`) allows exactly one label below it.                                                                                                                                  |
-| `TRUSTED_PROXY_MODE`    | yes              | `header` when an edge proxy names the client, `socket` when there is none.                                                                                                                                                                                                                |
+| `TRUSTED_PROXY_MODE`    | yes              | `header` only when the network admits forwarded claims exclusively from the trusted edge; `socket` ignores all forwarded address headers.                                                                                                                                                 |
 | `TRUSTED_PROXY_HEADER`  | in `header` mode | The one header the edge sets, such as `x-forwarded-for`.                                                                                                                                                                                                                                  |
 | `TRUSTED_PROXY_CIDRS`   | in `header` mode | The edge's addresses, as CIDRs.                                                                                                                                                                                                                                                           |
 | `TRUSTED_PROXY_HOPS`    | no               | How many trusted proxies append to the header. Default 1.                                                                                                                                                                                                                                 |
@@ -71,8 +72,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   exempt, so the container probe always reaches it.
 - Security headers on every response, files and refusals included: a Content-Security-Policy, `nosniff`,
   `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS.
-- A rate limit per client address and a site-wide ceiling. In `socket` mode only the ceilings apply, because every
-  request comes from the edge. With `VALKEY_URL` set, the per-address and per-member limits are shared by every copy
+- A rate limit per client address and a site-wide ceiling. In `socket` mode the site-wide and per-member limits
+  remain, but there is no per-client IP limit. With `VALKEY_URL` set, the per-address and per-member limits are shared by every copy
   of web, and each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own
   memory until it does, and logs `ratelimit.shared_unavailable` at most once a minute.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
@@ -91,10 +92,11 @@ Pages under `src/routes/(app)/` share one layout: a top bar that stays in place 
 of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
 member also sees Create, Messages, Notifications and an account menu with Sign out. Controls for features that do
 not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, which the search bar shows, Ctrl+K or Cmd+K).
-It lists pages to go to and commands to run: typing `/` first shows only pages (Home, and Settings, which opens its
-pages), and `>` only commands (Theme, which offers Dark, Light and System, and Sign out). A path walks into a menu:
-`/settings/profile` finds Settings › Profile, and `/settings/` lists every settings page. Backspace in an empty box
-goes back out of an opened list. Searching people and posts is coming soon; without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
+It lists pages to go to and commands to run in one flat list. Members can open each settings page directly, choose
+Dark, Light or System theme, and sign out. Bits UI Command supplies its default scored search, selection and keyboard
+navigation; labels and keywords are searchable. Group prefixes (`/` or `>`) and paths such as `/settings/profile`
+are not supported search syntax, and there are no nested command menus. Searching people and posts is coming soon;
+without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 
@@ -128,10 +130,12 @@ only, and the account's other browsers stay signed in.
 
 ## The image
 
-`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.4 stage
+`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.5 stage
 that runs `bun server.ts` as uid 65532 with no `node_modules`, because the build bundles every dependency. The image
-takes every setting above from its environment and holds no secret. Its health check calls `/health` on
-`LISTEN_PORT`.
+takes every setting above from its environment and holds no secret. It sets `LISTEN_HOST=0.0.0.0` so the private
+container network can reach it; local published ports must be restricted to loopback. A host process instead defaults
+to `127.0.0.1`. Its health check calls `/health` on `LISTEN_PORT`. The [local deployment guide](../../../../deploy/README.md)
+explains direct development access, the disabled Docker Desktop proxy example and their sign-in limitations.
 
 Web uses this repository's own `packages/brand`, which the Dockerfile copies in, and
 the image installs only web's dependencies, so it needs no package token. The GitHub Packages token that `bunfig.toml`
