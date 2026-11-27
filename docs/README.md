@@ -39,20 +39,20 @@ packages
   rendering/         preview images from supplied data
 ```
 
-| Folder                               | Job                                                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                               |
-| `apps/web/src/lib/<feature>/`        | Browser code for that feature. The profile page imports it as `#lib/<feature>/...`.               |
-| `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.     |
-| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                         |
-| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here. |
-| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.            |
-| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                       |
-| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                    |
-| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                    |
-| `apps/api/src/adapters/openfga/`     | Turns `may()` into an OpenFGA check.                                                              |
-| `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                     |
-| `packages/access/model/`             | The OpenFGA model. Apps call `may()`, not the SDK.                                                |
+| Folder                               | Job                                                                                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                                                                 |
+| `apps/web/src/lib/`                  | Shared browser code: `components/`, `errors/`, `shell/`, `theme.ts` and `utils.ts`. The profile page imports `#lib/components/ui/`. |
+| `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.                                       |
+| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                                                           |
+| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here.                                   |
+| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.                                              |
+| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                         |
+| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                      |
+| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                      |
+| `apps/api/src/adapters/openfga/`     | Turns `may()` into an OpenFGA check.                                                                                                |
+| `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                       |
+| `packages/access/model/`             | The OpenFGA model. Apps call `may()`, not the SDK.                                                                                  |
 
 ## How a feature is wired
 
@@ -60,7 +60,7 @@ Changing the display name is the path a new feature follows. The browser posts t
 
 ```mermaid
 flowchart TD
-  page["routes/profile/+page.server.ts"]
+  page["routes/(app)/settings/profile/+page.server.ts"]
   eden["lib/server/backend/accounts.ts"]
   route["modules/profile"]
   rule["domains/profile"]
@@ -70,7 +70,7 @@ flowchart TD
   route --> rule --> pds
 ```
 
-`routes/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
+`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
 
 A new feature adds the same folders, named for the concept:
 
