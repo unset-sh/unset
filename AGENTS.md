@@ -46,19 +46,25 @@ Keep code simple and use tools as their developers intend. Before implementing o
 Custom code can be appropriate when the documented options do not fit. Keep it focused and record the reason;
 do not add speculative abstractions or make a complicated workaround when a supported approach already exists.
 
-For substantial changes and reviews, the
-[Pragmatic Programmer skill](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md)
-is supplemental guidance for inspecting first, reusing the existing stack and verifying small changes. When
-available, use its relevant playbook with judgment under the user's requirements and this repository's rules.
-It does not replace official documentation, require installation or prevent an explicitly requested behaviour
-change. Preserve suitable framework defaults and discuss substantial custom integration as described above.
-
 ## Git history
 
 Keep commit messages short and in the project's existing style. Add no AI or Codex co-author trailers,
 "Generated with" lines or other attribution suggesting that commits or messages were AI-generated.
 
 ## Code Review Rules
+
+Every code-review agent must follow this section and apply the
+[Pragmatic Programmer skill](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md)
+and the playbooks relevant to the change. If the skill is not installed, read the pinned source and its linked
+playbooks. If a reference cannot be read, report that review gap; do not claim full compliance. Apply the
+principles with judgment under the user's requirements and this repository's rules, including official
+documentation, suitable framework defaults and disclosure of substantial custom integration. They must not
+prevent an explicitly requested behaviour change or turn a preference into an unsupported defect.
+
+Inspect the implementation, callers and contracts before judging a change. Check that a fix addresses its root
+cause, preserves unrelated behaviour and has evidence for the requested result. Consider relevant failure,
+authorization and concurrency paths. Keep proposed changes focused; reject speculative layers, unexplained
+workarounds and prototype code presented as production-ready. State unverified claims and remaining risks plainly.
 
 Review only what needs judgment. Skip anything `bun run check` already enforces: formatting, ESLint, types,
 dependency-cruiser boundaries, tests, generated-file drift (OpenAPI, Eden type, Better Auth schema, Drizzle

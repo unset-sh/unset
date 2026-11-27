@@ -1,5 +1,8 @@
 # CLAUDE.md: unset-sh/unset
 
+For every code review, read and follow [Code Review Rules in AGENTS.md](AGENTS.md#code-review-rules), including
+the pinned Pragmatic Programmer skill and relevant playbooks. AGENTS.md is the shared review standard for all agents.
+
 ## Where this repository fits
 
 This is `unset-sh/unset`: the Unset product, its apps and the packages they share, in one Bun workspace
