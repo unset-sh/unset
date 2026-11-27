@@ -46,6 +46,13 @@ Keep code simple and use tools as their developers intend. Before implementing o
 Custom code can be appropriate when the documented options do not fit. Keep it focused and record the reason;
 do not add speculative abstractions or make a complicated workaround when a supported approach already exists.
 
+For substantial changes and reviews, the
+[Pragmatic Programmer skill](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md)
+is supplemental guidance for inspecting first, reusing the existing stack and verifying small changes. When
+available, use its relevant playbook with judgment under the user's requirements and this repository's rules.
+It does not replace official documentation, require installation or prevent an explicitly requested behaviour
+change. Preserve suitable framework defaults and discuss substantial custom integration as described above.
+
 ## Git history
 
 Keep commit messages short and in the project's existing style. Add no AI or Codex co-author trailers,
