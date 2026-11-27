@@ -143,6 +143,19 @@ describe("socket mode", () => {
     expect(ip?.rateKey()).toBe("192.0.2.1");
   });
 
+  test.each(["127.0.0.1", "::ffff:127.0.0.1", "::1"])("local_socket_never_trusts_forwarded_claims %s", (peer) => {
+    const { key, untrusted } = resolver({
+      TRUSTED_PROXY_MODE: "socket",
+      TRUSTED_PROXY_CIDRS: ["127.0.0.1/32", "::1/128"],
+    });
+    const direct = key({}, peer);
+    expect(direct).not.toBeNull();
+    for (const forged of ["198.51.100.1", "198.51.100.2", "198.51.100.3, 127.0.0.1", "invalid"]) {
+      expect(key({ "x-forwarded-for": forged, "x-real-ip": forged, forwarded: `for=${forged}` }, peer)).toBe(direct);
+    }
+    expect(untrusted()).toBe(0);
+  });
+
   test("socket_mode_ignores_headers", () => {
     const { key } = resolver({ TRUSTED_PROXY_MODE: "socket" });
     expect(key({ "x-forwarded-for": "9.9.9.9" }, "100.64.0.7")).toBe("100.64.0.7");

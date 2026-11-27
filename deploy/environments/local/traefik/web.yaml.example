@@ -1,0 +1,15 @@
+# Disabled example: Traefik 3.7's directory provider loads only .yaml, .yml and .toml.
+# Optional Docker Desktop TLS experiment; host-gateway cannot reach a host's loopback-only listener on Linux.
+# See deploy/README.md before copying to web.yaml. Web must use TRUSTED_PROXY_MODE=socket: the relayed socket
+# address cannot identify Traefik, so no forwarded header is trusted and no per-client IP limit applies.
+http:
+  routers:
+    web:
+      rule: "Host(`unset.localhost`)"
+      entryPoints: [websecure]
+      service: web
+  services:
+    web:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:3000"
