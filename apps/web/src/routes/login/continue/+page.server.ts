@@ -4,7 +4,9 @@
 import { back, storedTarget } from "#lib/server/sign-in/sign-in.ts";
 import type { PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = ({ request }) => {
+export const load: PageServerLoad = ({ request, setHeaders }) => {
+  // The group is public, which does not itself mark a 200 private. This page names the member's own server.
+  setHeaders({ "cache-control": "private, no-store", vary: "Cookie" });
   const target = storedTarget(request);
   if (target === null) back("login.expired");
   return { target, host: new URL(target).host };
