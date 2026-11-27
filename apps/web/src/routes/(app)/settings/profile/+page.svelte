@@ -10,6 +10,7 @@
 
   let { data, form }: PageProps = $props();
   const error = $derived(form?.error ?? data.error);
+  const showForm = $derived(data.profile !== null || form?.values !== undefined);
   /** The field a refused save was about, or null when the refusal is about the whole form. */
   const field = $derived(form?.field ?? null);
   const nameError = $derived(field === "displayName" ? error : null);
@@ -29,9 +30,11 @@
     {/if}
   </Card.Header>
   <Card.Content>
-    {#if data.profile !== null}
-      <p class="break-all text-sm">{data.profile.did}</p>
-      <Separator class="my-6" />
+    {#if showForm}
+      {#if data.profile !== null}
+        <p class="break-all text-sm">{data.profile.did}</p>
+        <Separator class="my-6" />
+      {/if}
       <form method="POST" id="profile-form">
         <Field.Group>
           <Field.Field data-invalid={nameError !== null ? true : undefined}>
@@ -40,7 +43,7 @@
               id="displayName"
               name="displayName"
               type="text"
-              value={data.profile.displayName ?? ""}
+              value={form?.values?.displayName ?? data.profile?.displayName ?? ""}
               maxlength={640}
               autocomplete="nickname"
               aria-invalid={nameError !== null ? true : undefined}
@@ -54,7 +57,7 @@
             <Textarea
               id="description"
               name="description"
-              value={data.profile.description ?? ""}
+              value={form?.values?.description ?? data.profile?.description ?? ""}
               maxlength={2560}
               rows={4}
               aria-invalid={descriptionError !== null ? true : undefined}
@@ -72,6 +75,6 @@
     {/if}
   </Card.Content>
   <Card.Footer>
-    {#if data.profile !== null}<Button type="submit" form="profile-form">Save</Button>{/if}
+    {#if showForm}<Button type="submit" form="profile-form">Save</Button>{/if}
   </Card.Footer>
 </Card.Root>
