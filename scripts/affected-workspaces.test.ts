@@ -109,8 +109,9 @@ describe("this repository", () => {
       .sort((left, right) => left[0].localeCompare(right[0]));
     expect(edges).toEqual([
       ["access", []],
-      ["api", ["@unset-sh/access", "@unset-sh/lexicons"]],
+      ["api", ["@unset-sh/access", "@unset-sh/db", "@unset-sh/lexicons"]],
       ["brand", []],
+      ["db", []],
       ["lexicons", []],
       ["rendering", ["@unset-sh/brand"]],
       ["web", ["@unset-sh/api", "@unset-sh/brand"]],
@@ -146,6 +147,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["packages/access/model/auth.fga"], workspaces))).toEqual(["access", "api", "web"]);
+    expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual(["api", "db", "web"]);
     expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual(["api", "lexicons", "web"]);
     expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["rendering"]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
@@ -161,7 +163,9 @@ describe("script output", () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=false", "brand=true", "lexicons=false", "rendering=true", "web=true"].join("\n") + "\n",
+      ["access=false", "api=false", "brand=true", "db=false", "lexicons=false", "rendering=true", "web=true"].join(
+        "\n",
+      ) + "\n",
     );
   });
 
@@ -169,7 +173,9 @@ describe("script output", () => {
     const result = await run([], "apps/api/src/main.ts\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=true", "brand=false", "lexicons=false", "rendering=false", "web=true"].join("\n") + "\n",
+      ["access=false", "api=true", "brand=false", "db=false", "lexicons=false", "rendering=false", "web=true"].join(
+        "\n",
+      ) + "\n",
     );
   });
 
@@ -177,7 +183,8 @@ describe("script output", () => {
     const result = await run([], "bun.lock\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=true", "api=true", "brand=true", "lexicons=true", "rendering=true", "web=true"].join("\n") + "\n",
+      ["access=true", "api=true", "brand=true", "db=true", "lexicons=true", "rendering=true", "web=true"].join("\n") +
+        "\n",
     );
   });
 
