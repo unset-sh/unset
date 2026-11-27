@@ -464,6 +464,22 @@ describe("the caller's passkeys", () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     for (const route of routes) expect((await send(app, route)).status).toBe(401);
   });
+
+  test("a ceremony that could change the Cookie header is 422 and reaches no passkey", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may: async () => "allow" as const } }));
+    for (const ceremony of ["a;b", "a\nb", "a\rb", "a b", "a,b", "a\\b", 'a"b']) {
+      const response = await post(app, "/me/passkeys", JSON.stringify({ ceremony, response: {} }));
+      expect({
+        ceremony,
+        status: response.status,
+        code: ((await problemOf(response)) as { code: string }).code,
+      }).toEqual({
+        ceremony,
+        status: 422,
+        code: "invalid_request",
+      });
+    }
+  });
 });
 
 describe("the caller's signed-in browsers", () => {

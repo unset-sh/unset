@@ -25,8 +25,14 @@ const Name = t.String({ minLength: 1, maxLength: 64, pattern: "\\S" });
  * WebAuthn's.
  */
 const WebAuthnJson = t.Record(t.String(), t.Unknown());
-/** What binds an answer to the registration it answers; web keeps it server-side between the two calls. */
-const Ceremony = t.String({ minLength: 1, maxLength: 512 });
+/**
+ * What binds an answer to the registration it answers; web keeps it server-side between the two calls.
+ * Cookie-octet only (RFC 6265): the finish route places this value in a Cookie header, so a semicolon, a comma,
+ * a space, a backslash or a control character would add or fold a header field. The pattern is anchored because
+ * TypeBox tests it unanchored.
+ */
+const COOKIE_OCTET = "^[\\u0021\\u0023-\\u002B\\u002D-\\u003A\\u003C-\\u005B\\u005D-\\u007E]{1,512}$";
+const Ceremony = t.String({ minLength: 1, maxLength: 512, pattern: COOKIE_OCTET });
 
 export const RegistrationStarted = closed({ options: WebAuthnJson, ceremony: Ceremony });
 export const RegistrationAnswer = closed({ ceremony: Ceremony, response: WebAuthnJson, name: t.Optional(Name) });

@@ -39,6 +39,12 @@ const isSession = (code: string | null) => code === "UNAUTHORIZED" || code === "
 /** A passkey id is a UUID Postgres makes (migration 0008); anything else names no passkey, so Postgres is not asked. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/**
+ * Cookie-octet (RFC 6265). The same set the passkey model's `ceremony` pattern requires, checked again here because
+ * this is the line that writes the Cookie header.
+ */
+const COOKIE_OCTET = /^[\u0021\u0023-\u002B\u002D-\u003A\u003C-\u005B\u005D-\u007E]{1,512}$/;
+
 export function createPasskeys(auth: Auth): PasskeysPort {
   /** The challenge cookie's full name, with the prefix Better Auth gives it on an https origin. */
   const cookieName = auth.$context.then((context) => context.createAuthCookie(CHALLENGE_COOKIE).name);
@@ -83,6 +89,7 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     },
 
     async finishRegistration(headers, { ceremony, response, name }) {
+      if (!COOKIE_OCTET.test(ceremony)) return { ok: false, reason: "refused" };
       const withChallenge = new Headers(headers);
       withChallenge.set("cookie", `${await cookieName}=${ceremony}`);
       try {
