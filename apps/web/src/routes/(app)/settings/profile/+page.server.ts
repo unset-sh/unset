@@ -38,21 +38,36 @@ export const actions: Actions = {
   default: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const data = await request.formData();
+    const fields = ["displayName", "description"] as const;
+    const values: { -readonly [F in ProfileField]?: string } = {};
+    // The route's body limit bounds these drafts, including values too long for backend. Read both before refusing
+    // either, so the member can correct one without losing the other. Ambiguous or non-text fields are not echoed.
+    for (const field of fields) {
+      const value = single(data, field);
+      if (value !== null) values[field] = value.replace(/\r\n?/g, "\n");
+    }
     const edit: { -readonly [F in ProfileField]?: string } = {};
     // A field the form left out is left as it is; the page's form sends both.
-    for (const field of ["displayName", "description"] as const) {
+    for (const field of fields) {
       if (!data.has(field)) continue;
-      // A browser sends a textarea's line breaks as CRLF (HTML's form data set construction); the record keeps "\n".
-      const value = single(data, field)?.replace(/\r\n?/g, "\n") ?? null;
-      if (value === null || value.length > MAX[field]) {
-        return fail(400, { error: messageOf(value === null ? "profile.invalid" : "profile.too_long"), field });
+      const value = values[field];
+      if (value === undefined || value.length > MAX[field]) {
+        return fail(400, {
+          error: messageOf(value === undefined ? "profile.invalid" : "profile.too_long"),
+          field,
+          values,
+        });
       }
       edit[field] = value.trim();
     }
-    if (Object.keys(edit).length === 0) return fail(400, { error: messageOf("profile.invalid"), field: null });
+    if (Object.keys(edit).length === 0) return fail(400, { error: messageOf("profile.invalid"), field: null, values });
     const saved = await services().accounts.editProfile(member.token, edit satisfies ProfileEdit, locals.deadline);
     if (!saved.ok) {
-      return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies), field: saved.field ?? null });
+      return fail(ERROR_CODES[saved.code].status, {
+        error: shown(saved, cookies),
+        field: saved.field ?? null,
+        values,
+      });
     }
     return { saved: true };
   },

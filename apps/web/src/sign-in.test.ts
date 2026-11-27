@@ -37,6 +37,8 @@ const state = {
   expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
   /** Set to make every route answer 500, as a backend that has failed. */
   broken: false,
+  profileWriteBroken: false,
+  profileReadBroken: false,
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -76,8 +78,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
     ...(state.displayName ? { displayName: state.displayName } : {}),
     ...(state.description ? { description: state.description } : {}),
   });
-  if (method === "GET" && path === "/me/profile") return json(200, profile());
+  if (method === "GET" && path === "/me/profile") {
+    return state.profileReadBroken ? problem(500, "failed") : json(200, profile());
+  }
   if (method === "PATCH" && path === "/me/profile") {
+    if (state.profileWriteBroken) return problem(500, "failed");
     if ((body.displayName ?? "").length > 64) return problem(400, "text_too_long");
     if ((body.description ?? "").length > 256) {
       const refused = problem(400, "text_too_long");
@@ -110,7 +115,10 @@ function freePort(): Promise<number> {
 class Browser {
   readonly jar = new Map<string, string>();
 
-  async call(path: string, options: { method?: string; form?: Record<string, string> } = {}): Promise<Answer> {
+  async call(
+    path: string,
+    options: { method?: string; form?: Record<string, string> | URLSearchParams } = {},
+  ): Promise<Answer> {
     const body = options.form === undefined ? undefined : new URLSearchParams(options.form).toString();
     const headers: Record<string, string> = { host: HOST, "x-forwarded-for": clientAddress(), accept: "text/html" };
     if (this.jar.size > 0) headers.cookie = [...this.jar].map(([name, value]) => `${name}=${value}`).join("; ");
@@ -224,6 +232,8 @@ afterAll(() => {
 
 beforeEach(() => {
   state.broken = false;
+  state.profileWriteBroken = false;
+  state.profileReadBroken = false;
   state.calls.length = 0;
 });
 
@@ -602,5 +612,63 @@ describe("appearance POST responses", () => {
     expect(page.status).toBe(404);
     expect(page.body).toContain('data-theme="dark"');
     expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
+  });
+});
+
+describe("rejected profile drafts", () => {
+  beforeEach(() => {
+    state.displayName = "Original name";
+    state.description = "Original description";
+  });
+
+  test("backend_validation_keeps_both_submitted_fields", async () => {
+    const browser = await signedIn();
+    const description = "x".repeat(257);
+    const refused = await browser.call("/settings/profile", { form: { displayName: "Edited name", description } });
+    expect(refused.status).toBe(400);
+    expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Edited name"');
+    expect(refused.body).toMatch(new RegExp(`<textarea[^>]*name="description"[^>]*>${description}</textarea>`));
+    expect(state.displayName).toBe("Original name");
+    expect(state.description).toBe("Original description");
+  });
+
+  test("local_validation_keeps_the_later_field_and_an_empty_value", async () => {
+    const browser = await signedIn();
+    const displayName = "x".repeat(641);
+    const refused = await browser.call("/settings/profile", { form: { displayName, description: "" } });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toContain(`value="${displayName}"`);
+    expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*><\/textarea>/);
+    expect(state.displayName).toBe("Original name");
+  });
+
+  test.each([false, true])("a_failed_write_keeps_the_draft_when_profile_read_also_fails_%s", async (readFails) => {
+    const browser = await signedIn();
+    state.profileWriteBroken = true;
+    state.profileReadBroken = readFails;
+    const refused = await browser.call("/settings/profile", {
+      form: { displayName: "", description: "Draft <text> & more\r\nsecond line" },
+    });
+    expect(refused.status).toBe(503);
+    expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value=""');
+    expect(refused.body).toMatch(
+      /<textarea[^>]*name="description"[^>]*>Draft &lt;text> &amp; more\nsecond line<\/textarea>/,
+    );
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+    expect(refused.body).toContain('form="profile-form"');
+  });
+
+  test("duplicate_fields_are_refused_while_the_unambiguous_field_survives", async () => {
+    const browser = await signedIn();
+    const form = new URLSearchParams([
+      ["displayName", "first"],
+      ["displayName", "second"],
+      ["description", "Keep this draft"],
+    ]);
+    const refused = await browser.call("/settings/profile", { form });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*>Keep this draft<\/textarea>/);
+    expect(state.displayName).toBe("Original name");
+    expect(state.description).toBe("Original description");
   });
 });
