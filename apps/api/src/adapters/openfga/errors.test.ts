@@ -1,0 +1,91 @@
+// OpenFGA answering with an error. packages/access (src/openfga/index.ts `openFgaAuthorizer`) maps any failed check
+// to `unavailable`, never an allow; this adapter then logs "openfga: no decision" and nothing from the request.
+import { describe, expect, test } from "bun:test";
+import { ownProfile, principalOf } from "../../domains/access/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { Secret } from "../../shared/config/index.ts";
+import { createLogger, type Logger } from "../../shared/log/index.ts";
+import { createOpenFgaAccess } from "./index.ts";
+
+const STORE = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const MODEL = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const KEY = "preset-openfga-key";
+const DID = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+
+/** The lines the logger wrote, and the message of each error it was given. */
+function recordingLog() {
+  const lines: string[] = [];
+  const messages: string[] = [];
+  const base = createLogger({
+    service: "backend",
+    commit: "b".repeat(40),
+    env: "test",
+    write: (line) => lines.push(line),
+  });
+  const log: Logger = {
+    info: (event, fields) => base.info(event, fields),
+    warn: (event, fields) => base.warn(event, fields),
+    error: (event, fields) => base.error(event, fields),
+    logError(error) {
+      messages.push(error instanceof Error ? error.message : String(error));
+      base.logError(error);
+    },
+  };
+  return { log, lines, messages };
+}
+
+// The upstream body names the DID and the key on purpose: a log of that answer would carry both.
+const refused = (status: number, code: string) => Response.json({ code, message: `${code} ${DID} ${KEY}` }, { status });
+
+async function ask(status: number, code: string) {
+  let authorization = "";
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      authorization = request.headers.get("authorization") ?? "";
+      return refused(status, code);
+    },
+  });
+  const recorded = recordingLog();
+  try {
+    const access = createOpenFgaAccess({
+      url: `http://127.0.0.1:${server.port}`,
+      storeId: STORE,
+      modelId: MODEL,
+      key: new Secret(KEY),
+      timeoutMs: 500,
+      log: recorded.log,
+    });
+    const decision = await access.authorizer.may(principalOf({ did: DID }), "read", ownProfile(DID));
+    return { decision, authorization, ...recorded };
+  } finally {
+    server.stop(true);
+  }
+}
+
+describe("an OpenFGA error is no decision", () => {
+  const cases = [
+    ["a wrong key", 401, "unauthenticated"],
+    ["an unknown store", 404, "store_id_not_found"],
+    ["an unknown model", 400, "authorization_model_not_found"],
+    ["a server error", 500, "internal_error"],
+  ] as const;
+
+  for (const [name, status, code] of cases) {
+    test(`${name} is unavailable, never an allow, and the log names no DID and no key`, async () => {
+      const { decision, authorization, lines, messages } = await ask(status, code);
+      expect(decision).toBe("unavailable");
+      expect(authorization).toBe(`Bearer ${KEY}`);
+      // The fixed line, not the upstream answer. The logger keeps the class, not the message, so the written
+      // line cannot carry the DID or the key that the answer named.
+      expect(messages).toEqual(["openfga: no decision"]);
+      const written = lines.join("\n");
+      expect(written).toContain('"event":"error"');
+      expect(written).not.toContain(DID);
+      expect(written).not.toContain(KEY);
+      expect(messages.join("\n")).not.toContain(DID);
+      expect(messages.join("\n")).not.toContain(KEY);
+    });
+  }
+});
