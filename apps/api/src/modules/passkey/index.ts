@@ -3,7 +3,7 @@
 // keeps the rows (src/adapters/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
 import { type Authorizer, ownAccount, principalOf } from "../../domains/access/index.ts";
-import { ALWAYS, problem, WITH_BODY } from "../../server/problem.ts";
+import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { ProfilesPort } from "../profile/service.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -154,7 +154,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
           401: AddRefused[401],
           403: AddRefused[403],
           503: AddRefused[503],
-          ...WITH_BODY,
+          ...ALWAYS,
         },
         detail: {
           summary: "Finish adding a passkey or security key",
@@ -187,7 +187,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
           401: PasskeyRefused[401],
           403: PasskeyRefused[403],
           503: PasskeyRefused[503],
-          ...WITH_BODY,
+          ...ALWAYS,
         },
         detail: {
           summary: "Rename one of the caller's passkeys",

@@ -86,6 +86,24 @@ describe("Eden over the declaration", () => {
     expect(result.error.value.code).toBe("no_session");
   });
 
+  test("an invalid session path id is a typed 422 refusal", async () => {
+    const result = await client()
+      .me.sessions({ id: "x".repeat(65) })
+      .delete();
+    if (result.error?.status !== 422) throw new Error("expected 422");
+    const code: "invalid_request" = result.error.value.code;
+    expect(code).toBe("invalid_request");
+  });
+
+  test("an invalid passkey path id is a typed 422 refusal", async () => {
+    const result = await client()
+      .me.passkeys({ id: "x".repeat(65) })
+      .delete();
+    if (result.error?.status !== 422) throw new Error("expected 422");
+    const code: "invalid_request" = result.error.value.code;
+    expect(code).toBe("invalid_request");
+  });
+
   test("a request body the route does not take is a type error", async () => {
     // @ts-expect-error displayTitle is not a field of PATCH /me/profile
     const call = () => client().me.profile.patch({ displayTitle: "x" });

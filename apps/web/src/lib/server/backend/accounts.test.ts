@@ -126,6 +126,7 @@ describe("backend accounts", () => {
       [403, "forbidden", "devices.forbidden"],
       [409, "current_session", "devices.current"],
       [404, "not_found", "devices.not_found"],
+      [422, "invalid_request", "devices.not_found"],
       [503, "authorization_unavailable", "devices.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;

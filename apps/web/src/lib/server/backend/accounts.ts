@@ -101,6 +101,7 @@ const DEVICE = {
   sign_in_again: "devices.sign_in_again",
   current_session: "devices.current",
   not_found: "devices.not_found",
+  invalid_request: "devices.not_found",
   failed: "devices.unavailable",
 } as const satisfies Record<DeviceCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */

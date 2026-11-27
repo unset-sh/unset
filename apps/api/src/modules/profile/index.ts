@@ -2,7 +2,7 @@
 // (agent-kit org-0018, org-0022).
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
-import { ALWAYS, fieldProblem, problem, WITH_BODY } from "../../server/problem.ts";
+import { ALWAYS, fieldProblem, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
@@ -114,7 +114,7 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
           409: WriteConflict,
           502: WriteFailed,
           503: ProfileRefused[503],
-          ...WITH_BODY,
+          ...ALWAYS,
         },
         detail: {
           summary: "Edit the caller's display name and description; an empty one removes it",

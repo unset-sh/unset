@@ -4,7 +4,7 @@
 // which are not mounted (docs/api-conventions.md).
 import { Elysia, t } from "elysia";
 import { type Authorizer, ownAccount, principalOf } from "../../domains/access/index.ts";
-import { ALWAYS, problem, UNTRUSTED_ORIGIN, WITH_BODY } from "../../server/problem.ts";
+import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import {
   answers,
   CallbackBody,
@@ -79,7 +79,7 @@ export function sessionRoutes({ sessions, authorizer }: SessionDeps) {
           403: UNTRUSTED_ORIGIN,
           502: StartRefused[502],
           503: StartRefused[503],
-          ...WITH_BODY,
+          ...ALWAYS,
         },
         detail: {
           summary: "Start a sign-in: the authorization server's URL for a handle",
@@ -112,7 +112,7 @@ export function sessionRoutes({ sessions, authorizer }: SessionDeps) {
           403: UNTRUSTED_ORIGIN,
           502: CompleteRefused[502],
           503: CompleteRefused[503],
-          ...WITH_BODY,
+          ...ALWAYS,
         },
         detail: {
           summary: "Complete a sign-in from the callback query: a session token",
