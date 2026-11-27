@@ -9,7 +9,7 @@ workspace holds and its shared rules; these add web's own.
 - **Belongs here:** routes, SSR, screens, components, interactions, web sessions, client capability interfaces,
   server/device adapters, messaging UI, web tests and the web image.
 - **Does not belong here:** authoritative server operations, private data adapters or migrations (`apps/api`);
-  environment topology (`unset-sh/deployment`); canonical brand values (`unset-sh/brand`) or shared automation
+  environment topology (`deploy/`); canonical brand values (`packages/brand`) or shared automation
   (`unset-sh/tooling`).
 
 ## Rules
@@ -30,7 +30,7 @@ workspace holds and its shared rules; these add web's own.
 - The server's internal API type comes from the workspace as `@unset-sh/api/app` (its generated
   `apps/api/internal/app.d.ts`, types only), never a copy. Map every problem code a route declares in
   `src/lib/server/backend/accounts.ts`; the type check fails until you do. Routes take their types from `./$types`.
-- Own web image builds and configuration/health contracts; deployment owns selected releases and environment wiring.
+- Own web image builds and configuration/health contracts; `deploy/` owns selected releases and environment wiring.
 - Human guides belong under `docs/` when needed. AI working notes and artifacts belong in agent-kit. Do not claim
   installed shared rules, automated adoption or release enforcement before they have been configured and verified.
 

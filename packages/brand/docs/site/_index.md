@@ -11,8 +11,9 @@ params:
   doc_kind: overview
 ---
 
-`unset-sh/brand` owns the unset.sh visual contract: colours, typography, spacing, component styles, icons and the
-mark. Apps, chat, the renderer and documentation consume it as the `@unset-sh/brand` package at an exact version.
+`packages/brand` in `unset-sh/unset` owns the unset.sh visual contract: colours, typography, spacing, component
+styles, icons and the mark. Apps in this workspace use its workspace link; external consumers use an exact
+released version of `@unset-sh/brand`. The old `unset-sh/brand` repository still publishes the package and guide.
 The [brand guide](https://brand.unset.sh/) demonstrates every value in both themes.
 
 ## What the package holds
@@ -32,16 +33,20 @@ The package is static data, styles and assets. It has no runtime dependency on H
 3. Import `@unset-sh/brand/tokens.css` and set `data-theme="light"` or `data-theme="dark"` on the root element;
    dark is the default.
 
-The [repository README](https://github.com/unset-sh/brand#use-the-package) has the full setup for bundlers,
+The [repository README](https://github.com/unset-sh/unset/tree/staging/packages/brand#use-the-package) has the full setup for bundlers,
 Tailwind v4 with shadcn-svelte, Hugo and renderers. Consumers of 0.1.0 should read the
-[migration guide](https://github.com/unset-sh/brand/blob/main/docs/migration.md) first: 0.1.1 changes the token
+[migration guide](https://github.com/unset-sh/unset/blob/staging/packages/brand/docs/migration.md) first: 0.1.1 changes the token
 format incompatibly.
 
 ## How it changes
 
-Work lands on `staging`. A release is Alex's merge of `staging` into `main`. When that merge raises the version, the
-shared release workflow packs, attests and publishes the package after the `release` approval. Publishing makes a
-version available; each consumer then updates its exact dependency and rebuilds. The brand guide redeploys from
-`main`.
+Edit `packages/brand` here and open a pull request to this repository's `staging`. Run its build and checks with
+`bun run --filter @unset-sh/brand build` and `bun run --filter @unset-sh/brand check` from the repository root.
 
-This section is exported from `docs/site/` in `unset-sh/brand`; edit it there.
+Release and guide publication still belong to `unset-sh/brand`. There, Alex's merge into `main` decides a release;
+the protected workflow packs, attests and publishes after the `release` approval, and the guide deploys from
+`main`. A source merge in this monorepo does not publish from that repository. External consumers adopt the
+released version and rebuild independently.
+
+Edit this page at `packages/brand/docs/site/_index.md` in `unset-sh/unset`. Its previous source location in
+`unset-sh/brand` is retained history, not the current edit location.

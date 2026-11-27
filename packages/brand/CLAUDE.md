@@ -35,8 +35,9 @@ moves here. The owner superseded the sheet-copy-only workflow in
 
 ## Commands
 
+After `bun install --frozen-lockfile` at the repository root, run these from `packages/brand`:
+
 ```sh
-bun install
 bun run build
 bun run check        # generated files, syntax examples and tests
 bun run site:build   # needs Hugo 0.168.0

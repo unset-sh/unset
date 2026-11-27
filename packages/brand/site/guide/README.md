@@ -13,9 +13,10 @@ a deployment receives new asset URLs when their content changes.
 also mounts the package's original fonts, logo and icon assets. No token values,
 font files or icon drawings are copied into this directory.
 
-Run the repository's package generator before the guide build. The complete
-website build runs `scripts/build-guide.mjs` and the gallery build. For the guide
-alone, use `node scripts/build-guide.mjs` from the repository root.
+After `bun install --frozen-lockfile` at the repository root, run `bun run build`
+from `packages/brand` to generate the package. In that same folder,
+`bun scripts/build-guide.mjs` builds the guide alone; `bun run site:build`
+builds the complete guide and gallery.
 
 - Hugo is pinned to **0.168.0**, matching the organisation's documentation build.
 - `HUGO_BINARY` selects a local executable; otherwise `hugo` must be on `PATH`.

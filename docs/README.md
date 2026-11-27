@@ -50,7 +50,7 @@ packages
 | `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                         |
 | `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                      |
 | `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                      |
-| `apps/api/src/adapters/openfga/`     | Turns `may()` into an OpenFGA check.                                                                                                |
+| `packages/access/src/openfga/`       | Turns `may()` into an OpenFGA check.                                                                                                |
 | `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                       |
 | `packages/access/model/`             | The OpenFGA model. Apps call `may()`, not the SDK.                                                                                  |
 

@@ -5,12 +5,13 @@ shadcn-svelte main catalogue: 44 Unset compositions and 22 upstream examples.
 It is built at `/components/` beside the Hugo guide, and excluded from the npm
 package. The separate AI Elements catalogue is outside this inventory.
 
-From the repository root, after installing dependencies and building the package:
+From `packages/brand`, after `bun install --frozen-lockfile` at the repository
+root and `bun run build` in this package:
 
 ```sh
-node site/gallery/scripts/build-syntax.mjs
-npx vite build --config site/gallery/vite.config.js
-node --test site/gallery/checks/gallery.test.mjs
+bun site/gallery/scripts/build-syntax.mjs
+bun run --bun vite build --config site/gallery/vite.config.js
+bun test site/gallery/checks/gallery.test.mjs
 ```
 
 Set `BRAND_BASE_PATH=/brand/` for a project Pages site; omit it for a root site.

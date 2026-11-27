@@ -86,11 +86,11 @@ These ideas are still research:
 
 ## Next up
 
-The pieces below are already filed. They are direction too.
+Track active work in the [open issues](https://github.com/unset-sh/unset/issues?q=is%3Aissue%20state%3Aopen).
+The remaining foundation work includes:
 
-- Update OpenFGA ([#67](https://github.com/unset-sh/unset/issues/67)).
-- Broaden the fail-closed test coverage for OpenFGA checks ([#63](https://github.com/unset-sh/unset/issues/63)).
-- Tighten API and web security defaults ([#68](https://github.com/unset-sh/unset/issues/68), [#69](https://github.com/unset-sh/unset/issues/69), [#70](https://github.com/unset-sh/unset/issues/70), [#71](https://github.com/unset-sh/unset/issues/71), [#72](https://github.com/unset-sh/unset/issues/72), [#73](https://github.com/unset-sh/unset/issues/73)).
-- A reviewer that reads the code already in the repository and reports what it finds ([#66](https://github.com/unset-sh/unset/issues/66)).
-- Remove configuration that no longer matches this tree ([#83](https://github.com/unset-sh/unset/issues/83), [#84](https://github.com/unset-sh/unset/issues/84)).
-- A staging image pipeline, one per image ([#64](https://github.com/unset-sh/unset/issues/64)).
+- Make profile visibility changes consistent across the profile store and authorizer ([#92](https://github.com/unset-sh/unset/issues/92)).
+- Coordinate the existing-codebase reviewer through the Grok bot setup ([#66](https://github.com/unset-sh/unset/issues/66)).
+
+Completed upgrades, security defaults, configuration cleanup and the staging image pipeline are recorded in the
+[closed issues](https://github.com/unset-sh/unset/issues?q=is%3Aissue%20state%3Aclosed).
