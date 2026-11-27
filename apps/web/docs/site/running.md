@@ -48,6 +48,23 @@ The three certificate files come from `unset-sh/deployment`'s `scripts/internal-
 environment; its runbook (`docs/site/internal-tls.md` there) says where each file goes and how to renew it. Staging
 and production each have their own certificates. All three are set or none is: a partial set refuses to start.
 
+## Why adapter-node on Bun
+
+Web runs on Bun but builds with `@sveltejs/adapter-node`, not `@sveltejs/adapter-bun`. This is a deliberate choice,
+reviewed on 2026-11-25 against adapter-bun 1.0.1 and its guide (SvelteKit docs "Bun servers", sveltejs/kit at
+`@sveltejs/adapter-bun@1.0.1`), not a leftover.
+
+adapter-node documents a custom server: its build exports a `handler` that `server.ts` wraps, so the host check, the
+security headers, the 304 header fix, the log line, the request context and the drain happen around every response,
+static files and SvelteKit's own refusals included. adapter-bun has no such entry point. Its generated server owns
+`Bun.serve`'s `fetch` and `routes`, and immutable files are answered by Bun's static routes before any code runs, so
+those responses would carry no CSP, `nosniff` or host check, and `src/gate.test.ts` would fail. Its drain also stops
+the listener before it tells the app, so `/health` could not report 503 while draining, and its settings (`PORT`,
+`SHUTDOWN_TIMEOUT`, `ADDRESS_HEADER`) would replace checks this server already makes at start. What it would add, Bun's
+native listener and file serving, does not need fixing today.
+
+Look again when adapter-bun exports a handler or a hook that runs for every response, files included.
+
 ## What every request gets
 
 - A host check. A request for a host that is not allowed gets 421, and one with no host gets 400. `/health` is
