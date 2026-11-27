@@ -116,6 +116,30 @@ out unsupported claims; identify an unresolved documentation question as a quest
   Replacing it with another S3-compatible service should change configuration; changing protocols should replace
   the adapter, not the product rules. Keep the boundary focused instead of building a speculative general platform.
 
+### Architecture trade-offs
+
+For changes to boundaries, contracts, data ownership or deployment, apply these review criteria. References:
+[Fundamentals of Software Architecture](https://www.oreilly.com/library/view/fundamentals-of-software/9781492043447/)
+(first edition, chapters 3–6) and
+[Software Architecture: The Hard Parts](https://www.oreilly.com/library/view/software-architecture-the/9781492086888/)
+(chapters 2, 9 and 15). Use the relevant material; reading both books in full is not a prerequisite for each review.
+
+- Identify the actual requirement and the few qualities that drive the choice, such as security, availability,
+  response time or ease of change. State how the relevant claim can be checked; do not invent targets or design
+  for every possible future need.
+- Compare the proposal with keeping the current structure and using the framework's supported integration.
+  Explain the benefit and the maintenance, operational or migration cost. Trace both code dependencies and
+  runtime calls: which parts must change, deploy or remain available together?
+- Name the authoritative source and permitted writers for each affected fact. Review consistency requirements,
+  transaction boundaries and workflow together, including concurrent changes and recovery from partial failure.
+  Do not assume writes to separate systems are atomic or that a compensating write restores the right state.
+- Keep responsibilities clear without forcing more services or layers. Separate folders alone do not prove
+  independence. Check a concrete workflow and relevant failure case, and record material assumptions,
+  trade-offs and migration or reversal constraints in the PR, in proportion to the risk.
+
+An architectural preference alone is not a defect. Findings must identify the affected requirement or a concrete
+failure or maintenance cost, and explain why the proposed correction improves that trade-off in this project.
+
 ### Use tools as their developers intend
 
 - Check the change against the official docs for the pinned version ([docs/stack.md](docs/stack.md)): Bun, SvelteKit,
