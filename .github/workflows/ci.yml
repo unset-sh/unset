@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # the install step's token; @unset-sh packages arrive with brand
@@ -30,7 +30,6 @@ jobs:
       # 2026-11-26, the image compose.yaml runs.
       valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
       # apps/api's object store tests (apps/api/src/adapters/s3/). RustFS 1.0.7, index digest from
-      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26, the image compose.yaml runs.
-      # The pinned tooling workflow still takes garage-image and starts Garage. It has to accept rustfs-image
-      # and start this image (region us-east-1, bucket check, console off) before this check can pass.
+      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 77d3162 starts it
+      # (region us-east-1, bucket check, console off).
       rustfs-image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
