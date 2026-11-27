@@ -35,10 +35,12 @@ OpenFGA then answers on `127.0.0.1:8080` with the key in `deploy/environments/lo
 Valkey answers on `127.0.0.1:6379` with the password in `deploy/environments/local/secrets/valkey-password`;
 web run on this machine reaches it with `VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD_FILE` and
 `RATE_LIMIT_KEY_FILE` pointing at `secrets/valkey-password` and `secrets/rate-limit-key`.
-Garage answers S3 on `http://127.0.0.1:3900` (region `garage`, bucket `unset`), with the access key in
-`deploy/environments/local/secrets/garage.env`. It sets itself up on its first start and keeps its data in the
-`garage-data` volume. It has no admin API; `docker compose -f deploy/environments/local/compose.yaml exec garage
-/garage status` shows the node.
+RustFS 1.0.7 answers S3 on `http://127.0.0.1:9000` (region `us-east-1`, bucket `unset`). `new-secrets.sh` writes a
+new access key and secret to `deploy/environments/local/secrets/rustfs-access-key` and `rustfs-secret-key` before
+the port is published; those are the only credentials this stack uses. TLS is off on that loopback port. The
+console (9001), WebDAV, FTP, FTPS and SFTP stay off, and RustFS does not check for updates at startup. The first
+start creates the `unset` bucket and keeps objects in the `rustfs-data` volume. `curl --fail
+http://127.0.0.1:9000/health` checks the API; the compose healthcheck also checks that the bucket exists.
 
 ## Web behind Traefik
 

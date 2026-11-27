@@ -24,18 +24,43 @@ services:
     command:
       ["valkey-server", "--requirepass", "local-only-valkey-password-for-tests", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:6379:6379"]
-  # apps/api's object store (apps/api/src/adapters/s3/). Garage v2.5.0 by digest (docker.io/dxflrs/garage, tag digest
-  # read 2026-11-26), the image CI starts, with deploy/'s settings and Garage's own single-node start; data in memory.
-  # For the tests: S3_ENDPOINT=http://127.0.0.1:3900 S3_REGION=garage S3_BUCKET=check
-  # S3_ACCESS_KEY_ID=GK000000000000000000000000 S3_SECRET_ACCESS_KEY=local-only-garage-secret-key-for-tests
-  garage:
-    image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
-    command: ["/garage", "server", "--single-node", "--default-bucket"]
+  # apps/api's object store (apps/api/src/adapters/s3/). RustFS 1.0.7 by digest (docker.io/rustfs/rustfs, index
+  # digest from `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26), the image CI is given, with
+  # deploy/'s settings; data in memory. The image entrypoint creates the bucket named in buckets-test.json.
+  # For the tests: S3_ENDPOINT=http://127.0.0.1:9000 S3_REGION=us-east-1 S3_BUCKET=check
+  # S3_ACCESS_KEY_ID=local-only-rustfs-access-key S3_SECRET_ACCESS_KEY=local-only-rustfs-secret-key-for-tests
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
-      GARAGE_RPC_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
-      GARAGE_DEFAULT_ACCESS_KEY: GK000000000000000000000000
-      GARAGE_DEFAULT_SECRET_KEY: local-only-garage-secret-key-for-tests
-      GARAGE_DEFAULT_BUCKET: check
-    volumes: ["./deploy/services/garage/garage.toml:/etc/garage.toml:ro"]
-    tmpfs: [/var/lib/garage]
-    ports: ["127.0.0.1:3900:3900"]
+      RUSTFS_ACCESS_KEY: local-only-rustfs-access-key
+      RUSTFS_SECRET_KEY: local-only-rustfs-secret-key-for-tests
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_REGION: us-east-1
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_CHECK_UPDATE: "false"
+      RUSTFS_WEBDAV_ENABLE: "false"
+      RUSTFS_FTP_ENABLE: "false"
+      RUSTFS_FTPS_ENABLE: "false"
+      RUSTFS_SFTP_ENABLE: "false"
+      RUSTFS_KEYSTONE_ENABLE: "false"
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      RUSTFS_VOLUMES: /data
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://127.0.0.1:9000
+      RUSTFS_BUCKET: check
+    volumes:
+      - ./deploy/services/rustfs/bootstrap/buckets-test.json:/etc/rustfs/bootstrap/buckets.json:ro
+      - ./deploy/services/rustfs/bootstrap/public-access-block.json:/etc/rustfs/bootstrap/public-access-block.json:ro
+      - ./deploy/services/rustfs/healthcheck.sh:/usr/local/bin/rustfs-healthcheck:ro
+    tmpfs:
+      - /tmp
+      - /data:uid=10001,gid=10001,mode=0700
+    ports: ["127.0.0.1:9000:9000"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/rustfs-healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s

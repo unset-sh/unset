@@ -1,0 +1,72 @@
+# RustFS 1.0.7, the S3-compatible object store (apps/api/src/adapters/s3/). Image by tag digest
+# (docker.io/rustfs/rustfs:1.0.7, `docker buildx imagetools inspect` on 2026-11-26), the one CI and the root
+# compose.yaml pin.
+#
+# Settings, from the 1.0.7 docs (https://docs.rustfs.com/en/reference/environment-variables,
+# https://docs.rustfs.com/en/administration/protocols/s3, https://docs.rustfs.com/en/administration/console,
+# https://docs.rustfs.com/en/installation/container/docker):
+# - RUSTFS_ADDRESS :9000 is the S3 API. That listener also carries administrative and internode RPC
+#   (environment-variables, s3 "TLS and network access"); a single node has no peer, and only this port is
+#   published, on loopback, by the environment.
+# - The console listens on 9001 and is on unless RUSTFS_CONSOLE_ENABLE=false. It is off.
+# - TLS stays off because RUSTFS_TLS_PATH is unset. Plain HTTP is for this loopback deployment only.
+# - RUSTFS_REGION is us-east-1. Unset, the server falls back to us-east-1; clients sign with that region.
+# - RUSTFS_CHECK_UPDATE defaults to true (one HTTPS request to version.rustfs.com at startup). It is false.
+# - WebDAV, FTP, FTPS and SFTP default to off (their protocol pages). They are set false here. Keystone defaults
+#   to off (https://docs.rustfs.com/en/administration/protocols/swift). The MCP server is a separate process
+#   (https://docs.rustfs.com/en/developer/mcp) and is not started.
+# - The root key comes from files (RUSTFS_ACCESS_KEY_FILE, RUSTFS_SECRET_KEY_FILE). The image's built-in default
+#   root credentials are never set. There is no *_FILE form in the docs for the bucket name.
+#
+# There is no bucket auto-create in the docs. The 1.0.7 image entrypoint does create buckets listed in
+# /etc/rustfs/bootstrap/buckets.json when RUSTFS_BOOTSTRAP_ENDPOINT is set (the image's
+# /etc/rustfs/bootstrap/README.md; docs.rustfs.com does not describe this). buckets.json names `unset`. The
+# entrypoint ignores a bucket that already exists and applies public-access-block.json, which blocks public
+# access. The endpoint is this container's own S3 port.
+#
+# The image runs as uid 10001 (docker install guide). A named volume is enough for /data. read_only needs a
+# writable /tmp: the entrypoint's bootstrap creates a temporary rc config there. Logs go to stdout
+# (RUSTFS_OBS_LOG_DIRECTORY empty; the image default /logs would be read-only).
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_secret_key
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_REGION: us-east-1
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_CHECK_UPDATE: "false"
+      RUSTFS_WEBDAV_ENABLE: "false"
+      RUSTFS_FTP_ENABLE: "false"
+      RUSTFS_FTPS_ENABLE: "false"
+      RUSTFS_SFTP_ENABLE: "false"
+      RUSTFS_KEYSTONE_ENABLE: "false"
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      RUSTFS_VOLUMES: /data
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://127.0.0.1:9000
+      RUSTFS_BUCKET: unset
+    secrets: [rustfs_access_key, rustfs_secret_key]
+    volumes:
+      - rustfs-data:/data
+      - ./bootstrap/buckets.json:/etc/rustfs/bootstrap/buckets.json:ro
+      - ./bootstrap/public-access-block.json:/etc/rustfs/bootstrap/public-access-block.json:ro
+      - ./healthcheck.sh:/usr/local/bin/rustfs-healthcheck:ro
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/rustfs-healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks: [data]
+
+volumes:
+  rustfs-data:
+
+networks:
+  data:
+    internal: true

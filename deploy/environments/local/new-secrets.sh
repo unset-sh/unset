@@ -51,20 +51,11 @@ create valkey.conf valkey_config
 # Every copy of web names the day's rate-limit buckets from this key (apps/web/docs/site/running.md).
 create rate-limit-key random
 
-# Garage reads these from its environment (deploy/services/garage/compose.yaml); it has no *_FILE form for the
-# bucket's key. The key id is GK and 24 hex digits, the form `garage key create` makes.
-garage_env() {
-  cat <<ENV
-GARAGE_RPC_SECRET=$(openssl rand -hex 32)
-GARAGE_DEFAULT_ACCESS_KEY=GK$(openssl rand -hex 12)
-GARAGE_DEFAULT_SECRET_KEY=$(openssl rand -hex 32)
-GARAGE_DEFAULT_BUCKET=unset
-ENV
-}
-create garage.env garage_env
+# RustFS reads the root key from these files (deploy/services/rustfs/compose.yaml). The image's built-in default
+# root credentials are never written.
+create rustfs-access-key random
+create rustfs-secret-key random
 
 # Compose bind-mounts each file with its host mode, and each service reads its files as its own user, so the files
 # are world-readable while secrets/ itself (0700) keeps other users on this machine out.
 chmod 0644 secrets/*
-# Compose itself reads garage.env on this machine; no container mounts it.
-chmod 0600 secrets/garage.env

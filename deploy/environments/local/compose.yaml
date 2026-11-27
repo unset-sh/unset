@@ -5,7 +5,7 @@ include:
   - path: ../../services/openfga/compose.yaml
   - path: ../../services/valkey/compose.yaml
   - path: ../../services/traefik/compose.yaml
-  - path: ../../services/garage/compose.yaml
+  - path: ../../services/rustfs/compose.yaml
 
 services:
   openfga:
@@ -20,12 +20,11 @@ services:
     volumes:
       - ./traefik:/etc/traefik/dynamic:ro
     extra_hosts: ["host.docker.internal:host-gateway"]
-  # Its S3 port, published for the API on this machine. new-secrets.sh writes garage.env (the RPC secret and the
-  # bucket's access key); compose reads it on this machine, so the values never sit in a committed file.
-  garage:
-    env_file: ./secrets/garage.env
+  # Its S3 port, published for the API on this machine. new-secrets.sh writes the key files; the service
+  # reads them as secrets, so the values never sit in a committed file. The console port is not published.
+  rustfs:
     networks: [data, published]
-    ports: ["127.0.0.1:3900:3900"]
+    ports: ["127.0.0.1:9000:9000"]
 
 secrets:
   postgres_password:
@@ -36,3 +35,7 @@ secrets:
     file: ./secrets/openfga-config.yaml
   valkey_config:
     file: ./secrets/valkey.conf
+  rustfs_access_key:
+    file: ./secrets/rustfs-access-key
+  rustfs_secret_key:
+    file: ./secrets/rustfs-secret-key

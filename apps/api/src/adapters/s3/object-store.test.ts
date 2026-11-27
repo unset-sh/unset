@@ -1,6 +1,7 @@
-// The object store against a real S3-compatible server: Garage (`docker compose up -d` locally; tooling's check
-// starts one in CI from garage-image). Like the Postgres tests, it fails, never skips, without one: the S3_*
-// variables name it.
+// The object store against a real S3-compatible server: RustFS (`docker compose up -d` locally). Like the Postgres
+// tests, it fails, never skips, without one: the S3_* variables name it. CI starts that server only once
+// unset-sh/tooling's check accepts rustfs-image (.github/workflows/ci.yml); until then the shared workflow still
+// knows only garage-image.
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createObjectStore, ObjectKeyError, type ObjectStoreOptions } from "./index.ts";
