@@ -2,7 +2,7 @@
 // org-0022); choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
-import { ALWAYS, problem, WITH_BODY } from "../../server/problem.ts";
+import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import { BadBody, PageBody, PageEditBody, PageRefused, ReadFailed, WriteConflict, WriteFailed } from "./model.ts";
@@ -103,7 +103,7 @@ export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
           409: WriteConflict,
           502: WriteFailed,
           503: PageRefused[503],
-          ...WITH_BODY,
+          ...ALWAYS,
         },
         detail: {
           summary: "Choose who sees the caller's profile",

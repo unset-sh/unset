@@ -104,6 +104,12 @@ declare function routes(): import("elysia").default<"", {
                             status: 403;
                             code: "untrusted_origin";
                         };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        };
                         500: {
                             type: "about:blank";
                             title: "Internal Server Error";
@@ -156,6 +162,12 @@ declare function routes(): import("elysia").default<"", {
                                 status: 403;
                                 code: "untrusted_origin";
                             };
+                            422: {
+                                type: "about:blank";
+                                title: "Unprocessable Content";
+                                status: 422;
+                                code: "invalid_request";
+                            };
                             500: {
                                 type: "about:blank";
                                 title: "Internal Server Error";
@@ -203,13 +215,10 @@ declare function routes(): import("elysia").default<"", {
                         code: "untrusted_origin";
                     };
                     422: {
-                        type: 'validation';
-                        on: string;
-                        summary?: string;
-                        message?: string;
-                        found?: unknown;
-                        property?: string;
-                        expected?: string;
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
                     };
                     500: {
                         type: "about:blank";
@@ -253,13 +262,10 @@ declare function routes(): import("elysia").default<"", {
                         code: "untrusted_origin";
                     };
                     422: {
-                        type: 'validation';
-                        on: string;
-                        summary?: string;
-                        message?: string;
-                        found?: unknown;
-                        property?: string;
-                        expected?: string;
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
                     };
                     500: {
                         type: "about:blank";
@@ -302,13 +308,10 @@ declare function routes(): import("elysia").default<"", {
                         code: "forbidden" | "sign_in_again" | "untrusted_origin";
                     };
                     422: {
-                        type: 'validation';
-                        on: string;
-                        summary?: string;
-                        message?: string;
-                        found?: unknown;
-                        property?: string;
-                        expected?: string;
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
                     };
                     500: {
                         type: "about:blank";
@@ -364,13 +367,10 @@ declare function routes(): import("elysia").default<"", {
                             code: "current_session";
                         };
                         422: {
-                            type: 'validation';
-                            on: string;
-                            summary?: string;
-                            message?: string;
-                            found?: unknown;
-                            property?: string;
-                            expected?: string;
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
                         };
                         500: {
                             type: "about:blank";
@@ -417,13 +417,10 @@ declare function routes(): import("elysia").default<"", {
                         code: "forbidden" | "scope_missing" | "untrusted_origin";
                     };
                     422: {
-                        type: 'validation';
-                        on: string;
-                        summary?: string;
-                        message?: string;
-                        found?: unknown;
-                        property?: string;
-                        expected?: string;
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
                     };
                     500: {
                         type: "about:blank";
@@ -495,6 +492,12 @@ declare function routes(): import("elysia").default<"", {
                         status: 409;
                         code: "conflict";
                     };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    };
                     500: {
                         type: "about:blank";
                         title: "Internal Server Error";
@@ -542,13 +545,10 @@ declare function routes(): import("elysia").default<"", {
                         code: "forbidden" | "scope_missing" | "untrusted_origin";
                     };
                     422: {
-                        type: 'validation';
-                        on: string;
-                        summary?: string;
-                        message?: string;
-                        found?: unknown;
-                        property?: string;
-                        expected?: string;
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
                     };
                     500: {
                         type: "about:blank";
@@ -610,6 +610,12 @@ declare function routes(): import("elysia").default<"", {
                         status: 409;
                         code: "conflict";
                     };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    };
                     500: {
                         type: "about:blank";
                         title: "Internal Server Error";
@@ -663,13 +669,10 @@ declare function routes(): import("elysia").default<"", {
                         code: "forbidden" | "untrusted_origin";
                     };
                     422: {
-                        type: 'validation';
-                        on: string;
-                        summary?: string;
-                        message?: string;
-                        found?: unknown;
-                        property?: string;
-                        expected?: string;
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
                     };
                     500: {
                         type: "about:blank";
@@ -715,13 +718,10 @@ declare function routes(): import("elysia").default<"", {
                         code: "forbidden" | "sign_in_again" | "untrusted_origin";
                     };
                     422: {
-                        type: 'validation';
-                        on: string;
-                        summary?: string;
-                        message?: string;
-                        found?: unknown;
-                        property?: string;
-                        expected?: string;
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
                     };
                     500: {
                         type: "about:blank";
@@ -779,6 +779,12 @@ declare function routes(): import("elysia").default<"", {
                         status: 403;
                         code: "forbidden" | "sign_in_again" | "untrusted_origin";
                     };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    };
                     500: {
                         type: "about:blank";
                         title: "Internal Server Error";
@@ -834,6 +840,12 @@ declare function routes(): import("elysia").default<"", {
                             status: 404;
                             code: "not_found";
                         };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        };
                         500: {
                             type: "about:blank";
                             title: "Internal Server Error";
@@ -883,13 +895,10 @@ declare function routes(): import("elysia").default<"", {
                             code: "not_found";
                         };
                         422: {
-                            type: 'validation';
-                            on: string;
-                            summary?: string;
-                            message?: string;
-                            found?: unknown;
-                            property?: string;
-                            expected?: string;
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
                         };
                         500: {
                             type: "about:blank";
