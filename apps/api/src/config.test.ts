@@ -33,3 +33,21 @@ describe("internal TLS settings", () => {
     }
   });
 });
+
+describe("OpenFGA URL", () => {
+  const holds = (config: Record<string, unknown>) =>
+    backendConfig.rules.find((rule) => rule.key === "OPENFGA_URL")?.holds(config as never) ?? false;
+
+  test("dev_and_test_may_use_plain_http", () => {
+    for (const env of ["dev", "test"]) {
+      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(true);
+      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
+    }
+  });
+
+  test("prod_refuses_plain_http", () => {
+    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
+    expect(holds({ OPENFGA_URL: "http://openfga.internal/" })).toBe(false);
+  });
+});
