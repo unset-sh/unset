@@ -320,7 +320,8 @@ describe("policies and logs", () => {
     for (const folder of folders) expect(existsSync(join(routes, folder, "policy.ts")), folder).toBe(true);
   });
 
-  test("every_response_is_logged_without_address_or_path", async () => {
+  test("every_response_is_logged_by_route_id_without_address_or_path", async () => {
+    for (const path of ["/settings/profile", "/settings/privacy"]) expect((await call(path)).status).toBe(303);
     await call("/a-path-that-names-someone?handle=alice.example.com", { headers: { "x-forwarded-for": "192.0.2.77" } });
     await new Promise((resolve) => setTimeout(resolve, 100));
     const lines = output.trim().split("\n");
@@ -329,7 +330,8 @@ describe("policies and logs", () => {
       const record = JSON.parse(line) as Record<string, unknown>;
       expect(record.svc).toBe("web");
     }
-    expect(output).toContain('"route":"/unmatched"');
+    for (const route of ["/(app)/settings/profile", "/(app)/settings/privacy", "/unmatched"])
+      expect(output).toContain(`"route":"${route}"`);
     for (const leak of ["192.0.2.77", "198.51.100.", "alice", "a-path-that-names-someone", "evil.example"]) {
       expect(output).not.toContain(leak);
     }

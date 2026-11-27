@@ -19,7 +19,8 @@ import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/n
 import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
 
 const config = bootOrExit(schema);
-const log = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
+const routeIds = new Set<string>();
+const log = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV, routeIds });
 // Last resort: without these the runtime prints the raw error past the scrubbing logger, and a library message can
 // carry a DID or handle. A rejection drains as on SIGTERM; an uncaught exception exits 1 at once (not safe to resume:
 // Node doc/api/process.md, 'uncaughtException', which Bun follows).
@@ -97,6 +98,10 @@ const { handler } = await import("#kit/handler").catch((error: unknown): never =
   }
   process.exit(1);
 });
+// Kit 3.2.0 src/core/generate_manifest/index.js emits routes[].id, including groups and parameter names.
+// Read only these build-time IDs before listening; raw request paths never enter the trusted set.
+const { manifest } = await import("#kit/manifest");
+for (const route of manifest?.routes ?? []) routeIds.add(route.id);
 note.stylesheet = await buildStylesheet();
 
 /**

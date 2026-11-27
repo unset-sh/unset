@@ -3,12 +3,13 @@ import { AppError } from "../../errors/index.ts";
 import { createLogger, type LogFields } from "./index.ts";
 
 /** A logger writing into an array, with a fixed clock. */
-function capture(env: "dev" | "test" | "prod" = "test") {
+function capture(env: "dev" | "test" | "prod" = "test", routeIds?: ReadonlySet<string>) {
   const lines: string[] = [];
   const log = createLogger({
     service: "http",
     commit: "a".repeat(40),
     env,
+    ...(routeIds === undefined ? {} : { routeIds }),
     write: (line) => lines.push(line),
     now: () => new Date("2026-10-04T00:00:00Z"),
   });
@@ -75,6 +76,48 @@ describe("logger", () => {
       "/oauth/jwks.json",
       "[route]",
       "[route]",
+    ]);
+  });
+
+  test("logger_accepts_trusted_group_and_parameter_ids_but_not_resolved_paths", () => {
+    const routes = ["/(app)/settings/profile", "/(public)/@[handle]", "/[[lang]]/articles/[slug]", "/files/[...path]"];
+    const { log, records } = capture("test", new Set(routes));
+    for (const route of routes) {
+      log.info("http.request", { route });
+      log.warn("http.deadline", { route });
+      log.warn("http.late_result", { route });
+    }
+    const rawPaths = [
+      "/settings/profile",
+      "/@alice.example.com",
+      "/en/articles/my-draft",
+      "/files/private-notes",
+      "/users/alice",
+      "/profile/did:plc:abc",
+      "/u/10.0.0.1",
+      `/reset/${"a1".repeat(20)}`,
+      "/login?token=secret",
+    ];
+    for (const route of rawPaths) log.info("http.request", { route });
+    expect(records().map((record) => record.route)).toEqual([
+      ...routes.flatMap((route) => [route, route, route]),
+      ...rawPaths.map(() => "[route]"),
+    ]);
+  });
+
+  test("logger_keeps_fixed_fallback_ids_before_trusted_routes_are_loaded", () => {
+    const routeIds = new Set<string>();
+    const { log, records } = capture("test", routeIds);
+    for (const route of ["/unlisted", "/unmatched", "/unrouted"]) log.info("http.request", { route });
+    log.info("http.request", { route: "/(app)/settings/profile" });
+    routeIds.add("/(app)/settings/profile");
+    log.info("http.request", { route: "/(app)/settings/profile" });
+    expect(records().map((record) => record.route)).toEqual([
+      "/unlisted",
+      "/unmatched",
+      "/unrouted",
+      "[route]",
+      "/(app)/settings/profile",
     ]);
   });
 

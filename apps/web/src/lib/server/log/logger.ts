@@ -37,7 +37,7 @@ const EVENTS = [
 ] as const;
 export type LogEvent = (typeof EVENTS)[number];
 
-/** The only fields a log line may carry. `route` is a route template (`/@:handle`), never a raw path. */
+/** The only fields a log line may carry. `route` is a trusted framework ID or route template, never a raw path. */
 export type LogFields = Partial<{
   code: ErrorCode;
   route: string;
@@ -82,6 +82,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "sqlstate",
   "island",
 ]);
+/** Fixed labels for requests without a registered route; none contains request data. */
+const SYNTHETIC_ROUTES: ReadonlySet<string> = new Set(["/unlisted", "/unmatched", "/unrouted"]);
 const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-/:@.*]*$/;
 /** A route segment a template may hold: a parameter, a wildcard or a word literal (which may name a .json or .txt file,
  * P2.04k). A handle, id or token is none. */
@@ -110,8 +112,8 @@ const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
 };
 
 /**
- * Until the route table exists (P1.04k) a template is judged by its segments: every one must be a parameter, `*` or a
- * lowercase literal, so a raw path such as `/@alice.example` or `/u/10.0.0.1` fails.
+ * A logger without a framework route table uses the original segment check. Configured web loggers instead accept
+ * only IDs from their trusted route source, including SvelteKit groups and parameters, plus the fixed fallback IDs.
  */
 const isRouteTemplate = (value: string): boolean =>
   value.length <= 200 &&
@@ -122,8 +124,11 @@ const isRouteTemplate = (value: string): boolean =>
     .every((s) => ROUTE_SEGMENT.test(s));
 
 /** A string field's logged value: routes, request ids, SQLSTATEs and word fields are checked whole; others scrubbed. */
-function cleanString(key: string, value: string): string {
-  if (key === "route") return isRouteTemplate(value) ? value : "[route]";
+function cleanString(key: string, value: string, routeIds: ReadonlySet<string> | undefined): string {
+  if (key === "route") {
+    const known = routeIds === undefined ? isRouteTemplate(value) : routeIds.has(value) || SYNTHETIC_ROUTES.has(value);
+    return known ? value : "[route]";
+  }
   if (key === "reqId") return REQUEST_ID.test(value) ? value : "[reqId]";
   if (key === "sqlstate") return SQLSTATE.test(value) ? value : "[sqlstate]";
   const word = WORD_FIELDS[key];
@@ -146,6 +151,9 @@ export type LoggerOptions = {
   service: string;
   commit: string;
   env: "dev" | "test" | "prod";
+  /** IDs from build-time route definitions, never request paths. When supplied, only these and fixed fallback IDs pass.
+   * The native server fills its set from the build manifest before listening; the logger reads the set on each call. */
+  routeIds?: ReadonlySet<string>;
   /** Where each line goes; one call per line. Defaults to stdout. */
   write?: (line: string) => void;
   now?: () => Date;
@@ -158,7 +166,10 @@ const isPrimitive = (value: unknown): value is Primitive =>
   value === null || ["string", "number", "boolean"].includes(typeof value);
 
 /** Allowlisted, primitive, scrubbed fields, and how many were dropped. */
-function cleanFields(fields: Record<string, unknown>): { clean: Record<string, Primitive>; dropped: number } {
+function cleanFields(
+  fields: Record<string, unknown>,
+  routeIds: ReadonlySet<string> | undefined,
+): { clean: Record<string, Primitive>; dropped: number } {
   const clean: Record<string, Primitive> = {};
   let dropped = 0;
   for (const [key, value] of Object.entries(fields)) {
@@ -166,7 +177,7 @@ function cleanFields(fields: Record<string, unknown>): { clean: Record<string, P
       dropped += 1;
       continue;
     }
-    clean[key] = typeof value === "string" ? cleanString(key, value) : value;
+    clean[key] = typeof value === "string" ? cleanString(key, value, routeIds) : value;
   }
   return { clean, dropped };
 }
@@ -235,7 +246,7 @@ export function createLogger(options: LoggerOptions): Logger {
 
   const record = (level: Level, event: string, fields: Record<string, unknown>, extra: Record<string, string>) => {
     const known = (EVENTS as readonly string[]).includes(event);
-    const { clean, dropped } = cleanFields(fields);
+    const { clean, dropped } = cleanFields(fields, options.routeIds);
     return {
       ts: now().toISOString(),
       level,
