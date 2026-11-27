@@ -36,7 +36,7 @@ module.exports = {
     // ($lib, $brand-*) of its own and ships in no package (packages/brand package.json "files"). packages/lexicons/types
     // holds generated declarations whose `.ts` specifiers dependency-cruiser cannot resolve.
     exclude: {
-      path: "(\\.svelte-kit|/build/|/dist/|/drizzle/|^\\.claude/|^packages/brand/site/|^packages/lexicons/types/)",
+      path: "(\\.svelte-kit|/build/|/dist/|^\\.claude/|^packages/brand/site/|^packages/lexicons/types/)",
     },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
