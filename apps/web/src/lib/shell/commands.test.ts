@@ -5,14 +5,14 @@ import { commandsFor } from "./commands.ts";
 describe("commandsFor", () => {
   test("a_visitor_can_only_go_home_or_sign_in", () => {
     const commands = commandsFor(false);
-    expect(commands.map((command) => ("route" in command ? command.route : null))).toEqual(["/(app)", "/login"]);
+    expect(commands.map((command) => ("route" in command ? command.route : null))).toEqual(["/(app)/home", "/login"]);
     expect(commands.some((command) => "action" in command)).toBe(false);
   });
 
   test("a_member_can_open_every_settings_page_directly", () => {
     const routes = commandsFor(true).flatMap((command) => ("route" in command ? [command.route] : []));
     expect(routes).toEqual([
-      "/(app)",
+      "/(app)/home",
       "/(app)/settings/profile",
       "/(app)/settings/privacy",
       "/(app)/settings/appearance",

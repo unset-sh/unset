@@ -149,7 +149,7 @@ describe("csp", () => {
   });
 
   test("a_shell_page_runs_sveltekit's_client_under_its_hashed_policy", async () => {
-    const answer = await call("/");
+    const answer = await call("/home");
     const csp = String(answer.headers["content-security-policy"]);
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
@@ -158,7 +158,7 @@ describe("csp", () => {
   });
 
   test("a_shell_page_allows_only_the_two_known_style_attributes", async () => {
-    const csp = String((await call("/")).headers["content-security-policy"]);
+    const csp = String((await call("/home")).headers["content-security-policy"]);
     // SvelteKit's route announcer, and Bits UI Command's `display: contents;` wrappers (vite.config.ts).
     expect(csp).toContain(
       "style-src-attr 'unsafe-hashes' 'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=' 'sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=';",
@@ -172,15 +172,17 @@ describe("csp", () => {
     expect(csp).toContain(`font-src ${ORIGIN}/_app/`);
     const sheets = [...answer.body.matchAll(/<link href="([^"]+)" rel="stylesheet">/g)].map((m) => m[1]);
     expect(sheets.length).toBeGreaterThan(0);
+    const fonts: (string | undefined)[] = [];
     for (const sheet of sheets) {
       expect(sheet).toMatch(/^\/?(\.\/)?_app\/immutable\/assets\/[\w.-]+\.css$/);
       const css = await call(`/${String(sheet).replace(/^\.?\//, "")}`);
       expect(css.status).toBe(200);
       // Relative to the sheet, so under /_app/immutable/assets/ too.
-      const fonts = [...css.body.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
-      expect(fonts.length).toBeGreaterThan(0);
-      for (const font of fonts) expect(font).toMatch(/^\.\/[\w.-]+\.woff2$/);
+      fonts.push(...[...css.body.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]));
     }
+    // Route-specific sheets need no fonts of their own; the shared brand sheet supplies them.
+    expect(fonts.length).toBeGreaterThan(0);
+    for (const font of fonts) expect(font).toMatch(/^\.\/[\w.-]+\.woff2$/);
   });
 
   test("sign-in routes run no script", async () => {
@@ -204,22 +206,40 @@ describe("csp", () => {
   });
 });
 
+describe("the welcome page", () => {
+  test("a_visitor_can_continue_to_the_existing_app_shell", async () => {
+    const answer = await call("/");
+    expect(answer.status).toBe(200);
+    expect(answer.body).toContain("Your corner");
+    expect(answer.body).not.toContain('<nav aria-label="Main"');
+    const links = [...answer.body.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+    const visitor = links.find((link) => link[2]?.includes("Continue as a visitor"));
+    expect(visitor).toBeDefined();
+    expect(new URL(visitor?.[1] ?? "", ORIGIN).pathname).toBe("/home");
+    expect((await call("/home")).status).toBe(200);
+    const csp = String(answer.headers["content-security-policy"]);
+    expect(csp).toMatch(/script-src [^;]*'sha256-/);
+    expect(csp).not.toContain("unsafe-inline");
+    expect(csp).toContain("require-trusted-types-for 'script'");
+  });
+});
+
 describe("the app shell", () => {
   test("a_visitor_gets_the_shell_with_sign_in_and_no_member_controls", async () => {
-    const answer = await call("/");
+    const answer = await call("/home");
     expect(answer.status).toBe(200);
     expect(answer.body).toContain('<header class="sticky top-0');
     expect(answer.body).toMatch(/<main id="main"[^>]*>\s*<nav aria-label="Main"/);
     // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
     expect(answer.body).toMatch(/<a [^>]*href="\.\/login"[^>]*>[\s\S]*?Sign in/);
-    expect(answer.body).toMatch(/<a href="\.\/" aria-current="page"/);
+    expect(answer.body).toMatch(/<a href="\.\/home" aria-current="page"/);
     for (const member of ["Messages", "Notifications", "Account menu", "Sign out", 'action="/logout"'])
       expect(answer.body, member).not.toContain(member);
   });
 
   test("search_still_answers_without_script", async () => {
     // With script the palette opens instead; without it, each search button opens a panel that says it is coming.
-    const answer = await call("/");
+    const answer = await call("/home");
     const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
     expect(buttons.length).toBe(2);
     expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
@@ -231,19 +251,19 @@ describe("the app shell", () => {
       /<html [^>]*data-theme="(\w+)"/.exec(body)?.[1],
       /color-scheme" content="([\w ]+)"/.exec(body)?.[1],
     ];
-    expect(themeOf((await call("/")).body)).toEqual(["dark", "dark"]);
-    expect(themeOf((await call("/", { headers: light })).body)).toEqual(["light", "light"]);
+    expect(themeOf((await call("/home")).body)).toEqual(["dark", "dark"]);
+    expect(themeOf((await call("/home", { headers: light })).body)).toEqual(["light", "light"]);
     const system = { cookie: "__Host-theme=system" };
-    expect(themeOf((await call("/", { headers: system })).body)).toEqual(["system", "light dark"]);
+    expect(themeOf((await call("/home", { headers: system })).body)).toEqual(["system", "light dark"]);
     // Only the two values count, and two cookies mean no choice.
     for (const cookie of ["__Host-theme=blue", '__Host-theme="><script>', "__Host-theme=light; __Host-theme=dark"])
-      expect(themeOf((await call("/", { headers: { cookie } })).body), cookie).toEqual(["dark", "dark"]);
+      expect(themeOf((await call("/home", { headers: { cookie } })).body), cookie).toEqual(["dark", "dark"]);
     // A page that wears it differs per browser, so no cache keeps it.
-    expect((await call("/", { headers: light })).headers["cache-control"]).toBe("private, no-store");
+    expect((await call("/home", { headers: light })).headers["cache-control"]).toBe("private, no-store");
   });
 
   test("a_page_that_reads_the_session_is_never_stored", async () => {
-    for (const path of ["/", "/signed-out"]) {
+    for (const path of ["/home", "/signed-out"]) {
       const answer = await call(path);
       expect(answer.headers["cache-control"], path).toBe("private, no-store");
       expect(String(answer.headers.vary), path).toContain("Cookie");

@@ -11,6 +11,10 @@ workspace holds and its shared rules; these add web's own.
 - **Does not belong here:** authoritative server operations, private data adapters or migrations (`apps/api`);
   environment topology (`deploy/`); canonical brand values (`packages/brand`) or shared automation
   (`unset-sh/tooling`).
+- **Public pages:** the welcome page at `/` supplies server-rendered metadata, canonical URLs, robots and a
+  sitemap through an explicit search policy. `packages/brand` supplies styles, identity assets and the standard
+  sharing card. Web serves a copy at `/sharing/unset.png`, checked against the workspace source and its recorded
+  hash. Public content routes can supply their own image URLs from `packages/rendering` when implemented.
 
 ## Rules
 

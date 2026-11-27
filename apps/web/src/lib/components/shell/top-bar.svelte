@@ -109,7 +109,7 @@
         <Icon name="menu" size={20} label={T.menu} />
       </Button>
       <a
-        href={resolve("/(app)")}
+        href={resolve("/(app)/home")}
         class="font-mono text-xl font-semibold whitespace-nowrap text-foreground max-sm:text-lg"
         data-role="nav-link"
         aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a

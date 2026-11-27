@@ -23,7 +23,7 @@ describe("shellFor", () => {
     for (const signedIn of [false, true]) {
       const { tabs, menu, create } = shellFor(signedIn);
       const links = [...tabs, ...menu, ...create].filter((d) => d.route !== undefined).map((d) => d.route);
-      expect(links).toEqual(["/(app)"]);
+      expect(links).toEqual(["/(app)/home"]);
     }
   });
 });

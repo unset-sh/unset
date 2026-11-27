@@ -34,7 +34,7 @@ the process with exit code 78 and names the setting, never its value.
 | `REQUEST_DEADLINE_MS`   | no               | How long a request may run, 5000 to 60000. Default 30000.                                                                                                                                                                                                                                 |
 | `SHUTDOWN_GRACE_MS`     | no               | How long requests in flight may finish after SIGTERM. Default 10000.                                                                                                                                                                                                                      |
 | `RATE_LIMIT_MAX_KEYS`   | no               | Rate-limit buckets held at once. Default 100000.                                                                                                                                                                                                                                          |
-| `SEARCH_LISTING`        | no               | `off` (the default) puts `noindex` on every response.                                                                                                                                                                                                                                     |
+| `SEARCH_LISTING`        | no               | `off` (the default) puts `noindex` on every response and blocks crawling. `on` permits only explicitly eligible public pages and the default brand sharing image.                                                                                                                         |
 | `BACKEND_URL`           | yes              | Backend's internal API as an origin, reached on the private network only. The browser never calls it. Outside `dev` and `test` it must be `https:`, and web shows its client certificate (mutual TLS); plain `http:`, such as `http://backend:3000`, is allowed only in `dev` and `test`. |
 | `BACKEND_TLS_CERT_FILE` | with `https:`    | A file holding web's client certificate (PEM), `web.crt`.                                                                                                                                                                                                                                 |
 | `BACKEND_TLS_KEY_FILE`  | with `https:`    | A file holding that certificate's private key (PEM), `web.key`.                                                                                                                                                                                                                           |
@@ -92,8 +92,10 @@ what it shows can differ for each browser.
 
 ## The app shell
 
-Pages under `src/routes/(app)/` share one layout: a top bar that stays in place while the page scrolls, and a row
-of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
+The welcome page at `/` sits outside the app shell. Sign in opens `/login`; Continue as a visitor opens `/home`.
+With no saved preference, the welcome page follows the device’s light or dark theme.
+Pages under `src/routes/(app)/`, including `/home`, share one layout: a top bar that stays in place while the page
+scrolls, and a row of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
 member also sees Create, Messages, Notifications and an account menu with Sign out. Controls for features that do
 not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, which the search bar shows, Ctrl+K or Cmd+K).
 It lists pages to go to and commands to run in one flat list. Members can open each settings page directly, choose
@@ -107,13 +109,35 @@ Content-Security-Policy; the menus themselves are native popovers. Sign-in, the 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone, which scrolls sideways when it is wider than the screen. **Profile** edits the display name and description. **Privacy** chooses
 who sees the profile. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
-applies to every private page rendered for it (a page a shared cache may keep is always dark). **Security** lists
+applies to every private page rendered for it. The app shell keeps its dark default when there is no valid saved
+preference; a page a shared cache may keep also stays dark without reading a cookie. **Security** lists
 the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
 signed in on, named from the User-Agent each sent at sign-in, and signs another one out; this browser signs out with
 the usual Sign out. It needs a sign-in from within the last day, as Better Auth's session list does. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
 browser out; deleting the unset.sh account is coming soon.
+
+## Search and sharing
+
+The welcome page's title, description, canonical URL, sharing tags and WebSite structured data are present in its
+initial HTML. The canonical origin comes from `PUBLIC_ORIGIN`, never a request header or query parameter.
+`/sharing/unset.png` is the standard 1200 × 630 Unset card when there is no specialised image.
+
+Keep `SEARCH_LISTING=off` for local development and staging. `/robots.txt` disallows crawling and `/sitemap.xml`
+contains no entries. With the setting `on`, robots permits crawling so search engines can read each page's indexing
+instructions; the sitemap lists only eligible public pages, currently the welcome page. The app shell, sign-in,
+account, data, health, redirects and error responses stay `noindex` independently of this setting. Authentication
+still controls access to account data.
+
+Changing the setting requires restarting the process. It does not publish new routes, approve a launch or
+guarantee a search result. To inspect a configured instance, request `/`, `/robots.txt`, `/sitemap.xml` and
+`/sharing/unset.png`, and compare their HTML/headers with the expected setting. From `apps/web`, `bun run check`
+then `bun run test` builds the application and exercises both modes against that build. If removing previously
+indexed pages, allow crawlers to read `noindex` or use the search engine's removal procedure; a crawl block alone
+does not remove existing results.
+
+See [Adding public page metadata](seo.md) for the route and content requirements.
 
 `/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
