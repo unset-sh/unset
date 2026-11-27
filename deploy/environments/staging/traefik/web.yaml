@@ -1,0 +1,21 @@
+# Traefik 3.7.19 file provider. Only web is reachable from this edge; web calls the API over its own mTLS link.
+# https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/tls/overview/
+http:
+  routers:
+    web:
+      entryPoints: [websecure]
+      rule: Host(`staging.unset.sh`)
+      service: web
+      tls:
+        certResolver: letsencrypt
+  services:
+    web:
+      loadBalancer:
+        servers:
+          - url: http://web:3000
+
+tls:
+  options:
+    default:
+      # Refuse names without a matching certificate, including requests before first issuance succeeds.
+      sniStrict: true

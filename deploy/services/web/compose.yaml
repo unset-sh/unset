@@ -1,0 +1,11 @@
+services:
+  web:
+    image: ghcr.io/unset-sh/staging/web@sha256:${WEB_IMAGE_DIGEST:?Set the reviewed web image digest (64 hex characters)}
+    platform: linux/amd64
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    restart: unless-stopped
+    stop_grace_period: 30s

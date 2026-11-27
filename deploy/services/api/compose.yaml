@@ -1,0 +1,21 @@
+# One image supplies the API and its one-shot migration command. The environment owns configuration and secrets.
+x-api: &api
+  image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed API image digest (64 hex characters)}
+  platform: linux/amd64
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+
+services:
+  api:
+    <<: *api
+    restart: unless-stopped
+    stop_grace_period: 30s
+  migrate:
+    <<: *api
+    command: ["src/adapters/postgres/migrate-cli.ts"]
+    # The API's image probe is not a probe for a one-shot command.
+    healthcheck:
+      disable: true

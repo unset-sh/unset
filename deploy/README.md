@@ -6,12 +6,16 @@ from `unset-sh/deployment`.
 | Folder                | What it holds                                                                                                                                                                 |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `services/<name>/`    | One service: its `compose.yaml` and the settings that are the same everywhere. Docker and Podman both run it.                                                                 |
-| `environments/<env>/` | Where the stack runs (`local`, later `staging` and `production`): which services, which image digests, that environment's values and secret file paths. Never a secret value. |
+| `environments/<env>/` | Where the stack runs (`local` and `staging`, later `production`): which services, which image digests, that environment's values and secret file paths. Never a secret value. |
 
 A service is grouped by what it is, never by runtime: there is no `docker/` and `podman/` copy. A runtime-specific
 file (a Podman systemd unit, if we adopt them) sits beside the service's compose file.
 
 The root `compose.yaml` is not an environment. It holds only the services `bun test` needs.
+
+For the Linux homelab VM behind Pangolin, follow [Run staging](environments/staging/README.md). It includes
+Traefik with Let's Encrypt/deSEC DNS-01, internal TLS, first-boot database/model setup and the upstream
+certificate-verification prerequisite. Staging configuration requires Alex's review and owner-supplied secrets.
 
 ## Run the local environment
 
