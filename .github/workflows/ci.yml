@@ -1,6 +1,9 @@
 name: ci
 
-# Calls tooling's shared check (docs/use-workflows.md in unset-sh/tooling), pinned to a full tooling commit.
+# A pull request runs the folders it changes and the folders that depend on them.
+# `changes` reads that from each package.json (scripts/affected-workspaces.ts). A push to
+# staging or main runs every folder. Each folder calls tooling's check at one commit.
+# `ci` is the status check to require: a skipped folder does not leave a required check pending.
 
 on:
   pull_request:
@@ -15,21 +18,192 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash # -o pipefail, so a failed command before a pipe fails the step
+    outputs:
+      access: ${{ steps.affected.outputs.access }}
+      api: ${{ steps.affected.outputs.api }}
+      brand: ${{ steps.affected.outputs.brand }}
+      db: ${{ steps.affected.outputs.db }}
+      lexicons: ${{ steps.affected.outputs.lexicons }}
+      rendering: ${{ steps.affected.outputs.rendering }}
+      web: ${{ steps.affected.outputs.web }}
+    steps:
+      # pull_request checks out the merge commit (actions/checkout v7.0.1). fetch-depth 0
+      # keeps the base commit, which the default depth of 1 does not.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - name: Test which workspaces a change selects
+        run: bun test scripts/affected-workspaces.test.ts
+      - name: Decide which workspaces this change affects
+        id: affected
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            bun scripts/affected-workspaces.ts --all >> "$GITHUB_OUTPUT"
+          else
+            git cat-file -e "$BASE_SHA^{commit}"
+            # --no-renames lists both paths of a rename (git-diff).
+            git diff --name-only --no-renames "$BASE_SHA" HEAD | bun scripts/affected-workspaces.ts >> "$GITHUB_OUTPUT"
+          fi
+
+  root:
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
-      packages: read # the install step's token; @unset-sh packages arrive with brand
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      # packages/access's tests run against a real OpenFGA. v1.23.0, index digest read from docker.io on 2026-11-27.
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun .claude/agent-kit/sync.mjs --check
+
+  api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      # check runs bun test. The OpenFGA adapter test fails, rather than skips, without a server,
+      # so this job starts OpenFGA as well as Postgres. The object-store tests need RustFS.
+      # openfga v1.23.0, index digest read from docker.io on 2026-11-27.
       openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-      # apps/api's Postgres tests, as backend's CI ran them (unset-sh/backend .github/workflows/ci.yml).
+      # Postgres 18, as the previous check ran it.
       postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      # web's shared rate-limit tests (apps/web/src/lib/server/valkey/). 9.0.8, tag digest read from Docker Hub on
-      # 2026-11-26, the image compose.yaml runs.
-      valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
       # apps/api's object store tests (apps/api/src/adapters/s3/). RustFS 1.0.7, index digest from
-      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 77d3162 starts it
-      # (region us-east-1, bucket check, console off).
+      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 77d3162 starts it.
       rustfs-image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+      command: bun run --filter @unset-sh/api check
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      # check builds the app. Vitest then runs web's tests, which fail without that build.
+      # The shared rate-limit tests fail, rather than skip, without Valkey. 9.0.8, tag digest read from Docker Hub
+      # on 2026-11-26, the image compose.yaml runs.
+      valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+      command: bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test
+
+  access:
+    needs: changes
+    if: needs.changes.outputs.access == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      # check is the type check. The OpenFGA tests are `bun test`, and they fail without a server.
+      openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
+      command: bun run --filter @unset-sh/access check && bun test packages/access
+
+  brand:
+    needs: changes
+    if: needs.changes.outputs.brand == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/brand check
+
+  db:
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/db check
+
+  lexicons:
+    needs: changes
+    if: needs.changes.outputs.lexicons == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/lexicons check && bun test packages/lexicons
+
+  rendering:
+    needs: changes
+    if: needs.changes.outputs.rendering == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/rendering check
+
+  ci:
+    name: ci
+    needs: [changes, root, api, web, access, brand, db, lexicons, rendering]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - name: Fail unless every job succeeded or was skipped as unaffected
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          ROOT: ${{ needs.root.result }}
+          ACCESS: ${{ needs.access.result }}
+          ACCESS_AFFECTED: ${{ needs.changes.outputs.access }}
+          API: ${{ needs.api.result }}
+          API_AFFECTED: ${{ needs.changes.outputs.api }}
+          BRAND: ${{ needs.brand.result }}
+          BRAND_AFFECTED: ${{ needs.changes.outputs.brand }}
+          DB: ${{ needs.db.result }}
+          DB_AFFECTED: ${{ needs.changes.outputs.db }}
+          LEXICONS: ${{ needs.lexicons.result }}
+          LEXICONS_AFFECTED: ${{ needs.changes.outputs.lexicons }}
+          RENDERING: ${{ needs.rendering.result }}
+          RENDERING_AFFECTED: ${{ needs.changes.outputs.rendering }}
+          WEB: ${{ needs.web.result }}
+          WEB_AFFECTED: ${{ needs.changes.outputs.web }}
+        run: bun scripts/affected-workspaces.ts --gate

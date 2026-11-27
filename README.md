@@ -71,7 +71,9 @@ bun run check
 ```
 
 `bun run check` runs `bun fmt --check`, ESLint, the boundary rules, each workspace's type check, `bun test` from
-the root and the agent-kit copy check. CI runs the same command.
+the root and the agent-kit copy check. CI runs those checks by folder. A pull request always runs the root
+checks, and a workspace's own check and tests when that folder or a folder it depends on changed. A push to
+`staging` or `main` runs every workspace.
 
 Postgres tests fail, rather than skip, when Postgres is absent. From the repository root, after `docker compose up -d`:
 `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`.
