@@ -183,6 +183,20 @@ describe("csp", () => {
     }
   });
 
+  test("sign-in routes run no script", async () => {
+    for (const path of ["/login", "/login/continue", "/auth/callback"]) {
+      const answer = await call(path);
+      const csp = String(answer.headers["content-security-policy"]);
+      expect(csp, path).toContain("default-src 'none'");
+      expect(csp, path).not.toContain("script-src");
+      expect(answer.body, path).not.toContain("<script");
+    }
+    const logout = await call("/logout", { method: "POST" });
+    const logoutCsp = String(logout.headers["content-security-policy"]);
+    expect(logoutCsp).toContain("default-src 'none'");
+    expect(logoutCsp).not.toContain("script-src");
+  });
+
   test("a_file_gets_the_static_policy", async () => {
     expect((await call("/robots.txt")).headers["content-security-policy"]).toBe(
       "default-src 'none'; frame-ancestors 'none'",
