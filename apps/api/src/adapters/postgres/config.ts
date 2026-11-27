@@ -48,7 +48,7 @@ export const poolFields = {
 };
 
 /**
- * What a client or pool needs to reach Postgres, in Bun.sql's option names (Bun 1.4.4 docs/runtime/sql.mdx,
+ * What a client or pool needs to reach Postgres, in Bun.sql's option names (Bun 1.4.5 docs/runtime/sql.mdx,
  * "PostgreSQL Options"). Every field is set, so Bun never falls back to a PG* environment variable.
  */
 export type Connection = {
@@ -64,7 +64,7 @@ export type PostgresConfig = Config<typeof postgresFields>;
 
 /**
  * libpq's sslmode in Bun.sql terms. A `tls` object with `rejectUnauthorized: true` (and `ca` for a private CA) is
- * verify-full: chain and host name checked (Bun 1.4.4 docs/runtime/sql.mdx, "SSL Modes"), and it keeps checking even
+ * verify-full: chain and host name checked (Bun 1.4.5 docs/runtime/sql.mdx, "SSL Modes"), and it keeps checking even
  * when NODE_TLS_REJECT_UNAUTHORIZED=0 is set. A missing CA file throws here, at boot.
  */
 export function connectionOf(cfg: PostgresConfig): Connection {

@@ -25,7 +25,7 @@ type Options = { readonly pool: Pool; readonly sealer: Sealer; readonly log: Log
 
 /**
  * The query's result, run only while `signal` (the caller's deadline) has not fired. A query is lazy until awaited
- * (Bun 1.4.4 docs/runtime/sql.mdx, "Execute and Cancelling Queries"), so one past its deadline never takes a
+ * (Bun 1.4.5 docs/runtime/sql.mdx, "Execute and Cancelling Queries"), so one past its deadline never takes a
  * connection; one that is running when it fires is cancelled on the server. Either way the caller gets http.deadline.
  */
 async function untilAbort<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {

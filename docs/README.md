@@ -88,7 +88,7 @@ A new feature adds the same folders, named for the concept:
 
 | Piece       | Version                              | Docs                                                                                      |
 | ----------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Bun         | 1.4.4                                | [Workspaces](https://bun.com/docs/pm/workspaces), [SQL](https://bun.com/docs/runtime/sql) |
+| Bun         | 1.4.5                                | [Workspaces](https://bun.com/docs/pm/workspaces), [SQL](https://bun.com/docs/runtime/sql) |
 | SvelteKit   | 3.2.0                                | [Migrating to SvelteKit 3](https://svelte.dev/docs/kit/migrating-to-sveltekit-3)          |
 | Elysia      | 1.4.32                               | [Feature layout](https://elysiajs.com/essential/best-practice.html)                       |
 | Eden        | 1.4.10                               | Type generated from the server routes                                                     |
