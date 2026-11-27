@@ -97,6 +97,11 @@ out unsupported claims; identify an unresolved documentation question as a quest
 - A new vendor arrives with its adapter folder and its dependency-cruiser rule in the same pull request.
 - Prefer the vendor's official plugin or integration (an Elysia, Better Auth, Drizzle or SvelteKit plugin or
   adapter) over our own code, and wrap it in the adapter. Swapping the vendor should change only that folder.
+- Product rules depend on a small capability-oriented port, not a provider's identity or configuration. For
+  object storage, the app uses its object-store port and an S3 adapter; RustFS belongs in deployment configuration
+  and integration fixtures. Do not hardcode RustFS URLs, credentials or provider-specific behaviour in features.
+  Replacing it with another S3-compatible service should change configuration; changing protocols should replace
+  the adapter, not the product rules. Keep the boundary focused instead of building a speculative general platform.
 
 ### Use tools as their developers intend
 
