@@ -19,7 +19,7 @@
   "scripts": {
     "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check",
     "format": "bun fmt",
-    "boundaries": "depcruise packages --config .dependency-cruiser.cjs",
+    "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",
     "lint": "bun --bun eslint . --max-warnings 0"
   },
   "devDependencies": {

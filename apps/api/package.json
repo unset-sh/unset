@@ -13,7 +13,7 @@
   "scripts": {
     "start": "bun src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "depcruise --config .dependency-cruiser.cjs src scripts",
+    "lint": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test",
     "openapi": "bun scripts/openapi.ts",
     "check": "bun run typecheck && bun run lint && bun run auth:check && bun run db:check && bun run test && bun scripts/openapi.ts --check && bun scripts/app-types.ts --check",
