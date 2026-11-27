@@ -88,7 +88,7 @@ These ideas are still research:
 
 The pieces below are already filed. They are direction too.
 
-- Update Bun ([#65](https://github.com/unset-sh/unset/issues/65)) and OpenFGA ([#67](https://github.com/unset-sh/unset/issues/67)).
+- Update OpenFGA ([#67](https://github.com/unset-sh/unset/issues/67)).
 - Broaden the fail-closed test coverage for OpenFGA checks ([#63](https://github.com/unset-sh/unset/issues/63)).
 - Tighten API and web security defaults ([#68](https://github.com/unset-sh/unset/issues/68), [#69](https://github.com/unset-sh/unset/issues/69), [#70](https://github.com/unset-sh/unset/issues/70), [#71](https://github.com/unset-sh/unset/issues/71), [#72](https://github.com/unset-sh/unset/issues/72), [#73](https://github.com/unset-sh/unset/issues/73)).
 - A reviewer that reads the code already in the repository and reports what it finds ([#66](https://github.com/unset-sh/unset/issues/66)).

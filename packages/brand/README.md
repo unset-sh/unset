@@ -53,7 +53,7 @@ Point the `@unset-sh` scope at GitHub Packages in the consumer's committed
 
 Provide a read-only package token through the environment or CI secrets, never a
 committed file. Do not use `NPM_CONFIG_TOKEN` for it: Bun also sends that one to
-the default registry, so the token would reach registry.npmjs.org (Bun 1.4.4
+the default registry, so the token would reach registry.npmjs.org (Bun 1.4.5
 `docs/pm/npmrc.mdx`). See [GitHub registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry#authenticating-to-github-packages).
 Install an intended published version with `bun add --exact
 @unset-sh/brand@VERSION`, replacing `VERSION` with that version.

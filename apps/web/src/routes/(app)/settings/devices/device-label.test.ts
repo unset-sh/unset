@@ -33,7 +33,7 @@ describe("deviceLabel", () => {
 
   test("says_what_it_knows_and_never_more", () => {
     expect(deviceLabel(undefined)).toBe("Unknown browser");
-    expect(deviceLabel("Bun/1.4.4")).toBe("Unknown browser");
+    expect(deviceLabel("Bun/1.4.5")).toBe("Unknown browser");
     expect(deviceLabel("curl/8.5.0 (Windows)")).toBe("A browser on Windows");
   });
 });

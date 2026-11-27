@@ -1,4 +1,4 @@
-# One install for the whole workspace (https://bun.com/docs/pm/workspaces, bun-v1.4.4). Isolated is Bun's default
+# One install for the whole workspace (https://bun.com/docs/pm/workspaces, bun-v1.4.5). Isolated is Bun's default
 # linker for a new workspace (docs/pm/isolated-installs.mdx); written down so it never changes silently.
 [install]
 exact = true
@@ -34,7 +34,7 @@ minimumReleaseAgeExcludes = [
 # own CI never ran them, and its check runs the gallery checks it did run (site/gallery/checks/).
 pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**", "packages/brand/site/gallery/src/**"]
 
-# bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.4). One width for the whole repository.
+# bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
 [fmt]
 printWidth = 120
 # Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
