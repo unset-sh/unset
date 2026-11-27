@@ -6,18 +6,17 @@
 const SDK_HOMES = [
   // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
   // HTTP shell in src/server/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
-  // problem and schema pieces every model shares); the script that writes the contract from them; and the published
+  // problem and schema pieces every model shares, and live documentation); and the published
   // type (org-0017). A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/openapi\\.ts$|internal/app\\.d\\.ts$)",
+    home: "^(src/server/(internal-api|serve|problem|schema|openapi)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|internal/app\\.d\\.ts$)",
   },
-  // Elysia's OpenAPI plugin writes the contract; Eden calls the published type in its test.
-  { sdk: "@elysia/[^/]+", home: "^(scripts/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
+  // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
+  { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
   // The authorization engine's SDK belongs to packages/access/src/openfga/ (org-0022, root .dependency-cruiser.cjs);
   // the server reaches it only through @unset-sh/access, so no file here may import it.
   { sdk: "@openfga/[^/]+", home: "^$" },
-  { sdk: "yaml", home: "^scripts/openapi(\\.test)?\\.ts$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
   { sdk: "@atproto(-labs)?/[^/]+", home: "^src/adapters/atproto/" },
   // Better Auth: the auth adapter. Its database driver and query builder: the file that opens its pool.

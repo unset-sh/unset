@@ -49,9 +49,8 @@ says what the workspace holds and its shared rules; these add the server's own.
 From this folder, after `bun install --frozen-lockfile` at the repository root:
 
 ```sh
-bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
-bun run openapi   # rewrite internal/openapi.yaml after changing a route's schema
-bun run app-types # rewrite internal/app.d.ts, web's Eden type (`@unset-sh/api/app`), after the same change
+bun run check     # type check, dependency-cruiser boundaries, bun test, Eden type drift
+bun run app-types # rewrite internal/app.d.ts, web's Eden type (`@unset-sh/api/app`), after a route schema change
 bun run migrate   # apply the migrations as `migrator` (PG_* settings, PG_PASSWORD_FILE)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change
 ```
@@ -63,6 +62,10 @@ The Postgres tests run against a real server and fail, never skip, without one: 
 superuser) and, if needed, `PGPORT` and `PGPASSWORD` for a disposable Postgres (`docker compose up -d postgres` at
 the root). CI gets one from tooling's check.
 
-The internal API's route schemas are its contract; commit the regenerated `internal/openapi.yaml` and
-`internal/app.d.ts` with the route. That file is the package's only export (`./app`, types only), so web
-reads the routes' types and never loads server code. The root's ESLint and `bun fmt` lint and format this folder.
+The internal API's route schemas are its contract. The official `@elysia/openapi` plugin serves `/openapi`
+and `/openapi/json` on the existing internal listener; do not commit an OpenAPI snapshot. Alex approved this
+on 2026-11-27, superseding the YAML requirement in the pinned org-0015/org-0017 records
+([org-0024](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0024-runtime-openapi-documentation.md)).
+Keep the live contract tests and commit the regenerated `internal/app.d.ts` with route changes. That file is the
+package's only export (`./app`, types only), so web reads the routes' types and never loads server code.
+The root's ESLint and `bun fmt` lint and format this folder.

@@ -3,6 +3,7 @@
 import { Elysia } from "elysia";
 import type { Logger } from "../shared/log/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
+import { apiDocumentation } from "./openapi.ts";
 
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const);
 type Method = typeof METHODS extends Set<infer M> ? M : never;
@@ -13,8 +14,7 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
   const started = new WeakMap<Request, number>();
   const api = internalApi(deps);
   // Elysia 1.4.32 sets `Context.route` to the raw path when no route matched, so only a registered template is logged.
-  const templates = new Set(api.routes.map((r) => r.path));
-  return new Elysia()
+  const app = new Elysia()
     .onRequest(({ request }) => {
       started.set(request, performance.now());
     })
@@ -27,7 +27,10 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
         ...(begun === undefined ? {} : { ms: Math.round(performance.now() - begun) }),
       });
     })
-    .use(api);
+    .use(api)
+    .use(apiDocumentation());
+  const templates = new Set(app.routes.map((r) => r.path));
+  return app;
 }
 
 /**
