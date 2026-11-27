@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { catalog } from '../src/catalog.js';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
@@ -17,14 +19,55 @@ test('the complete catalogue has unique, local, existing examples', async () => 
   }
 });
 
-test('the vendored shadcn UI stays byte-identical to its pinned upstream', async () => {
+function verifyUpstream(file, bytes) {
+  let source = bytes.toString('utf8');
+  for (const { from, to } of [...(file.adaptations ?? [])].reverse()) {
+    assert(from && to && from !== to, `Invalid adaptation: ${file.path}`);
+    assert(source.includes(to), `Missing adaptation: ${file.path}`);
+    source = source.replaceAll(to, from);
+  }
+  assert.equal(createHash('sha256').update(source).digest('hex'), file.sha256, file.path);
+}
+
+test('all copied shadcn inputs match their pinned upstream and recorded adaptations', async () => {
   const manifest = JSON.parse(await read('../upstream.json'));
-  const files = (await readdir(new URL('../src/lib/registry/ui', import.meta.url), { recursive: true }))
-    .filter(path => /\.(svelte|ts|js|json)$/.test(path));
-  assert.equal(files.length, manifest.files.length);
+  const files = [];
+  for (const folder of ['src/lib/registry', 'src/primitives']) {
+    const root = fileURLToPath(new URL(`../${folder}`, import.meta.url));
+    const entries = await readdir(root, { recursive: true, withFileTypes: true });
+    files.push(...entries.filter(entry => !entry.isDirectory())
+      .map(entry => `${folder}/${relative(root, join(entry.parentPath, entry.name))}`));
+  }
+  files.push(...['shadcn', 'style-vega', 'typeset'].map(name => `../../src/adapters/${name}.css`));
+  assert.deepEqual(manifest.files.map(file => file.path).sort(), files.sort());
   for (const file of manifest.files) {
-    const bytes = await readFile(new URL(`../${file.path}`, import.meta.url));
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), file.sha256, file.path);
+    const expectedPath = file.path.startsWith('src/lib/registry/')
+      ? `docs/${file.path}`
+      : file.path.startsWith('src/primitives/')
+        ? file.path.replace('src/primitives/', 'packages/primitives/src/lib/')
+        : {
+            '../../src/adapters/shadcn.css': 'packages/cli/src/tailwind.css',
+            '../../src/adapters/style-vega.css': 'docs/src/lib/registry/styles/style-vega.css',
+            '../../src/adapters/typeset.css': 'docs/src/lib/styles/typeset.css',
+          }[file.path];
+    assert.equal(file.upstreamPath, expectedPath, file.path);
+    verifyUpstream(file, await readFile(new URL(`../${file.path}`, import.meta.url)));
+  }
+});
+
+test('unrecorded changes to each copied source category fail the upstream check', async () => {
+  const manifest = JSON.parse(await read('../upstream.json'));
+  const paths = [
+    'src/lib/registry/ui/button/button.svelte',
+    'src/primitives/questionnaire/questionnaire.svelte.ts',
+    'src/lib/registry/examples/avatar-size.svelte',
+    '../../src/adapters/style-vega.css',
+  ];
+  for (const path of paths) {
+    const file = manifest.files.find(file => file.path === path);
+    const bytes = await readFile(new URL(`../${path}`, import.meta.url));
+    verifyUpstream(file, bytes);
+    assert.throws(() => verifyUpstream(file, Buffer.concat([bytes, Buffer.from('\n')])), { name: 'AssertionError' }, path);
   }
 });
 
