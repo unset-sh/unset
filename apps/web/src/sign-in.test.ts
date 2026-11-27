@@ -554,3 +554,53 @@ describe("signing out", () => {
 test("logs_carry_no_token_did_or_handle", () => {
   for (const secret of [...state.tokens, DID, "alice.example.com"]) expect(output).not.toContain(secret);
 });
+
+describe("appearance POST responses", () => {
+  test("the_save_response_uses_the_new_theme_and_color_scheme", async () => {
+    const browser = await signedIn();
+    for (const [theme, scheme] of [
+      ["light", "light"],
+      ["system", "light dark"],
+      ["dark", "dark"],
+    ] as const) {
+      const saved = await browser.call("/settings/appearance", { form: { theme } });
+      expect(saved.status).toBe(200);
+      expect(browser.jar.get("__Host-theme")).toBe(theme);
+      expect(saved.body).toContain(`data-theme="${theme}"`);
+      expect(saved.body).toContain(`name="color-scheme" content="${scheme}"`);
+      expect(saved.body).toMatch(new RegExp(`id="theme-${theme}"[^>]*checked`));
+    }
+  });
+
+  test("invalid_or_repeated_incoming_themes_fall_back_to_dark", async () => {
+    const browser = await signedIn();
+    for (const cookie of ["blue", "%E0%A4%A", "light; __Host-theme=dark"]) {
+      browser.jar.set("__Host-theme", cookie);
+      const page = await browser.call("/settings/appearance");
+      expect(page.status).toBe(200);
+      expect(page.body).toContain('data-theme="dark"');
+      expect(page.body).toMatch(/id="theme-dark"[^>]*checked/);
+    }
+  });
+
+  test("a_valid_save_replaces_an_invalid_or_repeated_incoming_theme", async () => {
+    const browser = await signedIn();
+    for (const cookie of ["blue", "dark; __Host-theme=system"]) {
+      browser.jar.set("__Host-theme", cookie);
+      const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
+      expect(saved.status).toBe(200);
+      expect(browser.jar.get("__Host-theme")).toBe("light");
+      expect(saved.body).toContain('data-theme="light"');
+      expect(saved.body).toContain('name="color-scheme" content="light"');
+    }
+  });
+
+  test("shared_cache_pages_neither_apply_nor_change_the_theme_cookie", async () => {
+    const browser = new Browser();
+    browser.jar.set("__Host-theme", "light; __Host-theme=system");
+    const page = await browser.call("/unmatched-theme-review");
+    expect(page.status).toBe(404);
+    expect(page.body).toContain('data-theme="dark"');
+    expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
+  });
+});
