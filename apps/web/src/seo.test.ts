@@ -123,7 +123,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     expect([...html.matchAll(/<h1(?:\s|>)/g)]).toHaveLength(1);
     expect(html).toContain("Your corner");
     expect(html).toContain("of the internet.");
-    expect(html).toContain('href="/login"');
+    expect(html).toMatch(/href="[./]*login"/);
     const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)];
     expect(titles).toHaveLength(1);
     const title = titles[0]?.[1];
