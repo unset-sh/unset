@@ -7,7 +7,8 @@ params:
   doc_kind: guide
 ---
 
-The web process is SvelteKit's adapter-node build, served by `server.ts` on Bun:
+The web process is SvelteKit's adapter-node build, served by `server.ts` on Bun. From `apps/web`, after
+`bun install --frozen-lockfile` at the repository root and with the settings below supplied:
 
 ```sh
 bun run build
@@ -44,9 +45,12 @@ the process with exit code 78 and names the setting, never its value.
 | `VALKEY_TLS_CA_FILE`    | no               | With `rediss:`, the CA that signed Valkey's certificate (PEM). Unset, the public CAs.                                                                                                                                                                                                     |
 | `VALKEY_TIMEOUT_MS`     | no               | How long to wait for Valkey, 10 to 2000. Default 250.                                                                                                                                                                                                                                     |
 
-The three certificate files come from `unset-sh/deployment`'s `scripts/internal-tls.sh`, which Alex runs once per
-environment; its runbook (`docs/site/internal-tls.md` there) says where each file goes and how to renew it. Staging
-and production each have their own certificates. All three are set or none is: a partial set refuses to start.
+Deployment configuration now belongs to [`deploy/`](https://github.com/unset-sh/unset/tree/staging/deploy) in this
+repository. It currently provides local fixtures, without a certificate-issuance or renewal helper. The former
+`unset-sh/deployment` files `scripts/internal-tls.sh` and `docs/site/internal-tls.md` are external legacy dependencies;
+they were not imported into this workspace. An environment still using them must manage those procedures separately.
+Alex places staging and production secrets by hand, with separate certificates for each environment. All three
+certificate settings are set or none is: a partial set refuses to start.
 
 ## Why adapter-node on Bun
 

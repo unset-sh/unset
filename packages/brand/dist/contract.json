@@ -12,7 +12,7 @@
       "renderer",
       "documentation"
     ],
-    "location": "unset-sh/brand",
+    "location": "unset-sh/unset/packages/brand",
     "productionMigrated": false,
     "meaning": "Repository-owned brand contract. Consumer adoption and product accessibility are verified independently.",
     "catalogue": {
@@ -2892,14 +2892,14 @@
     }
   ],
   "consumption": {
-    "authority": "src/contract.json in unset-sh/brand is the editable source. Generated exports are the public interface. The sheet-copy authority is superseded by docs/decisions/0001-contract-and-guide.md.",
-    "references": "ref inherits a token; values selects light or dark; value applies to both. Source paths are repository-relative.",
+    "authority": "packages/brand/src/contract.json in unset-sh/unset is the editable source. Generated exports are the public interface. The sheet-copy authority is superseded by docs/decisions/0001-contract-and-guide.md.",
+    "references": "ref inherits a token; values selects light or dark; value applies to both. Source paths are relative to packages/brand.",
     "cssNames": "cssVariable is the public CSS name. Consumers use semantic or component roles, not primitive palette tokens.",
     "statusFiltering": "Provisional records are working defaults subject to review; do not treat them as a settled brand decision.",
     "versioning": "Exact versions. Breaking role/ID/type/export changes require a major release; intentional visual value/default changes and additive roles a minor; documentation or fixes without changed meaning a patch. Use Changesets. Owner-approved initial exception: 0.1.1 introduces the contract and guide with an incompatible migration from 0.1.0; see docs/decisions/0002-initial-contract-version.md and docs/migration.md.",
-    "query": "Import contract.json for metadata, resolved.json for theme-specific resolved values, or run npm run query -- <id-or-prefix> [light|dark].",
-    "generation": "npm run build validates and generates dist; npm run check rejects generated drift. No consumer runs this repository build tooling.",
-    "publication": "Static npm package on GitHub Packages; Hugo guide and Svelte gallery on GitHub Pages. A published version must be adopted, rebuilt and deployed by each consumer.",
+    "query": "Import contract.json for metadata, resolved.json for theme-specific resolved values, or run bun run query <id-or-prefix> [light|dark] from packages/brand.",
+    "generation": "From the repository root, bun run --filter @unset-sh/brand build validates and generates packages/brand/dist; bun run --filter @unset-sh/brand check rejects generated drift. No consumer runs this repository build tooling.",
+    "publication": "Static npm package on GitHub Packages; Hugo guide and Svelte gallery on GitHub Pages. Publication still runs in unset-sh/brand until its release moves into the monorepo. External consumers adopt, rebuild and deploy each published version.",
     "architecture": "Primitive values → semantic roles → component bindings. Optional Tailwind/shadcn CSS adapters. UI behaviour and business rules remain outside the package.",
     "paths": {
       "contract": "src/contract.json",

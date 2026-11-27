@@ -1,7 +1,8 @@
 // accounts.ts `mutualTlsFetch`: web reaches backend over mutual TLS with its client certificate, and refuses a backend
-// whose certificate its CA did not sign. The server is a stand-in requiring client certificates as backend's does
-// (backend src/server/serve.ts `serverTls`). The certificates are throwaway ones made with OpenSSL in a temp folder
-// and deleted after; real ones come from unset-sh/deployment's scripts/internal-tls.sh, run by Alex.
+// whose certificate its CA did not sign. The fixture server requires client certificates. These test certificates
+// are made with OpenSSL in a temporary folder and deleted afterwards; they do not provision a deployment.
+// Current deployment ownership and the external legacy TLS helper are documented in apps/web/docs/site/running.md.
+// Alex supplies real environment secrets separately.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

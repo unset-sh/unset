@@ -116,22 +116,26 @@ the shape; `source.json` records build/asset provenance. Asset exports are
 
 ## Change and verify
 
-Use Bun from `.bun-version` and Hugo **0.168.0**, matching the docs site.
+Use Bun from the repository root's `.bun-version` and Hugo **0.168.0**, matching
+the docs site. From the repository root:
 
 ```sh
 bun install --frozen-lockfile
-bun run build
-bun run check
-bun run site:build
+bun run --filter @unset-sh/brand build
+bun run --filter @unset-sh/brand check
+bun run --filter @unset-sh/brand site:build
 ```
 
-CI runs for pull requests and pushes to `staging` and `main`, retaining the
-`Check pins, tokens, files and package` status. The separate
-`policy / Validate branch policy` check uses pinned organisation tooling to
-validate PR branch relationships, including retargets. Required-check settings
-are adopted separately. Release and Pages publication keep their existing gates.
+[Bun workspace filtering](https://bun.com/docs/pm/workspaces) runs each script in
+the package folder. The commands below that omit `--filter` run from `packages/brand`.
 
-Serve `site/public/` for a local preview. `HUGO_BINARY` can name an executable
+The monorepo's [CI workflow](../../.github/workflows/ci.yml) selects affected
+workspaces and runs the brand check in its `brand` job. The aggregate `ci` job
+checks the required results; the separate branch-policy workflow validates PR
+branch relationships. Release and Pages publication remain in `unset-sh/brand`
+with their existing gates until that responsibility moves here.
+
+From `packages/brand`, serve `site/public/` for a local preview. `HUGO_BINARY` can name an executable
 outside `PATH`. Test project Pages paths with `BRAND_BASE_PATH=/brand/`;
 `BRAND_BASE_URL` supplies the absolute URL for the assembled guide and gallery.
 
@@ -147,15 +151,18 @@ reflow, screen-reader and state checks.
 ## Releases and consistency
 
 `bun run version-packages` applies reviewed changesets to version/changelog
-files. Regenerate outputs and review that release commit before tagging. Do not
+files. Regenerate outputs and review that release commit before publication. Do not
 manually edit semver or bypass publication controls with `changeset publish`.
 See the [Changesets version command](https://changesets.dev/guide/cli#version).
 
-Work lands on `staging`. A release is Alex's merge of `staging` into `main`
+Source changes land on `unset-sh/unset`'s `staging`. Publication still runs in
+`unset-sh/brand`; merging source here does not publish it there. In that publisher,
+the package's repository association remains with that publisher. There, a release
+is Alex's merge of `staging` into `main`
 ([org-0010](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0010-staged-delivery-on-main.md));
 after it, an agent may press Approve on the `release` environment
 ([org-0012](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0012-release-approvals-and-lexicon-drafts.md)).
-`.github/workflows/release.yml` only calls tooling's shared release
+The publisher's `.github/workflows/release.yml` only calls tooling's shared release
 (`releases-package.yml` at a full commit): when a raised version lands on
 `main`, it checks and packs once with `bun pm pack`, waits for the `release`
 approval, then attests and publishes that same artifact to GitHub Packages and
@@ -171,11 +178,11 @@ fetching of a mutable `latest` theme is outside this contract.
 
 ## GitHub Pages
 
-The `pages` workflow builds Hugo and the Svelte gallery together and deploys
+In `unset-sh/brand`, the `pages` workflow builds Hugo and the Svelte gallery together and deploys
 `site/public/` after changes reach `main`. Manual runs also require `main`. The
 Pages-provided URL supports the default project path or a future custom domain.
 
-Set repository **Settings → Pages → Source** to **GitHub Actions**. The
+Configure that publishing repository’s **Settings → Pages → Source** as **GitHub Actions**. The
 `github-pages` environment should allow `main` only; it is separate from the
 protected npm `release` environment. See [custom Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 

@@ -1,4 +1,4 @@
-# Local services for development and tests only. Real environments are defined in unset-sh/deployment.
+# Local services for development and tests only. Real environments are defined in deploy/environments/.
 # OpenFGA v1.23.0 by digest (docker.io/openfga/openfga, pulled 2026-11-27); in-memory store, preshared key for local use.
 services:
   openfga:
