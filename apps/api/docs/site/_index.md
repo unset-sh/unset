@@ -41,7 +41,7 @@ and a check that does not answer is refused.
 `internal/openapi.yaml` and `internal/app.d.ts` are generated from them, and the check fails when they
 drift. The server validates `sh.unset.*` records with `@unset-sh/lexicons`.
 
-[Deployment](https://github.com/unset-sh/deployment) runs the released images. This folder defines its migrations
+How the stack runs is in this repository's [deploy/](https://github.com/unset-sh/unset/blob/staging/deploy/README.md). Each environment is a folder under `deploy/environments/<env>/`. The one in the tree is `local`. This folder defines its migrations
 and builds its image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; this server owns the
 integration with a member's PDS.
 
