@@ -27,6 +27,8 @@ function verifyUpstream(file, bytes) {
     source = source.replaceAll(to, from);
   }
   assert.equal(createHash('sha256').update(source).digest('hex'), file.sha256, file.path);
+  for (const { from, to } of file.adaptations ?? []) source = source.replaceAll(from, to);
+  assert.deepEqual(Buffer.from(source), bytes, `Incomplete adaptation: ${file.path}`);
 }
 
 test('all copied shadcn inputs match their pinned upstream and recorded adaptations', async () => {
@@ -69,6 +71,16 @@ test('unrecorded changes to each copied source category fail the upstream check'
     verifyUpstream(file, bytes);
     assert.throws(() => verifyUpstream(file, Buffer.concat([bytes, Buffer.from('\n')])), { name: 'AssertionError' }, path);
   }
+});
+
+test('partially reverted repeated adaptations fail the upstream check', async () => {
+  const manifest = JSON.parse(await read('../upstream.json'));
+  const file = manifest.files.find(file => file.path === 'src/primitives/questionnaire/questionnaire.svelte.ts');
+  const source = await read(`../${file.path}`);
+  const { from, to } = file.adaptations[0];
+  const partiallyReverted = source.replace(to, from);
+  assert(partiallyReverted.includes(to), 'Another adapted import must remain');
+  assert.throws(() => verifyUpstream(file, Buffer.from(partiallyReverted)), { name: 'AssertionError' });
 });
 
 test('syntax fixtures round-trip and use contract role variables', async () => {

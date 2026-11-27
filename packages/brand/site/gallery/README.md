@@ -31,8 +31,9 @@ data and shared CSS from the package; none requires a runtime CDN.
   30 registry examples/helpers and the three upstream CSS inputs in
   `../../src/adapters/`. Each record names its upstream path and SHA-256. The 19
   adapted files list exact import/icon/avatar replacements and their reasons.
-  The offline check reverses those replacements before comparing upstream hashes;
-  it rejects missing inventory entries and unrecorded edits. When updating the
+  The offline check reverses those replacements before comparing upstream hashes,
+  then reapplies them and compares the exact local bytes. It rejects missing
+  inventory entries, partial adaptations and unrecorded edits. When updating the
   pin, compare the copies with that exact official source and review adaptations
   before replacing hashes. Do not refresh a hash merely to accept local drift.
 - `src/theme.css` imports the exported contract and adapters; only gallery
