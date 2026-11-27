@@ -58,8 +58,11 @@ query time and backlog before adding an index or batching; retries stay on the n
 ## Contracts and consumers
 
 `apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.
-`internal/openapi.yaml` and `internal/app.d.ts` are generated from them, and the check fails when they
-drift. The server validates `sh.unset.*` records with `@unset-sh/lexicons`.
+Elysia's official OpenAPI plugin serves an interactive reference at `/openapi` and the specification at
+`/openapi/json` on the same internal listener, behind its existing transport access requirements. The JSON describes
+that running API; no OpenAPI snapshot is committed. Web uses the generated `internal/app.d.ts`, checked for drift.
+Tests verify the live specification's route coverage, schemas and response content types. The server validates
+`sh.unset.*` records with `@unset-sh/lexicons`.
 
 How the stack runs is in this repository's [deploy/](https://github.com/unset-sh/unset/blob/staging/deploy/README.md). Each environment is a folder under `deploy/environments/<env>/`. The one in the tree is `local`. This folder defines its migrations
 and builds its image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; this server owns the
