@@ -8,6 +8,7 @@ import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import {
   answers,
   CallbackBody,
+  ClientMetadata,
   COMPLETE_STATUS,
   CompleteRefused,
   CurrentSession,
@@ -25,12 +26,17 @@ import {
   StartRefused,
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { SessionSummary, SessionsPort } from "./service.ts";
+import type { OAuthClientMetadata, SessionSummary, SessionsPort } from "./service.ts";
 
-export type SessionDeps = { readonly sessions: SessionsPort; readonly authorizer: Authorizer };
+export type SessionDeps = {
+  readonly sessions: SessionsPort;
+  readonly authorizer: Authorizer;
+  readonly oauthClientMetadata: () => OAuthClientMetadata;
+};
 
 /** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
 export const SESSION_ACCESS = {
+  "GET /auth/oauth-client-metadata": "public",
   "POST /auth/sign-in/atproto": "public",
   "POST /auth/sign-in/atproto/callback": "public",
   "POST /auth/sign-out": "caller",
@@ -45,7 +51,7 @@ const body = (s: SessionSummary) => ({
   lastActiveAt: s.lastActiveAt.toISOString(),
 });
 
-export function sessionRoutes({ sessions, authorizer }: SessionDeps) {
+export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: SessionDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
   async function allowed(headers: Headers) {
     const session = await sessions.current(headers);
@@ -57,6 +63,15 @@ export function sessionRoutes({ sessions, authorizer }: SessionDeps) {
   }
 
   return new Elysia({ name: "session" })
+    .get("/auth/oauth-client-metadata", () => oauthClientMetadata(), {
+      response: { 200: ClientMetadata, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+      detail: {
+        summary: "The OAuth client's public registration document",
+        description:
+          "Web publishes this document at /oauth-client-metadata.json. It contains public signing keys only.",
+        tags: ["auth"],
+      },
+    })
     .post(
       "/auth/sign-in/atproto",
       async ({ body, status }) => {

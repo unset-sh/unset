@@ -9,7 +9,7 @@ import { withRevokeTimeout } from "./revoke-timeout.ts";
 import { grantCovers } from "./scopes.ts";
 import { type AuthorizeFailure, authorize, type CallbackFailure, completeAuthorization } from "./sign-in.ts";
 
-type Client = ReturnType<typeof createOAuthClient>["client"];
+type Client = Awaited<ReturnType<typeof createOAuthClient>>["client"];
 
 /**
  * What binds a sign-in to the browser that started it: a nonce web makes, keeps in that browser's cookie and sends

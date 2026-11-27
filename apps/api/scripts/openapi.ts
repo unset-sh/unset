@@ -19,6 +19,7 @@ export function internalSpec(): string {
   };
   const app = internalApi({
     ready: async () => true,
+    oauthClientMetadata: unserved,
     webOrigin: "http://127.0.0.1:8080",
     sessions: {
       start: unserved,

@@ -16,12 +16,18 @@ import {
   withRule,
 } from "./shared/config/index.ts";
 
-/**
- * This slice signs in with the atproto loopback client, whose redirect must be on 127.0.0.1
- * (https://atproto.com/specs/oauth, "Localhost Client Development"), so web's origin is exactly that. The confidential
- * client a public origin needs comes with its own key, which only Alex places.
- */
+/** Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. */
 const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/;
+const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const origin = String(config.WEB_ORIGIN);
+  if (origin.startsWith("https:") && URL.canParse(origin))
+    return new URL(origin).port === "" && config.ATPROTO_OAUTH_KEYSET !== undefined;
+  return (
+    (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test") &&
+    LOOPBACK_ORIGIN.test(origin) &&
+    config.ATPROTO_OAUTH_KEYSET === undefined
+  );
+};
 
 /**
  * The internal API's TLS (Alex, 2026-11-24: mutual TLS between web and backend, staging included): backend's server
@@ -53,7 +59,9 @@ export const backendConfig = defineEntrypointConfig({
   ...openFgaFields,
   /** Signs the session token the bearer plugin accepts (Better Auth `secret`). */
   BETTER_AUTH_SECRET: secretFile({ minBytes: 32 }),
-  WEB_ORIGIN: withRule(origin({ protocols: ["http:"] }), (config) => LOOPBACK_ORIGIN.test(String(config.WEB_ORIGIN))),
+  WEB_ORIGIN: withRule(origin({ protocols: ["http:", "https:"] }), oauthHolds),
+  /** Private ES256 JWKS, placed by Alex; only API reads it. The adapter validates every key before serving. */
+  ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),
   PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),

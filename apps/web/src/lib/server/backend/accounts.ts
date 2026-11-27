@@ -186,6 +186,13 @@ export function createBackendAccounts(options: {
   });
 
   return {
+    oauthClientMetadata: (deadline) =>
+      call(async () => {
+        const result = await api.auth["oauth-client-metadata"].get({ fetch: { signal: deadline } });
+        if (result.error) throw new AppError("service.unavailable");
+        return JSON.stringify(result.data);
+      }),
+
     startSignIn: (handle, nonce, deadline) =>
       call(async () => {
         const result = await api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } });

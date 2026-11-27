@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { JoseKey } from "@atproto/jwk-jose";
 import { createDidResolver, type IdentityNetwork } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
+import { ConfigError, Secret } from "../../../shared/config/index.ts";
 import {
   clientMetadata,
   createOAuthClient,
@@ -53,6 +54,79 @@ function baseOptions() {
 }
 
 describe("client", () => {
+  test("https_uses_confidential_auth_and_exposes_only_its_public_key", async () => {
+    const key = await JoseKey.generate(["ES256"], "staging-test");
+    const { client, metadata } = await createOAuthClient({
+      ...baseOptions(),
+      redirectUri: "https://unset.example/auth/callback",
+      signingKeyset: new Secret(JSON.stringify({ keys: [key.privateJwk] })),
+    });
+    expect(client.clientMetadata).toMatchObject({
+      client_id: "https://unset.example/oauth-client-metadata.json",
+      redirect_uris: ["https://unset.example/auth/callback"],
+      application_type: "web",
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_signing_alg: "ES256",
+      dpop_bound_access_tokens: true,
+      grant_types: ["authorization_code", "refresh_token"],
+    });
+    expect(metadata.jwks?.keys).toHaveLength(1);
+    expect(metadata.jwks?.keys[0]).toMatchObject({ kid: "staging-test", kty: "EC", crv: "P-256" });
+    expect(JSON.stringify(metadata)).not.toContain('"d"');
+    // Report only a boolean if this fails; private test coordinates must never reach test output.
+    expect(JSON.stringify(metadata).includes((key.privateJwk as Record<string, unknown>).d as string)).toBe(false);
+    expect(metadata.jwks?.keys[0]?.x).toBe((key.publicJwk as Record<string, unknown>).x as string);
+  });
+
+  test("https_refuses_absent_invalid_public_only_or_duplicate_signing_keys_without_echoing_them", async () => {
+    const key = await JoseKey.generate(["ES256"], "staging-test");
+    const now = Math.floor(Date.now() / 1000);
+    const bad = [
+      undefined,
+      "not-json-private-marker",
+      "{}",
+      '{"keys":[]}',
+      JSON.stringify({ keys: [key.publicJwk] }),
+      JSON.stringify({ keys: [key.privateJwk, key.privateJwk] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, d: "invalid-private-marker" }] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, kid: undefined }] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, alg: "ES384" }] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, nbf: now + 3600 }] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, exp: now - 60 }] }),
+      JSON.stringify({ keys: [{ ...key.privateJwk, revoked: { revoked_at: now - 60 } }] }),
+    ];
+    for (const value of bad) {
+      const made = createOAuthClient({
+        ...baseOptions(),
+        redirectUri: "https://unset.example/auth/callback",
+        ...(value === undefined ? {} : { signingKeyset: new Secret(value) }),
+      });
+      await expect(made).rejects.toBeInstanceOf(ConfigError);
+      await expect(made).rejects.toThrow("ATPROTO_OAUTH_KEYSET invalid");
+      await made.catch((error: unknown) => expect(JSON.stringify(error)).not.toContain("private-marker"));
+    }
+  });
+
+  test("public_metadata_keeps_key_expiry_and_revocation_constraints", async () => {
+    const active = await JoseKey.generate(["ES256"], "current-test");
+    const old = await JoseKey.generate(["ES256"], "revoked-test");
+    const now = Math.floor(Date.now() / 1000);
+    const { metadata } = await createOAuthClient({
+      ...baseOptions(),
+      redirectUri: "https://unset.example/auth/callback",
+      signingKeyset: new Secret(
+        JSON.stringify({
+          keys: [
+            { ...active.privateJwk, nbf: now - 60, exp: now + 3600 },
+            { ...old.privateJwk, revoked: { revoked_at: now - 30 } },
+          ],
+        }),
+      ),
+    });
+    expect(metadata.jwks?.keys[0]).toMatchObject({ nbf: now - 60, exp: now + 3600 });
+    expect(metadata.jwks?.keys[1]).toMatchObject({ revoked: { revoked_at: now - 30 } });
+  });
+
   test("metadata_is_the_loopback_client", () => {
     const metadata = clientMetadata(REDIRECT);
     const clientId = new URL(metadata.client_id);
@@ -97,7 +171,7 @@ describe("client", () => {
       calls += 1;
       return real(...args);
     };
-    const { client } = createOAuthClient({ ...options, resolveDid });
+    const { client } = await createOAuthClient({ ...options, resolveDid });
     await client.identityResolver.resolve(did).catch(() => undefined);
     await client.identityResolver.resolve(did).catch(() => undefined);
     expect(calls).toBe(2);
@@ -115,20 +189,20 @@ describe("client", () => {
         return { kind: "records", records: ["did=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"] };
       },
     };
-    const { client } = createOAuthClient({ ...options, network });
+    const { client } = await createOAuthClient({ ...options, network });
     await client.identityResolver.resolve("alice.example.com").catch(() => undefined);
     await client.identityResolver.resolve("alice.example.com").catch(() => undefined);
     expect(lookups).toBe(2);
   });
 
-  test("client_logs_deleted_sessions_by_reason_only", () => {
+  test("client_logs_deleted_sessions_by_reason_only", async () => {
     const logged: { event: LogEvent; fields: LogFields }[] = [];
     const record = (event: LogEvent, fields: LogFields = {}) => {
       logged.push({ event, fields });
     };
     const log: Logger = { info: record, warn: record, error: record, logError: () => undefined };
-    const { client, onSessionDeleted } = createOAuthClient({ ...baseOptions(), log });
-    expect(client.clientMetadata.client_id).toBe(clientMetadata(REDIRECT).client_id);
+    const { client, onSessionDeleted } = await createOAuthClient({ ...baseOptions(), log });
+    expect(String(client.clientMetadata.client_id)).toBe(clientMetadata(REDIRECT).client_id);
     onSessionDeleted("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", new Error("whatever"));
     expect(logged).toEqual([{ event: "oauth.session_deleted", fields: { reason: "other" } }]);
   });

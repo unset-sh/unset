@@ -4,14 +4,14 @@
 // advisory lock; every request goes through the egress guard; identities resolve through the identity domain
 // (identity-resolvers.ts). Constructor options: dist/oauth-client.d.ts `OAuthClientOptions` at 0.9.3.
 //
-// This slice is the atproto loopback client (https://atproto.com/specs/oauth, "Localhost Client Development"): a
-// public client with no key, for a stack on 127.0.0.1. The confidential `private_key_jwt` client production needs is
-// out of scope: it needs a key only Alex places.
+// Localhost uses atproto's loopback exception; HTTPS uses private_key_jwt with an API-only keyset Alex places.
 import { JoseKey } from "@atproto/jwk-jose";
 import {
   type InternalStateData,
   type Key,
+  Keyset,
   OAuthClient,
+  type OAuthClientMetadataInput,
   type RuntimeImplementation,
   type RuntimeLock,
   type Session,
@@ -22,6 +22,8 @@ import {
 import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-types";
 import type { Consistency, Did, IdentityNetwork, ResolvedDid } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
+import { ConfigError, type Secret } from "../../../shared/config/index.ts";
+import type { OAuthClientMetadata } from "../../../modules/session/service.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { didResolverForOAuth, handleResolverForOAuth } from "./identity-resolvers.ts";
 import { SCOPE } from "./scopes.ts";
@@ -83,9 +85,100 @@ export function runtimeImplementation(requestLock: RuntimeLock): RuntimeImplemen
   };
 }
 
-/** The loopback client's metadata: our scope, and web's callback as the one redirect. */
+/** One authoritative metadata document: the SDK adds public inline JWKS from the confidential keyset. */
 export function clientMetadata(redirectUri: string) {
+  if (new URL(redirectUri).protocol === "https:") {
+    return {
+      client_id: `${new URL(redirectUri).origin}/oauth-client-metadata.json`,
+      application_type: "web",
+      redirect_uris: [redirectUri],
+      scope: SCOPE,
+      response_types: ["code"],
+      grant_types: ["authorization_code", "refresh_token"],
+      dpop_bound_access_tokens: true,
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_signing_alg: "ES256",
+    } satisfies OAuthClientMetadataInput;
+  }
   return buildAtprotoLoopbackClientMetadata({ scope: SCOPE, redirect_uris: [redirectUri] });
+}
+
+/**
+ * Import the owner-provided private JWKS once. JoseKey 0.2.4 imports key material lazily, so a local sign/verify
+ * checks the pair before boot succeeds. No probe JWT leaves this process. Errors name only the config key.
+ */
+async function signingKeys(redirectUri: string, secret: Secret | undefined): Promise<Keyset | undefined> {
+  if (new URL(redirectUri).protocol !== "https:" && secret === undefined) return undefined;
+  try {
+    if (new URL(redirectUri).protocol !== "https:" || secret === undefined) throw new Error();
+    const parsed: unknown = JSON.parse(secret.reveal());
+    if (typeof parsed !== "object" || parsed === null || !("keys" in parsed) || !Array.isArray(parsed.keys))
+      throw new Error();
+    if (parsed.keys.length === 0) throw new Error();
+    const keys = await Promise.all(
+      parsed.keys.map(async (jwk: unknown) => {
+        if (typeof jwk !== "object" || jwk === null || Array.isArray(jwk)) throw new Error();
+        const imported = await JoseKey.fromJWK(jwk as Record<string, unknown>);
+        if (
+          !imported.isPrivate ||
+          !imported.kid ||
+          !imported.algorithms.includes("ES256") ||
+          (imported.keyOps && !imported.keyOps.includes("sign"))
+        )
+          throw new Error();
+        // A P-256 key without alg/key_ops is also eligible for ECDH in the SDK. This keyset only signs assertions.
+        const key = await JoseKey.fromJWK({ ...imported.privateJwk, alg: "ES256", key_ops: ["sign"] });
+        const publicJwk = key.publicJwk;
+        if (!publicJwk || publicJwk.kty !== "EC" || publicJwk.crv !== "P-256") throw new Error();
+        const proof = await key.createJwt({ alg: "ES256" }, {});
+        await (await JoseKey.fromJWK(publicJwk)).verifyJwt(proof);
+        return key;
+      }),
+    );
+    const keyset = new Keyset(keys, ["ES256"]);
+    if (!keyset.find({ usage: "sign", alg: "ES256" })) throw new Error();
+    return keyset;
+  } catch {
+    throw new ConfigError([{ key: "ATPROTO_OAUTH_KEYSET", reason: "invalid" }]);
+  }
+}
+
+/** Allowlist public coordinates at the adapter boundary; no private JWK or library object leaves with metadata. */
+function publicMetadata(client: OAuthClient): OAuthClientMetadata {
+  const metadata = client.clientMetadata;
+  if (metadata.token_endpoint_auth_method !== "none" && metadata.token_endpoint_auth_method !== "private_key_jwt")
+    throw new Error("unsupported OAuth client authentication");
+  return {
+    client_id: metadata.client_id,
+    application_type: metadata.application_type,
+    redirect_uris: [...metadata.redirect_uris],
+    scope: SCOPE,
+    response_types: ["code"],
+    grant_types: ["authorization_code", "refresh_token"],
+    dpop_bound_access_tokens: true,
+    token_endpoint_auth_method: metadata.token_endpoint_auth_method,
+    ...(metadata.token_endpoint_auth_method === "private_key_jwt"
+      ? {
+          token_endpoint_auth_signing_alg: "ES256" as const,
+          jwks: {
+            keys: client.jwks.keys.map((key) => {
+              if (key.kty !== "EC" || key.crv !== "P-256" || !key.kid) throw new Error("invalid public OAuth key");
+              return {
+                kty: "EC" as const,
+                crv: "P-256" as const,
+                alg: "ES256" as const,
+                kid: key.kid,
+                x: key.x,
+                y: key.y,
+                ...(key.nbf === undefined ? {} : { nbf: key.nbf }),
+                ...(key.exp === undefined ? {} : { exp: key.exp }),
+                ...(key.revoked === undefined ? {} : { revoked: { revoked_at: key.revoked.revoked_at } }),
+              };
+            }),
+          },
+        }
+      : {}),
+  };
 }
 
 /** Why the library dropped a token set, as one fixed word for the log line. */
@@ -97,8 +190,9 @@ function deletedBecause(cause: unknown): "revoked" | "refresh_failed" | "invalid
 }
 
 export type OAuthClientOptions = {
-  /** Web's public callback, `http://127.0.0.1:<port>/auth/callback` for the loopback client. */
+  /** Web's public HTTPS callback, or `http://127.0.0.1:<port>/auth/callback` in local development. */
   readonly redirectUri: string;
+  readonly signingKeyset?: Secret;
   readonly stateStore: SavedStore<SavedState>;
   readonly sessionStore: SavedStore<SavedSession>;
   /** The advisory lock (src/adapters/postgres/lock.ts createRequestLock), so two replicas never spend one refresh. */
@@ -122,13 +216,15 @@ const NO_CACHE = {
  * when there was none) and on sign-out, so the hook writes nothing and ends no app session: that would sign a member
  * out of every other browser at each login (P2.04 step 7). It logs the reason word only.
  */
-export function createOAuthClient(options: OAuthClientOptions) {
+export async function createOAuthClient(options: OAuthClientOptions) {
   const onSessionDeleted = (_sub: string, cause: unknown): void => {
     options.log.info("oauth.session_deleted", { reason: deletedBecause(cause) });
   };
+  const keyset = await signingKeys(options.redirectUri, options.signingKeyset);
   const client = new OAuthClient({
     responseMode: "query",
     clientMetadata: clientMetadata(options.redirectUri),
+    ...(keyset ? { keyset } : {}),
     stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
     sessionStore: withJwk<Session, SavedSession>(options.sessionStore),
     runtimeImplementation: runtimeImplementation(options.requestLock),
@@ -146,5 +242,5 @@ export function createOAuthClient(options: OAuthClientOptions) {
     allowHttp: false,
     onSessionDeleted,
   });
-  return { client, onSessionDeleted };
+  return { client, metadata: publicMetadata(client), onSessionDeleted };
 }

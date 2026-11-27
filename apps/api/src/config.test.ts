@@ -52,13 +52,13 @@ describe("OpenFGA URL", () => {
   });
 });
 
-describe("web origin", () => {
+describe("OAuth deployment settings", () => {
   const rule = () => backendConfig.rules.find((entry) => entry.key === "WEB_ORIGIN");
 
-  test("only_the_loopback_client_origin_holds", () => {
+  test("dev_and_test_keep_the_loopback_client_without_a_signing_key", () => {
     const holds = rule()?.holds;
     if (holds === undefined) throw new Error("WEB_ORIGIN has no rule");
-    const answer = (origin: string) => holds({ WEB_ORIGIN: origin } as never);
+    const answer = (origin: string) => holds({ UNSET_ENV: "dev", WEB_ORIGIN: origin } as never);
     expect(answer("http://127.0.0.1:5173")).toBe(true);
     expect(answer("http://127.0.0.1:1")).toBe(true);
     expect(answer("http://localhost:5173")).toBe(false);
@@ -66,10 +66,21 @@ describe("web origin", () => {
     expect(answer("https://unset.example")).toBe(false);
   });
 
-  test("the_field_parses_only_an_http_origin", () => {
+  test("https_requires_a_signing_key_and_prod_refuses_loopback", () => {
+    const holds = rule()?.holds;
+    if (holds === undefined) throw new Error("WEB_ORIGIN has no rule");
+    const signed = { ATPROTO_OAUTH_KEYSET: { reveal: () => "unused" } };
+    expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example", ...signed } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example" } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "http://127.0.0.1:8080" } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "test", WEB_ORIGIN: "http://127.0.0.1:8080", ...signed } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example:8443", ...signed } as never)).toBe(false);
+  });
+
+  test("the_field_parses_https_or_http_origins_without_a_path", () => {
     const parse = backendConfig.fields.WEB_ORIGIN.parse;
     expect(parse("http://127.0.0.1:5173")).toBe("http://127.0.0.1:5173");
-    expect(parse("https://unset.example")).toBeUndefined();
+    expect(parse("https://unset.example")).toBe("https://unset.example");
     expect(parse("http://127.0.0.1:5173/")).toBeUndefined();
   });
 });

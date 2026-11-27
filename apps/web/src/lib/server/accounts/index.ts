@@ -66,6 +66,8 @@ export type Refusal = {
 };
 
 export type Accounts = {
+  /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
+  oauthClientMetadata(deadline: AbortSignal): Promise<string>;
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**

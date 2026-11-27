@@ -52,6 +52,28 @@ they were not imported into this workspace. An environment still using them must
 Alex places staging and production secrets by hand, with separate certificates for each environment. All three
 certificate settings are set or none is: a partial set refuses to start.
 
+## OAuth discovery on HTTPS
+
+For an HTTPS deployment, API's `WEB_ORIGIN` must match web's `PUBLIC_ORIGIN`, without a nondefault port. Alex mounts
+a private ES256 JSON Web Key Set into API and sets `ATPROTO_OAUTH_KEYSET_FILE` to its path. Every key must have a
+unique `kid`, and at least one key must currently permit signing. API validates the keyset before listening; a
+missing, invalid or unusable keyset stops startup. Web never receives the private file. Development and tests may
+still use `http://127.0.0.1:<port>` without a signing keyset.
+
+Web serves `/oauth-client-metadata.json` as public JSON, forwarding API's authoritative registration document over
+the existing internal mutual TLS connection. Its inline `jwks` contains public signing keys; there is no separate
+JWKS endpoint. For example, an origin of `https://staging.unset.sh` advertises
+`https://staging.unset.sh/oauth-client-metadata.json` as its client ID and `https://staging.unset.sh/auth/callback`
+as its browser callback. If API cannot answer, discovery returns 503 with `Cache-Control: no-store`.
+
+The [AT Protocol OAuth specification](https://atproto.com/specs/oauth#client-id-metadata-document) requires an
+authorization server to fetch client metadata without authentication or redirects. A front door such as Pangolin
+must therefore allow anonymous `GET` requests to the exact `/oauth-client-metadata.json` path. This is separate
+from `/auth/callback`, which the signing-in browser visits and may reach through an existing front-door session.
+After deployment, an anonymous fetch must return 200, `application/json`, the exact public client ID and public
+keys only. The built-server tests in `src/sign-in.test.ts` exercise this forwarding and its failure response;
+deployment checks must also exercise the front door.
+
 ## Why adapter-node on Bun
 
 Web runs on Bun but builds with `@sveltejs/adapter-node`, not `@sveltejs/adapter-bun`. This is a deliberate choice,

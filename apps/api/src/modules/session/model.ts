@@ -24,6 +24,37 @@ export const SessionToken = closed({
  * can end with it. */
 export const SessionInfo = closed({ did: t.String({ minLength: 1 }), expiresAt: t.String({ format: "date-time" }) });
 
+/** OAuth discovery is public protocol data; the closed key schema cannot serialize private coordinates. */
+export const ClientMetadata = closed({
+  client_id: t.String({ format: "uri" }),
+  application_type: t.Union([t.Literal("web"), t.Literal("native")]),
+  redirect_uris: t.Array(t.String({ format: "uri" }), { minItems: 1 }),
+  scope: t.String({ minLength: 1 }),
+  response_types: t.Tuple([t.Literal("code")]),
+  grant_types: t.Tuple([t.Literal("authorization_code"), t.Literal("refresh_token")]),
+  dpop_bound_access_tokens: t.Literal(true),
+  token_endpoint_auth_method: t.Union([t.Literal("none"), t.Literal("private_key_jwt")]),
+  token_endpoint_auth_signing_alg: t.Optional(t.Literal("ES256")),
+  jwks: t.Optional(
+    closed({
+      keys: t.Array(
+        closed({
+          kty: t.Literal("EC"),
+          crv: t.Literal("P-256"),
+          alg: t.Literal("ES256"),
+          kid: t.String({ minLength: 1 }),
+          x: t.String({ pattern: "^[A-Za-z0-9_-]{43}$" }),
+          y: t.String({ pattern: "^[A-Za-z0-9_-]{43}$" }),
+          nbf: t.Optional(t.Number()),
+          exp: t.Optional(t.Number()),
+          revoked: t.Optional(closed({ revoked_at: t.Number() })),
+        }),
+        { minItems: 1 },
+      ),
+    }),
+  ),
+});
+
 /** Status for each start refusal: the member's input (400), a sign-in that went wrong (502), or a server that could
  * not be reached (503). The handler answers with this status; the schemas below list only the codes each one carries. */
 export const START_STATUS = {

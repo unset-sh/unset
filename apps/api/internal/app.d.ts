@@ -78,6 +78,63 @@ declare function routes(): import("elysia").default<"", {
     };
 } & {
     auth: {
+        "oauth-client-metadata": {
+            get: {
+                body: unknown;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    200: {
+                        client_id: string;
+                        application_type: "native" | "web";
+                        redirect_uris: string[];
+                        scope: string;
+                        response_types: ["code"];
+                        grant_types: ["authorization_code", "refresh_token"];
+                        dpop_bound_access_tokens: true;
+                        token_endpoint_auth_method: "none" | "private_key_jwt";
+                        token_endpoint_auth_signing_alg?: "ES256";
+                        jwks?: {
+                            keys: {
+                                kty: "EC";
+                                crv: "P-256";
+                                alg: "ES256";
+                                kid: string;
+                                x: string;
+                                y: string;
+                                nbf?: number;
+                                exp?: number;
+                                revoked?: {
+                                    revoked_at: number;
+                                };
+                            }[];
+                        };
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                };
+            };
+        };
+    };
+} & {
+    auth: {
         "sign-in": {
             atproto: {
                 post: {

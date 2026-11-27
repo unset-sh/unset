@@ -4,10 +4,65 @@ import { createLogger } from "../shared/log/index.ts";
 import { internalApi, ROUTE_ACCESS } from "./internal-api.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
+import type { OAuthClientMetadata } from "../modules/session/service.ts";
 
 /** A browser nonce: 32 bytes, base64url. */
 const NONCE = `${"A".repeat(42)}Q`;
 const get = (app: ReturnType<typeof internalApi>, path: string) => app.handle(new Request(`http://backend${path}`));
+
+describe("OAuth client discovery", () => {
+  const publicKey = {
+    kty: "EC",
+    crv: "P-256",
+    alg: "ES256",
+    kid: "public-test",
+    x: "A".repeat(43),
+    y: "B".repeat(43),
+  } as const;
+  const metadata = {
+    client_id: "https://unset.example/oauth-client-metadata.json",
+    application_type: "web",
+    redirect_uris: ["https://unset.example/auth/callback"],
+    scope: "atproto",
+    response_types: ["code"],
+    grant_types: ["authorization_code", "refresh_token"],
+    dpop_bound_access_tokens: true,
+    token_endpoint_auth_method: "private_key_jwt",
+    token_endpoint_auth_signing_alg: "ES256",
+    jwks: {
+      keys: [publicKey],
+    },
+  } satisfies OAuthClientMetadata;
+
+  test("public_metadata_needs_no_member_session_or_permission_lookup", async () => {
+    const app = internalApi(testDeps({ oauthClientMetadata: () => metadata }));
+    const response = await get(app, "/auth/oauth-client-metadata");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toStartWith("application/json");
+    expect(await response.json()).toEqual(metadata);
+  });
+
+  test("private_jwk_fields_cannot_cross_the_response_contract", async () => {
+    const app = internalApi(
+      testDeps({
+        oauthClientMetadata: () => ({
+          ...metadata,
+          jwks: {
+            keys: [
+              {
+                ...publicKey,
+                d: "private-marker",
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    const response = await get(app, "/auth/oauth-client-metadata");
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain("private-marker");
+  });
+});
 
 describe("GET /health", () => {
   test("answers 200 ok when ready", async () => {

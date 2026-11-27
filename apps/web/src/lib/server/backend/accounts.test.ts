@@ -20,7 +20,7 @@ const typed: [
   IsAny<Awaited<ReturnType<Api["me"]["profile"]["get"]>>["data"]>,
 ] = [false, false, false];
 
-type Seen = { url: string; method: string; headers: Headers; body: unknown };
+type Seen = { url: string; method: string; headers: Headers; body: unknown; signal: AbortSignal | null | undefined };
 
 /** Accounts over a backend that answers `status` with `body`, recording what it was sent. */
 function over(status: number, body?: unknown) {
@@ -31,6 +31,7 @@ function over(status: number, body?: unknown) {
       method: init?.method ?? "GET",
       headers: new Headers(init?.headers),
       body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+      signal: init?.signal,
     });
     if (body === undefined) return new Response(null, { status });
     const problem = status >= 400;
@@ -46,6 +47,33 @@ const problem = (status: number, code: string) => ({ type: "about:blank", title:
 const deadline = () => AbortSignal.timeout(5000);
 
 describe("backend accounts", () => {
+  test("metadata_is_fetched_without_browser_credentials_under_the_deadline", async () => {
+    const metadata = {
+      client_id: "https://unset.example/oauth-client-metadata.json",
+      application_type: "web",
+      redirect_uris: ["https://unset.example/auth/callback"],
+      scope: "atproto",
+      response_types: ["code"],
+      grant_types: ["authorization_code", "refresh_token"],
+      dpop_bound_access_tokens: true,
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_signing_alg: "ES256",
+      jwks: {
+        keys: [{ kty: "EC", crv: "P-256", alg: "ES256", kid: "public-test", x: "A".repeat(43), y: "B".repeat(43) }],
+      },
+    };
+    const { accounts, seen } = over(200, metadata);
+    const signal = deadline();
+    expect(JSON.parse(await accounts.oauthClientMetadata(signal))).toEqual(metadata);
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/auth/oauth-client-metadata");
+    expect(seen[0]?.headers.has("authorization")).toBe(false);
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.signal).toBe(signal);
+    await expect(over(503, problem(503, "failed")).accounts.oauthClientMetadata(deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+  });
+
   test("the_api_type_is_not_any", () => {
     expect(typed).toEqual([false, false, false]);
   });

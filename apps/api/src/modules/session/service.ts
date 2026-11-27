@@ -2,6 +2,32 @@
 // `createSessions`. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { Did } from "../../domains/identity/index.ts";
 
+/** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
+export type OAuthClientMetadata = {
+  readonly client_id: string;
+  readonly application_type: "web" | "native";
+  readonly redirect_uris: string[];
+  readonly scope: string;
+  readonly response_types: ["code"];
+  readonly grant_types: ["authorization_code", "refresh_token"];
+  readonly dpop_bound_access_tokens: true;
+  readonly token_endpoint_auth_method: "none" | "private_key_jwt";
+  readonly token_endpoint_auth_signing_alg?: "ES256";
+  readonly jwks?: {
+    readonly keys: {
+      readonly kty: "EC";
+      readonly crv: "P-256";
+      readonly alg: "ES256";
+      readonly kid: string;
+      readonly x: string;
+      readonly y: string;
+      readonly nbf?: number;
+      readonly exp?: number;
+      readonly revoked?: { readonly revoked_at: number };
+    }[];
+  };
+};
+
 export const START_FAILURES = [
   "handle_unverified",
   "handle_not_found",

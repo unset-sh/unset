@@ -6,6 +6,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { JoseKey } from "@atproto/jwk-jose";
+import { Secret } from "../../../shared/config/index.ts";
 import {
   createDidResolver,
   type HttpOutcome,
@@ -53,6 +55,7 @@ const encoded = (body: unknown): HttpOutcome => ({
 });
 
 type World = {
+  signingKeyset?: Secret;
   txt?: TxtOutcome;
   /** Answers to successive PAR requests; the last repeats. */
   par?: (() => Response)[];
@@ -133,8 +136,9 @@ async function setup(world: World = {}) {
   const logged: { event: LogEvent; fields: LogFields }[] = [];
   const record = (event: LogEvent, fields: LogFields = {}) => void logged.push({ event, fields });
   const log: Logger = { info: record, warn: record, error: record, logError: () => undefined };
-  const { client } = createOAuthClient({
-    redirectUri: REDIRECT,
+  const { client, metadata: registration } = await createOAuthClient({
+    redirectUri: world.signingKeyset ? "https://unset.example/auth/callback" : REDIRECT,
+    ...(world.signingKeyset ? { signingKeyset: world.signingKeyset } : {}),
     stateStore: {
       get: async (key) => states.get(key),
       set: async (key, value) => void states.set(key, value),
@@ -168,10 +172,32 @@ async function setup(world: World = {}) {
     return new URLSearchParams({ state: pars.at(-1)?.get("state") ?? "", ...extra });
   };
   const complete = (query: URLSearchParams) => completeAuthorization(client, query, log);
-  return { run, started, complete, pars, posts, tokenBodies, states, sessions, logged, hosts };
+  return { run, started, complete, pars, posts, tokenBodies, states, sessions, logged, hosts, registration };
 }
 
 describe("authorize", () => {
+  test("https_signs_par_and_token_requests_with_the_advertised_confidential_key", async () => {
+    const key = await JoseKey.generate(["ES256"], "confidential-test");
+    const flow = await setup({ signingKeyset: new Secret(JSON.stringify({ keys: [key.privateJwk] })) });
+    expect((await flow.complete(await flow.started())).ok).toBe(true);
+    const advertised = flow.registration.jwks?.keys[0];
+    if (advertised === undefined) throw new Error("no advertised public key");
+    const verificationKey = await JoseKey.fromJWK(advertised);
+    const clientId = "https://unset.example/oauth-client-metadata.json";
+    const ids = new Set<string>();
+    for (const body of [flow.pars[0], flow.tokenBodies[0]]) {
+      expect(body?.get("client_id")).toBe(clientId);
+      expect(body?.get("client_assertion_type")).toBe("urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
+      const verified = await verificationKey.verifyJwt(body?.get("client_assertion") as never, { audience: PDS });
+      expect(verified.protectedHeader).toMatchObject({ alg: "ES256", kid: "confidential-test" });
+      expect(verified.payload).toMatchObject({ iss: clientId, sub: clientId, aud: PDS });
+      expect(verified.payload.jti).toBeString();
+      ids.add(verified.payload.jti as string);
+    }
+    expect(ids.size).toBe(2);
+    expect(flow.pars[0]?.get("redirect_uri")).toBe("https://unset.example/auth/callback");
+  });
+
   test("authorize_returns_the_server_url", async () => {
     const { run, pars, states } = await setup();
     const result = await run(PDS, "login");

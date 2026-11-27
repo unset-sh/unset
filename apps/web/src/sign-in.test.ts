@@ -14,6 +14,18 @@ const HOST = "unset.test";
 const ORIGIN = `https://${HOST}`;
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const AUTHORIZE = "https://pds.example/oauth/authorize?request_uri=urn%3Aexample";
+const CLIENT_METADATA = {
+  client_id: `${ORIGIN}/oauth-client-metadata.json`,
+  application_type: "web",
+  redirect_uris: [`${ORIGIN}/auth/callback`],
+  scope: "atproto",
+  response_types: ["code"],
+  grant_types: ["authorization_code", "refresh_token"],
+  token_endpoint_auth_method: "private_key_jwt",
+  token_endpoint_auth_signing_alg: "ES256",
+  dpop_bound_access_tokens: true,
+  jwks: { keys: [{ kty: "EC", crv: "P-256", alg: "ES256", kid: "public-test", x: "A".repeat(43), y: "B".repeat(43) }] },
+};
 
 type Answer = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
 
@@ -54,6 +66,7 @@ const problem = (status: number, code: string) => ({
 /** Backend's internal API, as far as these tests need it. */
 function answer(method: string, path: string, token: string | undefined, body: Record<string, string>) {
   if (state.broken) return problem(500, "failed");
+  if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
@@ -262,6 +275,30 @@ async function signedIn(): Promise<Browser> {
   expect(back.status).toBe(303);
   return browser;
 }
+
+describe("public OAuth metadata", () => {
+  test("anonymous_discovery_returns_json_without_redirects_or_browser_credentials", async () => {
+    const browser = new Browser();
+    browser.jar.set("__Host-sid", "untrusted-browser-cookie");
+    const response = await browser.call("/oauth-client-metadata.json");
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toMatch(/^application\/json/);
+    expect(response.headers.location).toBeUndefined();
+    expect(response.headers["set-cookie"]).toBeUndefined();
+    expect(JSON.parse(response.body)).toEqual(CLIENT_METADATA);
+    expect(state.calls).toEqual([
+      { path: "/auth/oauth-client-metadata", authorization: undefined, cookie: undefined, body: {} },
+    ]);
+  });
+
+  test("metadata_failure_is_not_a_cached_registration_or_a_login_redirect", async () => {
+    state.broken = true;
+    const response = await new Browser().call("/oauth-client-metadata.json");
+    expect(response.status).toBe(503);
+    expect(response.headers.location).toBeUndefined();
+    expect(response.headers["cache-control"]).toBe("no-store");
+  });
+});
 
 describe("signing in", () => {
   test("the_form_starts_a_sign_in_bound_to_this_browser_and_the_continue_page_moves_on", async () => {

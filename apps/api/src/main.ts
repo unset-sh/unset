@@ -83,8 +83,9 @@ const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
 // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
 // set in place and a last sign-out cannot race it (sign-in-lock.ts).
 const signInLock = createSignInLock({ store: sessionStore, lock: createRequestLock({ pool: lockPool, log }) });
-const { client } = createOAuthClient({
+const { client, metadata: oauthClientMetadata } = await createOAuthClient({
   redirectUri: `${config.WEB_ORIGIN}/auth/callback`,
+  ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
   stateStore,
   sessionStore: signInLock.tokenSets,
   requestLock: signInLock.requestLock,
@@ -92,7 +93,7 @@ const { client } = createOAuthClient({
   network,
   resolveDid,
   log,
-});
+}).catch(exitOnConfigError);
 const grant = createGrant({
   client,
   dropTokenSet: (did) => sessionStore.del(did),
@@ -170,6 +171,7 @@ const stateCleanup = startOAuthStateCleanup({ sweep: stateStore.sweep, log });
 serve(
   {
     ready,
+    oauthClientMetadata: () => oauthClientMetadata,
     sessions: createSessions(auth),
     passkeys: createPasskeys(auth),
     profiles,
