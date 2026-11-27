@@ -94,7 +94,7 @@ export function sessionRoutes({ sessions, authorizer }: SessionDeps) {
       "/auth/sign-in/atproto/callback",
       async ({ request, body, status }) => {
         const result = await sessions.complete(body.query, body.nonce, request.headers.get("user-agent") ?? undefined);
-        if (result.ok) return { sessionToken: result.sessionToken };
+        if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.
         const { reason } = result;
@@ -115,7 +115,7 @@ export function sessionRoutes({ sessions, authorizer }: SessionDeps) {
           ...ALWAYS,
         },
         detail: {
-          summary: "Complete a sign-in from the callback query: a session token",
+          summary: "Complete a sign-in from the callback query: a session token and its expiry",
           description:
             "Wraps Better Auth's `auth.api.atprotoCallback`: it finds or creates the member for the DID the " +
             "authorization server vouched for and starts a Better Auth session tied to that DID's token set. Web " +

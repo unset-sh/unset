@@ -116,10 +116,26 @@ mapper in `src/server/`:
 - The token is signed: Better Auth's token, a dot, and its HMAC under backend's secret, the form Better Auth's own
   session cookie carries. Backend accepts no unsigned token, so the token stored in `auth.session` is not a credential
   without the secret.
+- Web treats the token as opaque. Unset's transport contract permits 1–1024 ASCII characters using
+  [RFC 6750 §2.1's bearer grammar](https://www.rfc-editor.org/rfc/rfc6750.html#section-2.1): letters, digits,
+  `- . _ ~ + /`, followed only by optional `=` padding. The 1024-character limit is ours, not a vendor guarantee.
+  It leaves room for the cookie name and attributes even if each value character takes three bytes to encode;
+  web tests the complete serialized cookie against a conservative 4096-byte budget
+  ([RFC 6265 §6.1](https://www.rfc-editor.org/rfc/rfc6265.html#section-6.1)). Transport validity does not prove
+  authenticity: the API still verifies the signature and live session.
 - A session ends seven days after its last renewal; a use at least a day after the last renewal renews it.
+  The callback returns `{sessionToken, expiresAt}` using the created session's expiry. `/me/session` returns
+  `{did, expiresAt}` after reading the current session. Both expiry values are UTC ISO date-times in
+  `Date.toISOString()` form. Web uses this expiry for its initial cookie and subsequent renewal, without its own
+  lifetime default or cap.
 - A request that carries a cookie must come from web's origin, or it is refused with `403` and code `untrusted_origin`,
   before any route runs.
 - Better Auth's own routes are not mounted. Backend's routes call Better Auth from inside (see below).
+
+Deploy the expanded callback response to every API replica before deploying web that requires `expiresAt`.
+Earlier web versions ignore the added field. New web treats missing, malformed or elapsed expiry as an unavailable
+backend and keeps an existing session untouched; it never falls back to a fixed lifetime. Roll back web first if
+removing the API field. Existing tokens remain valid; this change needs no database migration or forced sign-out.
 
 ## Routes that wrap Better Auth
 
@@ -146,7 +162,7 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 | `POST /auth/sign-in/atproto`           | `auth.api.atprotoSignIn` (our server-only plugin endpoint) | handle checks, the PDS authorization URL                                         |
 | `POST /auth/sign-in/atproto/callback`  | `auth.api.atprotoCallback`                                 | the OAuth callback; finds or creates the member, starts the session              |
 | `POST /auth/sign-out`                  | `auth.api.atprotoSignOut`                                  | ends this browser's session; revokes the PDS grant with the account's last one   |
-| `GET /me/session`                      | `auth.api.getSession`                                      | a cheap signed-in check that answers the DID only                                |
+| `GET /me/session`                      | `auth.api.getSession`                                      | a cheap signed-in check that answers the DID and current expiry                  |
 | `GET /me/profile`, `PATCH /me/profile` | `auth.api.getSession`                                      | the caller's DID; the profile itself is their PDS record                         |
 | `GET /me/page`, `PATCH /me/page`       | `auth.api.getSession`                                      | the caller's DID; the level is on their main page, recorded with the authorizer  |
 | `GET /me/passkeys`                     | `auth.api.listPasskeys` (passkey plugin)                   | no public key or credential id; the authenticator's maker when known             |
@@ -158,24 +174,24 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 
 ## The internal routes
 
-| Method and path                       | Session | Answers                                                                                                                                                                       |
-| ------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`                         | no      | `{status}`; 503 when not ready                                                                                                                                                |
-| `POST /auth/sign-in/atproto`          | no      | `{url}` for `{handle, nonce}`                                                                                                                                                 |
-| `POST /auth/sign-in/atproto/callback` | no      | `{sessionToken}` for `{query, nonce}`; `state_mismatch` when the nonce is not the start's, `account_mismatch` when the server signed in another account than the handle named |
-| `POST /auth/sign-out`                 | yes     | 204                                                                                                                                                                           |
-| `GET /me/session`                     | yes     | `{did}`                                                                                                                                                                       |
-| `GET /me/profile`                     | yes     | `{did, handle?, displayName?, description?}`; `handle` only when it verifies                                                                                                  |
-| `PATCH /me/profile`                   | yes     | the updated profile, for `{displayName?, description?}` (at least one); 400 names the refused `field`; 409 when the record changed meanwhile                                  |
-| `GET /me/page`                        | yes     | `{visibility}`: who sees the profile, `public`, `signed-in` or `owner-only`                                                                                                   |
-| `PATCH /me/page`                      | yes     | `{visibility}` for `{visibility}`; 409 when the page changed meanwhile; 503 `authorization_unavailable` means try again, and the profile is never left more open than chosen  |
-| `GET /me/passkeys`                    | yes     | `{data: [{id, name?, provider?, synced, createdAt}]}`                                                                                                                         |
-| `POST /me/passkey-registrations`      | yes     | 201 `{options, ceremony}`: `options` for the browser's `navigator.credentials.create`; 403 `sign_in_again` when the session started more than a day ago                       |
-| `POST /me/passkeys`                   | yes     | 201 the new passkey, for `{ceremony, response, name?}`; 400 `ceremony_expired` or `passkey_refused`; 403 `sign_in_again`                                                      |
-| `PATCH /me/passkeys/:id`              | yes     | the renamed passkey, for `{name}`; 404 when it is not the caller's                                                                                                            |
-| `DELETE /me/passkeys/:id`             | yes     | 204; 404 when it is not the caller's                                                                                                                                          |
-| `GET /me/sessions`                    | yes     | `{data: [{id, current, userAgent?, createdAt, lastActiveAt}]}`, newest first; 403 `sign_in_again` when the session started more than a day ago                                |
-| `DELETE /me/sessions/:id`             | yes     | 204, signing that browser out; 409 `current_session` for the caller's own (sign out instead); 404 when it is not the caller's; 403 `sign_in_again`                            |
+| Method and path                       | Session | Answers                                                                                                                                                                                  |
+| ------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                         | no      | `{status}`; 503 when not ready                                                                                                                                                           |
+| `POST /auth/sign-in/atproto`          | no      | `{url}` for `{handle, nonce}`                                                                                                                                                            |
+| `POST /auth/sign-in/atproto/callback` | no      | `{sessionToken, expiresAt}` for `{query, nonce}`; `state_mismatch` when the nonce is not the start's, `account_mismatch` when the server signed in another account than the handle named |
+| `POST /auth/sign-out`                 | yes     | 204                                                                                                                                                                                      |
+| `GET /me/session`                     | yes     | `{did, expiresAt}`                                                                                                                                                                       |
+| `GET /me/profile`                     | yes     | `{did, handle?, displayName?, description?}`; `handle` only when it verifies                                                                                                             |
+| `PATCH /me/profile`                   | yes     | the updated profile, for `{displayName?, description?}` (at least one); 400 names the refused `field`; 409 when the record changed meanwhile                                             |
+| `GET /me/page`                        | yes     | `{visibility}`: who sees the profile, `public`, `signed-in` or `owner-only`                                                                                                              |
+| `PATCH /me/page`                      | yes     | `{visibility}` for `{visibility}`; 409 when the page changed meanwhile; 503 `authorization_unavailable` means try again, and the profile is never left more open than chosen             |
+| `GET /me/passkeys`                    | yes     | `{data: [{id, name?, provider?, synced, createdAt}]}`                                                                                                                                    |
+| `POST /me/passkey-registrations`      | yes     | 201 `{options, ceremony}`: `options` for the browser's `navigator.credentials.create`; 403 `sign_in_again` when the session started more than a day ago                                  |
+| `POST /me/passkeys`                   | yes     | 201 the new passkey, for `{ceremony, response, name?}`; 400 `ceremony_expired` or `passkey_refused`; 403 `sign_in_again`                                                                 |
+| `PATCH /me/passkeys/:id`              | yes     | the renamed passkey, for `{name}`; 404 when it is not the caller's                                                                                                                       |
+| `DELETE /me/passkeys/:id`             | yes     | 204; 404 when it is not the caller's                                                                                                                                                     |
+| `GET /me/sessions`                    | yes     | `{data: [{id, current, userAgent?, createdAt, lastActiveAt}]}`, newest first; 403 `sign_in_again` when the session started more than a day ago                                           |
+| `DELETE /me/sessions/:id`             | yes     | 204, signing that browser out; 409 `current_session` for the caller's own (sign out instead); 404 when it is not the caller's; 403 `sign_in_again`                                       |
 
 ## Changing a route
 

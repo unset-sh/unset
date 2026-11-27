@@ -239,11 +239,17 @@ paths:
               schema:
                 additionalProperties: false
                 properties:
+                  expiresAt:
+                    format: date-time
+                    type: string
                   sessionToken:
+                    maxLength: 1024
                     minLength: 1
+                    pattern: ^[A-Za-z0-9._~+/-]+=*(?![\s\S])
                     type: string
                 required:
                   - sessionToken
+                  - expiresAt
                 type: object
           description: Response for status 200
         "400":
@@ -413,7 +419,7 @@ paths:
                   - code
                 type: object
           description: Response for status 503
-      summary: "Complete a sign-in from the callback query: a session token"
+      summary: "Complete a sign-in from the callback query: a session token and its expiry"
       tags:
         - auth
   /auth/sign-out:
