@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
-import { createServer } from "./serve.ts";
+import { apiListen, createServer } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";
 
 function capture() {
@@ -34,5 +34,20 @@ describe("request log", () => {
     expect(text).not.toContain("did:plc");
     expect(text).not.toContain("alice.example.com");
     expect(records()[0]).toMatchObject({ event: "http.request", route: "/*", status: 404 });
+  });
+});
+
+describe("api listen", () => {
+  test("plain http binds loopback only", () => {
+    expect(apiListen(8080)).toEqual({ hostname: "127.0.0.1", port: 8080 });
+  });
+
+  test("mutual tls names every interface and asks for a client certificate", () => {
+    const tls = { cert: "cert", key: "key", clientCa: "ca" };
+    expect(apiListen(8443, tls)).toEqual({
+      hostname: "0.0.0.0",
+      port: 8443,
+      tls: { cert: "cert", key: "key", ca: "ca", requestCert: true, rejectUnauthorized: true },
+    });
   });
 });
