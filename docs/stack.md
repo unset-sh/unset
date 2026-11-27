@@ -2,6 +2,9 @@
 
 Versions below are the ones in the workspace manifests. Each row names the official documentation this tree follows.
 
+Before implementing or reviewing a feature, consult the relevant [documentation index](#documentation-indexes)
+and its linked feature pages. Verify their guidance against the pinned package version or copied-source revision.
+
 | Piece        | Version                   | Where                                        | Documentation                                                                                                                        |
 | ------------ | ------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Bun          | 1.4.5 (`.bun-version`)    | The runtime, the install and `bun test`      | [Workspaces](https://bun.com/docs/pm/workspaces), [test runner](https://bun.com/docs/test), [SQL](https://bun.com/docs/runtime/sql)  |
@@ -35,3 +38,37 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 **Lexicons** are generated with `@atproto/lex-builder` into `packages/lexicons`. The server is the only app that imports that package. AT Protocol OAuth and the member's PDS are adapters under `apps/api/src/adapters/atproto/`.
 
 **Rendering** draws with `@takumi-rs/core` 2.22.1. Only `packages/rendering/src/render.ts` imports it. A render takes the data it was given and does not fetch. Both web and rendering use the workspace brand, `packages/brand` at 0.1.1.
+
+## Documentation indexes
+
+These official indexes point to the feature documentation to consult before implementation or review. Read the
+relevant linked pages, not only the index. They track upstream documentation; the workspace's pinned versions and
+copied-source manifests determine which APIs apply here. Use matching upstream source when the live docs differ.
+
+| Project       | Official index                                     | Supporting reference and relevance                                                                                                                    |
+| ------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bun           | [llms.txt](https://bun.sh/llms.txt)                | Runtime, package manager, native APIs and tests; follow the linked feature pages for Bun 1.4.5.                                                       |
+| Bits UI       | [llms.txt](https://bits-ui.com/llms.txt)           | [LLM documentation guide](https://www.bits-ui.com/docs/llms); verify component APIs and interaction behavior against the installed 2.20.6 source.     |
+| shadcn-svelte | [llms.txt](https://www.shadcn-svelte.com/llms.txt) | [Official skill guide](https://www.shadcn-svelte.com/docs/skills); relevant when using or changing this tree's shadcn-svelte components and patterns. |
+
+The upstream [shadcn-svelte skill](https://github.com/huntabyte/shadcn-svelte/blob/23daf0e26e65e247e49a18b9757b19c4f95437e0/skills/shadcn-svelte/SKILL.md)
+covers component composition, forms, styling and CLI workflows. It expects a project `components.json` and an
+installed UI folder. Here, read `apps/web/components.json` and its `#lib` aliases, then check the copied components'
+`apps/web/src/lib/components/ui/source.json` provenance before applying examples. Its latest-CLI examples do not
+replace this repository's pinning and copied-source rules. Consult it for relevant UI work.
+
+The official `skills@1.9.0` CLI installed the project copy in `.agents/skills/shadcn-svelte/`; Claude Code's
+`.claude/skills/shadcn-svelte` links to that same directory. `skills-lock.json` pins the upstream commit and content
+hash. The copied files are excluded from formatting and linting to preserve their upstream bytes. The adjacent
+[MIT notice](../.agents/skills/shadcn-svelte.LICENSE) is copied from the same revision's
+[upstream license](https://github.com/huntabyte/shadcn-svelte/blob/23daf0e26e65e247e49a18b9757b19c4f95437e0/LICENSE.md).
+
+Check the installed copy with the official CLI:
+
+```sh
+DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 bun x --bun --ignore-scripts --minimum-release-age 604800 skills@1.9.0 list --agent codex claude-code --json
+```
+
+The `shadcn-svelte` entry must include both agents and report `"status": "tracked"`: the CLI checks that the skill
+exists and its folder hash matches the lock. A missing entry or another status needs investigation before use.
+The organisation skills have their own agent-kit copy check and are not tracked by this separate CLI lock.

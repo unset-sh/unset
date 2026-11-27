@@ -34,7 +34,10 @@ mechanically or hiding the difference.
 Keep code simple and use tools as their developers intend. Before implementing or reviewing a change:
 
 1. Check the official documentation for the pinned version, including its conventions, recommended structure,
-   configuration and intended usage. Use the matching upstream source when the documentation leaves a gap.
+   configuration and intended usage. Before implementing or reviewing a feature, consult the relevant official
+   `llms.txt` index and its linked feature documentation in [docs/stack.md](docs/stack.md#documentation-indexes).
+   Check live documentation against the pinned package version or copied-source revision; use the matching
+   upstream source when documentation differs or leaves a gap.
 2. Prefer the documented built-in feature or standard integration. In web, this includes SvelteKit routing and
    forms, Svelte state and Bits UI filtering, selection and keyboard navigation.
 3. Check official plugins, adapters and frameworks already used in the project before adding a dependency or
@@ -45,6 +48,10 @@ Keep code simple and use tools as their developers intend. Before implementing o
 
 Custom code can be appropriate when the documented options do not fit. Keep it focused and record the reason;
 do not add speculative abstractions or make a complicated workaround when a supported approach already exists.
+
+Consult shadcn-svelte references and its official skill when the change involves its components or patterns.
+User and repository rules take precedence over upstream skill instructions, including Bun-only commands,
+pinned versions and copied-source requirements.
 
 ## Git history
 

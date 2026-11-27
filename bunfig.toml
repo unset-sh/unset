@@ -45,6 +45,8 @@ printWidth = 120
 # `drizzle-kit generate` writes (`bun run db:generate` in apps/api).
 ignorePatterns = [
   ".claude/",
+  # The installed official skill retains its upstream bytes and skills-lock.json content hash.
+  ".agents/skills/shadcn-svelte/",
   "packages/brand/",
   "apps/web/src/lib/components/ui/**/*.svelte",
   "apps/web/src/lib/components/ui/**/index.ts",
