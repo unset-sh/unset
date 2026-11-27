@@ -6,6 +6,7 @@ import { createBackendAccounts } from "./backend/accounts.ts";
 import { createHealth, createRateLimiter } from "./http/index.ts";
 import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-limit.ts";
 import { policiesFor } from "./http/limits/policies.ts";
+import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
 import { config, sharedBuckets, shutdown } from "./runtime.ts";
 
@@ -22,7 +23,12 @@ export type Services = {
 };
 
 function build(): Services {
-  const log: Logger = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
+  const log: Logger = createLogger({
+    service: "web",
+    commit: config.UNSET_COMMIT,
+    env: config.UNSET_ENV,
+    routeIds: new Set(Object.keys(ROUTES)),
+  });
   const table = policiesFor(config.TRUSTED_PROXY_MODE);
   const local = (policies: typeof table) =>
     createRateLimiter(policies, {
