@@ -116,8 +116,7 @@ that runs `bun server.ts` as uid 65532 with no `node_modules`, because the build
 takes every setting above from its environment and holds no secret. Its health check calls `/health` on
 `LISTEN_PORT`.
 
-Each merge into `staging` builds it in CI and pushes it by digest to `ghcr.io/unset-sh/staging/web`, through tooling's
-shared staging image workflow. Web uses this repository's own `packages/brand`, which the Dockerfile copies in, and
+Web uses this repository's own `packages/brand`, which the Dockerfile copies in, and
 the image installs only web's dependencies, so it needs no package token. The GitHub Packages token that `bunfig.toml`
 names is only for the `@unset-sh` registry scope, not for this copy of brand. Build it from the repository root,
 because the Dockerfile copies the workspace:
