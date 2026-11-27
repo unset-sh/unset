@@ -23,13 +23,36 @@ do not create a replacement copy in this repository.
 Files under `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/` are
 copies of a release of `unset-sh/agent-kit` and are checked by CI. Never edit them here.
 
+## Follow the documented approach
+
+Keep code simple and use tools as their developers intend. Before implementing or reviewing a change:
+
+1. Check the official documentation for the pinned version, including its conventions, recommended structure,
+   configuration and intended usage. Use the matching upstream source when the documentation leaves a gap.
+2. Prefer the documented built-in feature or standard integration. In web, this includes SvelteKit routing and
+   forms, Svelte state and Bits UI filtering, selection and keyboard navigation.
+3. Check official plugins, adapters and frameworks already used in the project before adding a dependency or
+   writing a replacement. Investigate an official integration when the existing stack does not cover the need.
+4. If those approaches do not support the feature, explain the limitation and the proposed adaptation, why it is
+   necessary, how its behaviour differs and what we would maintain. Get Alex's agreement before implementing
+   that departure. An ordinary feature request is not permission to silently replace a library's behaviour.
+
+Custom code can be appropriate when the documented options do not fit. Keep it focused and record the reason;
+do not add speculative abstractions or make a complicated workaround when a supported approach already exists.
+
+## Git history
+
+Keep commit messages short and in the project's existing style. Add no AI or Codex co-author trailers,
+"Generated with" lines or other attribution suggesting that commits or messages were AI-generated.
+
 ## Code Review Rules
 
 Review only what needs judgment. Skip anything `bun run check` already enforces: formatting, ESLint, types,
 dependency-cruiser boundaries, tests, generated-file drift (OpenAPI, Eden type, Better Auth schema, Drizzle
-migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. A breach of a rule below
-is P1: other features copy what lands. Name the rule or the documentation page behind each finding, and leave out
-a finding you cannot back with one.
+migrations, lexicon code) and the agent-kit copy check. Do not restate a CI failure. Name the rule or official
+documentation page behind each finding and point to the affected code. Explain the concrete mismatch, its impact
+and the simpler documented correction. Assign severity from that impact, not from personal preference. Leave
+out unsupported claims; identify an unresolved documentation question as a question rather than a proven defect.
 
 ### Placement and layout
 
@@ -70,9 +93,12 @@ a finding you cannot back with one.
 
 ### Use tools as their developers intend
 
-- Check the change against the official docs for the pinned version (README's stack table): Bun, SvelteKit,
-  Svelte, Elysia, Eden, Better Auth, Drizzle, OpenFGA, AT Protocol. Flag hand-written code that the tool's own
+- Check the change against the official docs for the pinned version ([docs/stack.md](docs/stack.md)): Bun, SvelteKit,
+  Svelte, Bits UI, Elysia, Eden, Better Auth, Drizzle, OpenFGA, AT Protocol. Flag hand-written code that the tool's own
   generator, CLI or built-in feature already does, and usage the docs advise against. Link the page.
+- Inspect the actual configuration and behaviour, including disabled defaults, overrides and custom interaction
+  code. Importing a vendor component does not make its behaviour standard. Compare with the pinned defaults and
+  check that any departure was disclosed; do not call an integration native or default without that evidence.
 - Bun only: no npm, Node-only APIs where Bun has its own, or Node fallbacks.
 - Drizzle for everything that touches the database. Better Auth through `auth.api.*` behind our own routes.
   Every permission check through `may()`, which refuses when OpenFGA cannot answer.
