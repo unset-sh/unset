@@ -22,8 +22,7 @@ The short map of the stack is [docs/README.md](docs/README.md). How the stack ru
 The server asks `packages/access` before it acts, and reads protocol records through `packages/lexicons`.
 
 The apps, brand and rendering came in with their history from their old repositories, which stay as they are
-until Alex archives them. `apps/worker` (background jobs) is planned and arrives with
-its first code.
+until Alex archives them.
 
 ## How the stack is used
 
@@ -61,7 +60,7 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 
 **Lexicons** are generated with `@atproto/lex-builder` into `packages/lexicons`. The server is the only app that imports that package. AT Protocol OAuth and the member's PDS are adapters under `apps/api/src/adapters/atproto/`.
 
-**Rendering** draws with `@takumi-rs/core` 2.22.1. Only `packages/rendering/src/render.ts` imports it. A render takes the data it was given and does not fetch. That package depends on the published `@unset-sh/brand` 0.1.0. Web depends on the workspace copy of brand, which is 0.1.1.
+**Rendering** draws with `@takumi-rs/core` 2.22.1. Only `packages/rendering/src/render.ts` imports it. A render takes the data it was given and does not fetch. Both web and rendering use the workspace brand, `packages/brand` at 0.1.1.
 
 ## Working here
 
@@ -78,7 +77,10 @@ Postgres tests fail, rather than skip, when Postgres is absent. From the reposit
 `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`.
 
 Guides for the two apps: [running the web process](apps/web/docs/site/running.md) and
-[how the server's routes answer](apps/api/docs/api-conventions.md). Ownership and commands for each folder are in
-its `CLAUDE.md`.
+[how the server's routes answer](apps/api/docs/api-conventions.md). Four folders keep a `CLAUDE.md` of their own,
+with that folder's ownership and commands: `apps/api`, `apps/web`, `packages/brand` and `packages/rendering`.
+`packages/access` and `packages/db` keep their commands in `package.json`. `packages/lexicons` keeps them in
+[its README](packages/lexicons/README.md) and `package.json`. [deploy/README.md](deploy/README.md) has the commands
+for `deploy`.
 
 Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
