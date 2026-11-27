@@ -9,6 +9,7 @@ import type { App } from "@unset-sh/api/app";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const TOKEN = "s".repeat(32);
+const EXPIRES_AT = new Date(Date.now() + 3 * 86_400_000).toISOString();
 
 /** True only for `any`: the server's type must never degrade to it here, or Eden checks nothing. */
 type IsAny<T> = 0 extends 1 & T ? true : false;
@@ -79,10 +80,11 @@ describe("backend accounts", () => {
   });
 
   test("complete_returns_the_token_and_maps_each_refusal", async () => {
-    const { accounts, seen } = over(200, { sessionToken: TOKEN });
+    const { accounts, seen } = over(200, { sessionToken: TOKEN, expiresAt: EXPIRES_AT });
     expect(await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, "Firefox/140.0", deadline())).toEqual({
       ok: true,
       token: TOKEN,
+      expiresAt: EXPIRES_AT,
     });
     expect(seen[0]?.body).toEqual({ query: "code=c&state=s&iss=x", nonce: NONCE });
     // The member's browser's User-Agent goes as the call's own, so backend can name the session.
@@ -98,6 +100,40 @@ describe("backend accounts", () => {
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
       expect(await refused.completeSignIn("code=c", NONCE, null, deadline())).toEqual({ ok: false, code: expected });
+    }
+  });
+
+  test("callback_success_requires_a_transportable_token", async () => {
+    for (const token of ["", "é", "a b", "a\r\nb", "a\n", "a\r", "a\u2028", "a;b", "a=b", "=", "a".repeat(1025)]) {
+      const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
+      await expect(accounts.completeSignIn("code=c", NONCE, null, deadline())).rejects.toThrow("service.unavailable");
+    }
+    for (const token of ["opaque-token._~+/==", "/".repeat(1024)]) {
+      const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
+      expect(await accounts.completeSignIn("code=c", NONCE, null, deadline())).toEqual({
+        ok: true,
+        token,
+        expiresAt: EXPIRES_AT,
+      });
+    }
+  });
+
+  test("callback_and_current_session_require_a_future_date_time", async () => {
+    for (const expiresAt of [
+      undefined,
+      null,
+      123,
+      "",
+      "not a date",
+      "2099",
+      "2099-02-30T00:00:00.000Z",
+      "+010000-01-01T00:00:00.000Z",
+      new Date(0).toISOString(),
+    ]) {
+      const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;
+      await expect(callback.completeSignIn("code=c", NONCE, null, deadline())).rejects.toThrow("service.unavailable");
+      const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt }).accounts;
+      await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     }
   });
 
@@ -141,7 +177,7 @@ describe("backend accounts", () => {
   });
 
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
-    const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: "2026-12-03T01:00:00.000Z" };
+    const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT };
     const { accounts, seen } = over(200, session);
     expect(await accounts.memberOf(TOKEN, deadline())).toEqual(session);
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/session");

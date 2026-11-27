@@ -4,14 +4,9 @@
 // src/runtime/server/cookie.js) and read from the raw header, because `cookies.get` silently takes the first of two.
 import { randomBytes } from "node:crypto";
 import type { Cookies } from "@sveltejs/kit";
+import { isSessionToken } from "../accounts/index.ts";
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
-
-/**
- * Backend's session token: Better Auth's 32-character token, a dot, and its HMAC-SHA-256 in standard base64 (better-call
- * 1.4.5 dist/crypto.mjs `makeSignature`). Backend accepts no other form (its bearer plugin requires the signature).
- */
-export const SESSION_TOKEN = /^[A-Za-z0-9]{32}\.[A-Za-z0-9+/]{43}=$/;
 
 /** What binds a sign-in to this browser: 32 random bytes, base64url, as backend's sign-in routes take it. */
 export const NONCE = /^[A-Za-z0-9_-]{43}$/;
@@ -19,10 +14,9 @@ export const NONCE = /^[A-Za-z0-9_-]{43}$/;
 const COOKIES = {
   /**
    * The member's session token, as backend issued it at the callback. Lax, so following a link here from another
-   * site arrives signed in. Set at sign-in for backend's session length (7 days, its SESSION_EXPIRES_IN_S); after
-   * that the gate moves its end to the session's own on each use (session.ts), so it ends when the session does.
+   * site arrives signed in. Its expiry always comes from the API: first at the callback, then on each session read.
    */
-  session: { name: "__Host-sid", sameSite: "lax", maxAge: 604_800, shape: SESSION_TOKEN },
+  session: { name: "__Host-sid", sameSite: "lax" },
   /** The sign-in's nonce. Lax, so the authorization server's redirect back (a top-level GET from another site) has it. */
   nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 600, shape: BASE64URL },
   /** The authorization URL waiting for /login/continue: Strict, because only our own 303 leads there. */
@@ -42,17 +36,18 @@ export type BrowserCookie = keyof typeof COOKIES;
 const attributes = (cookie: BrowserCookie) =>
   ({ path: "/", secure: true, httpOnly: true, sameSite: COOKIES[cookie].sameSite }) as const;
 
-/**
- * Sets `cookie` to `value`, which must have the cookie's shape, for its Max-Age, or until `expires` when given (no
- * later than the Max-Age from now). SvelteKit URI-encodes the value on the way out (its default `encode`), so a session
- * token's `+`, `/` and `=` travel as `%2B`, `%2F` and `%3D`.
- */
-export function putCookie(cookies: Cookies, cookie: BrowserCookie, value: string, expires?: Date): void {
+/** Sets a non-session cookie for its own lifetime, using SvelteKit's native serialization. */
+export function putCookie(cookies: Cookies, cookie: Exclude<BrowserCookie, "session">, value: string): void {
   if (!COOKIES[cookie].shape.test(value)) throw new RangeError(`${COOKIES[cookie].name}: value has the wrong shape`);
-  const longest = COOKIES[cookie].maxAge;
-  const seconds = expires === undefined ? longest : Math.floor((expires.getTime() - Date.now()) / 1000);
-  if (!Number.isFinite(seconds)) throw new RangeError(`${COOKIES[cookie].name}: expiry is not a date`);
-  cookies.set(COOKIES[cookie].name, value, { ...attributes(cookie), maxAge: Math.max(0, Math.min(seconds, longest)) });
+  cookies.set(COOKIES[cookie].name, value, { ...attributes(cookie), maxAge: COOKIES[cookie].maxAge });
+}
+
+/** The session cookie expires with the API session; there is no web lifetime default or cap.
+ * SvelteKit 3.2.0 Cookies.set passes expires through its native serializer (src/runtime/server/cookie.js). */
+export function putSessionCookie(cookies: Cookies, token: string, expires: Date): void {
+  if (!isSessionToken(token)) throw new RangeError("__Host-sid: value is outside the session transport contract");
+  if (!Number.isFinite(expires.getTime())) throw new RangeError("__Host-sid: expiry is not a date");
+  cookies.set(COOKIES.session.name, token, { ...attributes("session"), expires });
 }
 
 /** Removes `cookie` (Max-Age=0, same attributes). */
@@ -74,7 +69,9 @@ export function cookieValue(header: string | null, cookie: BrowserCookie): strin
   const [raw] = values;
   if (values.length !== 1 || raw === undefined) return null;
   const value = decoded(raw);
-  return value !== null && COOKIES[cookie].shape.test(value) ? value : null;
+  return value !== null && (cookie === "session" ? isSessionToken(value) : COOKIES[cookie].shape.test(value))
+    ? value
+    : null;
 }
 
 function decoded(raw: string): string | null {

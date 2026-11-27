@@ -42,7 +42,8 @@ const signedToken = async (token: string, secret: string): Promise<string> =>
   `${token}.${await makeSignature(token, secret)}`;
 
 export type CompleteResult =
-  { readonly ok: true; readonly sessionToken: string } | { readonly ok: false; readonly reason: FinishFailure };
+  | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
+  | { readonly ok: false; readonly reason: FinishFailure };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
 /**
@@ -118,7 +119,11 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                 return { ok: false, reason: "failed" };
               }
               const session = await adapter.createSession(userId, false, { did });
-              return { ok: true, sessionToken: await signedToken(session.token, ctx.context.secret) };
+              return {
+                ok: true,
+                sessionToken: await signedToken(session.token, ctx.context.secret),
+                expiresAt: session.expiresAt,
+              };
             },
           );
           if (outcome.ok) return outcome;

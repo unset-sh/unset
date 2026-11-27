@@ -40,7 +40,7 @@ export type SessionsPort = {
     query: string,
     nonce: string,
     userAgent: string | undefined,
-  ): Promise<{ ok: true; sessionToken: string } | { ok: false; reason: CompleteFailure }>;
+  ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   signOut(headers: Headers): Promise<"ok" | "no_session" | "failed">;
   /**

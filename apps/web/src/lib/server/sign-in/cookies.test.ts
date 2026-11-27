@@ -8,7 +8,7 @@ import {
   NONCE,
   newNonce,
   putCookie,
-  SESSION_TOKEN,
+  putSessionCookie,
   safeTarget,
 } from "./cookies.ts";
 
@@ -20,8 +20,8 @@ describe("sign-in cookies", () => {
     expect(cookieValue(`a=1; __Host-sid=${TOKEN}`, "session")).toBe(TOKEN);
     expect(cookieValue(`a=1; __Host-sid=${encodeURIComponent(TOKEN)}`, "session")).toBe(TOKEN);
     expect(cookieValue(`__Host-sid=${TOKEN}; __Host-sid=${TOKEN}`, "session")).toBeNull();
-    // Better Auth's raw token, without its signature, is not a session token.
-    expect(cookieValue(`__Host-sid=${"a".repeat(32)}`, "session")).toBeNull();
+    // The API decides authenticity; web only checks transport.
+    expect(cookieValue(`__Host-sid=${"a".repeat(32)}`, "session")).toBe("a".repeat(32));
     expect(cookieValue("__Host-sid=%E0%A4%A", "session")).toBeNull();
     expect(cookieValue("__Host-sid=a%20b", "session")).toBeNull();
     expect(cookieValue("__Host-sid=", "session")).toBeNull();
@@ -29,30 +29,35 @@ describe("sign-in cookies", () => {
     expect(cookieValue(null, "nonce")).toBeNull();
   });
 
+  test("session_tokens_are_opaque_but_bounded_and_safe_for_bearer_transport", () => {
+    for (const token of ["opaque-token._~+/==", "/".repeat(1024)]) {
+      expect(cookieValue(`__Host-sid=${encodeURIComponent(token)}`, "session")).toBe(token);
+    }
+    for (const token of ["", "é", "a b", "a\r\nb", "a\n", "a\r", "a\u2028", "a;b", "a=b", "=", "a".repeat(1025)]) {
+      expect(cookieValue(`__Host-sid=${encodeURIComponent(token)}`, "session")).toBeNull();
+    }
+  });
+
   test("only_a_value_of_the_cookies_shape_is_written", () => {
     const written: string[] = [];
     const cookies = { set: (name: string, value: string) => written.push(`${name}=${value}`) } as never;
     putCookie(cookies, "nonce", newNonce());
-    putCookie(cookies, "session", TOKEN);
-    expect(() => putCookie(cookies, "session", "a;b")).toThrow(RangeError);
+    putSessionCookie(cookies, TOKEN, new Date(Date.now() + 86_400_000));
+    expect(() => putSessionCookie(cookies, "a;b", new Date(Date.now() + 86_400_000))).toThrow(RangeError);
     expect(() => putCookie(cookies, "nonce", TOKEN)).toThrow(RangeError);
     expect(written).toHaveLength(2);
-    expect(TOKEN).toMatch(SESSION_TOKEN);
   });
 
-  test("the_session_cookie_ends_with_the_session_and_never_outlives_its_max_age", () => {
-    const ages: number[] = [];
+  test("the_session_cookie_uses_the_api_expiry_without_a_lifetime_cap", () => {
+    const written: { expires?: Date; maxAge?: number }[] = [];
     const cookies = {
-      set: (_n: string, _v: string, options: { maxAge: number }) => ages.push(options.maxAge),
+      set: (_n: string, _v: string, options: { expires?: Date; maxAge?: number }) => written.push(options),
     } as never;
-    putCookie(cookies, "session", TOKEN);
-    putCookie(cookies, "session", TOKEN, new Date(Date.now() + 3 * 86_400_000));
-    putCookie(cookies, "session", TOKEN, new Date(Date.now() + 90 * 86_400_000));
-    putCookie(cookies, "session", TOKEN, new Date(Date.now() - 1000));
-    expect(ages.at(0)).toBe(604_800);
-    expect(Math.abs((ages.at(1) ?? 0) - 259_200)).toBeLessThanOrEqual(1);
-    expect(ages.slice(2)).toEqual([604_800, 0]);
-    expect(() => putCookie(cookies, "session", TOKEN, new Date("not a date"))).toThrow(RangeError);
+    const expires = new Date(Date.now() + 90 * 86_400_000);
+    putSessionCookie(cookies, TOKEN, expires);
+    expect(written[0]?.expires).toEqual(expires);
+    expect(written[0]?.maxAge).toBeUndefined();
+    expect(() => putSessionCookie(cookies, TOKEN, new Date("not a date"))).toThrow(RangeError);
   });
 
   test("a_nonce_is_32_random_bytes", () => {

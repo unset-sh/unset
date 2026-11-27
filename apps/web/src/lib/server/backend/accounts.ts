@@ -7,7 +7,14 @@
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { treaty } from "@elysia/eden";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, Device, Passkey, ProfileField, Refusal } from "../accounts/index.ts";
+import {
+  type Accounts,
+  type Device,
+  isSessionToken,
+  type Passkey,
+  type ProfileField,
+  type Refusal,
+} from "../accounts/index.ts";
 import type { App } from "@unset-sh/api/app";
 
 /**
@@ -153,6 +160,14 @@ export function mutualTlsFetch(tls: BackendTls, base: typeof fetch = fetch): typ
   return Object.assign(withTls, { preconnect: base.preconnect });
 }
 
+/** Both session responses publish four-digit-year UTC Date.toISOString() values. Reject missing, malformed or
+ * elapsed expiry before replacing a session; cookie 2.0.2 also refuses years above 9999 during serialization. */
+function futureExpiry(value: unknown): value is string {
+  if (typeof value !== "string" || value.length !== 24) return false;
+  const date = new Date(value);
+  return date.getTime() > Date.now() && date.toISOString() === value;
+}
+
 export function createBackendAccounts(options: {
   readonly url: string;
   readonly tls?: BackendTls;
@@ -186,7 +201,9 @@ export function createBackendAccounts(options: {
           { fetch: { signal: deadline }, ...(userAgent ? { headers: { "user-agent": userAgent } } : {}) },
         );
         if (result.error) return mapped(result.error, COMPLETE);
-        return { ok: true, token: result.data.sessionToken };
+        const { sessionToken, expiresAt } = result.data;
+        if (!isSessionToken(sessionToken) || !futureExpiry(expiresAt)) throw new AppError("service.unavailable");
+        return { ok: true, token: sessionToken, expiresAt };
       }),
 
     signOut: (token, deadline) =>
@@ -202,7 +219,10 @@ export function createBackendAccounts(options: {
     memberOf: (token, deadline) =>
       call(async () => {
         const result = await api.me.session.get(as(token, deadline));
-        if (!result.error) return { did: result.data.did, expiresAt: result.data.expiresAt };
+        if (!result.error) {
+          if (!futureExpiry(result.data.expiresAt)) throw new AppError("service.unavailable");
+          return { did: result.data.did, expiresAt: result.data.expiresAt };
+        }
         if (result.error.status === 401) return null;
         throw new AppError("service.unavailable");
       }),

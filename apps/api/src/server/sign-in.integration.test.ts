@@ -466,6 +466,20 @@ describe("devices", () => {
 });
 
 describe("sign-in and session", () => {
+  test("the_callback_returns_the_created_session_expiry", async () => {
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_A}`, nonce: NONCE },
+    });
+    expect(response.status).toBe(200);
+    const issued = (await response.json()) as { sessionToken: string; expiresAt: string };
+    tokens.push(issued.sessionToken);
+    const current = await call("GET", "/me/session", { headers: bearer(issued.sessionToken) });
+    expect(current.status).toBe(200);
+    const session = (await current.json()) as { expiresAt: string };
+    expect(issued.expiresAt).toBe(session.expiresAt);
+    expect(Date.parse(issued.expiresAt)).toBeGreaterThan(Date.now());
+  });
+
   test("a session ends seven days after its last renewal, and a use a day later renews it", async () => {
     expect([SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S]).toEqual([604_800, 86_400]);
     const token = await signIn(DID_B);

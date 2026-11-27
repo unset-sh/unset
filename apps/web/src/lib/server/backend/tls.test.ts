@@ -13,7 +13,7 @@ import { createBackendAccounts } from "./accounts.ts";
 const dir = mkdtempSync(join(tmpdir(), "web-tls-"));
 const pem = (name: string) => readFileSync(join(dir, name), "utf8");
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-const EXPIRES = "2026-12-03T01:00:00.000Z";
+const EXPIRES = new Date(Date.now() + 3 * 86_400_000).toISOString();
 
 function openssl(...args: string[]) {
   const run = spawnSync("openssl", args, { cwd: dir, encoding: "utf8" });

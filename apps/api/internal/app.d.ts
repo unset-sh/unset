@@ -149,6 +149,7 @@ declare function routes(): import("elysia").default<"", {
                         response: {
                             200: {
                                 sessionToken: string;
+                                expiresAt: string;
                             };
                             400: {
                                 type: "about:blank";
