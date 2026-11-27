@@ -48,11 +48,16 @@ from the container runtime's socket, runs as an unprivileged user with a read-on
 log.
 
 Locally it answers on `https://unset.localhost:8443` with its own self-signed certificate (the browser warns once)
-and forwards to web on this machine, port 3000, until web joins the stack. Start web with these settings so it
-trusts Traefik's address on Docker's networks and no other:
+and forwards to web on this machine, port 3000, until web joins the stack. Web binds `127.0.0.1` only
+(`apps/web/server.ts`). Traefik's local route uses `host.docker.internal` (`environments/local/traefik/web.yaml`).
+On Docker Desktop that connection arrives as `127.0.0.1`, so web trusts loopback and no wider range. Checked on
+Docker Desktop 29.6.1 for macOS: a container request to `host.docker.internal` reached a process bound to
+`127.0.0.1`, and the process saw the peer as `127.0.0.1`. A Linux host-gateway address is the bridge, which does
+not reach a loopback listener; this page describes the Docker Desktop path that was checked.
 
 ```sh
 PUBLIC_ORIGIN=https://unset.localhost:8443 HTTP_ALLOWED_HOSTS=unset.localhost LISTEN_PORT=3000 \
-TRUSTED_PROXY_MODE=header TRUSTED_PROXY_HEADER=x-forwarded-for TRUSTED_PROXY_CIDRS=172.16.0.0/12 \
+TRUSTED_PROXY_MODE=header TRUSTED_PROXY_HEADER=x-forwarded-for \
+TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128 \
 bun apps/web/server.ts   # plus web's other settings (apps/web/docs/site/running.md)
 ```

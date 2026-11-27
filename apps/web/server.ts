@@ -201,7 +201,9 @@ server.once("error", () => {
   log.error("http.listen_failed", { kind: "listen" });
   process.exit(1);
 });
-server.listen(config.LISTEN_PORT, () => {
+// Loopback only. Traefik on Docker Desktop reaches this through host.docker.internal and is seen as 127.0.0.1
+// (deploy/README.md). A peer on another address cannot connect, so it cannot supply X-Forwarded-For.
+server.listen(config.LISTEN_PORT, "127.0.0.1", () => {
   exitOnSignals(async () => {
     log.info("http.drain", { phase: "start" });
     for (const step of note.shutdown.draining) step();
