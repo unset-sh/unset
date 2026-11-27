@@ -1,7 +1,7 @@
 // P1.11 (migrate.ts): Drizzle's migrator and our checks around it, against a real Postgres. Each test gets its own
 // database owned by migrator and its own migrations folder in Drizzle Kit's layout (`meta/_journal.json` and
 // `<tag>.sql`); the run connects as migrator over TCP (test-database.ts).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,10 +12,12 @@ import { randomPassword, startTestPostgres, type TestPostgres } from "./test-dat
 
 let postgres: TestPostgres;
 
-beforeAll(async () => {
+// Drop each test's database before creating the next. PostgreSQL 18 forces a checkpoint on DROP DATABASE
+// (src/backend/commands/dbcommands.c `dropdb`); retaining the suite's databases flushes their dirty pages at teardown.
+beforeEach(async () => {
   postgres = await startTestPostgres();
 });
-afterAll(() => postgres.stop());
+afterEach(() => postgres.stop());
 
 /** A fresh database owned by migrator, an empty migrations folder, and the log lines the run writes. */
 async function setup(username = "migrator", password = postgres.migratorPassword) {
