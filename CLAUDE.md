@@ -1,6 +1,6 @@
 # CLAUDE.md: unset-sh/unset
 
-For every code review, read and follow [Code Review Rules in AGENTS.md](AGENTS.md#code-review-rules), including
+Before implementing or reviewing code, read and follow [Code Review Rules in AGENTS.md](AGENTS.md#code-review-rules), including
 the pinned Pragmatic Programmer skill and relevant playbooks. AGENTS.md is the shared review standard for all agents.
 
 ## Where this repository fits

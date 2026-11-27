@@ -53,7 +53,7 @@ Keep commit messages short and in the project's existing style. Add no AI or Cod
 
 ## Code Review Rules
 
-Every code-review agent must follow this section and apply the
+Every agent implementing or reviewing code must follow this section and apply the
 [Pragmatic Programmer skill](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md)
 and the playbooks relevant to the change. If the skill is not installed, read the pinned source and its linked
 playbooks. If a reference cannot be read, report that review gap; do not claim full compliance. Apply the
