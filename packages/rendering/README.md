@@ -170,18 +170,8 @@ a time and fails if one is drawn as an empty box without being reported.
 
 ## Releases
 
-Work lands on `staging`. A release is Alex's merge of `staging` into `main`: after it, the release workflow
-checks, packs the package once, and signs and publishes that same file to GitHub Packages
-([org-0010](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0010-staged-delivery-on-main.md)).
-An agent may press Approve on a rendering release after that merge
-([org-0012](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0012-release-approvals-and-lexicon-drafts.md)).
-It refuses to publish a dependency that is not an exact released version.
-
-`.github/workflows/release.yml` only calls tooling's shared release (`releases-package.yml`, pinned to a full
-commit). It starts when a raised version in `package.json` lands on `main`; there is no tag to push. A release
-needs a `## v<version>` entry in [`CHANGELOG.md`](CHANGELOG.md), which becomes its release notes, and creates the
-tag `v<version>` itself. CI (`ci.yml`) calls tooling's shared check in the same way. Change how either runs in
-`unset-sh/tooling`, not here.
+Releases of `@unset-sh/rendering` still run from [unset-sh/rendering](https://github.com/unset-sh/rendering) for now.
+That repository publishes the package. This one does not.
 
 ## Not here yet
 
