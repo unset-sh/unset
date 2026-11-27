@@ -41,7 +41,7 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 | Elysia       | 1.4.32                    | `apps/api/src/modules/`                      | [Feature layout](https://elysiajs.com/essential/best-practice.html)                                                                  |
 | Eden Treaty  | 1.4.10                    | `apps/web` calls the internal API            | Generated type in `apps/api/internal/app.d.ts`                                                                                       |
 | Better Auth  | 1.7.25                    | `apps/api/src/adapters/auth/`                | Called through `auth.api`, with the bearer plugin                                                                                    |
-| OpenFGA      | server v1.22.1, SDK 0.9.8 | `packages/access` and `compose.yaml`         | Checks go through `may()`                                                                                                            |
+| OpenFGA      | server v1.23.0, SDK 0.9.8 | `packages/access` and `compose.yaml`         | Checks go through `may()`                                                                                                            |
 | Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Tests only; environments are in `deploy/`                                                                                            |
 
 **Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and a catalog for the versions those packages share. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits seven days before taking a third-party release. A workspace depends on another with `workspace:*`.
@@ -56,7 +56,7 @@ Versions below are the ones in the workspace manifests. Each row names the offic
 
 **Two Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/adapters/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use a separate `pg` pool, also through Drizzle, logged in as its own role (`apps/api/src/adapters/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
 
-**OpenFGA** is the only authorizer. `packages/access` defines `may()` and hides the SDK in `src/openfga/`. A check that does not answer is `unavailable`, and the caller refuses. `compose.yaml` runs OpenFGA v1.22.1 and Postgres 18 on localhost for development and tests.
+**OpenFGA** is the only authorizer. `packages/access` defines `may()` and hides the SDK in `src/openfga/`. A check that does not answer is `unavailable`, and the caller refuses. `compose.yaml` runs OpenFGA v1.23.0 and Postgres 18 on localhost for development and tests.
 
 **Lexicons** are generated with `@atproto/lex-builder` into `packages/lexicons`. The server is the only app that imports that package. AT Protocol OAuth and the member's PDS are adapters under `apps/api/src/adapters/atproto/`.
 
