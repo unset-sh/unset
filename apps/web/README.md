@@ -46,8 +46,11 @@ bun run start   # bun server.ts, after bun run build
 
 `typescript` in this package stays on 6.0.3 because SvelteKit loads that compiler API. The checker is TypeScript 7.
 
-The image is built from the repository root:
-`docker build -f apps/web/Dockerfile --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .`.
+The image is built from the repository root, and it needs no package token:
+
+```sh
+docker build -f apps/web/Dockerfile .
+```
 
 Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
 workspace.
