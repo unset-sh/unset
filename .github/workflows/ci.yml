@@ -67,7 +67,7 @@ jobs:
           fi
 
   root:
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -78,27 +78,27 @@ jobs:
   api:
     needs: changes
     if: needs.changes.outputs.api == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
       # check runs bun test. The OpenFGA adapter test fails, rather than skips, without a server,
-      # so this job starts OpenFGA as well as Postgres. The object-store tests need Garage.
+      # so this job starts OpenFGA as well as Postgres. The object-store tests need RustFS.
       # openfga v1.22.1, index digest read from docker.io on 2026-11-24.
       openfga-image: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
       # Postgres 18, as the previous check ran it.
       postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      # apps/api's object store tests (apps/api/src/adapters/s3/). v2.5.0, tag digest read from Docker Hub on
-      # 2026-11-26, the image compose.yaml runs.
-      garage-image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+      # apps/api's object store tests (apps/api/src/adapters/s3/). RustFS 1.0.7, index digest from
+      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 77d3162 starts it.
+      rustfs-image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
       command: bun run --filter @unset-sh/api check
 
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -113,7 +113,7 @@ jobs:
   access:
     needs: changes
     if: needs.changes.outputs.access == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -126,7 +126,7 @@ jobs:
   brand:
     needs: changes
     if: needs.changes.outputs.brand == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -137,7 +137,7 @@ jobs:
   db:
     needs: changes
     if: needs.changes.outputs.db == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -148,7 +148,7 @@ jobs:
   lexicons:
     needs: changes
     if: needs.changes.outputs.lexicons == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
@@ -159,7 +159,7 @@ jobs:
   rendering:
     needs: changes
     if: needs.changes.outputs.rendering == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
