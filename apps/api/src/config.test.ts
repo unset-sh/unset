@@ -51,3 +51,25 @@ describe("OpenFGA URL", () => {
     expect(holds({ OPENFGA_URL: "http://openfga.internal/" })).toBe(false);
   });
 });
+
+describe("web origin", () => {
+  const rule = () => backendConfig.rules.find((entry) => entry.key === "WEB_ORIGIN");
+
+  test("only_the_loopback_client_origin_holds", () => {
+    const holds = rule()?.holds;
+    if (holds === undefined) throw new Error("WEB_ORIGIN has no rule");
+    const answer = (origin: string) => holds({ WEB_ORIGIN: origin } as never);
+    expect(answer("http://127.0.0.1:5173")).toBe(true);
+    expect(answer("http://127.0.0.1:1")).toBe(true);
+    expect(answer("http://localhost:5173")).toBe(false);
+    expect(answer("http://127.0.0.1")).toBe(false);
+    expect(answer("https://unset.example")).toBe(false);
+  });
+
+  test("the_field_parses_only_an_http_origin", () => {
+    const parse = backendConfig.fields.WEB_ORIGIN.parse;
+    expect(parse("http://127.0.0.1:5173")).toBe("http://127.0.0.1:5173");
+    expect(parse("https://unset.example")).toBeUndefined();
+    expect(parse("http://127.0.0.1:5173/")).toBeUndefined();
+  });
+});
