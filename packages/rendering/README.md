@@ -88,7 +88,14 @@ The three inputs, in full, are in [`src/contract/types.ts`](src/contract/types.t
 | `post`    | `author.name`, `author.handle`, `text` | `author.picture`                                            |
 | `article` | `author.name`, `title`                 | `excerpt`, `label` (the small line above the title)         |
 
-Every kind takes `lang`, a language tag for the text. `renderPreview(input, { theme })` takes `"dark"` or
+Every kind takes `lang`, a language tag for shaping and line breaking. It must be a
+[Unicode BCP 47 locale identifier](https://tc39.es/ecma402/#sec-language-tags) accepted by
+`Intl.getCanonicalLocales`, at most 255 code units. Examples include `pt-BR`, `zh-Hant-TW` and
+`en-US-u-ca-gregory-nu-latn`. Legacy tags such as `i-klingon` and `en-GB-oed`, and private-only tags such as
+`x-preview`, are unsupported. Use their modern equivalents (`tlh`, `en-GB-oxendict`) where available.
+The validated tag is passed to the renderer unchanged; validation does not guarantee bundled font coverage.
+
+`renderPreview(input, { theme })` takes `"dark"` or
 `"light"`; left out, each template uses the theme it was designed in (profile and article Light, post Dark).
 A handle comes without its at sign.
 

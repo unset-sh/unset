@@ -18,7 +18,7 @@ export type ProfilePreview = Person & {
   bio?: string;
   /** The small line above the name, for example "Meet Mika". Left out, the line stays empty. */
   eyebrow?: string;
-  /** BCP 47 language of the text, used for shaping and line breaking. */
+  /** Unicode BCP 47 locale accepted by Intl.getCanonicalLocales, at most 255 code units. */
   lang?: string;
 };
 
@@ -26,6 +26,7 @@ export type PostPreview = {
   kind: "post";
   author: Person;
   text: string;
+  /** Unicode BCP 47 locale accepted by Intl.getCanonicalLocales, at most 255 code units. */
   lang?: string;
 };
 
@@ -36,6 +37,7 @@ export type ArticlePreview = {
   excerpt?: string;
   /** The small line above the title, for example "Essay · 4 min read". Left out, the line stays empty. */
   label?: string;
+  /** Unicode BCP 47 locale accepted by Intl.getCanonicalLocales, at most 255 code units. */
   lang?: string;
 };
 

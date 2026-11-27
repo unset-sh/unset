@@ -5,6 +5,8 @@ export const WIDTH = 1200;
 export const HEIGHT = 630;
 
 export const LIMITS = {
+  /** Longest Unicode BCP 47 locale identifier, in UTF-16 code units. */
+  lang: 255,
   /** Longest text per field, in UTF-16 code units, before cleaning. */
   text: {
     name: 640,
