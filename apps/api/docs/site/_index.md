@@ -35,6 +35,26 @@ Product queries use Bun's SQL client, with the connection given in code. Better 
 Postgres role and a `pg` pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/access`,
 and a check that does not answer is refused.
 
+## Expired sign-in state
+
+The API deletes expired OAuth state at startup and hourly in UTC through
+[Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.4.5). The
+[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/oauth-state-cleanup.ts)
+uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
+active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds
+for cleanup to settle. That drain limit does not guarantee the entire process has exited.
+
+State expires after ten minutes whether cleanup succeeds or not. For an abandoned sign-in, a healthy hourly
+schedule therefore retains its expired row for roughly 70 minutes from creation at most, plus execution time.
+If the API is down or cleanup fails, storage retention grows; the next startup or scheduled attempt catches up.
+This API availability trade-off was accepted for housekeeping, without adding a separate worker deployment.
+
+Look for `oauth.state_sweep_done` with `count`, `ms` and `phase` to confirm a run. A failed run emits
+`oauth.state_sweep_failed` with a fixed `reason`, never state contents. Repeated `database` or `timeout` failures
+require investigating database availability, locks and backlog. A `schedule` failure requires correcting startup
+scheduling and restarting; `drain_timeout` means cancellation did not settle within the shutdown wait. Measure
+query time and backlog before adding an index or batching; retries stay on the normal schedule.
+
 ## Contracts and consumers
 
 `apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.

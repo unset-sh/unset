@@ -51,3 +51,29 @@ describe("api listen", () => {
     });
   });
 });
+
+test("termination drains housekeeping once and releases the server", async () => {
+  const code = `
+    import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
+    import { testDeps } from ${JSON.stringify(new URL("./test-deps.ts", import.meta.url).href)};
+    import { createLogger } from ${JSON.stringify(new URL("../shared/log/index.ts", import.meta.url).href)};
+    const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
+    serve(testDeps(), log, {api:0,probe:0}, undefined, async () => {
+      console.log("cleanup-start");
+      await Bun.sleep(20);
+      console.log("cleanup-done");
+    });
+    process.emit("SIGTERM");
+    process.emit("SIGINT");
+  `;
+  const child = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
+  const timeout = setTimeout(() => child.kill(), 2_000);
+  try {
+    expect(await child.exited).toBe(0);
+    expect(await new Response(child.stdout).text()).toBe("cleanup-start\ncleanup-done\n");
+    expect(await new Response(child.stderr).text()).toBe("");
+  } finally {
+    clearTimeout(timeout);
+    child.kill();
+  }
+});

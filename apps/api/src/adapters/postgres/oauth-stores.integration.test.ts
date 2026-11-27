@@ -94,6 +94,45 @@ describe("oauth stores", () => {
     expect(await admin("SELECT key FROM app.oauth_state WHERE key IN ('state-old', 'state-new')")).toBe("state-new");
   });
 
+  test("replica_sweeps_delete_expired_state_once_and_preserve_live_state", async () => {
+    const { state } = setup();
+    await state.set("sweep-expired", { verifier: "old" });
+    await state.set("sweep-live", { verifier: "live" });
+    await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'sweep-expired'");
+    const counts = await Promise.all([state.sweep(), setup().state.sweep()]);
+    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(1);
+    expect(await state.sweep()).toBe(0);
+    expect(await state.get("sweep-live")).toEqual({ verifier: "live" });
+  });
+
+  test("sweep_past_its_deadline_preserves_expired_rows", async () => {
+    const { state } = setup();
+    await state.set("sweep-aborted", { verifier: "old" });
+    await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'sweep-aborted'");
+    await expect(state.sweep({ signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "http.deadline" });
+    expect(await admin("SELECT key FROM app.oauth_state WHERE key = 'sweep-aborted'")).toBe("sweep-aborted");
+    await state.del("sweep-aborted");
+  });
+
+  test("sweep_cancels_a_query_waiting_for_a_database_lock", async () => {
+    const { state } = setup();
+    await state.set("sweep-blocked", { verifier: "old" });
+    await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'sweep-blocked'");
+    const locker = await backend.reserve();
+    await locker.unsafe("BEGIN");
+    await locker.unsafe("LOCK TABLE app.oauth_state IN ACCESS EXCLUSIVE MODE");
+    // Release even on the old implementation, which ignores the signal, so a failed test cannot strand a lock.
+    const unlocked = Bun.sleep(250).then(() => locker.unsafe("ROLLBACK"));
+    try {
+      await expect(state.sweep({ signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "http.deadline" });
+    } finally {
+      await unlocked;
+      locker.release();
+    }
+    expect(await admin("SELECT key FROM app.oauth_state WHERE key = 'sweep-blocked'")).toBe("sweep-blocked");
+    await state.del("sweep-blocked");
+  });
+
   test("stores_unseal_cleanup_spares_a_newer_value", async () => {
     // Between this replica's read of a value that does not open and its cleanup, another replica
     // stores a fresh token set for the same DID. The cleanup deletes only the ciphertext it read.

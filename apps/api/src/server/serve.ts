@@ -79,6 +79,7 @@ export function serve(
   log: Logger,
   ports: { readonly api: number; readonly probe: number },
   tls?: InternalTls,
+  onShutdown?: () => Promise<void>,
 ) {
   const app = createServer(deps, log);
   let probe: ReturnType<typeof serveProbe> | undefined;
@@ -89,10 +90,21 @@ export function serve(
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);
   }
+  let stopping: Promise<void> | undefined;
   const stop = () => {
+    if (stopping) return;
     log.info("http.drain");
-    void app.stop();
-    void probe?.stop();
+    // Elysia 1.4.32's Bun adapter invokes onStop only after HTTP drain and does not await it. Start our
+    // asynchronous housekeeping stop alongside HTTP drain, and observe failures from every stop operation.
+    stopping = Promise.allSettled([
+      Promise.resolve().then(() => onShutdown?.()),
+      Promise.resolve().then(() => app.stop()),
+      Promise.resolve().then(() => probe?.stop()),
+    ]).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") log.error("error", { reason: "shutdown" });
+      }
+    });
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
