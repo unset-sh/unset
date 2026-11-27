@@ -65,13 +65,20 @@ function optionalPicture(source: Fields, field: string): CheckedPicture | undefi
   return picture;
 }
 
-// A language tag is letters, digits and hyphens: https://www.rfc-editor.org/rfc/rfc5646#section-2.1
-const LANGUAGE_TAG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$/;
-
 function optionalLang(source: Fields): string | undefined {
-  if (source.lang === undefined) return undefined;
-  if (typeof source.lang !== "string" || !LANGUAGE_TAG.test(source.lang)) throw new Refusal("invalid-input", "lang");
-  return source.lang;
+  const lang = source.lang;
+  if (lang === undefined) return undefined;
+  if (typeof lang !== "string") throw new Refusal("invalid-input", "lang");
+  if (lang.length > LIMITS.lang) throw new Refusal("input-too-large", "lang");
+  try {
+    // Native validation covers Unicode BCP 47 locale identifiers, not every legacy BCP 47 tag.
+    // https://tc39.es/ecma402/#sec-language-tags — retain the caller's spelling after validation.
+    Intl.getCanonicalLocales(lang);
+  } catch (error) {
+    if (error instanceof RangeError) throw new Refusal("invalid-input", "lang");
+    throw error;
+  }
+  return lang;
 }
 
 function person(source: Fields, prefix: string): ParsedPerson {

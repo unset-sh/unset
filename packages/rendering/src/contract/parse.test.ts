@@ -67,10 +67,37 @@ test("a picture is checked where it is read", () => {
   );
 });
 
-test("a language tag is letters, digits and hyphens", () => {
-  assert.equal(parseInput({ ...profile, lang: "pt-BR" }, undefined).ok, true);
-  assert.equal(refusal({ ...profile, lang: "english, please" }), "invalid-input lang");
+test("language tags use the native Unicode locale syntax for every preview kind", () => {
+  for (const input of [profile, post, article]) {
+    for (const lang of ["pt-BR", "zh-Hant-TW", "es-419", "en-US-u-ca-gregory-nu-latn", "en-x-preview"]) {
+      const parsed = parseInput({ ...input, lang }, undefined);
+      assert.ok(parsed.ok, lang);
+      assert.equal(parsed.preview.lang, lang);
+    }
+  }
+});
+
+test("malformed and unsupported legacy or private-only language tags are refused", () => {
+  for (const lang of [
+    "",
+    "english, please",
+    "en-a",
+    "en-US-US",
+    "de-1901-1901",
+    "en_GB",
+    "i-klingon",
+    "en-GB-oed",
+    "x-preview",
+  ]) {
+    assert.equal(refusal({ ...profile, lang }), "invalid-input lang", lang);
+  }
   assert.equal(refusal({ ...profile, lang: 5 }), "invalid-input lang");
+});
+
+test("language tags are bounded before parsing", () => {
+  const prefix = `en-x-${Array(27).fill("abcdefgh").join("-")}-`;
+  assert.equal(parseInput({ ...profile, lang: `${prefix}abcdefg` }, undefined).ok, true);
+  assert.equal(refusal({ ...profile, lang: `${prefix}abcdefgh` }), "input-too-large lang");
 });
 
 test("the theme is dark, light or left out", () => {
