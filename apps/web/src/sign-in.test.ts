@@ -445,7 +445,7 @@ describe("who sees the profile", () => {
 describe("the app shell", () => {
   test("a_member_gets_their_controls_on_every_page_and_sign_out_posts_to_logout", async () => {
     const browser = await signedIn();
-    for (const path of ["/", "/settings/profile", "/settings/privacy", "/settings/account"]) {
+    for (const path of ["/home", "/settings/profile", "/settings/privacy", "/settings/account"]) {
       const page = await browser.call(path);
       expect(page.status, path).toBe(200);
       for (const control of ["Account menu", "Messages", "Notifications", 'action="/logout"'])
@@ -483,7 +483,7 @@ describe("the app shell", () => {
 
   test("the_palette_forms_submit_each_theme_directly", async () => {
     const browser = await signedIn();
-    const page = await browser.call("/");
+    const page = await browser.call("/home");
     // These are the forms selected commands submit, outside the dialog so closing it cannot remove them.
     const forms = [
       ...page.body.matchAll(/<form[^>]*method="POST"[^>]*action="([^"]+)"[^>]*hidden[^>]*>([\s\S]*?)<\/form>/g),
@@ -497,13 +497,13 @@ describe("the app shell", () => {
       const saved = await browser.call(form?.[1] ?? "", { form: { theme } });
       expect(saved.status, theme).toBe(200);
       expect(browser.jar.get("__Host-theme")).toBe(theme);
-      expect((await browser.call("/")).body).toContain(`data-theme="${theme}"`);
+      expect((await browser.call("/home")).body).toContain(`data-theme="${theme}"`);
     }
     const logout = forms.find((form) => form[1] === "/logout");
     expect(logout).toBeDefined();
     expect((await browser.call(logout?.[1] ?? "", { form: {} })).headers.location).toBe("/signed-out");
     expect(browser.jar.has("__Host-sid")).toBe(false);
-    const visitor = await new Browser().call("/");
+    const visitor = await new Browser().call("/home");
     expect(visitor.body).not.toMatch(/<form[^>]*hidden/);
   });
 

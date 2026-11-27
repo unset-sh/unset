@@ -9,6 +9,7 @@ moves here. The owner superseded the sheet-copy-only workflow in
 [decision 0001](docs/decisions/0001-contract-and-guide.md). The root `CLAUDE.md` holds the workspace's shared rules.
 
 - **Belongs here:** contract/schema, generated tokens and optional style adapters, pinned assets and provenance,
+  the fixed default Unset link card,
   brand guidelines, the Hugo guide and private Svelte gallery, build/check/release tooling.
 - **Does not belong here:** business rules, authentication, data fetching, app state or another component
   behaviour library (that is the consumer: `apps/web`, `apps/api`); previews and share cards drawn from data

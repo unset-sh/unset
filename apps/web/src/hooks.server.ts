@@ -104,9 +104,9 @@ const gate: Handle = async ({ event, resolve }) => {
  * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
  * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
  * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
- * brand's default theme.
+ * brand's default theme. The welcome page defaults to the system appearance.
  */
-function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input: { html: string }) => string {
+function themed(policy: RoutePolicy, { request, cookies, route }: RequestEvent): (input: { html: string }) => string {
   const personal = policy.group === "app" || policy.session !== undefined;
   // Kit's cookie reader keeps only the first duplicate. Clear an invalid incoming choice before the action, so
   // its cookies.set can replace it; shared-cache pages neither read nor change this personal preference.
@@ -120,7 +120,7 @@ function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input
   return ({ html }) => {
     // Actions run inside resolve. Read their updated cookie now, when Kit renders the document, not before them.
     const value = personal ? cookies.get("__Host-theme") : undefined;
-    const theme = isTheme(value) ? value : "dark";
+    const theme = isTheme(value) ? value : route.id === "/" ? "system" : "dark";
     const scheme = theme === "system" ? "light dark" : theme;
     return html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme);
   };
@@ -212,6 +212,17 @@ export const handle: Handle = async (input) => {
   // controls), so it is cached like an app page.
   const personal = policy?.session !== undefined;
   const refused = REFUSALS.get(response);
+  // Both route and loaded content opt in. A failure, data request or unlisted route always stays out of search.
+  response = new Response(response.body, response);
+  const searchable =
+    config.SEARCH_LISTING === "on" &&
+    policy?.search === true &&
+    event.locals.searchVisible === true &&
+    !event.isDataRequest &&
+    response.status === 200 &&
+    response.headers.get("content-type")?.startsWith("text/html") === true;
+  response.headers.set("x-robots-tag", searchable ? "index, follow, max-image-preview:large" : "noindex");
+  note.searchVisible = searchable;
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
     response = refusalPage(refused, response.status, response.headers, styled ? stylesheet() : undefined);

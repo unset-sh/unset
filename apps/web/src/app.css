@@ -25,6 +25,8 @@
   html {
     background: var(--ground);
     color: var(--ink);
+    font-synthesis: none;
+    scroll-padding-top: 2rem;
   }
 
   body {

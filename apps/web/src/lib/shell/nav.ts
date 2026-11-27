@@ -61,7 +61,7 @@ export const SHELL_TEXT = {
 } as const;
 
 const TABS: readonly Destination[] = [
-  { label: "Home", icon: "home", route: "/(app)" },
+  { label: "Home", icon: "home", route: "/(app)/home" },
   { label: "Community", icon: "community" },
   { label: "Explore", icon: "explore" },
 ];

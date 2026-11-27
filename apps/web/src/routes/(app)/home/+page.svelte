@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Home, for visitors and members alike, inside the app shell. A presentation page comes in its own change.
+  // Home, for visitors and members alike, inside the app shell. The standalone welcome page lives at /.
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import type { PageProps } from "./$types";
