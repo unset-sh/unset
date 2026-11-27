@@ -130,7 +130,7 @@ bun run --filter @unset-sh/brand site:build
 the package folder. The commands below that omit `--filter` run from `packages/brand`.
 
 The monorepo's [CI workflow](../../.github/workflows/ci.yml) selects affected
-workspaces and runs the brand check in its `brand` job. The aggregate `CI` job
+workspaces and runs the brand check in its `brand` job. The aggregate `ci` job
 checks the required results; the separate branch-policy workflow validates PR
 branch relationships. Release and Pages publication remain in `unset-sh/brand`
 with their existing gates until that responsibility moves here.

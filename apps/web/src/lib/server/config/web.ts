@@ -25,9 +25,10 @@ const searchConfig = {
 
 /**
  * Backend's internal API (org-0017): web's server calls it, the browser never does. Outside dev and test it is
- * https with mutual TLS (Alex, 2026-11-24, staging included): web shows the client certificate made by
- * unset-sh/deployment's scripts/internal-tls.sh and trusts only the CA that signed backend's. Each is a PEM file named
- * by `<KEY>_FILE`. An https origin takes all three; plain http takes none, and only in dev and test.
+ * https with mutual TLS (Alex, 2026-11-24, staging included): web shows its configured client certificate and trusts
+ * only the configured CA. Deployment ownership and the external legacy TLS helper are documented in
+ * apps/web/docs/site/running.md. Each certificate/key is a PEM file named by `<KEY>_FILE`. An https origin takes
+ * all three; plain http takes none, and only in dev and test.
  */
 const TLS_KEYS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as const;
 const backendHolds = (config: Readonly<Record<string, unknown>>): boolean => {
