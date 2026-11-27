@@ -91,6 +91,8 @@ export default defineConfig(
   {
     ignores: [
       ".claude/**",
+      // Upstream skill examples and tooling retain their skills-lock.json content hash.
+      ".agents/skills/shadcn-svelte/**",
       "**/*.config.*",
       "**/.dependency-cruiser.cjs",
       // rendering's build output, named in its own .gitignore, which the root's includeIgnoreFile does not read.
