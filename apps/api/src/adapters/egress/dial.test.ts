@@ -1,12 +1,12 @@
 // The Bun dial (org-0015): the guard connects to the vetted address itself and keeps the name for Host, SNI and the
 // certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). These pin the
 // parts the old app's undici tests could not see: the name, not the dialled IP, is what the certificate must cover;
-// every vetted address is tried in order; the environment's proxy is never used.
+// idempotent requests try vetted addresses in order; the environment's proxy is never used.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createServer } from "node:net";
 import type { TLSSocket } from "node:tls";
-import { atproto, plc } from "./policies.ts";
+import { atproto, internalPolicy, plc } from "./policies.ts";
 import {
   type FakeServer,
   fakeResolver,
@@ -104,6 +104,106 @@ describe("dial", () => {
       silent.close();
     }
   }, 12_000);
+
+  test("accepted_post_waits_for_headers_without_replay", async () => {
+    const received: string[] = [];
+    let answer: ReturnType<typeof setTimeout> | undefined;
+    const remote = await httpsServer(tls, (req, res) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        received.push(body);
+        // The server has accepted the operation, but its headers arrive after the address-fallback timer.
+        if (received.length === 1) answer = setTimeout(() => res.end("committed"), 5_500);
+        else res.end("replayed");
+      });
+    });
+    try {
+      const guard = guardWith({
+        lookup: fakeResolver({ "pds.example": [PUBLIC, PUBLIC_2] }).lookup,
+        ...loopbackDial(remote.port).hooks,
+      });
+      const response = await guard.request(atproto, {
+        url: "https://pds.example/write",
+        method: "POST",
+        body: new TextEncoder().encode("one write"),
+        timeoutMs: 8_000,
+      });
+      expect(received).toEqual(["one write"]);
+      expect(new TextDecoder().decode(response.body)).toBe("committed");
+    } finally {
+      clearTimeout(answer);
+      await remote.close();
+    }
+  }, 10_000);
+
+  test("accepted_post_still_obeys_the_overall_deadline", async () => {
+    const remote = await httpsServer(tls, (req) => {
+      req.resume();
+    });
+    try {
+      const guard = guardWith({
+        lookup: fakeResolver({ "pds.example": [PUBLIC, PUBLIC_2] }).lookup,
+        ...loopbackDial(remote.port).hooks,
+      });
+      expect(
+        await codeOf(
+          guard.request(atproto, {
+            url: "https://pds.example/write",
+            method: "POST",
+            body: new TextEncoder().encode("one write"),
+            timeoutMs: 200,
+          }),
+        ),
+      ).toBe("egress.timeout");
+      expect(remote.requests).toHaveLength(1);
+    } finally {
+      await remote.close();
+    }
+  }, 2_000);
+
+  test.each([
+    { method: "POST", outcome: "egress.connect", submissions: 1 },
+    { method: "GET", outcome: "resolved", submissions: 2 },
+    { method: "PUT", outcome: "resolved", submissions: 2 },
+  ] as const)("$method retries_connection_loss_only_when_idempotent", async ({ method, outcome, submissions }) => {
+    const received: string[] = [];
+    const remote = await httpServer((req, res) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        received.push(body);
+        if (received.length === 1) res.destroy();
+        else res.end("ok");
+      });
+    });
+    try {
+      const guard = guardWith({
+        lookup: fakeResolver({ service: ["10.0.0.1", "10.0.0.2"] }).lookup,
+        ...loopbackDial(remote.port).hooks,
+      });
+      expect(
+        await codeOf(
+          guard.request(internalPolicy("service", ["http://service"]), {
+            url: "http://service/write",
+            method,
+            ...(method === "GET" ? {} : { body: new TextEncoder().encode("one write") }),
+            timeoutMs: 2_000,
+          }),
+        ),
+      ).toBe(outcome);
+      expect(received).toHaveLength(submissions);
+      if (method === "POST") expect(received).toEqual(["one write"]);
+    } finally {
+      await remote.close();
+    }
+  });
 
   test("tls_failure_does_not_try_the_next_address", async () => {
     const dialled: string[] = [];
