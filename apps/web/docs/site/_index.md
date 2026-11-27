@@ -41,7 +41,7 @@ The production process is adapter-node's handler, started by `server.ts` on Bun 
 
 - `@unset-sh/brand` tokens, fonts and assets, from the workspace package.
 - `apps/api`'s internal API. Protocol records reach web through it; web does not import `@unset-sh/lexicons`.
-- [Deployment](https://github.com/unset-sh/deployment) selects and runs the released web image.
+- How the stack runs is in this repository's [deploy/](https://github.com/unset-sh/unset/blob/staging/deploy/README.md). Each environment is a folder under `deploy/environments/<env>/`. The one in the tree is `local`.
 
 The [folder README](https://github.com/unset-sh/unset/blob/staging/apps/web/README.md) has the commands. This section
 is `apps/web/docs/site/` in unset-sh/unset; edit it there.
