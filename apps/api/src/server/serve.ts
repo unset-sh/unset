@@ -60,6 +60,17 @@ export const serverTls = (tls: InternalTls) =>
   ({ cert: tls.cert, key: tls.key, ca: tls.clientCa, requestCert: true, rejectUnauthorized: true }) as const;
 
 /**
+ * The listen options for the internal API. Plain HTTP is dev and test only (config.ts), so it stays on loopback and
+ * is not reachable on the machine's other addresses. Mutual TLS names `0.0.0.0` on purpose: inside the image the
+ * published port is that interface, and the client certificate is what admits a caller. The hostname is always set
+ * here, so Bun's default is not what the process binds.
+ */
+export function apiListen(port: number, tls?: InternalTls) {
+  if (tls === undefined) return { hostname: "127.0.0.1", port } as const;
+  return { hostname: "0.0.0.0", port, tls: serverTls(tls) } as const;
+}
+
+/**
  * Listens on `port`, over mutual TLS when `tls` is given (plain HTTP only in dev and test, config.ts), and stops
  * taking requests on SIGTERM or SIGINT, letting those in flight finish.
  */
@@ -72,7 +83,7 @@ export function serve(
   const app = createServer(deps, log);
   let probe: ReturnType<typeof serveProbe> | undefined;
   try {
-    app.listen(tls === undefined ? ports.api : { port: ports.api, tls: serverTls(tls) });
+    app.listen(apiListen(ports.api, tls));
     probe = serveProbe(deps.ready, ports.probe);
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
