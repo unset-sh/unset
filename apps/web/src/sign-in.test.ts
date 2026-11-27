@@ -39,6 +39,8 @@ const state = {
   broken: false,
   profileWriteBroken: false,
   profileReadBroken: false,
+  profileWriteDropped: false,
+  profileReadDropped: false,
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -183,6 +185,13 @@ beforeAll(async () => {
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
       const path = new URL(req.url ?? "/", "http://backend").pathname;
       state.calls.push({ path, authorization, cookie: req.headers.cookie, body });
+      if (
+        path === "/me/profile" &&
+        ((req.method === "PATCH" && state.profileWriteDropped) || (req.method === "GET" && state.profileReadDropped))
+      ) {
+        req.socket.destroy();
+        return;
+      }
       const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
       const out = answer(req.method ?? "GET", path, token, body);
       res.writeHead(out.status, out.type === "" ? {} : { "content-type": out.type });
@@ -234,6 +243,8 @@ beforeEach(() => {
   state.broken = false;
   state.profileWriteBroken = false;
   state.profileReadBroken = false;
+  state.profileWriteDropped = false;
+  state.profileReadDropped = false;
   state.calls.length = 0;
 });
 
@@ -656,6 +667,25 @@ describe("rejected profile drafts", () => {
     );
     expect(browser.jar.has("__Host-sid")).toBe(true);
     expect(refused.body).toContain('form="profile-form"');
+  });
+
+  test.each([false, true])("a_dropped_write_connection_keeps_the_draft_when_read_also_drops_%s", async (readDrops) => {
+    const browser = await signedIn();
+    state.profileWriteDropped = true;
+    state.profileReadDropped = readDrops;
+    const refused = await browser.call("/settings/profile", {
+      form: { displayName: "Edited name", description: "Draft description" },
+    });
+    expect(refused.status).toBe(503);
+    expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Edited name"');
+    expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*>Draft description<\/textarea>/);
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+
+  test("a_dropped_profile_read_on_get_still_returns_an_error", async () => {
+    const browser = await signedIn();
+    state.profileReadDropped = true;
+    expect((await browser.call("/settings/profile")).status).toBeGreaterThanOrEqual(500);
   });
 
   test("duplicate_fields_are_refused_while_the_unambiguous_field_survives", async () => {

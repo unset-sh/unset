@@ -1,7 +1,7 @@
 // GET and POST /settings/profile: the member's DID, handle, display name and description, and a form to change them. Backend reads and
 // writes the member's own record on their PDS; a session that has ended sends the member to sign in again.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import type { ProfileEdit, ProfileField, Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
@@ -27,11 +27,18 @@ function shown(refusal: Refusal, cookies: Cookies): string {
   return messageOf(refusal.code);
 }
 
-export const load: PageServerLoad = async ({ locals, cookies }) => {
+export const load: PageServerLoad = async ({ request, locals, cookies }) => {
   const member = memberOf(locals);
-  const read = await services().accounts.profile(member.token, locals.deadline);
-  if (!read.ok) return { profile: null, error: shown(read, cookies) };
-  return { profile: read.profile, error: null };
+  try {
+    const read = await services().accounts.profile(member.token, locals.deadline);
+    if (!read.ok) return { profile: null, error: shown(read, cookies) };
+    return { profile: read.profile, error: null };
+  } catch (cause) {
+    // A failed post-action read must not replace the action's draft with Kit's error page. A standalone GET and
+    // unexpected failures keep their existing error handling; only expected backend unavailability is recoverable.
+    if (request.method !== "POST" || !(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+    return { profile: null, error: messageOf(cause.code) };
+  }
 };
 
 export const actions: Actions = {
@@ -61,14 +68,20 @@ export const actions: Actions = {
       edit[field] = value.trim();
     }
     if (Object.keys(edit).length === 0) return fail(400, { error: messageOf("profile.invalid"), field: null, values });
-    const saved = await services().accounts.editProfile(member.token, edit satisfies ProfileEdit, locals.deadline);
-    if (!saved.ok) {
-      return fail(ERROR_CODES[saved.code].status, {
-        error: shown(saved, cookies),
-        field: saved.field ?? null,
-        values,
-      });
+    try {
+      const saved = await services().accounts.editProfile(member.token, edit satisfies ProfileEdit, locals.deadline);
+      if (!saved.ok) {
+        return fail(ERROR_CODES[saved.code].status, {
+          error: shown(saved, cookies),
+          field: saved.field ?? null,
+          values,
+        });
+      }
+      return { saved: true };
+    } catch (cause) {
+      // Transport and malformed-response failures are expected availability errors, not a reason to lose a draft.
+      if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+      return fail(cause.status, { error: messageOf(cause.code), field: null, values });
     }
-    return { saved: true };
   },
 };
