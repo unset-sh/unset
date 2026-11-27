@@ -1,16 +1,109 @@
 # Unset
 
-The Unset product in one Bun workspace: its apps under `apps/` and the packages they share under `packages/`.
-The short map of the stack is [docs/README.md](docs/README.md). How the stack runs is in
-[deploy/](deploy/README.md); the map of every repository is
-[MAP.md](https://github.com/unset-sh/.github/blob/main/MAP.md).
+**Your identity. Your data. Your space on the internet.**
 
-## Where it fits
+Unset is a privacy-first, modular and decentralised platform that gives people control over their online identity,
+their content, their conversations and their communities. It is not meant to be another social network. Social
+publishing is one part of it, next to a personal space on the web, private messaging, communities and the tools to
+take all of it elsewhere.
+
+Most people depend on a handful of companies for their social identity, photos, conversations, communities and
+personal pages. Those companies own the infrastructure, set the rules and usually hold the data. Unset offers a
+different model: a portable identity, data the person controls, and services they can choose, combine, host
+themselves or leave without losing their digital life.
+
+> This README describes where Unset is going and what exists today. Everything under
+> [The vision](#the-vision) is direction, not a promise of a feature or a date. What is built is listed under
+> [What exists today](#what-exists-today).
+
+## Principles
+
+| Principle            | What it means for Unset                                                         |
+| -------------------- | ------------------------------------------------------------------------------- |
+| **Privacy**          | Collect as little personal information as reasonably possible.                  |
+| **Ownership**        | People control their identity, their content and their data.                    |
+| **Portability**      | Anyone can leave without losing their digital life.                             |
+| **Decentralisation** | People can eventually host their own services and communities.                  |
+| **Modularity**       | People choose the applications and features they want.                          |
+| **Interoperability** | Unset talks to other platforms and independent services through open protocols. |
+
+Success is not measured by how many features Unset has next to Bluesky, Discord, Reddit or Nextcloud. It is
+measured by how much control a person has over their digital life after joining.
+
+## The vision
+
+Unset is a set of connected products on one shared foundation of identity, permissions, storage and interfaces.
+They share that foundation without depending on each other: someone can use their Unset identity without the
+social features, message without publishing a profile, or host their own data server and still take part.
+
+| Area                      | The idea                                                                                                                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Identity**              | A portable AT Protocol identity (a DID and a handle) whose data lives on a Personal Data Server (PDS). Hosted by Unset by default, movable to a server the person runs, for a family or on their own. |
+| **Profiles and spaces**   | A personal homepage, not just a profile: a fixed identity panel next to a space people arrange themselves from safe, predefined blocks (text, links, galleries, posts).                               |
+| **Social and publishing** | Posts, articles, photos and later video, with chronological feeds people pick and subscribe to rather than one engagement-driven algorithm.                                                           |
+| **Communication**         | Direct and group messaging, and later voice and video, on Matrix, presented as a native part of Unset and end-to-end encrypted where Matrix supports it.                                              |
+| **Communities**           | Communities with their own administrators, moderation and rules, discoverable through Unset and, later, able to run on their own infrastructure and federate.                                         |
+| **Search and discovery**  | One search box over Unset's own public content (OpenSearch) and the wider web (SearXNG), behind a provider interface so either can be replaced.                                                       |
+| **Privacy and control**   | Visibility settings, data export and deletion, session and device control, and an Interest Profile that shows why something is recommended and can be edited, reset or switched off.                  |
+| **Modules**               | Optional applications, from Unset or independent developers, that plug into the interface through documented, permission-controlled contracts. A Privacy Center for privacy audits is one of them.    |
+
+Unset Core, the part that must be useful without any module, covers identity and security, profiles, publishing
+and feeds, communities and moderation, Matrix messaging, personalisation, search, a keyboard command palette,
+privacy controls, and the module system itself.
+
+A few rules hold for all of it:
+
+- **No user code runs in someone else's browser.** Profile content is controlled Markdown and sandboxed,
+  predefined components, never arbitrary HTML, CSS or JavaScript.
+- **Personalisation uses only what people allowed.** Public activity and interests they picked, never private
+  messages, private community memberships, drafts or bookmarks.
+- **Private content never leaks through search**, its results, snippets or indexes.
+- **Unset earns from services, not from data**: hosting, storage and optional paid features, never selling
+  personal information.
+- **Reuse open protocols** instead of inventing them: AT Protocol for identity and records, Matrix for messaging,
+  ActivityPub where interoperability calls for it.
+
+Further out, and still research: dedicated, isolated environments whose data the Unset operator cannot read,
+small low-cost PDS hardware for families, onion-service access, and a marketplace for modules once the module
+system has proven itself.
+
+## How it gets built
+
+In layers, and the first layer comes first:
+
+1. **Trust:** identity, sessions, security, permissions, storage and user control.
+2. **Usefulness:** profiles, publishing, feeds, messaging and communities.
+3. **Independence:** self-hosting, federation, portable infrastructure and third-party modules.
+4. **Sustainability:** hosting, optional paid services and modules, without selling privacy.
+
+Launching later on a solid foundation beats launching early on one that cannot carry the things that make Unset
+different. The current work is the first layer: finishing and hardening the core before new major features arrive.
+
+## What exists today
+
+Unset is early. The repository holds a working first slice:
+
+- **Sign-in with any AT Protocol account.** The web app starts the OAuth flow, the server holds the grant and a
+  Better Auth session, and sign-out ends that browser's session.
+- **A profile** the member edits, written as an `sh.unset.actor.profile` record to their own PDS.
+- **Privacy settings** and a health endpoint for each process.
+- **The app shell**, appearance settings and a keyboard command palette for navigation, theme changes and sign-out.
+  Content and web search are not built yet.
+- **Authorisation** through OpenFGA: every check goes through `may()` in `packages/access`, which refuses when
+  OpenFGA cannot answer.
+- **The `sh.unset.*` lexicons** for profiles, pages, cards and profile blocks, not yet published to the network.
+- **The visual contract** (`packages/brand`) and **preview images** (`packages/rendering`).
+
+Everything else in [The vision](#the-vision) is not built yet.
+
+## The code
+
+One Bun workspace: apps under `apps/`, the packages they share under `packages/`.
 
 | Folder               | What it owns                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
 | `apps/web`           | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
-| `apps/api`           | Product operations, the internal API, domain rules, database migrations and the server image           |
+| `apps/api`           | Product operations, the internal API (Elysia), domain rules, database migrations and the server image  |
 | `packages/access`    | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
 | `packages/db`        | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
@@ -18,69 +111,39 @@ The short map of the stack is [docs/README.md](docs/README.md). How the stack ru
 | `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
 | `deploy`             | How the stack runs: one folder per service, one per environment (org-0023)                             |
 
-`apps/web` calls `apps/api` over the internal API. It does not import the server's database or domain code.
-The server asks `packages/access` before it acts, and reads protocol records through `packages/lexicons`.
+`apps/web` calls `apps/api` over the internal API and never imports its database or domain code; the browser
+never calls the API directly.
 
 The apps, brand and rendering came in with their history from their old repositories, which stay as they are
 until Alex archives them.
 
-## How the stack is used
-
-Versions below are the ones in the workspace manifests. Each row names the official documentation this tree follows.
-
-| Piece        | Version                   | Where                                        | Documentation                                                                                                                        |
-| ------------ | ------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Bun          | 1.4.4 (`.bun-version`)    | The runtime, the install and `bun test`      | [Workspaces](https://bun.com/docs/pm/workspaces), [test runner](https://bun.com/docs/test), [SQL](https://bun.com/docs/runtime/sql)  |
-| TypeScript   | 6.0.3 and 7.0.2           | See below                                    | [SvelteKit 3 migration](https://svelte.dev/docs/kit/migrating-to-sveltekit-3) requires TypeScript 6 or newer                         |
-| Svelte       | 5.57.3                    | `apps/web` screens, runes such as `$props()` | SvelteKit 3 requires Svelte 5.57.1 or newer                                                                                          |
-| SvelteKit    | 3.2.0                     | `apps/web`                                   | [Migration](https://svelte.dev/docs/kit/migrating-to-sveltekit-3), [`sveltekit()`](https://svelte.dev/docs/kit/@sveltejs-kit-vite)   |
-| adapter-node | 6.0.2                     | `apps/web/server.ts`                         | [Custom server](https://svelte.dev/docs/kit/adapter-node)                                                                            |
-| Vite         | 8.3.8                     | `apps/web/vite.config.ts`                    | Bundled with SvelteKit 3 (Vite 8 or newer)                                                                                           |
-| Tailwind CSS | 4.3.5                     | `apps/web/src/app.css`                       | [Vite plugin](https://tailwindcss.com/docs/installation/using-vite)                                                                  |
-| Vitest       | 5.1.0                     | `apps/web` tests                             | Run with `bunx --bun vitest`; the root `bun test` also loads a file that imports `vitest` ([`--globals`](https://bun.com/docs/test)) |
-| Elysia       | 1.4.32                    | `apps/api/src/modules/`                      | [Feature layout](https://elysiajs.com/essential/best-practice.html)                                                                  |
-| Eden Treaty  | 1.4.10                    | `apps/web` calls the internal API            | Generated type in `apps/api/internal/app.d.ts`                                                                                       |
-| Better Auth  | 1.7.25                    | `apps/api/src/adapters/auth/`                | Called through `auth.api`, with the bearer plugin                                                                                    |
-| OpenFGA      | server v1.23.0, SDK 0.9.8 | `packages/access` and `compose.yaml`         | Checks go through `may()`                                                                                                            |
-| Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Tests only; environments are in `deploy/`                                                                                            |
-
-**Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and a catalog for the versions those packages share. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits seven days before taking a third-party release. A workspace depends on another with `workspace:*`.
-
-**TypeScript** is split on purpose. `apps/web` keeps 6.0.3 because SvelteKit and `svelte-check` load that compiler API. The web type check itself is TypeScript 7, through `svelte-check --tsgo` and `@typescript/native`. `apps/api` and `packages/rendering` type-check with 7.0.2. The catalog copy, used by `packages/access` and `packages/lexicons`, is 6.0.3.
-
-**SvelteKit 3** takes its configuration from the `sveltekit()` plugin in `apps/web/vite.config.ts`. There is no `svelte.config.js`; SvelteKit 3 refuses that file. Shared code is imported as `#lib`, declared under `imports` in `apps/web/package.json`, with the file extension on each import. The production process is adapter-node's custom server: `apps/web/server.ts` imports the built `handler`, sets `ORIGIN` and `BODY_SIZE_LIMIT` (the variables the handler reads), and does its own listen and drain on `node:http`.
-
-**Tailwind 4** is the Vite plugin plus `@import "tailwindcss"` in `apps/web/src/app.css`. Colours and fonts come from `@unset-sh/brand` stylesheets imported beside it. UI components are shadcn-svelte copies pinned in `apps/web/src/lib/components/ui/source.json`.
-
-**Elysia** routes live one feature to a folder: `index.ts` is the controller (`new Elysia({ name })`), `model.ts` is the schema, and `service.ts` is the port the controller calls and does not import Elysia. `src/server/internal-api.ts` mounts those groups and turns every refusal into a problem document. Each group is a function that receives its ports and returns one chain, so the Eden type web reads stays specific to those routes.
-
-**Two Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/adapters/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use a separate `pg` pool, also through Drizzle, logged in as its own role (`apps/api/src/adapters/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
-
-**OpenFGA** is the only authorizer. `packages/access` defines `may()` and hides the SDK in `src/openfga/`. A check that does not answer is `unavailable`, and the caller refuses. `compose.yaml` runs OpenFGA v1.23.0 and Postgres 18 on localhost for development and tests.
-
-**Lexicons** are generated with `@atproto/lex-builder` into `packages/lexicons`. The server is the only app that imports that package. AT Protocol OAuth and the member's PDS are adapters under `apps/api/src/adapters/atproto/`.
-
-**Rendering** draws with `@takumi-rs/core` 2.22.1. Only `packages/rendering/src/render.ts` imports it. A render takes the data it was given and does not fetch. Both web and rendering use the workspace brand, `packages/brand` at 0.1.1.
+- [docs/README.md](docs/README.md): how the pieces connect, where files go and how a feature is wired.
+- [docs/stack.md](docs/stack.md): each tool, its version and how this tree uses it.
+- [deploy/](deploy/README.md): how the stack runs, by service and by environment.
+- [Running the web process](apps/web/docs/site/running.md) and
+  [how the server's routes answer](apps/api/docs/api-conventions.md).
+- [CLAUDE.md](CLAUDE.md): the rules for working here. Four folders keep their own `CLAUDE.md`: `apps/api`,
+  `apps/web`, `packages/brand` and `packages/rendering`. `packages/access` and `packages/db` keep their commands in
+  `package.json`; `packages/lexicons` keeps them in [its README](packages/lexicons/README.md) and `package.json`.
+  [deploy/README.md](deploy/README.md) has the commands for `deploy`.
+- The [map of every unset.sh repository](https://github.com/unset-sh/.github/blob/main/MAP.md).
 
 ## Working here
 
 ```sh
 bun install
-docker compose up -d           # a local OpenFGA and Postgres for the tests
+docker compose up -d           # a local OpenFGA, Postgres, Valkey and RustFS for the tests
 bun run check
 ```
 
 `bun run check` runs `bun fmt --check`, ESLint, the boundary rules, each workspace's type check, `bun test` from
-the root and the agent-kit copy check. CI runs the same command.
+the root and the agent-kit copy check. CI runs those checks by folder. A pull request always runs the root
+checks, and a workspace's own check and tests when that folder or a folder it depends on changed. A push to
+`staging` or `main` runs every workspace.
 
-Postgres tests fail, rather than skip, when Postgres is absent. From the repository root, after `docker compose up -d`:
-`PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`.
-
-Guides for the two apps: [running the web process](apps/web/docs/site/running.md) and
-[how the server's routes answer](apps/api/docs/api-conventions.md). Four folders keep a `CLAUDE.md` of their own,
-with that folder's ownership and commands: `apps/api`, `apps/web`, `packages/brand` and `packages/rendering`.
-`packages/access` and `packages/db` keep their commands in `package.json`. `packages/lexicons` keeps them in
-[its README](packages/lexicons/README.md) and `package.json`. [deploy/README.md](deploy/README.md) has the commands
-for `deploy`.
+Tests that need Postgres, OpenFGA, Valkey or RustFS fail, rather than skip, when it is absent. From the repository root,
+after `docker compose up -d`: `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`,
+`VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD=local-only-valkey-password-for-tests`. RustFS's `S3_*` test
+settings are listed in [compose.yaml](compose.yaml).
 
 Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
