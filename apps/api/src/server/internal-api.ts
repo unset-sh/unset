@@ -5,6 +5,7 @@
 // api/internal/openapi.yaml. A public API, when there is one, is a separate group with its own contract, never
 // added here.
 import { Elysia, ElysiaCustomStatusResponse } from "elysia";
+import type { Authorizer } from "../domains/access/index.ts";
 import { HEALTH_ACCESS, type HealthDeps, healthRoutes } from "../modules/health/index.ts";
 import { PAGE_ACCESS, type PageDeps, pageRoutes } from "../modules/page/index.ts";
 import { PASSKEY_ACCESS, type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
@@ -35,7 +36,26 @@ export const ROUTE_ACCESS = {
   ...PASSKEY_ACCESS,
 } as const;
 
+/**
+ * A throwing `may` is no decision: the same `unavailable` a route already refuses with 503, before it calls the PDS,
+ * the store, or anything else. The authorizer in packages/access already answers `unavailable` instead of throwing;
+ * this covers a check that throws anyway.
+ */
+function withDecision(authorizer: Authorizer): Authorizer {
+  return {
+    async may(principal, action, resource) {
+      try {
+        return await authorizer.may(principal, action, resource);
+      } catch {
+        return "unavailable";
+      }
+    },
+    ready: () => authorizer.ready(),
+  };
+}
+
 export function internalApi(deps: InternalApiDeps) {
+  const given = { ...deps, authorizer: withDecision(deps.authorizer) };
   return (
     new Elysia({ name: "internal-api" })
       // Every refusal is a problem document (./problem.ts), including the ones Elysia makes: a body that does not
@@ -71,14 +91,14 @@ export function internalApi(deps: InternalApiDeps) {
       // a bearer token is not, and web's server sends it with no Origin (org-0015; spike (c)). Better Auth makes the
       // same check on its own routes; this one covers every route mounted below it (internal-api.test.ts asks each).
       .onBeforeHandle(({ request, status }) => {
-        if (request.headers.has("cookie") && request.headers.get("origin") !== deps.webOrigin) {
+        if (request.headers.has("cookie") && request.headers.get("origin") !== given.webOrigin) {
           return status(403, problem(403, "untrusted_origin"));
         }
       })
-      .use(healthRoutes(deps))
-      .use(sessionRoutes(deps))
-      .use(profileRoutes(deps))
-      .use(pageRoutes(deps))
-      .use(passkeyRoutes(deps))
+      .use(healthRoutes(given))
+      .use(sessionRoutes(given))
+      .use(profileRoutes(given))
+      .use(pageRoutes(given))
+      .use(passkeyRoutes(given))
   );
 }

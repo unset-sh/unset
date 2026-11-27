@@ -379,6 +379,18 @@ describe("who sees the caller's profile", () => {
     ]);
   });
 
+  test("no decision from the authorizer is a 503, and neither read nor write runs", async () => {
+    // The `authorization_unavailable` case below is pages.set failing. This one is the check itself.
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may: async () => "unavailable" } }));
+    for (const response of [
+      await app.handle(new Request("http://backend/me/page")),
+      await patch(app, { visibility: "public" }),
+    ]) {
+      expect(response.status).toBe(503);
+      expect(((await problemOf(response)) as { code: string }).code).toBe("authorization_unavailable");
+    }
+  });
+
   test("each write failure has its status", async () => {
     const cases = [
       ["session_ended", 401],
@@ -500,9 +512,90 @@ describe("the caller's signed-in browsers", () => {
 });
 
 describe("route access", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const bodyFor: Record<string, unknown> = {
+    "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
+    "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
+    "PATCH /me/profile": { displayName: "Alice" },
+    "PATCH /me/page": { visibility: "public" },
+    "POST /me/passkeys": { ceremony: "c", response: {} },
+    "PATCH /me/passkeys/:id": { name: "Key" },
+  };
+  const call = (app: ReturnType<typeof internalApi>, route: string) => {
+    const [method, path] = route.split(" ") as [string, string];
+    const body = bodyFor[route];
+    return app.handle(
+      new Request(`http://backend${path.replaceAll(":id", "01")}`, {
+        method,
+        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      }),
+    );
+  };
+
   test("every route says what it needs, and every entry is a route", () => {
     const routes = internalApi(testDeps()).routes.map((r) => `${r.method} ${r.path}`);
     expect(routes.toSorted()).toEqual(Object.keys(ROUTE_ACCESS).toSorted());
+  });
+
+  test("a throwing check is no decision: 503, and nothing after it runs", async () => {
+    // testDeps leaves the PDS, the page store, passkeys and the session list unset, so one of them being reached
+    // throws and the answer would be 500. The message must not leave the process either.
+    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        authorizer: {
+          may: async () => {
+            throw new Error(`no answer ${leaked}`);
+          },
+        },
+      }),
+    );
+    for (const [route, access] of Object.entries(ROUTE_ACCESS)) {
+      if (access === "public" || access === "caller") continue;
+      const response = await call(app, route);
+      expect(response.headers.get("content-type")).toBe("application/problem+json");
+      const text = await response.text();
+      expect(text).not.toContain(leaked);
+      expect({ route, status: response.status, body: JSON.parse(text) }).toEqual({
+        route,
+        status: 503,
+        body: {
+          type: "about:blank",
+          title: "Service Unavailable",
+          status: 503,
+          code: "authorization_unavailable",
+        },
+      });
+    }
+  });
+
+  test("each handler asks for what its entry declares, and a public or caller route never asks", async () => {
+    const asked: { action: string; resource: { kind: string; id: string } }[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        authorizer: {
+          may: async (_principal, action, resource) => {
+            asked.push({ action, resource: { kind: resource.kind, id: resource.id } });
+            return "deny";
+          },
+        },
+      }),
+    );
+    for (const [route, access] of Object.entries(ROUTE_ACCESS)) {
+      asked.length = 0;
+      const response = await call(app, route);
+      if (access === "public" || access === "caller") {
+        expect({ route, asked }).toEqual({ route, asked: [] });
+        continue;
+      }
+      expect(response.status).toBe(403);
+      expect({ route, asked }).toEqual({
+        route,
+        asked: [{ action: access.action, resource: { kind: access.resource, id: ME } }],
+      });
+    }
   });
 
   // Each module's routes are mounted under the origin gate (internal-api.ts), so a module cannot leave it out.
