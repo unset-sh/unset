@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1df93da096328f793548f727e3863d9292eb10f0
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@77d3162c6aa794b6b80b8b0a44c485b2550f7377
     permissions:
       contents: read
       packages: read # the install step's token; @unset-sh packages arrive with brand
@@ -29,6 +29,7 @@ jobs:
       # web's shared rate-limit tests (apps/web/src/lib/server/valkey/). 9.0.8, tag digest read from Docker Hub on
       # 2026-11-26, the image compose.yaml runs.
       valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
-      # apps/api's object store tests (apps/api/src/adapters/s3/). v2.5.0, tag digest read from Docker Hub on
-      # 2026-11-26, the image compose.yaml runs.
-      garage-image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+      # apps/api's object store tests (apps/api/src/adapters/s3/). RustFS 1.0.7, index digest from
+      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 77d3162 starts it
+      # (region us-east-1, bucket check, console off).
+      rustfs-image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
