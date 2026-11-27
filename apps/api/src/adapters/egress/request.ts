@@ -63,7 +63,7 @@ export type NetGuardHooks = {
 const MAX_TIMEOUT_MS = 30_000;
 const MAX_BYTES = 64 * 1024 * 1024;
 const DNS_TIMEOUT_MS = 3_000;
-const CONNECT_TIMEOUT_MS = 5_000;
+const ADDRESS_TIMEOUT_MS = 5_000;
 const ACCEPT_ENCODING = "gzip, br, identity";
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 /** Statuses that never carry a body (WHATWG Fetch "null body status"). */
@@ -329,21 +329,25 @@ async function exchange(
     throw new NetGuardError("egress.private_address");
   }
   const url = new URL(req.url);
-  // Every vetted address in resolver order until one connects (Bun's fetch has no fallback for a dialled address,
-  // docs/runtime/networking/fetch.mdx); a TLS failure or an abort ends the attempt, since another address of the
-  // same name would present the same certificate.
+  // Bun's pinned-address fetch has no fallback (Bun 1.4.5 docs/runtime/networking/fetch.mdx). A timeout or socket
+  // failure does not prove a request was never applied: only idempotent methods may try another address
+  // (RFC 9110 9.2.2). POST keeps its full deadline on one address, even if no response headers have arrived.
+  const method = req.method ?? "GET";
+  const idempotent = method === "GET" || method === "PUT";
   let response: Response | undefined;
   let lastError: unknown;
   for (const [index, address] of addresses.entries()) {
-    // Bun's fetch has no connect timeout of its own, so while another address is left an address gets
-    // CONNECT_TIMEOUT_MS to answer with headers before the next is tried; the last one has the whole deadline.
+    // An idempotent request gives each address except the last this long to answer with headers.
+    // TLS failures and caller/overall deadline aborts still end the request without fallback.
     const attempt = new AbortController();
-    const timer = index < addresses.length - 1 ? setTimeout(() => attempt.abort(), CONNECT_TIMEOUT_MS) : undefined;
+    const timer =
+      idempotent && index < addresses.length - 1 ? setTimeout(() => attempt.abort(), ADDRESS_TIMEOUT_MS) : undefined;
     try {
       const both = AbortSignal.any([signal, attempt.signal]);
       response = await dialOnce(address, url, target.host, req, prepared, both, settings, hooks);
       break;
     } catch (error) {
+      if (!idempotent) throw error;
       lastError = error;
       const slow = attempt.signal.aborted && !signal.aborted;
       if (!slow && (signal.aborted || egressError(error, signal).code !== "egress.connect")) throw error;
