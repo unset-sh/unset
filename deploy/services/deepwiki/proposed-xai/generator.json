@@ -1,0 +1,19 @@
+{
+  "default_provider": "ollama",
+  "providers": {
+    "ollama": {
+      "default_model": "qwen3:1.7b",
+      "supportsCustomModel": false,
+      "models": {
+        "qwen3:1.7b": {
+          "options": { "temperature": 0.7, "top_p": 0.8, "num_ctx": 32000 }
+        }
+      }
+    },
+    "openrouter": {
+      "default_model": "grok-4.7",
+      "supportsCustomModel": false,
+      "models": { "grok-4.7": { "temperature": 0.7 } }
+    }
+  }
+}

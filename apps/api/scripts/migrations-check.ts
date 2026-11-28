@@ -1,36 +1,78 @@
 // `bun run db:check`: fails when the Drizzle schemas (drizzle.config.ts `schema`) have changed without the migration
 // Drizzle Kit would write for them, so a schema change cannot land without its migration. It runs Drizzle Kit's own
-// `generate` (drizzle-kit 0.31.11) against a copy of the migrations folder and refuses any file it adds; the committed
-// folder is never written.
-import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+// `generate --output json` (drizzle-kit 1.0.0-rc.6) against a copy of the migrations folder; the committed folder
+// is never written. Only the documented no_changes result with an unchanged copy is a pass.
+import { createHash } from "node:crypto";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import config from "../drizzle.config.ts";
 
 const root = join(import.meta.dirname, "..");
 const out = join(root, config.out ?? "");
-const listing = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort();
+const contents = (dir: string) =>
+  new Map(
+    readdirSync(dir, { recursive: true })
+      .map(String)
+      .sort()
+      .filter((file) => statSync(join(dir, file)).isFile())
+      .map((file) => [
+        file,
+        createHash("sha256")
+          .update(readFileSync(join(dir, file)))
+          .digest("hex"),
+      ]),
+  );
 
 const scratch = mkdtempSync(join(tmpdir(), "unset-drizzle-check-"));
 try {
-  cpSync(out, join(scratch, "migrations"), { recursive: true });
+  const scratchOut = join(scratch, "migrations");
+  cpSync(out, scratchOut, { recursive: true });
+  const before = contents(scratchOut);
   const configFile = join(scratch, "drizzle.config.json");
-  // Drizzle Kit reads `out` relative to the working directory, even when it is absolute.
-  const scratchOut = relative(root, join(scratch, "migrations"));
   writeFileSync(configFile, JSON.stringify({ dialect: config.dialect, schema: config.schema, out: scratchOut }));
-  const run = Bun.spawnSync(["bun", "--bun", "x", "drizzle-kit", "generate", "--config", configFile], {
-    cwd: root,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const added = listing(join(scratch, "migrations")).filter((file) => !listing(out).includes(file));
-  // Drizzle Kit can exit 0 after an error, so only its own "nothing to do" line counts as a pass.
-  const unchanged = run.stdout.toString().includes("No schema changes, nothing to migrate");
-  if (run.exitCode !== 0 || added.length > 0 || !unchanged) {
+  const emptyEnv = join(scratch, "empty.env");
+  writeFileSync(emptyEnv, "");
+  const run = Bun.spawnSync(
+    [
+      process.execPath,
+      "--no-env-file",
+      join(root, "node_modules/drizzle-kit/bin.js"),
+      "generate",
+      "--config",
+      configFile,
+      "--output",
+      "json",
+    ],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        DOTENV_CONFIG_PATH: emptyEnv,
+        DOTENV_CONFIG_QUIET: "true",
+        DOTENV_CONFIG_DEBUG: undefined,
+        DOTENV_KEY: undefined,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const after = contents(scratchOut);
+  const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
+    (file) => before.get(file) !== after.get(file),
+  );
+  let unchanged = false;
+  try {
+    const result: unknown = JSON.parse(run.stdout.toString());
+    unchanged = typeof result === "object" && result !== null && "status" in result && result.status === "no_changes";
+  } catch {
+    /* Invalid or non-JSON output fails closed. */
+  }
+  if (run.exitCode !== 0 || changed.length > 0 || !unchanged) {
     process.stderr.write(run.stdout.toString() + run.stderr.toString());
     process.stderr.write(
-      added.length > 0
-        ? `The Drizzle schemas need a migration: run \`bun run db:generate --name <what>\` (would add ${added.join(", ")}).\n`
+      changed.length > 0
+        ? `The Drizzle schemas need a migration: run \`bun run db:generate --name <what>\` (would change ${changed.join(", ")}).\n`
         : "drizzle-kit generate failed.\n",
     );
     process.exitCode = 1;

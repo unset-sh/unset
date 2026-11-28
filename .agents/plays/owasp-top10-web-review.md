@@ -1,0 +1,1 @@
+../vendor/owasp/plugins/code-security-skills/plays/owasp-top10-web-review.md

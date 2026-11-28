@@ -1,0 +1,1 @@
+../vendor/owasp/plugins/ai-security-skills/plays/multi-agentic-threat-model.md

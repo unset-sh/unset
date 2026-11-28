@@ -1,0 +1,28 @@
+{
+  "package": "@microsoft/postgres-mcp-linux-arm64",
+  "version": "0.3.1",
+  "published_at": "2026-11-18",
+  "source": "https://registry.npmjs.org/@microsoft/postgres-mcp-linux-arm64/-/postgres-mcp-linux-arm64-0.3.1.tgz",
+  "integrity": "sha512-C0gzF1IKzcsNWWgKvdR15lFbW3gnShlAFyd4W9LCChE6mcXlbu0Na+ImK3oKwc1V6Lk9m3zUZbb4jig+/sIEUQ==",
+  "archive_sha256": "1397bc73537d542693949243513e40e799658611e51b507d568ac6b2d7813ab6",
+  "binary_sha256": "60733985cb4ad58ffef1c87bd2402e4bdcb7455c06959c918970cdaadfe87936",
+  "binary_modified": false,
+  "base_image": "docker.io/library/debian@sha256:24a01011d10eba3a023bc8585b9650b8b29021240d4217c05b905e09ef4a5232",
+  "base_tag": "trixie-20261104-slim",
+  "base_published_at": "2026-11-05T08:24:13.192519132Z",
+  "platform": "linux/arm64",
+  "build_context": ".agents/tools/.runtime/postgres-mcp-container",
+  "license": "Published npm metadata and included LICENSE say MIT; official repository describes runtime as proprietary. Discrepancy unresolved.",
+  "documentation": "https://github.com/microsoft/postgres-mcp/blob/main/USAGE.md",
+  "checks": [
+    "npm tarball integrity and executable SHA-256 verified",
+    "Container --version reports 0.3.1",
+    "MCP initialize and tools/list succeeded",
+    "Exactly one local environment profile; no host profile mount",
+    "Authenticated as unset_agent_ro to postgres",
+    "transaction_read_only is on",
+    "MCP query CREATE TABLE rejected",
+    "Role CREATE TABLE in read-write transaction denied by schema permissions",
+    "No application data queried"
+  ]
+}

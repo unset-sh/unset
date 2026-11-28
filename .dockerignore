@@ -3,3 +3,10 @@
 **/build
 **/*.test.ts
 .git
+
+# Developer tools, private profiles and local environment files never belong in build contexts.
+.agents
+.codex
+.claude
+**/.env
+**/.env.*

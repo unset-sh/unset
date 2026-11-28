@@ -29,10 +29,20 @@ minimumReleaseAgeExcludes = [
 "@unset-sh" = { url = "https://npm.pkg.github.com", token = "$GITHUB_PACKAGES_TOKEN" }
 
 [test]
-# Every test in the repository runs from the root with `bun test`; build output and generated kit files are skipped.
+# Product tests run from the root with `bun test`; build output and vendored agent knowledge are skipped.
 # Brand's gallery component tests (packages/brand/site/gallery/src/) need a browser and Vitest's browser mode; brand's
 # own CI never ran them, and its check runs the gallery checks it did run (site/gallery/checks/).
-pathIgnorePatterns = ["**/node_modules/**", "**/.svelte-kit/**", "**/build/**", "packages/brand/site/gallery/src/**"]
+pathIgnorePatterns = [
+  "**/node_modules/**",
+  "**/.svelte-kit/**",
+  "**/build/**",
+  "packages/brand/site/gallery/src/**",
+  # Upstream skill test fixtures are knowledge assets, including their discovery aliases.
+  ".agents/vendor/**",
+  ".agents/skills/**",
+  ".agents/tools/.runtime/**",
+  ".agents/tools/.state/**",
+]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
 [fmt]
@@ -41,10 +51,21 @@ printWidth = 120
 # files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the two generated API
 # declarations and the OpenAPI document, which their generators write and `--check` compares byte for byte
 # (the lexicon code: packages/lexicons/scripts/generate.ts); and Better Auth's Drizzle schema, which `auth generate`
-# writes (`bun run auth:generate` in apps/api); and Drizzle Kit's migration journal and snapshots, which
+# writes (`bun run auth:generate` in apps/api); and Drizzle Kit's generated snapshots, which
 # `drizzle-kit generate` writes (`bun run db:generate` in apps/api).
 ignorePatterns = [
   ".claude/",
+  # Upstream agent knowledge is pinned and verified byte for byte, not application source.
+  ".codex/agents/",
+  ".agents/vendor/",
+  ".agents/skills/",
+  ".agents/specialists/",
+  ".agents/plays/",
+  ".agents/templates/",
+  ".agents/data/",
+  # Installed tools and generated indexes are not application source.
+  ".agents/tools/.runtime/",
+  ".agents/tools/.state/",
   "packages/brand/",
   "apps/web/src/lib/components/ui/**/*.svelte",
   "apps/web/src/lib/components/ui/**/index.ts",
@@ -53,7 +74,7 @@ ignorePatterns = [
   "apps/web/src/lib/utils.ts",
   "apps/api/internal/",
   "apps/api/src/adapters/auth/schema.ts",
-  "apps/api/src/adapters/postgres/migrations/meta/",
+  "apps/api/src/adapters/postgres/migrations/*/snapshot.json",
   "packages/lexicons/src/generated/",
   "packages/lexicons/types/",
 ]

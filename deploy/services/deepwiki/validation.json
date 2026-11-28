@@ -1,0 +1,390 @@
+{
+  "validated_on": "2026-11-27",
+  "result": "Static checks passed; DeepWiki and single-E-core Ollama healthy/idle; local alias verified but unselected/inference untested; full self-wiki incomplete",
+  "compose_version": {
+    "local_validation": "5.3.1",
+    "deployment": "2.26.1-4"
+  },
+  "checks": [
+    "validate.py using synthetic settings and docker compose config; no daemon requests",
+    "Default Compose service selection contains only deepwiki; dedicated-ollama profile is opt-in",
+    "Python AST syntax for both helper scripts",
+    "Mocked HTTP: verify-only has no writes; existing-endpoint pull requires exact approved origin; only two approved models requested; changed manifests rejected before pulls; installed digest mismatch rejected; no delete requests",
+    "bun fmt --check deploy/services/deepwiki",
+    "git diff --check -- deploy/services/deepwiki",
+    "No-publication override resolves to zero published ports; required on Docker below 28",
+    "GPU override selects only device 0, removes CPU mask, preserves no publication/concurrency 1/model volume; config accepted by target Compose 2.26.1",
+    "Pinned images started healthy with read-only root filesystems, cap_drop ALL and no-new-privileges",
+    "Both exact model manifest digests verified after download; CPU embedding returned 768 finite dimensions",
+    "GPU synthetic embedding returned 768 finite dimensions and generation returned expected 5-character answer with thinking disabled and 32-token budget",
+    "Public quickstart-resources/weather-server-python index completed via repo/prepare SSE in 26 seconds; no repository code executed",
+    "Private SSH tunnel web route HTTP200 and API health passed; no host PortBindings, provider-key variables or GPU attachment to DeepWiki",
+    "Independent LAN connection probes to 13010/18001/11434 timed out; host forwarding rules deny unsolicited TCP to unpublished bridge",
+    "Final target-side model verification and public index readiness passed; all 16 installed files match local reviewed SHA-256 bytes",
+    "Full public self-wiki GPU generation reached84C with HW/SW thermal slowdown; stopped only new Ollama, preserved model/index volumes and existing host workloads",
+    "CPU fallback omits GPU override, retains CUDA_VISIBLE_DEVICES=-1, caps Ollama at2CPU; actual DeviceRequests/devices absent, model VRAM0",
+    "Bounded CPU generation completed with think=false, context2048, num_predict24; nonempty output, exact-word match false (no exact-answer-quality claim)",
+    "CPU acceptance thermal samples GPU60\u201362C and CPU package56\u201364C; no persistent thermal controller added",
+    "Concise CPU self-wiki retry reached82C package temperature with GPU62C; monitor stopped only new Ollama and preserved models/index/application; package cooled53\u201358C",
+    "Reviewed90C/positive-counter guard observed one CPU thermal-throttle counter increment during self-wiki retry; stopped only new Ollama, preserved data, no hardware-policy change",
+    "Host-specific override validated; live CT allowed set includes E-cores18,23; actual Ollama process affinity exactly18,23, quota2, no GPU attachment; model/index volumes unchanged"
+  ],
+  "not_verified": [
+    "Image signatures and vulnerability scan",
+    "Full wiki generation, output quality and browser WebSocket interaction",
+    "Backup restore and unattended thermal behaviour",
+    "Private repository credentials/access, which remain outside initial acceptance scope",
+    "Thermally sustainable full self-wiki generation on this shared laptop host"
+  ],
+  "side_effects": "Authorized isolated CT631 project: 16 reviewed service files, two pinned images, separate model/index volumes, two approved model downloads, synthetic inference, approved public repository clone/index, GPU 0 attached only to new Ollama, private client SSH tunnel. No application dependency, Docker daemon, driver, host firewall or other-project change by this deployment.",
+  "files_sha256": {
+    "LICENSE.deepwiki": "70cd115ce99978e456859773a1f00b8d497116a815d93dbc82547d0f3ad59585",
+    "LICENSE.nomic-embed-text": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "LICENSE.ollama": "e99709c986ea5d5f5b679fbe576575438278dfccb99df2e2883a332139007576",
+    "LICENSE.qwen3": "d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+    "README.md": "fa184e791283914807e6446024ee44aa2e8c64cef46470ee50be21c29ef42523",
+    "check-models.py": "9520be015faef96883ba0547164d05e8510e5767146f00fac0f389790c949497",
+    "compose.cpu-homelab.yaml": "1031ef0999737a80c55312dfaaa2840358d718107dcb20c014194dd13839c14c",
+    "compose.gpu.yaml": "bd25e8a4aca931b7032d934bf35cee42c494fc5b2d5c17f77e558827fc008a89",
+    "compose.no-publish.yaml": "44ac8a3ad4994ebadfc9c8f48134195610486340f5fb7fc51d0e8000514ae74e",
+    "compose.yaml": "e8b6176e24982693354bdb47475bc678bad212640945eaadd2a767a63bf2a00a",
+    "config/embedder.json": "18ae744ff77a0f7ac41937cf5954abf74ad31bdbcb669e155fdb6611c92b3faa",
+    "config/generator.json": "b236851de5dedd839dbebd74579a1b0387a88209654ad079bd7be0cebebbe5eb",
+    "models.lock.json": "91bf77bfe20d1c796d37cdeb0673fde7007452e8443e76d833669b8160e9b134",
+    "settings.env.example": "9c7e3b4b8c0849e71ded49079c2fd21faacfaf77db9b5d18ad742675dde324b6",
+    "sources.json": "f406c9eacaa51488444a3a7f4204c39713241dba65dec14f1b0f7733d27413ab",
+    "validate.py": "661952ac2fe8d0a49e9a53331137d2e1ab8656de1b485a3f23cc3b8d2ebbe34c",
+    "models/qwen3-unset-cpu.Modelfile": "92123331531762b76f35652caa0618dc65d89625be759289ac3272a39889039b"
+  },
+  "runtime": {
+    "target": "CT631 llm-01, 10.10.0.81",
+    "project": "unset-deepwiki-homelab",
+    "directory": "/opt/unset-agent-services/deepwiki",
+    "docker_version": "26.1.5+dfsg1",
+    "compose_files": ["compose.yaml", "compose.no-publish.yaml", "compose.cpu-homelab.yaml"],
+    "profile": "dedicated-ollama",
+    "ollama_origin": "http://ollama:11434",
+    "gpu": {
+      "name": "NVIDIA RTX A4500 Laptop GPU",
+      "driver": "615.71.09",
+      "compute_capability": "8.6",
+      "device_id": "0",
+      "vram_mib": 16384,
+      "qwen_layers_offloaded": "29/29",
+      "synthetic_max_temperature_c": 67,
+      "index_max_temperature_c": 70,
+      "test_stop_threshold_c": 75,
+      "thermal_stop_triggered": true,
+      "persistent_thermal_controller": false,
+      "currently_attached": false,
+      "self_wiki_peak_observed_c": 84,
+      "hardware_and_software_thermal_slowdown_observed": true,
+      "reported_temperature_thresholds_c": {
+        "target": 87,
+        "slowdown": 95,
+        "shutdown": 98
+      }
+    },
+    "web_container_ip": "172.19.0.3",
+    "ollama_container_ip": "172.19.0.2",
+    "published_host_ports": [],
+    "client_web_url": "http://127.0.0.1:13010",
+    "client_api_url": "http://127.0.0.1:8001",
+    "public_fixture": "https://github.com/modelcontextprotocol/quickstart-resources",
+    "included_dirs": ["weather-server-python"],
+    "initial_cpu_generation_check": "Completed but failed exact-word assertion with 20-token budget and default thinking; repeated GPU test passed with thinking disabled. No CPU generation quality claim.",
+    "runtime_safety": "No host driver/runtime/firewall/power changes; only new Ollama stopped and recreated CPU-only, preserving model/index volumes and unchanged DeepWiki container",
+    "cpu_fallback": {
+      "cpu_only": true,
+      "cpu_quota": 2,
+      "ollama_ip": "172.19.0.2",
+      "completed": true,
+      "exact_ready": false,
+      "elapsed_seconds": 7.23,
+      "eval_count": 3,
+      "eval_duration_ns": 108034000,
+      "context_length": 2048,
+      "num_predict": 24,
+      "think": false,
+      "loaded_model_vram_bytes": [0],
+      "thermal_samples": [
+        {
+          "gpu_c": 60,
+          "cpu_package_c": 64.0
+        },
+        {
+          "gpu_c": 62,
+          "cpu_package_c": 56.0
+        }
+      ]
+    },
+    "current_state": {
+      "deepwiki": "running healthy; original qwen3:1.7b catalog unchanged",
+      "ollama": "running healthy and idle; affinity18/quota1/GPUoff",
+      "self_wiki": "prior retry incomplete before90C guard stop; no new job started",
+      "next_provider": "Grok preparation chosen; no key access or external inference"
+    },
+    "cpu_self_wiki_thermal_stop": {
+      "utc": "2026-11-27T23:57:42.519259+00:00",
+      "cpu_package_c": 82,
+      "gpu_c": 62,
+      "cpu_usage": "198.30%",
+      "ram": "4.979GiB / 8GiB",
+      "cutoff_c": 75,
+      "only_stopped_container": "unset-deepwiki-homelab-ollama-1",
+      "volumes_preserved": true,
+      "reported_cpu_max_c": 100,
+      "reported_cpu_critical_c": 100,
+      "cooling_samples_cpu_c": [58, 53]
+    },
+    "reviewed_cpu_guard": {
+      "cutoff_c": 90,
+      "positive_throttle_counter_delta_stops_new_ollama": false,
+      "gpu_enabled": false,
+      "gpu_thermal_flags_monitored": true,
+      "cpu_model": "Intel Core i9-12950HX",
+      "rated_tjunction_c": 100,
+      "baseline_critical_alarm": 0,
+      "baseline_counter_delta_10s": 0,
+      "hardware_policy_changed": false,
+      "persistent_guard_installed": false,
+      "source": "https://www.intel.com/content/www/us/en/products/sku/228439/intel-core-i912950hx-processor-30m-cache-up-to-5-00-ghz/specifications.html",
+      "selected_ecores": [18, 23],
+      "selected_core_throttle_streak_to_stop": 2,
+      "sample_interval_seconds": 10,
+      "package_counter_only_is_informational": true,
+      "full_counter_vectors_retained": true
+    },
+    "reviewed_cpu_guard_monitor": {
+      "cpu_limit_c": 90,
+      "baseline_count": 48,
+      "samples": [
+        {
+          "utc": "2026-11-28T00:02:50.692645+00:00",
+          "cpu_package_c": 54.0,
+          "max_throttle_counter_delta": 0,
+          "ollama_cpu": "0.01%",
+          "ollama_ram": "113.1MiB / 8GiB",
+          "recent_chat_completions": 0,
+          "recent_embedding_requests": 0,
+          "gpu": {
+            "temp_c_vram_mib": "54, 1",
+            "thermal_flags": [
+              "HW Thermal Slowdown                        : Not Active",
+              "SW Thermal Slowdown                            : Not Active"
+            ]
+          }
+        },
+        {
+          "utc": "2026-11-28T00:03:14.461789+00:00",
+          "cpu_package_c": 48.0,
+          "max_throttle_counter_delta": 0,
+          "ollama_cpu": "0.00%",
+          "ollama_ram": "113.1MiB / 8GiB",
+          "recent_chat_completions": 0,
+          "recent_embedding_requests": 0,
+          "gpu": {
+            "temp_c_vram_mib": "57, 1",
+            "thermal_flags": [
+              "HW Thermal Slowdown                        : Not Active",
+              "SW Thermal Slowdown                            : Not Active"
+            ]
+          }
+        },
+        {
+          "utc": "2026-11-28T00:03:38.225897+00:00",
+          "cpu_package_c": 51.0,
+          "max_throttle_counter_delta": 0,
+          "ollama_cpu": "5.73%",
+          "ollama_ram": "114.1MiB / 8GiB",
+          "recent_chat_completions": 0,
+          "recent_embedding_requests": 0,
+          "gpu": {
+            "temp_c_vram_mib": "59, 1",
+            "thermal_flags": [
+              "HW Thermal Slowdown                        : Not Active",
+              "SW Thermal Slowdown                            : Not Active"
+            ]
+          }
+        },
+        {
+          "utc": "2026-11-28T00:04:02.051015+00:00",
+          "cpu_package_c": 53.0,
+          "max_throttle_counter_delta": 0,
+          "ollama_cpu": "0.00%",
+          "ollama_ram": "114MiB / 8GiB",
+          "recent_chat_completions": 0,
+          "recent_embedding_requests": 0,
+          "gpu": {
+            "temp_c_vram_mib": "61, 1",
+            "thermal_flags": [
+              "HW Thermal Slowdown                        : Not Active",
+              "SW Thermal Slowdown                            : Not Active"
+            ]
+          }
+        },
+        {
+          "utc": "2026-11-28T00:04:25.841195+00:00",
+          "cpu_package_c": 86.0,
+          "max_throttle_counter_delta": 0,
+          "ollama_cpu": "199.05%",
+          "ollama_ram": "508.1MiB / 8GiB",
+          "recent_chat_completions": 0,
+          "recent_embedding_requests": 0,
+          "gpu": {
+            "temp_c_vram_mib": "64, 1",
+            "thermal_flags": [
+              "HW Thermal Slowdown                        : Not Active",
+              "SW Thermal Slowdown                            : Not Active"
+            ]
+          }
+        },
+        {
+          "utc": "2026-11-28T00:04:49.630421+00:00",
+          "cpu_package_c": 65.0,
+          "max_throttle_counter_delta": 0,
+          "ollama_cpu": "128.06%",
+          "ollama_ram": "1.431GiB / 8GiB",
+          "recent_chat_completions": 0,
+          "recent_embedding_requests": 1,
+          "gpu": {
+            "temp_c_vram_mib": "65, 1",
+            "thermal_flags": [
+              "HW Thermal Slowdown                        : Not Active",
+              "SW Thermal Slowdown                            : Not Active"
+            ]
+          }
+        },
+        {
+          "utc": "2026-11-28T00:05:13.384228+00:00",
+          "cpu_package_c": 59.0,
+          "max_throttle_counter_delta": 1,
+          "ollama_cpu": "199.26%",
+          "ollama_ram": "4.857GiB / 8GiB",
+          "recent_chat_completions": 0,
+          "recent_embedding_requests": 0,
+          "gpu": {
+            "temp_c_vram_mib": "66, 1",
+            "thermal_flags": [
+              "HW Thermal Slowdown                        : Not Active",
+              "SW Thermal Slowdown                            : Not Active"
+            ]
+          },
+          "thermal_stop": true,
+          "stopped_container": "unset-deepwiki-homelab-ollama-1"
+        }
+      ]
+    },
+    "ecore_guard_run": {
+      "first_sample_utc": "2026-11-28T00:10:32.205021+00:00",
+      "last_sample_utc": "2026-11-28T00:21:04.922950+00:00",
+      "samples": 62,
+      "selected_cpus": [18, 23],
+      "maximum_cpu_package_c": 91.0,
+      "stop_reason": "CPU package and selected Core39 sampled91C, above reviewed90C guard",
+      "stop_sample": {
+        "utc": "2026-11-28T00:21:04.922950+00:00",
+        "temperatures_c": {
+          "Package id 0": 91.0,
+          "Core 39": 91.0,
+          "Core 34": 84.0
+        },
+        "selected_core_delta": {},
+        "selected_core_positive_streak": 0,
+        "host_counter_delta": {},
+        "ollama_cpu": "199.91%",
+        "ollama_ram": "4.99GiB / 8GiB",
+        "gpu": {
+          "temp_c_vram_mib": "69, 1",
+          "thermal_flags": [
+            "HW Thermal Slowdown                        : Not Active",
+            "SW Thermal Slowdown                            : Not Active"
+          ]
+        },
+        "task": {
+          "status": "determining_structure",
+          "pages_done": 0,
+          "pages_total": 0,
+          "submitted_at": 1795824668226,
+          "structure_present": false,
+          "error_present": false
+        },
+        "thermal_stop": true
+      },
+      "maximum_selected_core_positive_streak": 1,
+      "only_stopped_container": "unset-deepwiki-homelab-ollama-1",
+      "ollama_exit_code": 0,
+      "ollama_oom_killed": false,
+      "deepwiki_health": "healthy",
+      "volumes_preserved": true,
+      "cooling_samples_cpu_c": [64.0, 58.0, 56.0],
+      "full_vectors_remote_path": "/opt/unset-agent-services/deepwiki/ecore-monitor.json",
+      "cooldown_remote_path": "/opt/unset-agent-services/deepwiki/ecore-cooldown.json",
+      "runner_metadata": {
+        "structure_prompt_tokens": 23427,
+        "context_tokens": 32000,
+        "batch_tokens": 1024,
+        "automatic_threads": 16,
+        "no_parameter_change_during_run": true
+      },
+      "full_wiki_completed": false
+    },
+    "singlecore_alias": {
+      "checked_at_utc": "2026-11-28T00:28:23.754167+00:00",
+      "name": "qwen3-unset-cpu:1.7b",
+      "digest": "sha256:55df322d9f05d9b366e0255410149fc2a4f565afb5fdfde1aca6b0492c31ead7",
+      "from": "qwen3:1.7b",
+      "base_digest": "sha256:8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "parameters": {
+        "num_thread": 1
+      },
+      "license": "Apache-2.0",
+      "license_file": "LICENSE.qwen3",
+      "layers": [
+        {
+          "mediaType": "application/vnd.ollama.image.model",
+          "digest": "sha256:3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6",
+          "size": 1359279776,
+          "from": "qwen3:1.7b"
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.template",
+          "digest": "sha256:ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+          "size": 1723,
+          "from": "qwen3:1.7b"
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.license",
+          "digest": "sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+          "size": 11338,
+          "from": "qwen3:1.7b"
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.params",
+          "digest": "sha256:97a5cb8a64318f5def0b3ef84e0f5058b9bca5cde35ab68282469fa096dd5e51",
+          "size": 135
+        }
+      ],
+      "same_weight_template_license_digests": true,
+      "original_tags_unchanged": true,
+      "no_model_download_requested": true,
+      "no_inference_run_for_alias": true,
+      "cpuset": [18],
+      "cpu_quota": 1,
+      "gpu_attached": false,
+      "ollama_ip": "172.19.0.2",
+      "ollama_health": "healthy",
+      "deepwiki_health": "healthy",
+      "deepwiki_ip": "172.19.0.3",
+      "loaded_models": 0,
+      "active_default_model": "qwen3:1.7b",
+      "source": "https://github.com/ollama/ollama/blob/v0.40.16/server/create.go",
+      "manifest_source": "https://github.com/ollama/ollama/blob/v0.40.16/manifest/paths.go"
+    },
+    "auxiliary_bind_mounts": {
+      "status": "Prior checker/lock inodes remain in current DeepWiki container until next approved recreation",
+      "canonical_checker": "Read-only host-side run verified both base models and installed optional alias against local Ollama",
+      "inference_run": false
+    }
+  }
+}

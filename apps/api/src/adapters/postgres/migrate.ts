@@ -1,12 +1,8 @@
-// The migration run (P1.11; plan §5.2), on Drizzle's own migrator (Alex, 2026-11-25: Drizzle for everything that
-// talks to the database). Drizzle Kit writes the files and `meta/_journal.json` (drizzle.config.ts), and drizzle-orm
-// 0.45.4's `migrate()` applies every pending one in one transaction and records it in drizzle.__drizzle_migrations
-// (node_modules/drizzle-orm/pg-core/dialect.js `migrate`). That migrator takes no lock, never compares the hash it
-// stores, and skips a pending file older than the newest applied one (drizzle-orm issues #874, #6706, #5769), so this
-// wrapper adds those three checks around it: a session advisory lock on the one connection, an edited-file refusal
-// against `readMigrationFiles`' hashes, and a "database ahead" rule for rollback deploys. It also keeps the expand /
-// contract lint (sql-lint.ts) on every file before anything runs.
-import { readFileSync } from "node:fs";
+// Drizzle 1.0.0-rc.6 owns SQL application and the v0 -> v1 ledger upgrade (up-migrations/pg-program.js).
+// This wrapper keeps Unset's role, session lock, checksum, ordering, rollback-deploy and expand/contract checks.
+// Folder names identify v1 migrations; legacy-journal.json preserves the original millisecond identities so
+// existing v0 ledgers can be checked before Drizzle upgrades them. SQL history is never regenerated.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
@@ -39,26 +35,29 @@ export type MigrateFailure = {
   readonly ok: false;
   readonly exit: 1 | 2 | 3;
   readonly reason: string;
-  /** The file's number, the four digits Drizzle Kit puts before its name. */
+  /** The original ordinal, when the converted folder retains one. */
   readonly version?: number | undefined;
   readonly file?: string | undefined;
   readonly line?: number | undefined;
   readonly sqlstate?: string | undefined;
 };
-/** `applied` names journal tags, such as `0003_types`; `ahead` counts applied files this code does not have. */
+/** `applied` names migration folders; `ahead` counts applied files this code does not have. */
 export type MigrateResult = { readonly ok: true; readonly applied: string[]; readonly ahead: number } | MigrateFailure;
 
-type Migration = MigrationMeta & { readonly tag: string };
+type Migration = MigrationMeta & { readonly legacyMillis?: number };
 
-/** Drizzle's ledger (drizzle-orm 0.45.4 pg-core/dialect.js: schema `drizzle`, table `__drizzle_migrations`). */
+/** Drizzle's default ledger, unchanged by the v1 upgrade. */
 const LEDGER = "drizzle.__drizzle_migrations";
 const PHASE_LINE = /^-- phase: (expand|contract)\s*$/;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const LOCK_POLL_MS = 250;
 
 /** The number and file of a migration, for a failure. */
-const at = (m: Migration | undefined): Partial<MigrateFailure> =>
-  m === undefined ? {} : { version: Number.parseInt(m.tag, 10), file: `${m.tag}.sql` };
+const at = (m: Migration | undefined): Partial<MigrateFailure> => {
+  if (m === undefined) return {};
+  const ordinal = /^\d{14}_(\d{4})_/.exec(m.name)?.[1];
+  return { ...(ordinal === undefined ? {} : { version: Number(ordinal) }), file: `${m.name}/migration.sql` };
+};
 
 const failure = (exit: 1 | 2 | 3, reason: string, extra: Partial<MigrateFailure> = {}): MigrateFailure => ({
   ok: false,
@@ -69,27 +68,63 @@ const failure = (exit: 1 | 2 | 3, reason: string, extra: Partial<MigrateFailure>
 
 /** Reads the files through Drizzle and lints each one. Nothing here touches the database. */
 export function readMigrations(dir: string, queryFiles: QueryFiles): Migration[] | MigrateFailure {
-  let metas: MigrationMeta[];
-  let tags: string[];
   try {
-    metas = readMigrationFiles({ migrationsFolder: dir });
-    const journal = JSON.parse(readFileSync(join(dir, "meta", "_journal.json"), "utf8")) as {
-      entries: { tag: string }[];
-    };
-    tags = journal.entries.map((entry) => entry.tag);
+    // Upstream ignores directories without migration.sql. Refuse an incomplete migration rather than treating it
+    // as an intentionally older checkout. Non-migration metadata files (including the legacy map) are ignored.
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && /^\d{14}_/.test(entry.name) && !existsSync(join(dir, entry.name, "migration.sql"))) {
+        return failure(1, "unreadable_migrations");
+      }
+    }
+    const legacy = readLegacyJournal(dir);
+    const migrations = readMigrationFiles({ migrationsFolder: dir }).map((meta): Migration => {
+      if (!/^\d{14}_.+/.test(meta.name) || !Number.isFinite(meta.folderMillis))
+        throw new Error("invalid migration name");
+      const legacyMillis = legacy.get(meta.name);
+      return { ...meta, ...(legacyMillis === undefined ? {} : { legacyMillis }) };
+    });
+    for (const m of migrations) {
+      const sql = readFileSync(join(dir, m.name, "migration.sql"), "utf8");
+      const phase = PHASE_LINE.exec(sql.split("\n")[0] ?? "")?.[1] as Phase | undefined;
+      if (phase === undefined) return failure(1, "no_phase_header", { ...at(m), line: 1 });
+      const problem: LintProblem | undefined = lintMigration(sql, phase, queryFiles)[0];
+      if (problem !== undefined) return failure(1, `lint_${problem.rule}`, { ...at(m), line: problem.line });
+    }
+    return migrations;
   } catch {
     return failure(1, "unreadable_migrations");
   }
-  const migrations = metas.map((meta, i) => ({ ...meta, tag: tags[i] ?? "" }));
-  for (const m of migrations) {
-    const file = `${m.tag}.sql`;
-    const sql = readFileSync(join(dir, file), "utf8");
-    const phase = PHASE_LINE.exec(sql.split("\n")[0] ?? "")?.[1] as Phase | undefined;
-    if (phase === undefined) return failure(1, "no_phase_header", { ...at(m), line: 1 });
-    const problem: LintProblem | undefined = lintMigration(sql, phase, queryFiles)[0];
-    if (problem !== undefined) return failure(1, `lint_${problem.rule}`, { ...at(m), line: problem.line });
+}
+
+/** A finite conversion record, not a second migration generator or ledger. Keep its original timestamps unchanged. */
+function readLegacyJournal(dir: string): Map<string, number> {
+  const file = join(dir, "legacy-journal.json");
+  if (!existsSync(file)) return new Map();
+  const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+  if (typeof value !== "object" || value === null || !("entries" in value) || !Array.isArray(value.entries)) {
+    throw new Error("invalid legacy journal");
   }
-  return migrations;
+  const result = new Map<string, number>();
+  const times = new Set<number>();
+  for (const entry of value.entries as unknown[]) {
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      !("name" in entry) ||
+      !("when" in entry) ||
+      typeof entry.name !== "string" ||
+      !/^\d{14}_[\w-]+$/.test(entry.name) ||
+      typeof entry.when !== "number" ||
+      !Number.isSafeInteger(entry.when) ||
+      entry.when <= 0 ||
+      result.has(entry.name) ||
+      times.has(entry.when)
+    )
+      throw new Error("invalid legacy journal entry");
+    result.set(entry.name, entry.when);
+    times.add(entry.when);
+  }
+  return result;
 }
 
 /** Applies every pending migration, or explains why not. It logs the outcome; it never throws for an expected one. */
@@ -122,32 +157,40 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
   const [ledger] = await client<{ exists: boolean }[]>`SELECT to_regclass(${LEDGER}) IS NOT NULL AS exists`;
   const rows =
     ledger?.exists === true
-      ? await client<{ hash: string; created_at: string }[]>`SELECT hash, created_at FROM drizzle.__drizzle_migrations`
+      ? await client<{ hash: string; created_at: string; name: string | null }[]>`
+          SELECT hash, created_at::text, to_jsonb(m)->>'name' AS name FROM drizzle.__drizzle_migrations m`
       : [];
-  // Drizzle keys a file by its journal time (`created_at` = `folderMillis`).
-  const byTime = new Map(migrations.map((m) => [m.folderMillis, m]));
-  const edited = rows.find((row) => (byTime.get(Number(row.created_at))?.hash ?? row.hash) !== row.hash);
+  if (rows.some((row) => row.name === null) && !existsSync(join(dir, "legacy-journal.json"))) {
+    return failure(1, "legacy_history_unavailable");
+  }
+  const byName = new Map(migrations.map((m) => [m.name, m]));
+  const byLegacyTime = new Map(migrations.filter((m) => m.legacyMillis !== undefined).map((m) => [m.legacyMillis, m]));
+  const resolve = (row: (typeof rows)[number]) =>
+    row.name === null ? byLegacyTime.get(Number(row.created_at)) : byName.get(row.name);
+  const edited = rows.find((row) => (resolve(row)?.hash ?? row.hash) !== row.hash);
   if (edited !== undefined) {
-    return failure(2, "checksum_mismatch", at(byTime.get(Number(edited.created_at))));
+    return failure(2, "checksum_mismatch", at(resolve(edited)));
   }
   // The database is newer than this code (a rollback deploy): the old code runs against the expand-compatible schema.
-  const ahead = rows.filter((row) => !byTime.has(Number(row.created_at))).length;
+  const ahead = rows.filter((row) => resolve(row) === undefined).length;
   if (ahead > 0) return { ok: true, applied: [], ahead };
 
-  const done = new Set(rows.map((row) => Number(row.created_at)));
-  const pending = migrations.filter((m) => !done.has(m.folderMillis));
-  const newest = Math.max(0, ...done);
-  // Drizzle would skip this file without a word (drizzle-orm issue #5769): it was written before one already applied.
-  const late = pending.find((m) => m.folderMillis <= newest);
+  const done = new Set(rows.map((row) => resolve(row)?.name));
+  const pending = migrations.filter((m) => !done.has(m.name));
+  const newest = migrations.filter((m) => done.has(m.name)).at(-1)?.name;
+  // v1 can apply older missing folders. Preserve Unset's refusal to introduce one before an applied migration.
+  const late = newest === undefined ? undefined : pending.find((m) => m.name.localeCompare(newest) <= 0);
   if (late !== undefined) return failure(3, "out_of_order", at(late));
-  if (pending.length === 0) return { ok: true, applied: [], ahead: 0 };
+  if (pending.length === 0 && rows.every((row) => row.name !== null)) return { ok: true, applied: [], ahead: 0 };
   try {
-    await drizzleMigrate(drizzle({ client }), { migrationsFolder: dir });
+    // The upstream ledger upgrade and pending SQL use separate inner transactions. One outer transaction keeps
+    // both atomic on Bun's supported savepoints, including an upgrade with no pending SQL.
+    await drizzle({ client }).transaction((tx) => drizzleMigrate(tx, { migrationsFolder: dir }));
   } catch (error) {
     // Every pending file ran in one transaction, so none of them is applied.
     return failure(1, "sql_error", { sqlstate: sqlstateOf(error) });
   }
-  return { ok: true, applied: pending.map((m) => m.tag), ahead: 0 };
+  return { ok: true, applied: pending.map((m) => m.name), ahead: 0 };
 }
 
 /**
@@ -155,7 +198,7 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
  * code in `errno` and its own `ERR_POSTGRES_*` name in `code` (docs/runtime/sql.mdx, "Error Handling").
  */
 function sqlstateOf(error: unknown): string | undefined {
-  // Drizzle wraps the driver's error (drizzle-orm 0.45.4 DrizzleQueryError, `cause`).
+  // Drizzle wraps the driver's error in DrizzleQueryError.cause.
   if (error instanceof Error && !(error instanceof SQL.PostgresError) && error.cause !== undefined) {
     return sqlstateOf(error.cause);
   }

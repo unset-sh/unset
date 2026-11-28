@@ -1,0 +1,363 @@
+# Run DeepWiki-Open with local Ollama
+
+This runs community DeepWiki-Open with local Ollama on the approved CT631
+`llm-01` host (`10.10.0.81`). The isolated project is
+`unset-deepwiki-homelab`, installed in `/opt/unset-agent-services/deepwiki`.
+It uses its own model and repository volumes. Unset's application dependencies
+and the host's Docker, NVIDIA and firewall configuration are unchanged.
+
+The deployed selection is `compose.yaml` + `compose.no-publish.yaml` +
+`compose.cpu-homelab.yaml`, with the `dedicated-ollama` profile and
+`DEEPWIKI_OLLAMA_URL=http://ollama:11434`. **No host ports are published.**
+DeepWiki and Ollama are healthy and idle. Ollama currently has CPU18 only, a
+one-core quota and no GPU attachment. The previous two-E-core self-wiki stopped
+at the reviewed 90°C CPU guard (sample of 91°C at 00:21:04 UTC on 28 November), before
+its structure completed. A local single-thread alias was created before the
+user selected Grok for the next generation attempt. That alias is preserved,
+but was not selected in DeepWiki or tested with inference. No further CPU wiki
+retry was started.
+Models and repository/index volumes are preserved. The optional GPU override
+remains inactive.
+
+**The reviewed DeepWiki-Open revision has no native MCP server.** Its HTTP and
+WebSocket API is different from the official hosted DeepWiki MCP. No bridge or
+native MCP entry is configured here.
+
+## Before starting
+
+Confirm the approved host, free ports, fresh Compose project name and backup
+location. Use Docker Engine and Compose 2.20+ on Linux amd64 or arm64. Reserve
+4 CPU cores and up to 6 GiB RAM for this application's container, plus room for
+the host, images, repository clones and indexes. Separately verify the existing
+inference service's capacity and at least 10 GiB of model working space. The
+optional dedicated fallback needs a 16 GiB host: its two limits total 14 GiB.
+Upstream quotes 8 GB minimum for a combined setup. CPU generation can be slow.
+The base Compose file attaches no GPU; the optional GPU override is explicit.
+
+On a reviewed Docker 28+ target, the base application ports bind to loopback:
+web 13010 and API 18001. The deployed no-publication override removes both. Ollama has no
+published port. The project network permits egress for public HTTPS Git clones
+and initial model downloads. It is not an outbound allowlist. Model configuration
+contains only Ollama. The dedicated fallback sets `OLLAMA_NO_CLOUD=1`; verify
+that setting independently on the existing service before sending source code.
+
+Use an SSH tunnel from a trusted browser and machine. The upstream authorization
+code is a UI gate: repo/chat routes lack server authorization and the API enables
+wildcard CORS. Do not publish these ports, add a Pangolin route or treat the UI
+code as access control. Only public repositories and synthetic prompts are in
+the initial acceptance scope. No Git credentials, cloud keys, SSH agents, host
+repository mounts or Docker socket are supplied.
+
+**Docker older than 28:** localhost publication has a documented same-L2 access
+issue. The reviewed CT631 target uses Docker 26 and must include
+`-f compose.no-publish.yaml` after `-f compose.yaml` in every Compose command.
+That override publishes no ports and requires Compose 2.24.4+. Reach the private
+DeepWiki container IP through an authenticated SSH connection to its Docker
+host, forwarding local 13010 to container port 3000 and local 8001 to container
+port 8001. Resolve the container IP again after recreation. Do not change host
+firewall rules, upgrade Docker or publish ports to bypass this restriction.
+The normal loopback commands below apply only to a reviewed Docker 28+ target.
+
+## Operate the deployed homelab instance
+
+The operator-owned `deployment.env` contains only the project name, local
+Ollama origin and unused base port defaults. Commands on `llm-01` use the
+local Docker Unix socket and an empty Docker configuration directory:
+
+```sh
+cd /opt/unset-agent-services/deepwiki
+env -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+  DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG="$PWD/.docker-empty" \
+  docker compose --profile dedicated-ollama --env-file deployment.env \
+  -f compose.yaml -f compose.no-publish.yaml -f compose.cpu-homelab.yaml ps
+```
+
+Use the same three-file selection for this host's future start/update commands.
+The approved CPU fallback ran `up -d --no-deps --wait ollama` with these files, recreating
+only Ollama and preserving both the model volume and DeepWiki repository/index
+volume. Do not add the GPU override to routine starts or delete volumes to switch
+modes.
+
+`compose.cpu-homelab.yaml` is deliberately host-specific. The kernel identifies
+E-cores16–23 and P-cores0–15; CT631 currently allows1-2,5,11,13,15,18,23.
+CPU18/core34 and CPU23/core39 are its two available single-thread E-cores,
+max3.6GHz rather than P-core4.9–5GHz. After the two-core guard stop, only the
+cooler CPU18 was retained with quota1. Docker cpuset and actual process affinity
+were verified as18. No host hardware policy changed.
+
+`qwen3-unset-cpu:1.7b` is an optional local alias using `num_thread=1`. Its model,
+template and license layer digests match the locked `qwen3:1.7b` exactly; the
+original tag remains unchanged. Its derived manifest and source digest are in
+`models.lock.json`, and its recipe is `models/qwen3-unset-cpu.Modelfile`. The
+creation used the official [create API](https://docs.ollama.com/api/create),
+which applies model parameters without downloading new weights when the base
+is installed. The active model store uses the pinned version's
+[`manifests-v2` resolver](https://github.com/ollama/ollama/blob/v0.40.16/manifest/paths.go);
+the legacy manifest directory is not authoritative. No alias generation test
+ran because the user switched to preparing Grok. DeepWiki's active catalog
+still selects the original `qwen3:1.7b`; an idle healthy daemon does not establish
+that full local wiki generation is sustainable. The checker verifies the alias
+digest if installed and never creates it implicitly.
+
+The host files are current, but the running DeepWiki container retains the prior
+bind-mounted checker and model-lock inodes until its next approved recreation.
+The current alias was independently verified through the active v2 manifests
+and local Ollama API. No container recreation was performed just to refresh
+these auxiliary files after the user selected Grok.
+
+Recheck `/sys/fs/cgroup/cpuset.cpus.effective` and
+`/sys/devices/cpu_atom/cpus` on this host after a CT/host restart or CPU change.
+If18 is unavailable, stop and review a replacement instead of broadening
+silently. Do not use this override unchanged on another machine. The supported
+[Compose cpuset field](https://docs.docker.com/reference/compose-file/container-spec/#cpuset)
+restricts CPU IDs independently of a runtime's thread autodetection.
+
+The reviewed NVIDIA device is an RTX A4500 Laptop GPU with 16 GiB VRAM,
+compute capability 8.6 and driver 615.71.09. The host already supplies the NVIDIA
+container runtime. The inactive override uses `deploy.resources.reservations.devices`,
+compatible with the host's Compose 2.26.1; it does not require the newer `gpus`
+property. Concurrency and loaded-model limits remain one. Check ownership and
+temperature before attaching a different GPU. The initial acceptance task used
+a conservative 75°C cutoff. During comprehensive self-wiki
+generation the GPU reached 84°C and reported hardware/software thermal slowdown.
+Only this project's Ollama container was stopped, and GPU temperature fell to
+69–70°C. The GPU reported target 87°C, slowdown 95°C and shutdown 98°C; those
+reported limits did not override the task cutoff. CPU-only inference was then
+selected. No persistent thermal controller, power limit or host driver change
+was installed.
+
+A short CPU-only generation completed at GPU 60–62°C / CPU package 56–64°C.
+The subsequent concise self-wiki retry sustained roughly two CPU cores and
+4.98 GiB RAM, then CPU package temperature reached 82°C at 23:57:42 UTC while
+the GPU was 62°C. The bounded monitor stopped only Ollama at the agreed 75°C
+cutoff. CPU package temperature then fell to 53–58°C. Its reported maximum and
+critical values are 100°C. No chat completion occurred before that stop.
+
+The subsequent read-only assessment identified an Intel i9-12950HX with
+[Intel-rated Tjunction and maximum operating temperature of 100°C](https://www.intel.com/content/www/us/en/products/sku/228439/intel-core-i912950hx-processor-30m-cache-up-to-5-00-ghz/specifications.html).
+An 82°C CPU sample alone is below that limit and does not demonstrate overheating
+or damage. CPU throttle counters were not sampled before that run, so active
+CPU throttling at 82°C was not established. The cooled baseline had zero counter
+delta, critical alarm 0, working fans and light host load.
+
+The reviewed E-core retry used a 90°C CPU/package cutoff (10°C below the rated
+maximum), or increases in the **selected E-cores' core thermal-throttle counters
+in two consecutive 10-second samples**. It saves complete before/after counter
+vectors. A lone host-wide package-counter event is informational, because it
+cannot establish attribution to this container. GPU thermal flags are also observed while its
+device attachment remains disabled. This guard is a task-scoped monitor, not a
+persistent thermal service or hardware-policy change. A long job requires
+continued monitoring; startup health or the short acceptance test does not
+prove sustained-load behaviour. The E-core retry reached a sampled CPU package
+and Core39 temperature of 91°C at 00:21:04 UTC on 28 November, so the monitor
+stopped only Ollama. Core34 was 84°C; GPU was 69°C, idle, with no thermal flags.
+The stop interval had zero counter increments; the temperature condition fired.
+Ollama exited cleanly, while DeepWiki remained healthy. CPU package cooled to
+64°C, 58°C and 56°C. The job had not completed its wiki structure. Full counter
+vectors and cooldown evidence remain on the host as `ecore-monitor.json` and
+`ecore-cooldown.json`. This establishes that the chosen task guard was reached,
+not hardware damage. No automatic restart is configured by this monitor.
+
+Runner metadata showed a 23,427-token structure prompt with context32,000,
+batch1,024 and automatic16-thread selection despite the two-CPU affinity.
+No prompt text was copied into these records. The input context, model and
+thread parameters were not changed during that run.
+
+An earlier broader-counter retry at 00:05:13 UTC,
+a CPU thermal-throttle counter increased by one from its baseline, so the monitor
+stopped only Ollama. The interval included a CPU package sample of 86°C; the
+sample at the stop was 59°C, so temperature peaks can fall between observations.
+These counters are host-wide and cannot uniquely attribute the event to this
+container. The GPU remained unattached and its thermal flags were inactive.
+An embedding request completed, but the task still had no wiki structure or
+pages when the guard fired. This is a recorded throttle event, not a claim of
+hardware damage.
+
+The application retains its 32000-token context setting to avoid silently
+truncating repository context. The pinned Ollama streamer already appends
+`/no_think` but only forwards temperature, top_p and num_ctx. Adding num_predict
+to generator.json would be ignored by that source; a bounded production output
+budget needs a separately reviewed application change.
+
+The client SSH tunnel binds only `127.0.0.1:13010` and `127.0.0.1:8001`.
+The currently verified private application address is `172.19.0.3`; resolve it
+again after recreating DeepWiki. With those local ports free, open a tunnel:
+
+```sh
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -i ~/.ssh/id_ed25519 \
+  -M -S /tmp/unset-tool-setup-20261127/deepwiki-ssh.sock -fN \
+  -L 127.0.0.1:13010:172.19.0.3:3000 -L 127.0.0.1:8001:172.19.0.3:8001 \
+  root@10.10.0.81
+```
+
+Open <http://127.0.0.1:13010>. The tunnel is already open for this deployment;
+do not start a second copy on the same ports. Close it when finished:
+
+```sh
+ssh -S /tmp/unset-tool-setup-20261127/deepwiki-ssh.sock -O exit root@10.10.0.81
+```
+
+The tunnel ends if its SSH connection fails or the client restarts; it is not a
+public route or a system service. The host's forward filtering and independent
+LAN connection checks confirmed the unpublished application ports are inaccessible
+from the LAN. Recheck that boundary after host network/firewall changes.
+
+## Use the approved existing local Ollama service
+
+Work from this directory on the approved host. Copy `settings.env.example` to
+an operator-owned file outside the checkout. Choose a fresh project name and
+unused loopback ports. Do not reuse another installation's named volumes. Set
+`DEEPWIKI_OLLAMA_URL` only after inspecting the approved existing Ollama service,
+its listener and the route from this application's container. Restrict any
+listener/firewall change to the approved client; do not expose Ollama publicly.
+
+This validation needs no daemon or credentials:
+
+```sh
+python3 validate.py
+```
+
+The existing inference service's owner controls startup, cloud mode, access,
+capacity and retention. This Compose file cannot enforce them remotely. No
+endpoint authentication credential is wired here. With that service ready,
+check its model digests without changing it:
+
+```sh
+docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml run --rm --no-deps --entrypoint python deepwiki /opt/deepwiki-check-models.py
+```
+
+If models are missing or differ, the user-authorized provisioning command below
+downloads the two required models. Replace the example origin with the exact
+approved origin also present in the settings file. It may update these two model
+tags; it never deletes or prunes other models. An origin mismatch or changed
+upstream model manifest fails closed:
+
+```sh
+docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml run --rm --no-deps --entrypoint python deepwiki /opt/deepwiki-check-models.py --pull --approved-existing-origin http://approved-local-ollama-host:11434
+```
+
+Start the application after model verification succeeds:
+
+```sh
+docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml up -d --wait --wait-timeout 300 deepwiki
+```
+
+The published startup script warns about missing OpenAI/Google keys. They are
+unnecessary for this Ollama configuration; do not add keys to silence it. The
+image retains its upstream container UID 0 and `/root/.adalflow` state path.
+All capabilities are dropped, new privileges are forbidden and the root
+filesystem is read-only. Only project volumes and bounded temporary filesystems
+are writable. Startup on CT631 verified these write-path constraints.
+
+## Connect and verify
+
+From the client, substitute the approved SSH host:
+
+```sh
+ssh -N -L 13010:127.0.0.1:13010 -L 8001:127.0.0.1:18001 <approved-ssh-host>
+```
+
+Open `http://127.0.0.1:13010`. Keep the **client-side API tunnel on port 8001**:
+the published frontend derives its API/WebSocket address from the browser's
+hostname and that build-time default. A runtime variable cannot rebuild the
+browser code. If host ports differ, change the right-hand tunnel targets while
+retaining local API port 8001.
+
+```sh
+curl --fail http://127.0.0.1:8001/health
+curl --fail http://127.0.0.1:8001/models/config
+```
+
+The catalogue should contain only `ollama`, defaulting to `qwen3:1.7b`. Health
+proves the processes answer, not that inference works. Generate a wiki from a
+small, explicitly selected public repository without a token, then ask one
+synthetic question. Verify browser WebSocket traffic, embedding and generation.
+Do not include private messages, secrets or user data in this acceptance check.
+
+## Optional dedicated CPU-only fallback
+
+If an independent inference service is explicitly chosen later, set
+`DEEPWIKI_OLLAMA_URL=http://ollama:11434` and use the optional profile. It has no
+published port or GPU device, disables cloud mode and owns a separate volume:
+
+```sh
+docker compose --profile dedicated-ollama --env-file /absolute/path/deepwiki-settings.env -f compose.yaml up -d --wait ollama
+docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml run --rm --no-deps --entrypoint python deepwiki /opt/deepwiki-check-models.py --pull
+```
+
+Then start `deepwiki` with the earlier command. No existing inference service
+needs to be stopped or have its models removed to use this fallback.
+
+## Data, credentials and execution boundary
+
+`deepwiki-data` holds clones, generated pages and serialized indexes;
+`ollama-data` holds model weights and Ollama's runtime state. Back up derived
+source data as sensitive if private use is later approved. Do not import
+untrusted cache volumes: upstream loads serialized LocalDB state. Never delete
+volumes to recover a failed start; keep rollback/restore copies separate.
+
+Upstream supports private GitHub/GitLab/Bitbucket tokens, but embeds them in
+clone URLs. They can enter Git process arguments and persist in clone metadata;
+masking some errors does not remove that exposure. **Do not supply private tokens
+in this initial deployment; upstream still accepts them.** A later design must review credentials,
+cache ownership, API authorization and logs. Local paths visible inside the
+container are also accepted; do not mount host homes, keys or source trees by
+convenience.
+
+The inspected indexing path clones and reads files, embeds text and calls a
+model; it does not deliberately install repository dependencies or run builds.
+This does not establish protection against parser flaws, malicious Git input or
+prompt injection. Generated documentation is untrusted output, not commands or
+permission to operate the homelab. Logs can contain repository URLs, file paths,
+prompt topics and exception details. Keep them local and bounded; do not export
+them into chats or enable debug logging for sensitive content.
+
+## Verified acceptance
+
+Both pinned containers are healthy with read-only root filesystems. Both model
+manifest digests match the lock. Synthetic embedding returned 768 finite values;
+Qwen returned the expected short answer with thinking disabled and a 32-token
+budget. CUDA logs confirmed all 29 model layers on GPU. The approved public
+`modelcontextprotocol/quickstart-resources` repository was cloned and its
+`weather-server-python` subtree indexed in 26 seconds; repository code was not
+executed. Temperature peaked at 67°C during synthetic inference and 70°C during
+indexing, below the 75°C test stop threshold.
+
+The private tunnel serves the web route and healthy API. These checks do not
+establish full wiki generation, answer quality, browser WebSocket interaction,
+backup recovery or unattended thermal behaviour. The initial CPU test passed
+embedding but failed an exact-word generation assertion with a shorter token
+budget and default thinking; no CPU generation quality claim is made.
+
+## Pins, licences and verification limits
+
+[sources.json](sources.json) records source and registry evidence. DeepWiki's
+November 15 source commit and image revision match. Ollama 0.40.16 has November 9
+image builds. Both meet the seven-day policy. The checked Ollama 0.40.17 image
+was rebuilt November 21 and was not selected despite its earlier release date.
+
+`models.lock.json` records full model manifest digests checked before and after
+provisioning. The reviewed Qwen download is about 1.36 GB, and Nomic about 274 MB;
+10 GiB allows working space and growth. The publisher catalogue lists both as
+more than a year old. Mutable tags are not accepted as implicit upgrades.
+
+DeepWiki and Ollama are MIT licensed. Both selected model licence layers contain
+Apache-2.0 text; all four licences are preserved beside this file. Image packages
+retain their own licences. Image signatures, vulnerability scans and backup restore remain unverified.
+See [validation.json](validation.json) for actual runtime acceptance results;
+an HTTP route check does not establish browser interaction or full wiki quality. Review source, image
+and model pins together when upgrading; do not substitute `latest` or rebuild
+against floating base images implicitly.
+
+Primary sources: [DeepWiki Ollama guide](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/Ollama-instruction.md),
+[configuration](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/config.py),
+[repository cloning](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/repository.py),
+[API and CORS](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/main.py),
+[browser connections](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/src/utils/websocketClient.ts),
+[Ollama Docker](https://docs.ollama.com/docker),
+[Compose GPU reservations](https://docs.docker.com/compose/how-tos/gpu-support/),
+[Ollama GPU requirements](https://docs.ollama.com/gpu),
+[Ollama cloud mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features),
+[Qwen](https://ollama.com/library/qwen3:1.7b), and
+[Nomic](https://ollama.com/library/nomic-embed-text:v1.5).

@@ -1,0 +1,5 @@
+# Preserve pinned upstream files byte for byte, including line endings and intentional whitespace.
+.agents/vendor/** -text -whitespace
+deploy/services/deepwiki/LICENSE.deepwiki -text -whitespace
+deploy/services/deepwiki/LICENSE.ollama -text -whitespace
+deploy/services/langfuse/LICENSE.langfuse -text -whitespace

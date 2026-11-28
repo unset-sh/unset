@@ -1,0 +1,34 @@
+{
+  "mcpServers": {
+    "svelte": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "svelte"
+      ]
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "playwright"
+      ]
+    },
+    "eslint": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "eslint"
+      ]
+    }
+  }
+}

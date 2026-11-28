@@ -1,0 +1,14 @@
+# Research project profile; initial local TypeScript symbol lookup verified.
+project_name: unset-product
+language_servers: [typescript]
+encoding: utf-8
+ignore_all_files_in_gitignore: true
+ls_workspace_folders: [apps/api, apps/web, packages]
+ignored_paths:
+  - .agents/
+  - node_modules/
+  - "**/node_modules/**"
+  - "**/.env*"
+  - "**/*.pem"
+  - "**/*.key"
+read_only: true

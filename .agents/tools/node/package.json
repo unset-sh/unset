@@ -1,0 +1,17 @@
+{
+  "name": "unset-agent-tools",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fission-ai/openspec": "2.1.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/cli": "0.1.25",
+    "@playwright/mcp": "0.0.86",
+    "@sveltejs/mcp": "0.1.31",
+    "@upstash/context7-mcp": "4.7.3",
+    "chrome-devtools-mcp": "1.13.0",
+    "repomix": "1.19.0",
+    "shadcn-svelte": "1.8.1",
+    "vercel": "66.5.0"
+  }
+}

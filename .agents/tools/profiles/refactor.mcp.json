@@ -1,0 +1,44 @@
+{
+  "mcpServers": {
+    "context7": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "context7"
+      ]
+    },
+    "graphify": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "graphify"
+      ]
+    },
+    "serena-refactor": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "serena-refactor"
+      ]
+    },
+    "ast-grep-mcp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "ast-grep-mcp"
+      ]
+    }
+  }
+}

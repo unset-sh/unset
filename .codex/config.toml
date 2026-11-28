@@ -1,0 +1,271 @@
+# Exported from .agents/tools/launchers.json by .agents/tools/export-clients.py.
+
+[mcp_servers.context7]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "context7"]
+enabled = true
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.svelte]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "svelte"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.playwright]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "playwright",
+]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.chrome-devtools]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "chrome-devtools",
+]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.repomix]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "repomix"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.serena-research]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "serena-research",
+]
+enabled = true
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = [
+  "search_for_pattern",
+  "get_symbols_overview",
+  "find_symbol",
+  "find_referencing_symbols",
+  "find_implementations",
+  "find_declaration",
+  "get_diagnostics_for_file",
+  "activate_project",
+  "get_current_config",
+  "initial_instructions",
+]
+
+[mcp_servers.serena-refactor]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "serena-refactor",
+]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = [
+  "replace_in_files",
+  "replace_symbol_body",
+  "insert_after_symbol",
+  "insert_before_symbol",
+  "search_for_pattern",
+  "get_symbols_overview",
+  "find_symbol",
+  "find_referencing_symbols",
+  "find_implementations",
+  "find_declaration",
+  "get_diagnostics_for_file",
+  "rename_symbol",
+  "safe_delete_symbol",
+  "activate_project",
+  "get_current_config",
+  "initial_instructions",
+]
+
+[mcp_servers.graphify]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "graphify"]
+enabled = true
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = [
+  "query_graph",
+  "get_node",
+  "get_section",
+  "get_neighbors",
+  "get_community",
+  "god_nodes",
+  "graph_stats",
+  "shortest_path",
+]
+disabled_tools = ["list_prs", "get_pr_impact", "triage_prs"]
+
+[mcp_servers.semgrep]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "semgrep"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["get_supported_languages", "semgrep_scan_with_custom_rule", "semgrep_scan", "get_abstract_syntax_tree"]
+
+[mcp_servers.ast-grep-mcp]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "ast-grep-mcp",
+]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["dump_syntax_tree", "test_match_code_rule", "find_code", "find_code_by_rule"]
+
+[mcp_servers.trivy-mcp]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "trivy-mcp"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["findings_get", "findings_list", "scan_filesystem", "trivy_version"]
+disabled_tools = ["scan_image", "scan_repository"]
+
+[mcp_servers.github]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "github"]
+env_vars = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.drizzle]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "drizzle"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["check", "export"]
+disabled_tools = ["generate", "fix_conflicts", "push", "up", "pull"]
+
+[mcp_servers.postgres-mcp]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "postgres-mcp",
+]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = [
+  "postgres_mcp_list_connection_profiles",
+  "postgres_mcp_connect",
+  "postgres_mcp_disconnect",
+  "postgres_mcp_query",
+  "postgres_mcp_db_context",
+  "postgres_mcp_get_server_capabilities",
+]
+disabled_tools = [
+  "postgres_mcp_list_databases",
+  "postgres_mcp_bulk_load_csv",
+  "postgres_mcp_describe_csv",
+  "postgres_mcp_get_metrics_group",
+  "postgres_mcp_modify",
+  "postgres_mcp_add_connection",
+  "postgres_mcp_remove_connection",
+]
+
+[mcp_servers.rustfs]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "rustfs"]
+env_vars = ["UNSET_RUSTFS_ACCESS_KEY_ID", "UNSET_RUSTFS_SECRET_ACCESS_KEY"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["list_buckets", "list_objects", "get_object"]
+disabled_tools = ["upload_file", "create_bucket", "delete_bucket"]
+
+[mcp_servers.deepwiki]
+url = "https://mcp.deepwiki.com/mcp"
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.langfuse-docs]
+url = "https://langfuse.com/api/mcp"
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["searchLangfuseDocs", "getLangfuseDocsPage", "getLangfuseOverview"]
+disabled_tools = ["submitFeedback"]
+
+[mcp_servers.langfuse-project]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "langfuse-project",
+]
+env_vars = ["SSH_AUTH_SOCK"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = [
+  "getHealth",
+  "listPrompts",
+  "getPrompt",
+  "listDatasets",
+  "getDataset",
+  "listObservations",
+  "getObservation",
+  "getObservationFieldSchema",
+  "getObservationFilterSchema",
+  "getMetricsSchema",
+  "queryMetrics",
+]
+
+[mcp_servers.better-auth-docs]
+url = "https://mcp.better-auth.com/mcp"
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.vercel]
+url = "https://mcp.vercel.com"
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+
+[mcp_servers.openfga-docs]
+url = "https://openfga.mcp.kapa.ai/"
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["search_open_fga_knowledge_sources"]
+disabled_tools = ["give_feedback"]
+
+[mcp_servers.eslint]
+command = "sh"
+args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"", "unset-mcp", "eslint"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120

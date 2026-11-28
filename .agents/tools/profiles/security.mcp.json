@@ -1,0 +1,34 @@
+{
+  "mcpServers": {
+    "semgrep": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "semgrep"
+      ]
+    },
+    "trivy-mcp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "trivy-mcp"
+      ]
+    },
+    "ast-grep-mcp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "ast-grep-mcp"
+      ]
+    }
+  }
+}

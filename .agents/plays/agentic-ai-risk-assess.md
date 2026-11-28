@@ -1,0 +1,1 @@
+../vendor/owasp/plugins/ai-security-skills/plays/agentic-ai-risk-assess.md

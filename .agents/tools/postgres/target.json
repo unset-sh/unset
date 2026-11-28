@@ -1,0 +1,33 @@
+{
+  "status": "local-read-only-role-verified",
+  "verified_at": "2026-11-27",
+  "endpoint": "127.0.0.1:5432",
+  "database": "postgres",
+  "server_version": "18.7",
+  "container": "unset-sh-staging-review-postgres-1",
+  "container_id_at_verification": "0f385e937d943752a746c620e52768f0d4be77601bf8fb9f7e53e5696c734db0",
+  "compose_project": "unset-sh-staging-review",
+  "compose_service": "postgres",
+  "source_repository": "https://github.com/unset-sh/unset.git",
+  "source_commit": "f72418a7444d47673de225cb44fb79cf8487629d",
+  "purpose": "Existing disposable local product test database, owned by a separate checkout",
+  "schemas": ["public"],
+  "application_tables_at_verification": 0,
+  "application_functions_at_verification": 0,
+  "role": "unset_agent_ro",
+  "profile": "unset-local-ro",
+  "profile_id_at_verification": "aca37af9-5ec5-5cef-9f74-f338c68634f7",
+  "runtime_image_id": "sha256:9e8787c0e0dff91d2471151745fd4f750d98fcdfd10abdfb7cf7598379c3faee",
+  "future_object_grants": "None; review newly created schemas and tables separately",
+  "global_profiles": "Not read or modified",
+  "credential": "Ignored .agents/tools/.state/postgres/mcp-credentials.json, mode 0600",
+  "access_controls": [
+    "Dedicated role with no privileged attributes, memberships or write grants",
+    "Role transaction default read-only; statement and idle transaction timeouts 30 seconds",
+    "MCP query tool executes read-only transactions",
+    "Client must exclude mutation, profile editing and local-file tools",
+    "Ephemeral container has one environment profile and no host home or keychain mount"
+  ],
+  "upstream_env_profile_access_mode": "No supported ro option; do not expose postgres_mcp_modify",
+  "negative_test": "CREATE TABLE through postgres_mcp_query rejected; application object count remains zero"
+}

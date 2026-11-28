@@ -1,0 +1,562 @@
+{
+  "scope": "unset-sh/unset repository service-tool setup",
+  "generated_date": "2026-11-27",
+  "installation_root": "@ROOT@/.agents/tools/.runtime",
+  "tools": [
+    {
+      "id": "fga",
+      "version": "v0.9.0",
+      "released": "2026-11-12T14:56:04Z",
+      "runtime": ".agents/tools/.runtime/fga",
+      "source": "https://github.com/openfga/cli/releases/tag/v0.9.0",
+      "download": "https://github.com/openfga/cli/releases/download/v0.9.0/fga_0.9.0_darwin_arm64.tar.gz",
+      "sha256": "92e071a5c31103720fa6ace89faa54b3be3958905616558457966c210d238f9f",
+      "verification": "GitHub release asset SHA-256 and published checksum list",
+      "files": [
+        "LICENSE",
+        "CHANGELOG.md",
+        "fga",
+        "README.md",
+        "completions/fga.zsh",
+        "completions/fga.bash",
+        "completions/fga.fish",
+        "manpages/fga.1.gz"
+      ],
+      "command": ".agents/tools/.runtime/fga/fga",
+      "binary_sha256": "398ef4c90a273be1f182a3353e9327c15b65c3e25d8b328a638eb29e6fcc99fc",
+      "kind": "cli",
+      "license": "Apache-2.0",
+      "status": "installed-local-help-verified",
+      "arguments": [],
+      "account_requirements": [
+        "No account needed for local model validation or tests. Live OpenFGA calls require explicitly selected API endpoint, store/model and authentication method."
+      ],
+      "required_environment_names": [],
+      "sources": ["https://github.com/openfga/cli/releases/tag/v0.9.0"],
+      "limitations": [
+        "No operational OpenFGA MCP from the project organisation was verified; community servers were not installed."
+      ],
+      "local_target": {
+        "url": "http://127.0.0.1:8080",
+        "store": "selection pending",
+        "model": "selection pending"
+      },
+      "local_reachability": "TCP accepted; no OpenFGA API request made"
+    },
+    {
+      "id": "trivy",
+      "version": "v0.76.2",
+      "released": "2026-11-05T12:50:25Z",
+      "runtime": ".agents/tools/.runtime/trivy",
+      "source": "https://github.com/aquasecurity/trivy/releases/tag/v0.76.2",
+      "download": "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-ARM64.tar.gz",
+      "sha256": "ae7ea358326960406b703c77b2ac490190797d80b306b5b50c2a27221da0a5b8",
+      "verification": "GitHub release asset SHA-256 and published checksum list",
+      "files": [
+        "LICENSE",
+        "README.md",
+        "trivy",
+        "contrib/gitlab-codequality.tpl",
+        "contrib/gitlab.tpl",
+        "contrib/html.tpl",
+        "contrib/asff.tpl",
+        "contrib/junit.tpl"
+      ],
+      "command": ".agents/tools/.runtime/trivy/trivy",
+      "binary_sha256": "7a15c426f963473a485a4f315e21f8e2c881269d500bf0de35da13a4421fa108",
+      "kind": "cli",
+      "license": "Apache-2.0",
+      "status": "installed-version-verified",
+      "arguments": [],
+      "account_requirements": [],
+      "required_environment_names": [],
+      "limitations": [
+        "No vulnerability database downloaded or vulnerability/image/remote scan performed. An offline secret scan of the staged source snapshot passed with zero findings. Runtime scan cache should use .agents/tools/.state/trivy."
+      ]
+    },
+    {
+      "id": "trivy-mcp",
+      "version": "v0.0.20",
+      "released": "2025-12-17T16:02:32Z",
+      "runtime": ".agents/tools/.runtime/trivy-mcp",
+      "source": "https://github.com/aquasecurity/trivy-mcp/releases/tag/v0.0.20",
+      "download": "https://github.com/aquasecurity/trivy-mcp/releases/download/v0.0.20/trivy-mcp-darwin-arm64.tar.gz",
+      "sha256": "51be0ef16466cdcc3cf8f45561b6fab3e57c30fc9d5265d4bce4094f01aec1d9",
+      "verification": "GitHub release asset SHA-256",
+      "files": ["LICENSE", "plugin.yaml", "trivy-mcp"],
+      "command": ".agents/tools/.runtime/trivy-mcp/trivy-mcp",
+      "binary_sha256": "e12ebf11aa7b0f3ad3d48fcaa9cca01458275fdbb865127bf9a3ff376512a6ae",
+      "kind": "mcp-stdio",
+      "license": "Apache-2.0",
+      "status": "installed-metadata-handshake-passed",
+      "arguments": ["--transport", "stdio", "--trivy-binary", ".agents/tools/.runtime/trivy/trivy"],
+      "account_requirements": [],
+      "required_environment_names": [],
+      "tool_scopes": [
+        "findings_get",
+        "findings_list",
+        "scan_filesystem",
+        "scan_image",
+        "scan_repository",
+        "trivy_version"
+      ],
+      "limitations": [
+        "Official upstream marks the MCP experimental. Local scanning only when separately requested; remote scans and image pulls use the network. Aqua Platform remains off."
+      ]
+    },
+    {
+      "id": "github",
+      "version": "v2.2.0",
+      "released": "2026-11-16T23:30:46Z",
+      "runtime": ".agents/tools/.runtime/github",
+      "source": "https://github.com/github/github-mcp-server/releases/tag/v2.2.0",
+      "download": "https://github.com/github/github-mcp-server/releases/download/v2.2.0/github-mcp-server_Darwin_arm64.tar.gz",
+      "sha256": "5e46b05b87989d23267f0a69ee60a3acd1de51a72512ee5fcc2786ca60c54a6a",
+      "verification": "GitHub release asset SHA-256 and published checksum list",
+      "files": ["LICENSE", "github-mcp-server", "README.md"],
+      "command": ".agents/tools/.runtime/github/github-mcp-server",
+      "binary_sha256": "116084337980e1dfbaccbd45d899e84b87d706b40db6402c2dda07617b5776fb",
+      "kind": "mcp-stdio",
+      "license": "MIT",
+      "status": "installed-inactive-user-selected-existing-app-connection",
+      "arguments": [
+        "stdio",
+        "--read-only",
+        "--toolsets",
+        "repos,issues,pull_requests,actions,dependabot,code_security"
+      ],
+      "required_environment_names": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+      "account_requirements": [
+        "Existing authenticated GitHub app connector selected by Alex; no new credential needed."
+      ],
+      "tool_scopes": [
+        "Repository/issue/PR/action/code-security read tools",
+        "get_dependabot_alert",
+        "list_dependabot_alerts"
+      ],
+      "limitations": [
+        "Native MCP remains inactive. If requested later, follow reviewed selected-repo token/OAuth trade-offs in github/README.md."
+      ]
+    },
+    {
+      "id": "postgres-mcp",
+      "package": "@microsoft/postgres-mcp-darwin-arm64",
+      "version": "0.3.1",
+      "released": "2026-11-18T18:03:36.373Z",
+      "runtime": ".agents/tools/.runtime/postgres-mcp-native",
+      "source": "https://registry.npmjs.org/@microsoft/postgres-mcp-darwin-arm64/-/postgres-mcp-darwin-arm64-0.3.1.tgz",
+      "sha256": "d308bac62f75c729a9c87cf93f29e62674f33846412e106600e49d8e318df957",
+      "integrity": "sha512-yT1WvMWyF6OUg0N84mDfujwlBOeaAP2JwBC5v6uPcrM2/JQVuQpVZpQyNBBJbMo8vk12SgoLYvX4PZ7VmhRoPQ==",
+      "license": "MIT",
+      "files": [
+        "package/LICENSE",
+        "package/USAGE.md",
+        "package/README.md",
+        "package/package.json",
+        "package/bin/postgres-mcp"
+      ],
+      "command": ".agents/tools/.runtime/postgres-mcp-native/package/bin/postgres-mcp",
+      "binary_sha256": "2c84fe9d57b5f7ff43d8462a23aee844bc1e003a5fcf5f152b3e7e4fffbf76e3",
+      "kind": "mcp-stdio",
+      "status": "installed-local-isolated-read-only-access-verified",
+      "arguments": ["run", "--no-telemetry"],
+      "environment": {
+        "POSTGRES_MCP_DISABLE_CWD_ACCESS": "1",
+        "POSTGRES_MCP_QUERY_TIMEOUT_MS": "30000"
+      },
+      "required_environment_names": [],
+      "account_requirements": [
+        "New local credential provisioned in ignored owner-private state; no user-wide profile/keychain access."
+      ],
+      "tool_scopes": [
+        "Six connection/context/query tools; database privileges and query transactions restrict reads. Mutation, bulk load and saved-profile editing tools are excluded."
+      ],
+      "limitations": [
+        "Runtime stores profiles under ~/.postgres-mcp; no config-directory override is documented or exposed in help. No user profile was created.",
+        "Published package/native artifact includes MIT LICENSE and declares MIT; latest official repository README says runtime is proprietary and only docs are MIT. Preserve this upstream licensing inconsistency for review rather than claiming an unqualified MIT runtime.",
+        "No Apache AGE installation or database schema changes.",
+        "Active integration uses isolated Linux ARM64 runtime; environment profile has no native ro mode. Six-tool client allowlist, query read-only transactions and database grants enforce the selected access. No future-object grants."
+      ],
+      "sources": [
+        "https://github.com/microsoft/postgres-mcp",
+        "https://github.com/microsoft/postgres-mcp/blob/main/USAGE.md"
+      ],
+      "local_target": {
+        "host": "127.0.0.1",
+        "port": 5432,
+        "database": "postgres",
+        "role": "unset_agent_ro",
+        "profile": "unset-local-ro"
+      },
+      "local_reachability": "Authenticated MCP query verified; no application rows read.",
+      "profile_selection": "run has no profile-binding flag. MCP postgres_mcp_connect uses profileId returned by postgres_mcp_list_connection_profiles. POSTGRES_MCP_PROFILE_NAME only names an implicit connection-string environment profile and does not restrict saved profiles.",
+      "active_launcher": "@ROOT@/.agents/tools/postgres/run.py",
+      "active_runtime_record": ".agents/tools/postgres/runtime.json"
+    },
+    {
+      "version": "1.6.1",
+      "url": "https://files.pythonhosted.org/packages/6d/d3/3af504eb109c802d614047ffa44e0958e653e9e9e34323c0c0d2aabde215/awslabs_aws_api_mcp_server-1.6.1-py3-none-any.whl",
+      "sha256": "b6ef5129b6b1276e2e5b47a5de3ac1262ce508adf3856f0e8e71d661f5a7e349",
+      "uploaded": "2026-11-17T22:14:11.869753Z",
+      "id": "aws-api-mcp",
+      "kind": "mcp-stdio",
+      "license": "Apache-2.0",
+      "runtime": ".agents/tools/.runtime/aws-api-mcp",
+      "command": ".agents/tools/.runtime/aws-api-mcp/bin/awslabs.aws-api-mcp-server",
+      "arguments": [],
+      "status": "installed-inactive-reference-only",
+      "environment": {
+        "READ_OPERATIONS_ONLY": "true",
+        "REQUIRE_MUTATION_CONSENT": "true",
+        "AWS_API_MCP_ALLOW_UNRESTRICTED_LOCAL_FILE_ACCESS": "no-access",
+        "AWS_API_MCP_TELEMETRY": "false",
+        "EXPERIMENTAL_AGENT_SCRIPTS": "false",
+        "AWS_EC2_METADATA_DISABLED": "true"
+      },
+      "required_environment_names": [],
+      "account_requirements": [],
+      "tool_scopes": ["suggest_aws_commands", "call_aws (read operations only)"],
+      "dependencies": [
+        ["Authlib", "1.9.10"],
+        ["PyJWT", "2.15.1"],
+        ["PyYAML", "6.0.4"],
+        ["Pygments", "2.21.0"],
+        ["aiofile", "3.12.3"],
+        ["annotated-types", "0.8.0"],
+        ["anyio", "4.16.0"],
+        ["attrs", "26.1.0"],
+        ["awscli", "1.46.0"],
+        ["awscrt", "0.38.0"],
+        ["awslabs.aws-api-mcp-server", "1.6.1"],
+        ["beartype", "0.23.1"],
+        ["boto3", "1.44.9"],
+        ["botocore", "1.44.9"],
+        ["cachetools", "8.0.2"],
+        ["caio", "0.12.10"],
+        ["certifi", "2026.11.20"],
+        ["cffi", "2.1.1"],
+        ["charset-normalizer", "3.5.2"],
+        ["click", "8.5.1"],
+        ["colorama", "0.4.6"],
+        ["cryptography", "50.0.2"],
+        ["cyclopts", "5.5.2"],
+        ["dnspython", "2.9.2"],
+        ["docstring_parser", "0.18.0"],
+        ["docutils", "0.19"],
+        ["email-validator", "2.4.0"],
+        ["exceptiongroup", "1.3.2"],
+        ["fastmcp", "3.4.11"],
+        ["fastmcp-slim", "3.4.11"],
+        ["griffelib", "2.4.1"],
+        ["h11", "0.16.0"],
+        ["httpcore", "1.0.9"],
+        ["httpx", "0.28.1"],
+        ["httpx-sse", "0.4.3"],
+        ["idna", "3.20"],
+        ["importlib_resources", "7.1.0"],
+        ["jaraco.classes", "3.4.0"],
+        ["jaraco.context", "6.1.2"],
+        ["jaraco.functools", "4.6.0"],
+        ["jmespath", "1.1.0"],
+        ["joserfc", "1.8.0"],
+        ["jsonref", "1.1.0"],
+        ["jsonschema", "4.26.0"],
+        ["jsonschema-path", "0.5.0"],
+        ["jsonschema-specifications", "2025.9.1"],
+        ["keyring", "25.7.0"],
+        ["loguru", "0.8.0"],
+        ["lxml", "6.1.3"],
+        ["markdown-it-py", "4.3.0"],
+        ["mcp", "1.30.0"],
+        ["mdurl", "0.1.2"],
+        ["more-itertools", "11.2.1"],
+        ["openapi-pydantic", "0.6.0"],
+        ["opentelemetry-api", "1.45.2"],
+        ["packaging", "26.3"],
+        ["pathable", "0.6.0"],
+        ["platformdirs", "4.14.8"],
+        ["py-key-value-aio", "0.4.6"],
+        ["pyasn1", "0.6.5"],
+        ["pycparser", "3.12"],
+        ["pydantic", "2.14.4"],
+        ["pydantic-settings", "2.16.3"],
+        ["pydantic_core", "2.50.5"],
+        ["pyperclip", "1.11.0"],
+        ["python-dateutil", "2.9.0.post0"],
+        ["python-dotenv", "1.2.4"],
+        ["python-frontmatter", "1.3.0"],
+        ["python-json-logger", "4.2.0"],
+        ["python-multipart", "0.0.34"],
+        ["referencing", "0.37.0"],
+        ["requests", "2.34.2"],
+        ["rich", "15.0.0"],
+        ["rich-rst", "2.2.0"],
+        ["rpds-py", "2026.9.1"],
+        ["rsa", "4.7.2"],
+        ["s3transfer", "0.19.3"],
+        ["setuptools", "84.2.1"],
+        ["six", "1.17.0"],
+        ["sse-starlette", "3.7.0"],
+        ["starlette", "1.10.0"],
+        ["typing-inspection", "0.4.5"],
+        ["typing_extensions", "4.16.0"],
+        ["uncalled-for", "0.6.2"],
+        ["urllib3", "2.8.0"],
+        ["uvicorn", "0.54.0"],
+        ["watchfiles", "1.3.0"],
+        ["websockets", "17.4"]
+      ],
+      "source_files_byte_verified": 50,
+      "limitations": [
+        "AWS_API_MCP_READ_ONLY is unsupported; correct setting verified in installed source is READ_OPERATIONS_ONLY.",
+        "Source hardcodes runtime logs to ~/.aws/aws-api-mcp/aws-api-mcp-server.log. This documented log-state exception was allowed for the metadata-only check; configuration and dependencies remain repo scoped.",
+        "Smoke test used AWS_CONFIG_FILE=/dev/null, AWS_SHARED_CREDENTIALS_FILE=/dev/null, no inherited account credential environment variables, EC2 metadata off and no operations.",
+        "Legacy local server is entering end of development; official successor is managed AWS MCP, which executes remotely. No migration or cloud connection was made.",
+        "Latest user clarification: AWS architecture guidance only; no AWS operational connection or account setup is wanted. Runtime remains inactive."
+      ],
+      "sources": [
+        "https://github.com/awslabs/mcp/tree/main/src/aws-api-mcp-server",
+        "https://github.com/awslabs/mcp/blob/main/src/aws-api-mcp-server/MIGRATION.md"
+      ],
+      "activation": "disabled-by-user-scope",
+      "license_path": ".agents/tools/.runtime/aws-api-mcp/lib/python3.12/site-packages/awslabs_aws_api_mcp_server-1.6.1.dist-info/licenses/LICENSE"
+    },
+    {
+      "id": "rustfs",
+      "source": "https://github.com/rustfs/mcp",
+      "commit": "349a09c1bca14472bbee44b253550f735641eaf2",
+      "archive_sha256": "5f3c399613f73f55e21205036a6c157d0643900a33534d1f2d7209ad3ff3bb85",
+      "rustup_init_sha256": "63752a1919a3a4793173ec70f8f212621a7ce38ba6a246095984482f4de20f9f",
+      "toolchain": "1.99.0",
+      "source_date": "2026-11-17",
+      "toolchain_date": "2026-10-01",
+      "license": "Apache-2.0",
+      "runtime": ".agents/tools/.runtime/rustfs",
+      "binary": ".agents/tools/.runtime/rustfs/target/release/rustfs-mcp",
+      "binary_sha256": "58e23250df85ecf140dd8e87b1dcb84c076861ca0b8ec0af8de2309d4b87f9f8",
+      "status": "installed-local-restricted-account-and-mcp-verified",
+      "command": ".agents/tools/.runtime/rustfs/target/release/rustfs-mcp",
+      "kind": "mcp-stdio",
+      "arguments": [],
+      "required_environment_names": ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
+      "account_requirements": [
+        "Read/list account provisioned only for local disposable check bucket; private ignored credential file is loaded by the launcher."
+      ],
+      "tool_scopes": ["list_buckets", "list_objects", "get_object", "upload_file", "create_bucket", "delete_bucket"],
+      "limitations": [
+        "Source-built with cargo --locked --release --no-default-features and repo-isolated Rust1.99.0; no global Rust toolchain or shell configuration changed.",
+        "No server-wide read-only flag found; client tool allowlist and S3 credential policy must exclude mutations initially.",
+        "Selecting RustFS MCP does not finalize Unset object-storage backend.",
+        "Fixture IAM/data are tmpfs; account must be deliberately reprovisioned if the fixture is recreated. RUST_LOG=warn suppresses partial key identifier logs."
+      ],
+      "environment": {
+        "AWS_ENDPOINT_URL": "http://127.0.0.1:9000",
+        "AWS_REGION": "us-east-1"
+      },
+      "local_reachability": "Local MCP list_buckets passed; direct read test passed; upload/admin requests denied.",
+      "cargo_lock_sha256": "1b3478c5e2b2697d3fea0f9229dbbaa33ded34351adb2e1a8e3a76651b8845a6",
+      "license_path": ".agents/tools/.runtime/rustfs/source/LICENSE"
+    },
+    {
+      "id": "langfuse",
+      "kind": "cli",
+      "package": "@langfuse/cli",
+      "version": "1.4.0",
+      "released": "2026-11-19T14:11:08.035Z",
+      "license": "MIT",
+      "source": {
+        "url": "git+https://github.com/langfuse/langfuse-cli.git",
+        "type": "git"
+      },
+      "integrity": "sha512-lPqK4GwcR9lNR565JnRYlNd4DywPcV/8NsIymzbCb4vB6vtVGDTspno1AbIinfawUSJiqeXTpcN9Z1XXBJkx9A==",
+      "runtime": ".agents/tools/.runtime/langfuse",
+      "command": "node",
+      "arguments": [".agents/tools/.runtime/langfuse/node_modules/@langfuse/cli/bin/langfuse.mjs"],
+      "package_manifest": ".agents/tools/langfuse/package.json",
+      "package_lock": ".agents/tools/langfuse/package-lock.json",
+      "package_lock_sha256": "ee1714c414322eb577f07a1d6e8f95974d39f2082c57f13fb6fb5fbefb64bd33",
+      "installation_flags": [
+        "--ignore-scripts",
+        "--workspaces=false",
+        "--no-audit",
+        "--no-fund",
+        "--before=2026-11-20"
+      ],
+      "status": "installed-help-verified-awaiting-project-auth",
+      "required_environment_names": ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_HOST"],
+      "tool_scopes": ["CLI API calls only for selected project after explicit auth"],
+      "limitations": [
+        "Help only; no login, project request, skill install/push, telemetry request or .env read.",
+        "CLI has explicit --env and no automatic .env loading. Require selected LANGFUSE_HOST to prevent fallback to EU cloud.",
+        "Skill and CLI can mutate project data and install/publish skills; installation does not authorize those operations."
+      ]
+    },
+    {
+      "id": "eslint-mcp",
+      "kind": "mcp-stdio",
+      "package": "@eslint/mcp",
+      "version": "0.3.17",
+      "released": "2026-11-18T15:55:06.198Z",
+      "license": "Apache-2.0",
+      "source": {
+        "url": "git+https://github.com/eslint/rewrite.git",
+        "type": "git",
+        "directory": "packages/mcp"
+      },
+      "integrity": "sha512-1lekTAXOvbpD4knT3YMTJSvW4tTsHP587VaENOeacNOJG/87KexXw7SyW1V41yqJ5e3/LKOrz6dd1O9FxPG4lA==",
+      "runtime": ".agents/tools/.runtime/eslint-mcp",
+      "command": "node",
+      "arguments": [".agents/tools/.runtime/eslint-mcp/node_modules/@eslint/mcp/src/mcp-cli.js"],
+      "package_manifest": ".agents/tools/eslint-mcp/package.json",
+      "package_lock": ".agents/tools/eslint-mcp/package-lock.json",
+      "package_lock_sha256": "31417f1b115d0388d929b965e42a693529ea82b234260f58a7036184acecac49",
+      "installation_flags": [
+        "--ignore-scripts",
+        "--workspaces=false",
+        "--no-audit",
+        "--no-fund",
+        "--before=2026-11-20"
+      ],
+      "status": "installed-metadata-handshake-passed",
+      "required_environment_names": [],
+      "tool_scopes": ["lint-files"],
+      "limitations": [
+        "Official executable has no --help/--version argument parser; initialize/tools-list verified instead.",
+        "Only metadata was requested; no source lint or fix ran. lint-files runs existing ESLint configuration/plugins for supplied absolute paths and is not a filesystem sandbox.",
+        "Use pinned launcher directly. Application eslint --mcp would delegate to unpinned npx @eslint/mcp@latest."
+      ]
+    },
+    {
+      "id": "bun-project",
+      "version": "1.4.5",
+      "kind": "repository-isolated-runtime",
+      "license": "MIT; see official LICENSE.md for notices",
+      "runtime": ".agents/tools/.runtime/bun/bun-1.4.5",
+      "status": "installed-official-checksum-verified",
+      "published_at": "2026-11-19T08:47:28Z",
+      "source_url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip",
+      "archive_sha256": "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
+      "binary_sha256": "e2984124f1514e1e6bbda20adedbf07a02c443c6a5828853a15c7c7abf78e19f",
+      "source_license_url": "https://github.com/oven-sh/bun/blob/bun-v1.4.5/LICENSE.md"
+    },
+    {
+      "id": "drizzle",
+      "version": "1.0.0-rc.6",
+      "kind": "project-installed-mcp-stdio",
+      "runtime": "apps/api/node_modules/drizzle-kit/bin.js",
+      "status": "native-discovery-passed-application-upgrade-validation-in-progress",
+      "tool_scopes": ["check", "export"],
+      "excluded_tools": ["generate", "fix_conflicts", "push", "up", "pull"],
+      "limitations": [
+        "Client restrictions, not an upstream server read-only mode. Configuration/schema are executable project code. No dotenv autoload or database credential forwarding. Application runner/history validation passed on isolated fixtures; no live database migration or deployment occurred."
+      ],
+      "sources": ["https://orm.drizzle.team/docs/drizzle-kit-mcp"]
+    }
+  ],
+  "remote_servers": [
+    {
+      "id": "deepwiki",
+      "kind": "mcp-http",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "status": "metadata-handshake-passed",
+      "required_environment_names": [],
+      "tool_scopes": ["ask_wiki_question", "read_wiki_contents", "read_wiki_structure"],
+      "limitations": [
+        "Official service is hosted and public-repository only; no official self-host distribution verified. A local proxy would still send requests to the hosted service. Do not upload private repository material."
+      ],
+      "sources": ["https://docs.devin.ai/work-with-devin/deepwiki-mcp"]
+    },
+    {
+      "id": "langfuse-docs",
+      "kind": "mcp-http",
+      "url": "https://langfuse.com/api/mcp",
+      "status": "metadata-handshake-passed",
+      "required_environment_names": [],
+      "tool_scopes": ["searchLangfuseDocs", "getLangfuseDocsPage", "getLangfuseOverview"],
+      "excluded_tools": ["submitFeedback"],
+      "limitations": [
+        "Public documentation service; submitFeedback exists but requires separate explicit approval to send a message."
+      ],
+      "sources": ["https://langfuse.com/docs/docs-mcp"]
+    },
+    {
+      "id": "langfuse-project",
+      "kind": "official-http-via-private-stdio-adapter",
+      "status": "self-hosted-deployed-authenticated-readonly-verified",
+      "required_environment_names": [],
+      "account_requirements": [
+        "Dedicated project keys stored only in root0600 VM record; in-memory SSH use authorized by Alex."
+      ],
+      "tool_scopes": [
+        "getHealth",
+        "listPrompts",
+        "getPrompt",
+        "listDatasets",
+        "getDataset",
+        "listObservations",
+        "getObservation",
+        "getObservationFieldSchema",
+        "getObservationFilterSchema",
+        "getMetricsSchema",
+        "queryMetrics"
+      ],
+      "limitations": [
+        "Optional profile, 11 exact read tools; writes/resources/unknown tools denied. No DeepWiki/application instrumentation. Requires homelab SSH connectivity."
+      ],
+      "sources": ["https://langfuse.com/docs/api-and-data-platform/features/mcp-server"],
+      "target_record": ".agents/tools/langfuse/project-mcp-target.json"
+    },
+    {
+      "id": "openfga-docs",
+      "kind": "mcp-http",
+      "url": "https://openfga.mcp.kapa.ai/",
+      "status": "codex-oauth-authenticated-native-discovery-passed",
+      "required_environment_names": [],
+      "limitations": [
+        "Documentation only, not authorization-store operations. Codex sign-in verified; Claude sign-in separate. Optional profile; no paid Kapa project created."
+      ],
+      "sources": ["https://openfga.dev/project"],
+      "tool_scopes": ["search_open_fga_knowledge_sources"],
+      "excluded_tools": ["give_feedback"]
+    }
+  ],
+  "validation": {
+    "local_handshakes_file": "/tmp/unset-tool-setup-20261127/services/local-handshakes.json",
+    "public_handshakes_file": "/tmp/unset-tool-setup-20261127/services/public-handshakes.json",
+    "live_operations_performed": true,
+    "credentials_read_generated_or_copied": true,
+    "app_dependencies_changed": true,
+    "shared_mcp_configs_written": true,
+    "public_project_identifiers_found": [],
+    "scope": "Authorized local PostgreSQL/RustFS fixtures plus isolated DeepWiki/Ollama and Langfuse homelab deployment. Langfuse credentials generated and persisted only on VM; no existing private keys or application rows read. Native OpenFGA OAuth verified. Existing GitHub connector selected. Global MCP definitions unchanged. Alex later authorized the coordinated Drizzle v1 RC6 and official Better Auth adapter upgrade; full Linux API validation passed (863 tests), along with the production API image check; no application deployment or live migration occurred."
+  },
+  "remaining_user_details": [],
+  "local_endpoint_evidence": [
+    {
+      "service": "postgresql",
+      "endpoint": "127.0.0.1:5432",
+      "source": "@ROOT@/compose.yaml:18",
+      "scope": "Disposable test dependencies; not deploy/environments/local"
+    },
+    {
+      "service": "rustfs",
+      "endpoint": "http://127.0.0.1:9000",
+      "region": "us-east-1",
+      "sources": ["@ROOT@/compose.yaml:30", "@ROOT@/deploy/environments/local/compose.yaml:27"]
+    },
+    {
+      "service": "openfga",
+      "endpoint": "http://127.0.0.1:8080",
+      "source": "@ROOT@/deploy/environments/local/compose.yaml:12"
+    }
+  ],
+  "excluded_by_user": [
+    "Sentry: newly installed runtime and task-created local state removed; existing global settings and projects untouched."
+  ],
+  "homelab": {
+    "deepwiki": "deploy/services/deepwiki/validation.json",
+    "langfuse": "deploy/services/langfuse/validation.json",
+    "deepwiki_langfuse_instrumentation": false,
+    "public_route": false
+  }
+}

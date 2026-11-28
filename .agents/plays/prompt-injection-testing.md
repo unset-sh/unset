@@ -1,0 +1,1 @@
+../vendor/owasp/plugins/ai-security-skills/plays/prompt-injection-testing.md

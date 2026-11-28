@@ -1,0 +1,241 @@
+# Adapted from Langfuse v4.83.0, fe82bdc24d3bbaac919b20d8fe8708920a9a81a8.
+# See sources.json and LICENSE.langfuse. This is an independent, fresh-data stack.
+name: ${LANGFUSE_COMPOSE_PROJECT_NAME:?Select a new project name after inspecting the target host}
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  networks: [langfuse-data]
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-app-env: &app-env
+  HOSTNAME: "0.0.0.0"
+  NEXTAUTH_URL: ${LANGFUSE_PUBLIC_ORIGIN:?Set the reviewed web origin}
+  TELEMETRY_ENABLED: "false"
+  NEXT_TELEMETRY_DISABLED: "1"
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+  LANGFUSE_IN_APP_AGENT_ENABLED: "false"
+  LANGFUSE_AI_GATEWAY_ENABLED: "false"
+  LANGFUSE_CODE_EVAL_DISPATCHER: ""
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+  CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+  CLICKHOUSE_USER: langfuse
+  CLICKHOUSE_DB: default
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_HOST: langfuse-redis
+  REDIS_PORT: "6379"
+  REDIS_TLS_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: ${LANGFUSE_S3_PUBLIC_ORIGIN:?Set the reviewed browser-reachable S3 origin}
+  LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT: http://langfuse-minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
+
+x-app-dependencies: &app-dependencies
+  langfuse-postgres:
+    condition: service_healthy
+  langfuse-clickhouse:
+    condition: service_healthy
+  langfuse-redis:
+    condition: service_healthy
+  langfuse-storage-init:
+    condition: service_completed_successfully
+
+services:
+  langfuse-web:
+    <<: *common
+    image: docker.io/langfuse/langfuse:4.83.0@sha256:a91445265d1f5a13d666ef2f1491a437255fb9e5b7a76525d5543e4a4dc030f3
+    user: "1001:1001"
+    cap_drop: [ALL]
+    mem_limit: 2g
+    cpus: 2
+    stop_grace_period: 60s
+    depends_on: *app-dependencies
+    env_file:
+      - path: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/app.env
+        format: raw
+      - path: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/web.env
+        format: raw
+    environment:
+      <<: *app-env
+      AUTH_DISABLE_SIGNUP: "true"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--quiet",
+          "--tries=1",
+          "--output-document=/dev/null",
+          "http://127.0.0.1:3000/api/public/health?failIfDatabaseUnavailable=true",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  langfuse-worker:
+    <<: *common
+    image: docker.io/langfuse/langfuse-worker:4.83.0@sha256:a6eac4bb99df27dd01a090e63d1a54660ba14044ae5e4c1ef1c883cec5d68ee4
+    user: "1001:1001"
+    cap_drop: [ALL]
+    mem_limit: 3g
+    cpus: 2
+    stop_grace_period: 60s
+    depends_on:
+      <<: *app-dependencies
+      langfuse-web:
+        condition: service_healthy
+    env_file:
+      - path: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/app.env
+        format: raw
+    environment: *app-env
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--output-document=/dev/null", "http://127.0.0.1:3030/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  langfuse-postgres:
+    <<: *common
+    image: docker.io/library/postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+    mem_limit: 1g
+    cpus: 1
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_root_password
+      TZ: UTC
+      PGTZ: UTC
+    secrets: [postgres_root_password, langfuse_database_password]
+    volumes:
+      - langfuse-postgres-data:/var/lib/postgresql/data
+      - ./init-database.sh:/docker-entrypoint-initdb.d/10-langfuse.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "langfuse", "-d", "langfuse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+
+  langfuse-clickhouse:
+    <<: *common
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+    user: "101:101"
+    mem_limit: 4g
+    cpus: 2
+    env_file:
+      - path: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/clickhouse.env
+        format: raw
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: langfuse
+    volumes:
+      - langfuse-clickhouse-data:/var/lib/clickhouse
+      - langfuse-clickhouse-logs:/var/log/clickhouse-server
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  langfuse-redis:
+    <<: *common
+    image: docker.io/library/redis:7.4.11@sha256:44960b3100c48159a66d28c18b0588c193492e25f7551d60e51dd464fc3eca5b
+    user: redis
+    cap_drop: [ALL]
+    mem_limit: 768m
+    cpus: 1
+    env_file:
+      - path: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/redis.env
+        format: raw
+    command: ["redis-server", "/run/secrets/redis_config"]
+    secrets: [redis_config]
+    volumes:
+      - langfuse-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$${REDIS_AUTH}" redis-cli ping | grep -q ''^PONG$''']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  langfuse-minio:
+    <<: *common
+    image: cgr.dev/chainguard/minio@sha256:01b07e4c9d506aaacdf8e0f3a686b107621b621958d203f5c4063f57a484428f
+    cap_drop: [ALL]
+    mem_limit: 1g
+    cpus: 1
+    entrypoint: ["minio"]
+    command: ["server", "--address", ":9000", "/data"]
+    environment:
+      MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password
+      MINIO_BROWSER: "off"
+      MINIO_API_CORS_ALLOW_ORIGIN: ${LANGFUSE_PUBLIC_ORIGIN:?Set the reviewed web origin}
+    secrets: [minio_root_user, minio_root_password]
+    volumes:
+      - langfuse-minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  langfuse-storage-init:
+    <<: *common
+    image: cgr.dev/chainguard/minio@sha256:01b07e4c9d506aaacdf8e0f3a686b107621b621958d203f5c4063f57a484428f
+    restart: "no"
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 0.5
+    depends_on:
+      langfuse-minio:
+        condition: service_healthy
+    entrypoint: ["sh", "/config/init-storage.sh"]
+    secrets: [minio_root_user, minio_root_password, minio_app_access_key, minio_app_secret_key]
+    volumes:
+      - ./init-storage.sh:/config/init-storage.sh:ro
+      - ./storage-policy.json:/config/storage-policy.json:ro
+    tmpfs: [/tmp]
+
+secrets:
+  postgres_root_password:
+    file: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/postgres-root-password
+  langfuse_database_password:
+    file: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/database-password
+  minio_root_user:
+    file: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/minio-root-user
+  minio_root_password:
+    file: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/minio-root-password
+  minio_app_access_key:
+    file: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/minio-app-access-key
+  minio_app_secret_key:
+    file: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/minio-app-secret-key
+  redis_config:
+    file: ${LANGFUSE_SECRETS_DIR:?Set an operator-owned secret directory}/redis.conf
+
+volumes:
+  langfuse-postgres-data:
+  langfuse-clickhouse-data:
+  langfuse-clickhouse-logs:
+  langfuse-redis-data:
+  langfuse-minio-data:
+
+networks:
+  langfuse-data:
+    internal: true

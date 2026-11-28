@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "sshHost": "10.10.0.248",
+  "sshUser": "alex",
+  "hostKeyAlias": "unset-langfuse-641",
+  "hostKeyFingerprint": "SHA256:sooKYtYw12YboMFO3BCIVrnv5fFIVeXn0qgnzYuhwzA",
+  "knownHostsSha256": "a4ff25a1a70161572fab9f7c8166a7e64100bf5de22d863b238863dc7ca71e53",
+  "identityFile": "~/.ssh/id_ed25519",
+  "remoteCredentialFile": "/srv/langfuse-private/project-mcp-credentials.json",
+  "projectId": "unset-homelab",
+  "endpoint": "http://127.0.0.1:13000/api/public/mcp",
+  "langfuseVersion": "4.83.0",
+  "sourceCommit": "fe82bdc24d3bbaac919b20d8fe8708920a9a81a8",
+  "sdkVersion": "1.32.2",
+  "container": "unset-langfuse-homelab-langfuse-web-1",
+  "network": "unset-langfuse-homelab_langfuse-data",
+  "webImage": "docker.io/langfuse/langfuse:4.83.0@sha256:a91445265d1f5a13d666ef2f1491a437255fb9e5b7a76525d5543e4a4dc030f3"
+}

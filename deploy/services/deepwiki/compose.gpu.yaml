@@ -1,0 +1,15 @@
+# Optional: attach only GPU 0 after checking its ownership, driver and temperature.
+# Uses DeviceRequests supported by the reviewed Compose 2.26 host, not `gpus:`.
+services:
+  ollama:
+    environment:
+      CUDA_VISIBLE_DEVICES: !reset null
+      NVIDIA_VISIBLE_DEVICES: "0"
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]

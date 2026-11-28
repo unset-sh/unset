@@ -1,0 +1,163 @@
+{
+  "validated_on": "2026-11-27",
+  "result": "passed static and synthetic checks, isolated arm64 MinIO proof, and authorized amd64 homelab deployment checks",
+  "compose_version": "5.3.1",
+  "checks": [
+    "docker compose config --quiet with isolated synthetic environment files",
+    "Resolved configuration assertions: seven services; six unique digest-pinned images; zero published ports; one internal network; five non-external volumes; seven dedicated file secrets",
+    "No AWS/provider variables inherited; signup/telemetry/AI gateway/in-app agent disabled",
+    "Application startup waits for dedicated database/cache health and successful storage bootstrap",
+    "All host file mounts are read-only files within this service directory",
+    "sh -n on both initialization scripts",
+    "Ten synthetic provisioning tests passed; no real generator or Docker calls in these tests",
+    "Standalone /opt/langfuse provisioning support verified; secrets inside service/repository rejected",
+    "Ubuntu GPG checksum signature and exact image SHA256 verified before import",
+    "Docker APT signature, key fingerprint and four pinned package SHA256s verified",
+    "Six long-running services healthy; storage init exited0; first-volume initialization and migrations completed",
+    "Owner credentials/CSRF/session sign-in passed and test session signed out; initial user variables removed from recreated web container",
+    "Authenticated project API returned200 with expected project",
+    "Synthetic OTLP v4 ingestion, v2 observation query and presigned media upload/download passed; trace deletion200, observation removed and media metadata404",
+    "Laptop-only SSH browser tunnels: webhealth/signin and S3ready200; no VM published ports"
+  ],
+  "published_ports": [],
+  "secret_values": "Synthetic fixtures used for local tests. Explicitly authorized new instance credentials generated and retained only on VM641; values never printed or copied to local files.",
+  "side_effects": "Created isolated VM641 and new Compose project, installed pinned Docker and guest agent, pulled pinned images with empty Docker auth config, initialized new databases/volumes, verified owner login and synthetic data then removed test records. Existing guests and product services untouched.",
+  "not_verified": [
+    "Image publisher signatures/attestations and vulnerability scan",
+    "Backup/restore drill and retention policy",
+    "Public routing/TLS (not configured or requested)",
+    "Full OS patch-maintenance pass (78 upgrades outstanding at initial review)",
+    "Thinpool monitoring/autoextend remediation"
+  ],
+  "files_sha256": {
+    "sources.json": "1feae69ed329ac33494559f20771171469cf9d75cb35b37c476c23ab90c58dcc",
+    "vm-plan.md": "99f4bf64436ddeb8253607e4029645db669476745edc84f37f7bf32ad9acfe6d",
+    "settings.env.example": "e1f3faf41b6437564f30ede68582251e36915beab7ed294e151547075a3999c7",
+    "LICENSE.langfuse": "783452f3ba899bc3a95945da98631b370e8f1050f7eea56825b2171fbadfc5ce",
+    "verify-os-image.sh": "7792b15ff43026568fecde853fe15dbb53d5be6e989305ec83b69f4443c9e72a",
+    "README.md": "91a23e85ea2a1d272eb3b5c26f81779ea300bca5a4071a1930ceb7a3eb40d62e",
+    "vm-sources.json": "85f96ed7f643539bf9ef9997779d2c8cca733fec434cf10ff049490b9f62ecba",
+    "deployment.md": "f3c87128786c9726bb1465f879998e1509e8c03711d8969844c3da232f01d011",
+    "provision.py": "332afa10732f6d18fb3add456639e42273645be2e017414ca66f9989beab7b50",
+    "storage-policy.json": "74dac5578db59a3970b4b8e417f9e989ff3a18744fc8d0c9f6d7ad4170babc75",
+    "compose.yaml": "ae72ad0e55ef734e7c8c57ce1e3140f0d277c5a486ca36fd5942f3de6ff8c467",
+    "init-database.sh": "dacb57a5ef5233868f679f9868030430daf4a9df3a9d9d3269ceb88a11878c18",
+    "init-storage.sh": "d36444157b65a68abd5f422cce66bd0303b6a016362578a01358e49a78b7a821",
+    "test-provision.py": "02210ad67c49dab29cc2054666d9d83523b90b22979462ac14d43942edbdecbe"
+  },
+  "minio_runtime": {
+    "project": "unset-langfuse-proof-20261127-20534",
+    "image": "cgr.dev/chainguard/minio@sha256:01b07e4c9d506aaacdf8e0f3a686b107621b621958d203f5c4063f57a484428f",
+    "synthetic_only": true,
+    "published_ports": 0,
+    "data_directory_and_version": [
+      "0:0 777 /data",
+      "minio version RELEASE.2026-09-22T19-25-18Z (commit-id=df34868a88cc8c396807e04a7e220810b321bdaa)",
+      "Runtime: go1.27.2 linux/arm64",
+      "License: GNU AGPLv3 - https://www.gnu.org/licenses/agpl-3.0.html",
+      "Copyright: 2015-2026 MinIO, Inc."
+    ],
+    "checks": [
+      "Pinned arm64 image contains sh, mc and minio",
+      "Fresh named volume writable by UID 65532",
+      "File-based root credentials accepted",
+      "mc ready local healthcheck passed",
+      "Actual init-storage.sh succeeds with stdin-only passwords",
+      "Restricted application user can write/read/delete within bucket",
+      "Application identity cannot run mc admin info"
+    ],
+    "password_log_leak_check": "passed",
+    "result": "passed",
+    "cleanup_exit_code": 0,
+    "docker_auth_limit": "First pull/probe used the selected local Colima context with default Docker config, not an isolated config. No credentials were read or printed by the test scripts; registry authentication through Docker configuration was not audited. Subsequent static validation used empty isolated Docker config."
+  },
+  "homelab_runtime": {
+    "services": [
+      {
+        "service": "langfuse-clickhouse",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": 0
+      },
+      {
+        "service": "langfuse-minio",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": 0
+      },
+      {
+        "service": "langfuse-postgres",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": 0
+      },
+      {
+        "service": "langfuse-redis",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": 0
+      },
+      {
+        "service": "langfuse-storage-init",
+        "state": "exited",
+        "health": "",
+        "exit_code": 0
+      },
+      {
+        "service": "langfuse-web",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": 0
+      },
+      {
+        "service": "langfuse-worker",
+        "state": "running",
+        "health": "healthy",
+        "exit_code": 0
+      }
+    ],
+    "published_ports": [],
+    "project": "unset-langfuse-homelab",
+    "internal_web_ip": "172.18.0.6",
+    "internal_s3_ip": "172.18.0.5",
+    "web_health": {
+      "http_status": 200,
+      "status": "OK",
+      "version": "4.83.0"
+    },
+    "project_api": {
+      "http_status": 200,
+      "expected_project_present": true,
+      "project_count": 1
+    },
+    "network_internal": true,
+    "real_credentials": "Generated and retained only on the new VM; values never printed or copied locally",
+    "public_routes": "none"
+  },
+  "synthetic_pipeline": {
+    "trace_id": "e2bcfc0f16294598b38e3aebbd8cd58c",
+    "checks": {
+      "otlp_accepted_http": 200,
+      "synthetic_observation_query": true,
+      "presigned_media_upload_download": true,
+      "synthetic_trace_cleanup_http": 200,
+      "synthetic_observation_removed": true,
+      "media_record_after_trace_delete_http": 404
+    },
+    "data": "fixed synthetic values only; no model calls or product traces",
+    "media_id": "QQbo-XBAGM56PW6oTGI1X4"
+  },
+  "owner_login": {
+    "verified": true,
+    "test_session_signed_out": true,
+    "initial_user_env_removed": true,
+    "record": "/srv/langfuse-private/owner-login.json",
+    "mode": "root0600"
+  },
+  "browser_tunnels": {
+    "web": "http://127.0.0.1:13000",
+    "s3": "http://127.0.0.1:19090",
+    "local_bind": "127.0.0.1",
+    "public_routes": false
+  }
+}

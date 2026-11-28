@@ -1,0 +1,9 @@
+# Host-specific: CT631 on pve-01 (Dell Precision 7670, i9-12950HX).
+# Reviewed kernel cpu_atom list: 16-23; CT allowed set: 1-2,5,11,13,15,18,23.
+# CPU18/core34 is selected: cooler during the prior two-E-core run.
+# Recheck the CT effective cpuset after host/CT changes; never broaden silently.
+# Use with compose.yaml + compose.no-publish.yaml, WITHOUT compose.gpu.yaml.
+services:
+  ollama:
+    cpuset: "18"
+    cpus: 1

@@ -1,0 +1,7 @@
+{
+  "name": "unset-langfuse-tool-runtime",
+  "private": true,
+  "dependencies": {
+    "@langfuse/cli": "1.4.0"
+  }
+}

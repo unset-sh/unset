@@ -87,12 +87,35 @@ describe("an insert through Better Auth's adapter", () => {
     const { adapter } = await auth.$context;
     return adapter.create<Record<string, unknown>, { id: string }>({ model, data });
   };
+
+  test("round_trips_uuid_dates_and_booleans_and_counts_changed_rows", async () => {
+    const { adapter } = await auth.$context;
+    const createdAt = new Date("2026-01-02T03:04:05.678Z");
+    const { id } = await create("user", {
+      ...user(placeholderEmail("did:plc:adapter-roundtrip" as never)),
+      createdAt,
+      updatedAt: createdAt,
+    });
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    const where = [{ field: "id", value: id }];
+    const found = await adapter.findOne<{ id: string; createdAt: Date; updatedAt: Date; emailVerified: boolean }>({
+      model: "user",
+      where,
+    });
+    expect(found).toMatchObject({ id, createdAt, updatedAt: createdAt, emailVerified: false });
+    expect(found?.createdAt).toBeInstanceOf(Date);
+    expect(await adapter.updateMany({ model: "user", where, update: { emailVerified: true } })).toBe(1);
+    expect(await adapter.findOne({ model: "user", where })).toMatchObject({ emailVerified: true });
+    expect(await adapter.deleteMany({ model: "user", where })).toBe(1);
+    expect(await adapter.findOne({ model: "user", where })).toBeNull();
+  });
+
   /** The check constraint Postgres names when it refuses the insert. */
   const refusedBy = async (insert: Promise<unknown>): Promise<string> => {
     try {
       await insert;
     } catch (error) {
-      // Drizzle wraps the driver's error (drizzle-orm 0.45.4 DrizzleQueryError, `cause`); pg's carries the names.
+      // Drizzle wraps the driver's error (drizzle-orm 1.0.0-rc.6 DrizzleQueryError, `cause`); pg's carries the names.
       const driver = (error as { cause?: unknown }).cause ?? error;
       const { code, constraint } = driver as { code?: string; constraint?: string };
       return code === "23514" ? (constraint ?? "?") : `not a check violation: ${code}`;

@@ -1,0 +1,257 @@
+# Repository agents
+
+Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
+There are 52 official upstream skills, two explicitly requested GitHub-hosted
+community skills, one custom Unset architecture skill, and seven specialist definitions for each client.
+
+This is the central home for repository skills, specialist definitions, tool
+setup and upstream sources. Start with [tool setup](tools/README.md) to see
+which runtimes are ready, or use the skill inventory below.
+
+## Folder layout
+
+| Path                            | Contents                                                   |
+| ------------------------------- | ---------------------------------------------------------- |
+| `skills/`                       | Named skill entries pointing to the pinned source          |
+| `specialists/claude/`           | Canonical Claude specialist definitions                    |
+| `specialists/codex/`            | Canonical Codex specialist definitions                     |
+| `tools/`                        | Tool runtimes, configuration, launchers and profiles       |
+| `vendor/`                       | Unmodified upstream sources, resources and licence notices |
+| `custom/`                       | Original Unset skills maintained in this repository        |
+| `plays/`, `templates/`, `data/` | OWASP resource aliases                                     |
+| `installed-skills.json`         | Source pins, checksums, discovery links and native exports |
+
+Skills contain knowledge and specialist prompts; their tool runtimes and MCP profiles
+are maintained separately under `tools/`. The selected runtimes are installed and
+verified as described there. Account connections, hooks, Dependabot/workflow changes
+and security scans are separate actions. The custom
+[architecture review skill](custom/unset-architecture-review/SKILL.md) applies the recorded
+review decisions and service-neutral AWS Well-Architected methods to Unset. It requires
+no AWS account or operational MCP. Further app-specific instruction refinement remains separate work.
+
+## Inventory
+
+| Source                             | Discoverable skills                                                                                                                                                                                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Svelte                             | `svelte-code-writer`, `svelte-core-bestpractices`                                                                                                                                                                                                                  |
+| Docker                             | `docker-project-foundations`, `docker-build-strategies`, `docker-compose-patterns`, `docker-destructive-guardrails`                                                                                                                                                |
+| Valkey                             | `valkey`                                                                                                                                                                                                                                                           |
+| OpenFGA                            | `openfga`                                                                                                                                                                                                                                                          |
+| Scalar                             | `scalar-api-reference`                                                                                                                                                                                                                                             |
+| GitHub CLI                         | `gh-skill`                                                                                                                                                                                                                                                         |
+| Microsoft Playwright CLI           | `playwright-cli`                                                                                                                                                                                                                                                   |
+| OWASP code security                | `code-review-security`, `api-security-review`, `web-security-review`, `secrets-scan`, `sca-audit`, `iac-security-review`, `mobile-code-review`, `securability-engineering`, `securability-engineering-review`, `prd-securability-enhancement`, `security-guidance` |
+| OWASP AI security                  | `multi-agentic-threat-model`, `agent-security-audit`, `llm-risk-assess`, `agentic-ai-risk-assess`, `mcp-server-review`, `prompt-injection-test`, `ai-security-verification`                                                                                        |
+| Microsoft TypeScript               | `typescript-project-setup`, `typescript-publish-types`, `typescript-build-references`, `typescript-strict`, `typescript-update`                                                                                                                                    |
+| Drizzle                            | `drizzle` (version caveats below)                                                                                                                                                                                                                                  |
+| AWS architecture methodology       | `aws-well-architected-review`                                                                                                                                                                                                                                      |
+| Langfuse                           | `langfuse`                                                                                                                                                                                                                                                         |
+| OpenSpec                           | `openspec` (available; workflow not initialized)                                                                                                                                                                                                                   |
+| TanStack Svelte Table 9            | `getting-started`, `table-state`, `with-tanstack-virtual` (brand table/virtual-scrolling tasks only)                                                                                                                                                               |
+| Official MCP development           | `build-mcp-server`, `build-mcp-app`, `build-mcpb`                                                                                                                                                                                                                  |
+| Official UI SDK                    | `ui-sdk`                                                                                                                                                                                                                                                           |
+| GitHub-hosted community collection | `github-actions-hardening`, `dependabot`                                                                                                                                                                                                                           |
+
+The official `shadcn-svelte` skill is installed unchanged and is the selected
+guidance for the brand rework. AT Protocol provides `lex-setup`, `lex-schema`,
+`lex-data` and `lex-client`, also installed unchanged. Scoped instructions in
+`packages/brand/`, `apps/web/` and `packages/lexicons/` connect this guidance to
+the current implementation. The brand rework and any client migration have not
+been implemented by installing the skills.
+
+Microsoft PostgreSQL also supplies `postgresql-best-practices` and `pg-graph`,
+installed with a local read-only PostgreSQL profile. Apache AGE remains uninstalled.
+
+The specialist names are `svelte-file-editor`, `code-security-reviewer`,
+`dependency-auditor`, `api-security-reviewer`, `mobile-security-reviewer`,
+`security-team-lead`, and `ai-security-assessor`. Mobile and AI-product reviews
+are available for relevant future tasks; their installation does not establish
+that Unset has a mobile or LLM application.
+
+## Source, discovery and compatibility
+
+[installed-skills.json](installed-skills.json) records source repositories,
+immutable Git commits or exact package versions, licences, SHA-256 hashes, discovery links, runtime prerequisites,
+deferrals and specialist adapters. The `vendor/` tree preserves upstream bytes
+and accompanying license notices. These third-party materials retain their own
+licences; see each source's licence and OWASP's `THIRD_PARTY_NOTICES.md`.
+TanStack sources are the existing installed 9.0.0 package files,
+with package metadata, MIT notices and lockfile integrity recorded; no independent
+Git revision or fresh registry integrity check is claimed.
+
+Paths in this paragraph are relative to the repository root. Codex discovers
+the canonical entries under `.agents/skills/`, also supported by Cursor. Claude discovers the same
+entries through `.claude/skills/` links. Each entry resolves to its pinned vendor or custom source folder.
+The former `agents/` directory and redundant discovery indirection have been removed.
+
+Specialists are maintained in `.agents/specialists/`. Native files under
+`.codex/agents/*.toml` and `.claude/agents/*.md` are byte-identical exports,
+not independently maintained definitions. Codex rejects symlinked role files,
+so these exports stay real files. See the
+[Codex role-loader test](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/core/src/agent/role_tests.rs).
+Update the central definition and its native export together; the installation
+manifest records hashes for comparison. Release-managed organisation files keep their existing
+locations under `.claude/`.
+
+Codex discovery verified all 55 skills with zero repository errors. It exposes
+OWASP names as `code-security-skills:<name>` or `ai-security-skills:<name>`,
+Valkey as `valkey:valkey`, and MCP authoring as `mcp-server-dev:<name>`; exact discovered names are in the manifest.
+Claude paths and native specialist formats were checked statically; live
+Claude discovery and specialist dispatch have not been exercised.
+
+Specialist adapters preserve upstream prompt bodies. Claude's comma-separated
+skill metadata is converted to a YAML list. Codex receives native metadata and
+explicit paths to required skills. Both receive resource locations. Codex
+inherits its parent model, permissions and MCP connections; Claude retains
+upstream tools/model/worktree metadata. A declared tool is not task authorization.
+The portable Svelte definition is used without `permissionMode: acceptEdits`.
+
+OWASP's `security-team-lead` describes orchestration, but its upstream tool list
+does not include `Agent`. Experimental teams have not been enabled or tested.
+Treat specialist dispatch and runtime validation as unverified until exercised
+in the client. Installation alone does not prove either.
+
+## Prerequisites and deferred skills
+
+- `svelte-code-writer` and the Svelte specialist need the official Svelte CLI/MCP
+  for their required analysis. That runtime is installed in the optional web profile.
+- `openfga` uses the installed `fga` CLI for mandatory model validation/testing.
+- `playwright-cli` has its CLI and browser runtime installed; optional PR attachment
+  examples also require a newer `gh` than the locally audited 2.92.0.
+- Docker execution needs Docker/Compose. The separately authorized local fixtures and homelab deployments are recorded
+  in the tool and deployment guides. Other operational examples remain subject to task scope.
+- PostgreSQL's two skills need a selected PostgreSQL MCP/database; `pg-graph`
+  additionally needs Apache AGE. The local read-only database profile is verified; AGE setup remains pending.
+- `shadcn-svelte` needs its CLI for registry and component commands. Its upstream
+  files and tool declarations are preserved; the pinned CLI is installed under `tools/`.
+- AT Protocol skills include upstream monorepo paths and sibling references.
+  Follow `packages/lexicons/AGENTS.md` for current Bun commands, committed output
+  and package boundaries; installing client guidance does not migrate the API.
+- Microsoft TypeScript guidance preserves the existing TypeScript 6 compiler API
+  and TypeScript 7 checker split. Setup, upgrades and project-reference migrations
+  require a matching task; the skill installation does not change compiler versions.
+- Drizzle's official skill remains pinned unchanged. Alex subsequently approved ORM/Kit
+  `1.0.0-rc.6` and Better Auth's official v1 adapter. The coordinated application upgrade,
+  history conversion and disposable-database validation are in progress; see
+  [compatibility and validation](tools/drizzle/README.md). The optional MCP exposes
+  `check`/`export` through client permissions. Keep the custom migration runner and
+  prohibit `drizzle-kit push` or `drizzle-kit migrate`.
+- AWS guidance is for architecture review methodology. Unset does not use AWS;
+  no AWS account, operational skill or guardrail deployment is required or enabled.
+- Langfuse now has an explicitly authorized isolated homelab instance and project.
+  Its optional read-only MCP adapter uses VM-only project credentials over SSH.
+  See [Langfuse setup](tools/langfuse/README.md). Application SDK instrumentation
+  remains separate; the docs MCP is not access to project traces.
+- OpenSpec guidance is available, but no `openspec init` or workflow conversion
+  was performed. Its router includes fallback references for sibling workflows
+  that are not separately installed. Upstream tool declarations do not change
+  host permission settings.
+- Better Auth, historical Elysia and Vercel guidance remain deferred for unresolved
+  skill licensing. The Ansible collection has no verified distributable official
+  skill artifact. Community Bun/OpenTofu skills remain deferred; the original Unset architecture skill is installed.
+
+Source examples mentioning auto-update, package installs, migration commands,
+CDNs, publishing, auto-merge or remote analysis do not change repository rules.
+Use applicable installed versions and the current task's authorization.
+
+## MCP development guidance
+
+The three skills referenced by the [official MCP guide](https://modelcontextprotocol.io/docs/2026-07-28/develop/build-with-agent-skills)
+are installed from Anthropic's Apache-2.0 `mcp-server-dev` source at commit
+`f4b5494fb45946c1256e883001300dad87ffa036` (2026-04-28). All 19 skill/reference
+files, the licence, README and inert plugin metadata are preserved unchanged.
+No hooks, servers, global plugins, application dependencies or MCPB packages were
+installed by copying this guidance.
+
+Use these skills when designing or building an MCP integration. Local stdio fits
+the current personal tools that need repository files or localhost services.
+A hosted Langfuse instance uses remote HTTP; running its client locally does not
+self-host the service. MCPB packaging is an optional distribution task, and
+interactive app widgets require actual client capability checks.
+
+The source is an authoring scaffold with version-sensitive examples. Its March
+2026 host/API assumptions need checking when used. In particular, Node
+`path.resolve` does not follow symlinks; real filesystem containment needs
+`realpath`-aware checks. Widget examples using `innerHTML` need safe rendering
+for untrusted input. Implement bounded reads, egress controls, authentication
+and Origin validation before using the minimal examples in a running server.
+
+Some nested reference files describe sibling paths relative to the skill root.
+Resolve those siblings under
+`vendor/anthropics--claude-plugins-official/plugins/mcp-server-dev/skills/`.
+The skill's deployment, publishing and packaging examples do not authorize those
+actions or change this repository's expressly approved credential handling.
+
+## TanStack reference catalog
+
+The brand gallery already uses `@tanstack/svelte-table` 9.0.0 and
+`@tanstack/virtual-core` 3.17.10. Only the three Svelte entrypoints in the inventory
+are discoverable. All 30 skill files from the two existing table packages remain
+unchanged as local references, with their package metadata and MIT notices.
+
+Resolve `@tanstack/table-core#<name>` to
+`vendor/tanstack--table-core/skills/<name>/SKILL.md` and
+`@tanstack/svelte-table#<name>` to
+`vendor/tanstack--svelte-table/skills/<name>/SKILL.md`, relative to this directory.
+An unqualified Svelte requirement such as `getting-started` refers to that same
+Svelte package. Read the required core/table-feature references for a table task;
+these package identifiers are reference locators, not native client skill names.
+
+| Package                        | Reference catalog                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@tanstack/table-core` 9.0.0   | `aggregation`, `api-not-found`, `cell-selection`, `cell-spanning`, `client-vs-server`, `column-faceting`, `column-filtering`, `column-ordering`, `column-pinning`, `column-resizing`, `column-sizing`, `column-visibility`, `core`, `custom-features`, `expanding`, `global-filtering`, `grouping`, `migrate-v8-to-v9`, `pagination`, `row-pinning`, `row-selection`, `sorting`, `table-features`, `typescript` |
+| `@tanstack/svelte-table` 9.0.0 | `create-table-hook`, `getting-started`, `migrate-v8-to-v9`, `table-state`, `with-tanstack-query`, `with-tanstack-virtual`                                                                                                                                                                                                                                                                                       |
+
+Both packages name a reference `migrate-v8-to-v9`; neither has a native discovery
+entry. The current package is already v9. Optional integration examples do not
+authorize adding TanStack Query or any other dependency.
+
+## OWASP resource paths
+
+Keep `vendor/owasp` in its original structure. The original `references` symlinks
+point to shared AI/OpenCRE datasets and must not be retargeted to the code datasets.
+
+For bare `plays/`, `templates/`, and `data/` references, use the matching paths
+under `.agents/` (or the `.agents/` and `.claude/` discovery aliases), or the canonical upstream plugin
+root. The resource aliases also support lexically normalized `../../plays`
+links from either client's skill discovery path. Data aliases cover all eight
+dataset directories. Do not resolve a reference outside this repository.
+
+Six links are broken in the pinned upstream
+`vendor/owasp/plugins/code-security-skills/plays/securability-engineering-review.md`.
+The source remains unchanged. Use these canonical paths relative to `vendor/owasp/`:
+
+| Upstream lines | Correct resource                                                               |
+| -------------- | ------------------------------------------------------------------------------ |
+| 5, 129         | `plugins/code-security-skills/skills/securability-engineering-review/SKILL.md` |
+| 112, 130       | `plugins/code-security-skills/templates/finding.md`                            |
+| 115, 131       | `plugins/code-security-skills/templates/report.md`                             |
+
+The full-loop generation play is an upstream TODO; some PRD guidance contains
+older ASVS chapter mappings. Verify requirements against the bundled/current
+standard before reporting compliance. Placeholder paths such as `CWE-XXX.md`
+must be replaced with an actual relevant identifier.
+
+## Updates
+
+Update a named source deliberately: review its new commit, license, prompts,
+scripts, access requirements and resources; refresh the pristine files and
+manifest together; then recheck discovery and adapters. Do not run blanket
+skill updates against these pinned copies. Formatting and linting exclude
+vendored content and resource links so routine app checks preserve source bytes.
+Vendored skill fixtures and their aliases are excluded from application test
+discovery in `bunfig.toml`. No automatic skill update or new CI enforcement was installed.
+
+## UI SDK guidance
+
+The official [UI SDK skill](https://ui-sdk.dev/docs/agents/skills) is installed unchanged
+from `vercel-labs/ui@855bc7fd4df3d61aee33d9d975dc3e4f71debc6c`, including all seven references
+and its Apache-2.0 licence. Alex accepts the beta for the brand work. This installs guidance;
+no UI SDK application packages or component migration were added. Follow the Svelte adapter
+for an authorized implementation and read docs matching the installed package version.
+
+Its agent bridge can expose component state/actions, and WebMCP can register them with a
+supporting browser. Neither is a standalone MCP server for this repository's tool catalog.
+Keep application authorization, confirmation and sensitive-value boundaries intact. Upstream
+automatic dependency/CDN installation and expected-failure testing suggestions do not override
+repository rules or authorize concealing regressions.

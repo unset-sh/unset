@@ -1,0 +1,453 @@
+{
+  "schema_version": 1,
+  "path_token": "@ROOT@",
+  "servers": {
+    "context7": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/context7-mcp",
+      "args": [],
+      "env": {},
+      "default_enabled": true
+    },
+    "svelte": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/svelte-mcp",
+      "args": [],
+      "env": {},
+      "default_enabled": false
+    },
+    "playwright": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/playwright-mcp",
+      "args": [
+        "--headless",
+        "--isolated",
+        "--executable-path",
+        "@ROOT@/.agents/tools/.runtime/browsers/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "--output-dir",
+        "@ROOT@/.agents/tools/.state/playwright"
+      ],
+      "env": {},
+      "default_enabled": false
+    },
+    "chrome-devtools": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/chrome-devtools-mcp",
+      "args": [
+        "--headless",
+        "--isolated",
+        "--no-usage-statistics",
+        "--no-performance-crux",
+        "--executable-path",
+        "@ROOT@/.agents/tools/.runtime/browsers/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+      ],
+      "env": {},
+      "default_enabled": false
+    },
+    "repomix": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/repomix",
+      "args": ["--mcp", "--sandbox", "@ROOT@"],
+      "env": {},
+      "default_enabled": false
+    },
+    "serena-research": {
+      "command": "@ROOT@/.agents/tools/.runtime/serena/bin/serena",
+      "args": [
+        "start-mcp-server",
+        "--transport",
+        "stdio",
+        "--context",
+        "codex",
+        "--mode",
+        "planning",
+        "--agent-interface",
+        "tools",
+        "--enable-web-dashboard",
+        "false",
+        "--enable-gui-log-window",
+        "false",
+        "--open-web-dashboard",
+        "false",
+        "--project",
+        "@ROOT@"
+      ],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "OTEL_SDK_DISABLED": "true",
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/serena/cache",
+        "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/serena/config",
+        "SERENA_HOME": "@ROOT@/.agents/tools/.state/serena",
+        "SERENA_USAGE_REPORTING": "false"
+      },
+      "cwd": "@ROOT@",
+      "default_enabled": true,
+      "enabled_tools": [
+        "search_for_pattern",
+        "get_symbols_overview",
+        "find_symbol",
+        "find_referencing_symbols",
+        "find_implementations",
+        "find_declaration",
+        "get_diagnostics_for_file",
+        "activate_project",
+        "get_current_config",
+        "initial_instructions"
+      ]
+    },
+    "serena-refactor": {
+      "command": "@ROOT@/.agents/tools/.runtime/serena/bin/serena",
+      "args": [
+        "start-mcp-server",
+        "--transport",
+        "stdio",
+        "--context",
+        "codex",
+        "--mode",
+        "editing",
+        "--agent-interface",
+        "tools",
+        "--enable-web-dashboard",
+        "false",
+        "--enable-gui-log-window",
+        "false",
+        "--open-web-dashboard",
+        "false",
+        "--project",
+        "@ROOT@"
+      ],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "OTEL_SDK_DISABLED": "true",
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/serena-refactor/cache",
+        "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/serena-refactor/config",
+        "SERENA_HOME": "@ROOT@/.agents/tools/.state/serena-refactor",
+        "SERENA_USAGE_REPORTING": "false"
+      },
+      "cwd": "@ROOT@",
+      "default_enabled": false,
+      "enabled_tools": [
+        "replace_in_files",
+        "replace_symbol_body",
+        "insert_after_symbol",
+        "insert_before_symbol",
+        "search_for_pattern",
+        "get_symbols_overview",
+        "find_symbol",
+        "find_referencing_symbols",
+        "find_implementations",
+        "find_declaration",
+        "get_diagnostics_for_file",
+        "rename_symbol",
+        "safe_delete_symbol",
+        "activate_project",
+        "get_current_config",
+        "initial_instructions"
+      ]
+    },
+    "graphify": {
+      "command": "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify-mcp",
+      "args": ["--graph", "@ROOT@/.agents/tools/.state/graphify/graphify-out/graph.json", "--transport", "stdio"],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "OTEL_SDK_DISABLED": "true",
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/graphify/cache",
+        "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/graphify/config",
+        "GRAPHIFY_BACKEND": "none",
+        "GRAPHIFY_QUERY_LOG_DISABLE": "1",
+        "GRAPHIFY_OUT": ".agents/tools/.state/graphify/graphify-out"
+      },
+      "cwd": "@ROOT@",
+      "default_enabled": true,
+      "enabled_tools": [
+        "query_graph",
+        "get_node",
+        "get_section",
+        "get_neighbors",
+        "get_community",
+        "god_nodes",
+        "graph_stats",
+        "shortest_path"
+      ],
+      "disabled_tools": ["list_prs", "get_pr_impact", "triage_prs"]
+    },
+    "semgrep": {
+      "command": "@ROOT@/.agents/tools/.runtime/semgrep/bin/semgrep",
+      "args": ["mcp", "--transport", "stdio"],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "OTEL_SDK_DISABLED": "true",
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/semgrep/cache",
+        "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/semgrep/config",
+        "SEMGREP_SEND_METRICS": "off",
+        "SEMGREP_ENABLE_VERSION_CHECK": "0",
+        "SEMGREP_SETTINGS_FILE": "@ROOT@/.agents/tools/.state/semgrep/settings.yml",
+        "SEMGREP_LOG_FILE": "@ROOT@/.agents/tools/.state/semgrep/semgrep.log",
+        "SSL_CERT_FILE": "@ROOT@/.agents/tools/.runtime/semgrep/lib/python3.12/site-packages/certifi/cacert.pem",
+        "SEMGREP_FINDINGS_DISABLED": "true",
+        "SEMGREP_SCAN_REMOTE_DISABLED": "true",
+        "SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED": "true",
+        "SEMGREP_RULE_SCHEMA_DISABLED": "true",
+        "USE_SEMGREP_RPC": "false"
+      },
+      "cwd": "@ROOT@",
+      "default_enabled": false,
+      "enabled_tools": [
+        "get_supported_languages",
+        "semgrep_scan_with_custom_rule",
+        "semgrep_scan",
+        "get_abstract_syntax_tree"
+      ]
+    },
+    "ast-grep-mcp": {
+      "command": "@ROOT@/.agents/tools/.runtime/ast-grep-mcp/bin/ast-grep-server",
+      "args": ["--transport", "stdio"],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "OTEL_SDK_DISABLED": "true",
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/ast-grep-mcp/cache",
+        "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/ast-grep-mcp/config",
+        "AST_GREP_PATH": "@ROOT@/.agents/tools/.runtime/ast-grep/node_modules/.bin/ast-grep"
+      },
+      "cwd": "@ROOT@",
+      "default_enabled": false,
+      "enabled_tools": ["dump_syntax_tree", "test_match_code_rule", "find_code", "find_code_by_rule"]
+    },
+    "trivy-mcp": {
+      "command": "@ROOT@/.agents/tools/.runtime/trivy-mcp/trivy-mcp",
+      "args": ["--transport", "stdio", "--trivy-binary", "@ROOT@/.agents/tools/.runtime/trivy/trivy"],
+      "env": {
+        "TRIVY_CACHE_DIR": "@ROOT@/.agents/tools/.state/trivy"
+      },
+      "requires_env": [],
+      "forward_env": [],
+      "default_enabled": false,
+      "enabled_tools": ["findings_get", "findings_list", "scan_filesystem", "trivy_version"],
+      "disabled_tools": ["scan_image", "scan_repository"]
+    },
+    "github": {
+      "command": "@ROOT@/.agents/tools/.runtime/github/github-mcp-server",
+      "args": ["stdio", "--read-only", "--toolsets", "repos,issues,pull_requests,actions,dependabot,code_security"],
+      "env": {},
+      "requires_env": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+      "forward_env": [],
+      "default_enabled": false
+    },
+    "drizzle": {
+      "command": "@ROOT@/.agents/tools/.runtime/bun/bun-1.4.5",
+      "args": ["--no-env-file", "@ROOT@/apps/api/node_modules/drizzle-kit/bin.js", "mcp"],
+      "cwd": "@ROOT@/apps/api",
+      "env": { "DOTENV_CONFIG_PATH": "/dev/null" },
+      "default_enabled": false,
+      "enabled_tools": ["check", "export"],
+      "disabled_tools": ["generate", "fix_conflicts", "push", "up", "pull"]
+    },
+    "postgres-mcp": {
+      "command": "python3",
+      "args": ["@ROOT@/.agents/tools/postgres/run.py"],
+      "env": {},
+      "default_enabled": false,
+      "enabled_tools": [
+        "postgres_mcp_list_connection_profiles",
+        "postgres_mcp_connect",
+        "postgres_mcp_disconnect",
+        "postgres_mcp_query",
+        "postgres_mcp_db_context",
+        "postgres_mcp_get_server_capabilities"
+      ],
+      "disabled_tools": [
+        "postgres_mcp_list_databases",
+        "postgres_mcp_bulk_load_csv",
+        "postgres_mcp_describe_csv",
+        "postgres_mcp_get_metrics_group",
+        "postgres_mcp_modify",
+        "postgres_mcp_add_connection",
+        "postgres_mcp_remove_connection"
+      ]
+    },
+    "rustfs": {
+      "command": "@ROOT@/.agents/tools/.runtime/rustfs/target/release/rustfs-mcp",
+      "args": [],
+      "env": {
+        "AWS_ENDPOINT_URL": "http://127.0.0.1:9000",
+        "AWS_REGION": "us-east-1",
+        "AWS_ACCESS_KEY_ID": "${UNSET_RUSTFS_ACCESS_KEY_ID}",
+        "AWS_SECRET_ACCESS_KEY": "${UNSET_RUSTFS_SECRET_ACCESS_KEY}",
+        "AWS_CONFIG_FILE": "/dev/null",
+        "AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
+        "AWS_EC2_METADATA_DISABLED": "true",
+        "RUST_LOG": "warn"
+      },
+      "requires_env": ["UNSET_RUSTFS_ACCESS_KEY_ID", "UNSET_RUSTFS_SECRET_ACCESS_KEY"],
+      "forward_env": [],
+      "default_enabled": false,
+      "enabled_tools": ["list_buckets", "list_objects", "get_object"],
+      "disabled_tools": ["upload_file", "create_bucket", "delete_bucket"],
+      "credential_file": "@ROOT@/.agents/tools/.state/rustfs/mcp-credentials.json"
+    },
+    "deepwiki": {
+      "url": "https://mcp.deepwiki.com/mcp",
+      "default_enabled": false
+    },
+    "langfuse-docs": {
+      "url": "https://langfuse.com/api/mcp",
+      "default_enabled": false,
+      "enabled_tools": ["searchLangfuseDocs", "getLangfuseDocsPage", "getLangfuseOverview"],
+      "disabled_tools": ["submitFeedback"]
+    },
+    "langfuse-project": {
+      "command": "node",
+      "args": ["@ROOT@/.agents/tools/langfuse/project-mcp.mjs"],
+      "env": {},
+      "forward_env": ["SSH_AUTH_SOCK"],
+      "default_enabled": false,
+      "enabled_tools": [
+        "getHealth",
+        "listPrompts",
+        "getPrompt",
+        "listDatasets",
+        "getDataset",
+        "listObservations",
+        "getObservation",
+        "getObservationFieldSchema",
+        "getObservationFilterSchema",
+        "getMetricsSchema",
+        "queryMetrics"
+      ]
+    },
+    "better-auth-docs": {
+      "url": "https://mcp.better-auth.com/mcp",
+      "default_enabled": false
+    },
+    "vercel": {
+      "url": "https://mcp.vercel.com",
+      "default_enabled": false
+    },
+    "openfga-docs": {
+      "url": "https://openfga.mcp.kapa.ai/",
+      "default_enabled": false,
+      "enabled_tools": ["search_open_fga_knowledge_sources"],
+      "disabled_tools": ["give_feedback"]
+    },
+    "eslint": {
+      "command": "node",
+      "args": ["@ROOT@/.agents/tools/.runtime/eslint-mcp/node_modules/@eslint/mcp/src/mcp-cli.js"],
+      "env": {},
+      "requires_env": [],
+      "default_enabled": false
+    }
+  },
+  "cli": {
+    "ast-grep": {
+      "command": "@ROOT@/.agents/tools/.runtime/ast-grep/node_modules/.bin/ast-grep",
+      "args": [],
+      "env": {}
+    },
+    "fga": {
+      "command": "@ROOT@/.agents/tools/.runtime/fga/fga",
+      "args": ["--config", "/dev/null"],
+      "env": {},
+      "requires_env": [],
+      "forward_env": [],
+      "default_enabled": false
+    },
+    "trivy": {
+      "command": "@ROOT@/.agents/tools/.runtime/trivy/trivy",
+      "args": [],
+      "env": {
+        "TRIVY_CACHE_DIR": "@ROOT@/.agents/tools/.state/trivy"
+      },
+      "requires_env": [],
+      "forward_env": [],
+      "default_enabled": false
+    },
+    "playwright-cli": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/playwright-cli",
+      "args": [],
+      "env": {}
+    },
+    "chrome-devtools-cli": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/chrome-devtools",
+      "args": [],
+      "env": {}
+    },
+    "shadcn-svelte": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/shadcn-svelte",
+      "args": [],
+      "env": {}
+    },
+    "openspec": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/openspec",
+      "args": [],
+      "env": {}
+    },
+    "vercel-cli": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/vercel",
+      "args": ["--global-config", "@ROOT@/.agents/tools/.state/vercel/config"],
+      "env": {
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/vercel/cache"
+      }
+    },
+    "repomix-cli": {
+      "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/repomix",
+      "args": [],
+      "env": {}
+    },
+    "semgrep-cli": {
+      "command": "@ROOT@/.agents/tools/.runtime/semgrep/bin/semgrep",
+      "args": [],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "OTEL_SDK_DISABLED": "true",
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/semgrep/cache",
+        "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/semgrep/config",
+        "SEMGREP_SEND_METRICS": "off",
+        "SEMGREP_ENABLE_VERSION_CHECK": "0",
+        "SEMGREP_SETTINGS_FILE": "@ROOT@/.agents/tools/.state/semgrep/settings.yml",
+        "SEMGREP_LOG_FILE": "@ROOT@/.agents/tools/.state/semgrep/semgrep.log",
+        "SSL_CERT_FILE": "@ROOT@/.agents/tools/.runtime/semgrep/lib/python3.12/site-packages/certifi/cacert.pem",
+        "SEMGREP_FINDINGS_DISABLED": "true",
+        "SEMGREP_SCAN_REMOTE_DISABLED": "true",
+        "SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED": "true",
+        "SEMGREP_RULE_SCHEMA_DISABLED": "true",
+        "USE_SEMGREP_RPC": "false"
+      },
+      "cwd": "@ROOT@",
+      "default_enabled": false,
+      "enabled_tools": [
+        "get_supported_languages",
+        "semgrep_scan_with_custom_rule",
+        "semgrep_scan",
+        "get_abstract_syntax_tree"
+      ]
+    },
+    "graphify-cli": {
+      "command": "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify",
+      "args": [],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "OTEL_SDK_DISABLED": "true",
+        "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/graphify/cache",
+        "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/graphify/config",
+        "GRAPHIFY_BACKEND": "none",
+        "GRAPHIFY_QUERY_LOG_DISABLE": "1",
+        "GRAPHIFY_OUT": ".agents/tools/.state/graphify/graphify-out"
+      },
+      "cwd": "@ROOT@",
+      "default_enabled": true,
+      "enabled_tools": [
+        "query_graph",
+        "get_node",
+        "get_section",
+        "get_neighbors",
+        "get_community",
+        "god_nodes",
+        "graph_stats",
+        "shortest_path"
+      ]
+    },
+    "langfuse": {
+      "command": "node",
+      "args": ["@ROOT@/.agents/tools/.runtime/langfuse/node_modules/@langfuse/cli/bin/langfuse.mjs"],
+      "env": {},
+      "requires_env": ["LANGFUSE_HOST"],
+      "default_enabled": false,
+      "forward_env": ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]
+    }
+  }
+}

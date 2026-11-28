@@ -1,0 +1,131 @@
+{
+  "reviewed_on": "2026-11-27",
+  "status": "authorized new VM created and deployed; no existing guests changed",
+  "proposal": {
+    "node": "pve-02",
+    "vmid": 641,
+    "name": "unset-langfuse",
+    "vcpu": 4,
+    "memory_mib": 16384,
+    "disk_gib": 128,
+    "bridge": "vmbr0",
+    "vlan": "untagged",
+    "ip_config": "DHCP",
+    "storage": "local-lvm"
+  },
+  "ubuntu_image": {
+    "distribution": "Ubuntu Server 24.04 LTS",
+    "architecture": "amd64",
+    "release_date": "2026-10-17",
+    "url": "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img",
+    "sha256": "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94",
+    "checksums_url": "https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS",
+    "signature_url": "https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS.gpg",
+    "signing_key_fingerprint": "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81",
+    "fingerprint_source": "https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/",
+    "verification": "Pinned UEC fingerprint, valid GPG SHA256SUMS signature and exact image SHA256 verified on pve-02 before import using existing GnuPG; no Proxmox host packages installed."
+  },
+  "docker": {
+    "repository": "https://download.docker.com/linux/ubuntu",
+    "suite": "noble",
+    "component": "stable",
+    "architecture": "amd64",
+    "signing_key_url": "https://download.docker.com/linux/ubuntu/gpg",
+    "signing_key_fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+    "signing_key_sha256": "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570",
+    "packages": [
+      {
+        "Package": "containerd.io",
+        "Version": "2.4.2-4~ubuntu.24.04~noble",
+        "Architecture": "amd64",
+        "Filename": "dists/noble/pool/stable/amd64/containerd.io_2.4.2-4~ubuntu.24.04~noble_amd64.deb",
+        "SHA256": "15cc3d6c64422ed278f60cb3c9a5df760a3de38055affc335c6ee40c12411b75",
+        "Size": "23265116",
+        "Depends": "libc6 (>= 2.38), libseccomp2 (>= 2.5.0)",
+        "Recommends": null,
+        "published_directory_timestamp": "2026-11-12T10:39:47Z",
+        "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/containerd.io_2.4.2-4~ubuntu.24.04~noble_amd64.deb"
+      },
+      {
+        "Package": "docker-ce-cli",
+        "Version": "5:29.10.0-1~ubuntu.24.04~noble",
+        "Architecture": "amd64",
+        "Filename": "dists/noble/pool/stable/amd64/docker-ce-cli_29.10.0-1~ubuntu.24.04~noble_amd64.deb",
+        "SHA256": "a9d3801c3efd3c78786948e8dd1c023796c9145aca8c882818664e79402578f1",
+        "Size": "8618748",
+        "Depends": "libc6 (>= 2.34)",
+        "Recommends": "docker-buildx-plugin, docker-compose-plugin",
+        "published_directory_timestamp": "2026-11-16T11:30:35Z",
+        "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce-cli_29.10.0-1~ubuntu.24.04~noble_amd64.deb"
+      },
+      {
+        "Package": "docker-ce",
+        "Version": "5:29.10.0-1~ubuntu.24.04~noble",
+        "Architecture": "amd64",
+        "Filename": "dists/noble/pool/stable/amd64/docker-ce_29.10.0-1~ubuntu.24.04~noble_amd64.deb",
+        "SHA256": "85abe031338e48e9cb157238732b2c40aeb4f1741d399f64042abcca2950c951",
+        "Size": "24965580",
+        "Depends": "containerd.io (>= 2.1.5), docker-ce-cli, iptables, nftables, libc6 (>= 2.34), libsystemd0",
+        "Recommends": "apparmor, ca-certificates, docker-ce-rootless-extras, git, pigz, procps, xz-utils",
+        "published_directory_timestamp": "2026-11-16T11:30:39Z",
+        "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce_29.10.0-1~ubuntu.24.04~noble_amd64.deb"
+      },
+      {
+        "Package": "docker-compose-plugin",
+        "Version": "5.8.0-1~ubuntu.24.04~noble",
+        "Architecture": "amd64",
+        "Filename": "dists/noble/pool/stable/amd64/docker-compose-plugin_5.8.0-1~ubuntu.24.04~noble_amd64.deb",
+        "SHA256": "ca5130d92e95f3e27901d8d9916e388d7ddde0b6ba94798a6877dfa0a14714d8",
+        "Size": "8571388",
+        "Depends": null,
+        "Recommends": "docker-buildx-plugin (>= 0.17.0)",
+        "published_directory_timestamp": "2026-11-17T14:05:24Z",
+        "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-compose-plugin_5.8.0-1~ubuntu.24.04~noble_amd64.deb"
+      }
+    ],
+    "verification": "Docker signing-key fingerprint and SHA256 checked in fresh guest; APT repository signature authentication passed, all four package hashes matched reviewed pins, then exact packages installed without recommendations.",
+    "license": "Docker Engine/CLI/Compose Apache-2.0; containerd Apache-2.0; bundled components retain their own licenses."
+  },
+  "public_metadata_sha256": {
+    "ubuntu-SHA256SUMS": "0449a33b78dddb301a3ce2b80398984bc3e1f7880e27b86a31e58bdcbd3d3816",
+    "ubuntu-SHA256SUMS.gpg": "68aae716a548e466e58afddd8b767c54c791f40f1d20d1d12e27c471edb535e5",
+    "ubuntu-signing-key.asc": "927138de292fac4d861105a052cf56e9c5921987da385c844d88f34d19b39ab0",
+    "docker-InRelease": "6c6c10128704c81d0e07d73d35efc1757f1af406a415902591b89a6a55418a94",
+    "docker-packages.gz": "c9f818c7b31e11f0a0ced280fb2ce69c5d45764e0f9eb79058e572c1bde3986a",
+    "docker.asc": "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570"
+  },
+  "references": {
+    "proxmox_cloud_init": "https://github.com/proxmox/pve-docs/blob/master/qm-cloud-init.adoc",
+    "proxmox_cli": "https://github.com/proxmox/pve-docs/blob/master/generated/qm.1-synopsis.adoc",
+    "proxmox_atomic_create": "https://github.com/proxmox/qemu-server/blob/master/src/PVE/API2/Qemu.pm#L1463",
+    "proxmox_create_lock": "https://github.com/proxmox/qemu-server/blob/master/src/PVE/API2/Qemu.pm#L1520",
+    "ubuntu_release": "https://cloud-images.ubuntu.com/releases/noble/release-20261017/",
+    "docker_install": "https://docs.docker.com/engine/install/ubuntu/",
+    "docker_package_index": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/"
+  },
+  "unresolved": [
+    "No public/Pangolin route requested or created",
+    "Backup and restore test not configured",
+    "Reviewed OS patch-maintenance pass outstanding",
+    "Thinpool aggregate virtual disk allocations exceed pool capacity; capacity monitoring/autoextend review outstanding"
+  ],
+  "proxmox_source_blobs": {
+    "qm-cloud-init.adoc": "64446cfce8f3b0d846a0496293ffd066583e0af2",
+    "generated/qm.1-synopsis.adoc": "4bf954689f5785761bb8f2290a0af1d07d9b86ff",
+    "src/PVE/API2/Qemu.pm": "2119e69e4d66721e3cd3ceae2b5c38a32a4ed3ae"
+  },
+  "actual": {
+    "vmid": 641,
+    "node": "pve-02",
+    "proxmox_version": "9.2.20",
+    "guest_ip": "10.10.0.248",
+    "guest_mac": "BC:24:11:26:8C:00",
+    "guest_ssh_host_key_fingerprint": "SHA256:sooKYtYw12YboMFO3BCIVrnv5fFIVeXn0qgnzYuhwzA",
+    "guest_agent": "1:8.2.2+ds-0ubuntu1.18",
+    "guest_agent_health": "active; Proxmox agent ping passed",
+    "os": "Ubuntu24.04.5 LTS",
+    "root_free_gib_at_preflight": 122,
+    "onboot": false,
+    "protection": true
+  }
+}

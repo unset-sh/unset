@@ -1,0 +1,183 @@
+[
+  {
+    "name": "@playwright/mcp",
+    "version": "0.0.86",
+    "published": "2026-11-18T18:54:16.868Z",
+    "repository": {
+      "url": "git+https://github.com/microsoft/playwright-mcp.git",
+      "type": "git"
+    },
+    "license": "Apache-2.0",
+    "engines": {
+      "node": ">=20"
+    },
+    "bin": {
+      "playwright-mcp": "cli.js"
+    },
+    "integrity": "sha512-4SL9OSINmik3+EObCYJIxH8BkhcqqGU6CM8XIgztW015iBVR9WR6Q0xF180Ery+xuEVyyK5r6nC2bOg3zjgCoA==",
+    "tarball": "https://registry.npmjs.org/@playwright/mcp/-/mcp-0.0.86.tgz"
+  },
+  {
+    "name": "@playwright/cli",
+    "version": "0.1.25",
+    "published": "2026-11-18T18:55:19.876Z",
+    "repository": {
+      "url": "git+https://github.com/microsoft/playwright-cli.git",
+      "type": "git"
+    },
+    "license": "Apache-2.0",
+    "engines": {
+      "node": ">=20"
+    },
+    "bin": {
+      "playwright-cli": "playwright-cli.js"
+    },
+    "integrity": "sha512-v1qjq3/ssK2lf9z/+Cu0gHGXm2uDgAQwq5fWPCBM1SxkJqcB0FOyvbbsTrpPn4j4WJey8bLTYT4tEB8o4FbwBw==",
+    "tarball": "https://registry.npmjs.org/@playwright/cli/-/cli-0.1.25.tgz"
+  },
+  {
+    "name": "chrome-devtools-mcp",
+    "version": "1.13.0",
+    "published": "2026-11-11T12:46:51.192Z",
+    "repository": {
+      "url": "git+https://github.com/ChromeDevTools/chrome-devtools-mcp.git",
+      "type": "git"
+    },
+    "license": "Apache-2.0",
+    "engines": {
+      "node": "^20.19.0 || ^22.12.0 || >=23"
+    },
+    "bin": {
+      "chrome-devtools": "out/Default/gen/src/bin/chrome-devtools.js",
+      "chrome-devtools-mcp": "out/Default/gen/src/bin/chrome-devtools-mcp.js"
+    },
+    "integrity": "sha512-Yf4qhS0+2oo7c+gOySMDHQt4ZL/yKXG2Mxxzjk0gcArINtcQ3tLiQVzAW6g2nsyQzAGhkcLwWWBAtlx3Bg+Spg==",
+    "tarball": "https://registry.npmjs.org/chrome-devtools-mcp/-/chrome-devtools-mcp-1.13.0.tgz"
+  },
+  {
+    "name": "@sveltejs/mcp",
+    "version": "0.1.31",
+    "published": "2026-11-17T14:15:36.883Z",
+    "repository": {
+      "url": "git+https://github.com/sveltejs/ai-tools.git",
+      "type": "git",
+      "directory": "packages/mcp-stdio"
+    },
+    "license": "MIT",
+    "engines": null,
+    "bin": {
+      "svelte-mcp": "dist/index.mjs"
+    },
+    "integrity": "sha512-N+DSKtpecnWwbwQIYramNrksMGyoyG4mGs+75I+iJchk+ZkDTflPYtGSL1ZPDMUwCjVNC+Lt/qqpzj3/0qmVLQ==",
+    "tarball": "https://registry.npmjs.org/@sveltejs/mcp/-/mcp-0.1.31.tgz"
+  },
+  {
+    "name": "@upstash/context7-mcp",
+    "version": "4.7.3",
+    "published": "2026-11-17T13:56:10.008Z",
+    "repository": {
+      "url": "git+https://github.com/upstash/context7.git",
+      "type": "git",
+      "directory": "packages/mcp"
+    },
+    "license": "MIT",
+    "engines": {
+      "node": ">=20.18.1"
+    },
+    "bin": {
+      "context7-mcp": "dist/index.js"
+    },
+    "integrity": "sha512-pQqHHZPSx0vZOCluRkQuTHIiR7WnoMToyAUEG3xjvb/0VFMztUglJ6Xjfitw37ZoEEckpS48gv139C6dXik/1w==",
+    "tarball": "https://registry.npmjs.org/@upstash/context7-mcp/-/context7-mcp-4.7.3.tgz"
+  },
+  {
+    "name": "repomix",
+    "version": "1.19.0",
+    "published": "2026-11-08T03:04:48.080Z",
+    "repository": {
+      "url": "git://github.com/yamadashy/repomix.git",
+      "type": "git"
+    },
+    "license": "MIT",
+    "engines": {
+      "node": ">=22.0.0",
+      "yarn": ">=1.22.22"
+    },
+    "bin": {
+      "repomix": "bin/repomix.cjs"
+    },
+    "integrity": "sha512-MzzbJjbZ4OmcBDzMFNM41FxtMxQANsEcjnOpJB9X4fYJZVxuU70t3v8rRXwOqSTj9629ZOQqi9k7zEsBCPElSA==",
+    "tarball": "https://registry.npmjs.org/repomix/-/repomix-1.19.0.tgz"
+  },
+  {
+    "name": "vercel",
+    "version": "66.5.0",
+    "published": "2026-11-19T23:54:56.923Z",
+    "repository": {
+      "url": "git+https://github.com/vercel/vercel.git",
+      "type": "git",
+      "directory": "packages/cli"
+    },
+    "license": "Apache-2.0",
+    "engines": {
+      "node": ">= 20"
+    },
+    "bin": {
+      "vc": "dist/vc.js",
+      "vercel": "dist/vc.js"
+    },
+    "integrity": "sha512-ANTuZjG0BDzP9HEw9IP9cqftJCD4168IZ0/CSnfWIY+PRQcMY4RQpwrMdK1g7VJzSo8E9nCXZuyZy8TbRluj7g==",
+    "tarball": "https://registry.npmjs.org/vercel/-/vercel-66.5.0.tgz"
+  },
+  {
+    "name": "@fission-ai/openspec",
+    "version": "2.1.1",
+    "published": "2026-11-19T22:29:03.224Z",
+    "repository": {
+      "url": "git+https://github.com/Fission-AI/OpenSpec.git",
+      "type": "git"
+    },
+    "license": "MIT",
+    "engines": {
+      "node": ">=22.20.0"
+    },
+    "bin": {
+      "openspec": "bin/openspec.js"
+    },
+    "integrity": "sha512-GQv1xU4uLrTVJ6MfOKNIxo/BgEk+e8C/XBmjTfzd/W3LNh4v2UMAsfTdn8mjHdjDA/KjfGstwUhZedQW4hdcZQ==",
+    "tarball": "https://registry.npmjs.org/@fission-ai/openspec/-/openspec-2.1.1.tgz"
+  },
+  {
+    "name": "shadcn-svelte",
+    "version": "1.8.1",
+    "published": "2026-11-11T21:25:29.267Z",
+    "repository": {
+      "url": "https://github.com/huntabyte/shadcn-svelte.git",
+      "type": "git",
+      "directory": "packages/cli"
+    },
+    "license": "MIT",
+    "engines": null,
+    "bin": {
+      "shadcn-svelte": "./dist/index.mjs"
+    },
+    "integrity": "sha512-ZrhHNL3+AL8J+m8t+pzaNsJAcQnvzHFbpDr4zwS2sjRlXNXHjmWRHjXmuU/2Iq4UPnYh2QoEYfvGQBMG8M/d4A==",
+    "tarball": "https://registry.npmjs.org/shadcn-svelte/-/shadcn-svelte-1.8.1.tgz"
+  },
+  {
+    "name": "@modelcontextprotocol/sdk",
+    "version": "1.32.2",
+    "published": "2026-10-23T18:11:38.362Z",
+    "repository": {
+      "url": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+      "type": "git"
+    },
+    "license": "MIT",
+    "engines": {
+      "node": ">=18"
+    },
+    "bin": null,
+    "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
+    "tarball": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz"
+  }
+]

@@ -1,0 +1,364 @@
+{
+  "date": "2026-11-27",
+  "node_mcp": [
+    {
+      "id": "playwright",
+      "command": "playwright-mcp",
+      "args": [
+        "--headless",
+        "--isolated",
+        "--executable-path",
+        "@ROOT@/.agents/tools/.runtime/browsers/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "--output-dir",
+        "@ROOT@/.agents/tools/.state/playwright"
+      ],
+      "tools": [
+        "browser_close",
+        "browser_resize",
+        "browser_console_messages",
+        "browser_handle_dialog",
+        "browser_emulate_media",
+        "browser_evaluate",
+        "browser_file_upload",
+        "browser_drop",
+        "browser_find",
+        "browser_fill_form",
+        "browser_press_key",
+        "browser_type",
+        "browser_navigate",
+        "browser_navigate_back",
+        "browser_network_requests",
+        "browser_network_request",
+        "browser_run_code_unsafe",
+        "browser_take_screenshot",
+        "browser_snapshot",
+        "browser_click",
+        "browser_drag",
+        "browser_hover",
+        "browser_select_option",
+        "browser_tabs",
+        "browser_wait_for"
+      ],
+      "initialized": true,
+      "browserSmoke": "passed: isolated local fixture"
+    },
+    {
+      "id": "chrome-devtools",
+      "command": "chrome-devtools-mcp",
+      "args": [
+        "--headless",
+        "--isolated",
+        "--no-usage-statistics",
+        "--no-performance-crux",
+        "--executable-path",
+        "@ROOT@/.agents/tools/.runtime/browsers/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+      ],
+      "tools": [
+        "click",
+        "close_page",
+        "drag",
+        "emulate",
+        "evaluate_script",
+        "fill",
+        "fill_form",
+        "get_console_message",
+        "get_css_styles",
+        "get_network_request",
+        "handle_dialog",
+        "hover",
+        "lighthouse_audit",
+        "list_console_messages",
+        "list_network_requests",
+        "list_pages",
+        "navigate_page",
+        "new_page",
+        "performance_analyze_insight",
+        "performance_start_trace",
+        "performance_stop_trace",
+        "press_key",
+        "resize_page",
+        "screencast_start",
+        "screencast_stop",
+        "select_page",
+        "set_logpoints",
+        "take_heapsnapshot",
+        "take_screenshot",
+        "take_snapshot",
+        "type_text",
+        "upload_file",
+        "wait_for"
+      ],
+      "initialized": true,
+      "browserSmoke": "passed: isolated localhost fixture with explicit pageId",
+      "validationNote": "Original take_snapshot omitted required numeric pageId. The fixture had already loaded successfully.",
+      "evidence": "/tmp/unset-tool-setup-20261127/chrome-only-evidence.json"
+    },
+    {
+      "id": "svelte",
+      "command": "svelte-mcp",
+      "args": [],
+      "tools": ["get-documentation", "list-sections", "playground-link", "svelte-autofixer"],
+      "initialized": true
+    },
+    {
+      "id": "context7",
+      "command": "context7-mcp",
+      "args": [],
+      "tools": ["resolve-library-id", "query-docs"],
+      "initialized": true
+    },
+    {
+      "id": "repomix",
+      "command": "repomix",
+      "args": ["--mcp", "--sandbox", "@ROOT@"],
+      "tools": [
+        "pack_codebase",
+        "read_repomix_output",
+        "grep_repomix_output",
+        "file_system_read_file",
+        "file_system_read_directory"
+      ],
+      "initialized": true
+    },
+    {
+      "id": "deepwiki",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "tools": ["ask_wiki_question", "read_wiki_contents", "read_wiki_structure"],
+      "initialized": true
+    },
+    {
+      "id": "langfuse-docs",
+      "url": "https://langfuse.com/api/mcp",
+      "tools": ["submitFeedback", "searchLangfuseDocs", "getLangfuseDocsPage", "getLangfuseOverview"],
+      "initialized": true
+    }
+  ],
+  "configured_launchers": [
+    {
+      "name": "context7",
+      "tools": ["resolve-library-id", "query-docs"],
+      "passed": true
+    },
+    {
+      "name": "serena-research",
+      "tools": [
+        "search_for_pattern",
+        "get_symbols_overview",
+        "find_symbol",
+        "find_referencing_symbols",
+        "find_implementations",
+        "find_declaration",
+        "get_diagnostics_for_file",
+        "activate_project",
+        "get_current_config",
+        "initial_instructions"
+      ],
+      "passed": true
+    },
+    {
+      "name": "graphify",
+      "tools": [
+        "query_graph",
+        "get_node",
+        "get_section",
+        "get_neighbors",
+        "get_community",
+        "god_nodes",
+        "graph_stats",
+        "shortest_path",
+        "list_prs",
+        "get_pr_impact",
+        "triage_prs"
+      ],
+      "passed": true,
+      "graphStats": true
+    },
+    {
+      "name": "eslint",
+      "tools": ["lint-files"],
+      "passed": true
+    },
+    {
+      "name": "better-auth-docs",
+      "tools": ["search_docs", "get_doc"],
+      "passed": true
+    },
+    {
+      "name": "langfuse-project",
+      "tools": [
+        "getHealth",
+        "listPrompts",
+        "getPrompt",
+        "listDatasets",
+        "getDataset",
+        "listObservations",
+        "getObservation",
+        "getObservationFieldSchema",
+        "getObservationFilterSchema",
+        "getMetricsSchema",
+        "queryMetrics"
+      ],
+      "passed": true,
+      "write_unknown_resource_denials": true,
+      "private_socket_cleanup": true
+    }
+  ],
+  "native_codex": {
+    "skills_discovered": 55,
+    "skill_errors": 0,
+    "trusted_path": "@ROOT@",
+    "project_mcp_loaded": true,
+    "enabled": ["context7", "graphify", "serena-research"],
+    "native_tool_counts": {
+      "context7": 2,
+      "graphify": 8,
+      "serena-research": 10
+    },
+    "current_chat": "Parent workspace cwd; product must be made primary/opened. Current chat hot reload unverified. Codex app blocks computer-use configuration.",
+    "openfga_docs": {
+      "oauth": "verified",
+      "upstream_tools_discovered": 2,
+      "allowed_tools": ["search_open_fga_knowledge_sources"],
+      "feedback_denied": true,
+      "native_allowed_tools_discovered": 1
+    },
+    "langfuse_project": {
+      "tools_discovered": 11,
+      "authenticated": true,
+      "project_config_loaded": true
+    }
+  },
+  "claude": "Static configuration/export validation only; no live model or specialist dispatch",
+  "scope": "Approved agent setup, read-only MCP checks and synthetic local/homelab fixtures. The separately approved Drizzle v1 RC6 and Better Auth adapter upgrade passed isolated application validation. No production/application data reads or live database migration.",
+  "launcher_contract_tests": {
+    "passed": 8,
+    "checks": [
+      "unrelated credential exclusion",
+      "private local storage identity overrides ambient credentials",
+      "missing GitHub authentication",
+      "isolated PostgreSQL launcher without unrelated credentials",
+      "fixed MCP arguments",
+      "explicit Langfuse host",
+      "literal CLI arguments",
+      "Drizzle owning workspace, dotenv suppression and ambient database/vault credential exclusion"
+    ]
+  },
+  "installation_integrity": {
+    "files": 855,
+    "links": 139,
+    "skills": 55,
+    "native_specialists_per_client": 7,
+    "mismatches": 0,
+    "custom_architecture_review": "Targeted evidence-based behavioral review passed; automatic selection and specialist dispatch unverified.",
+    "canonical_root": ".agents",
+    "runtime_text_paths_relocated": 122
+  },
+  "application_manifest_baseline": {
+    "files": 9,
+    "changed": 3,
+    "paths": ["apps/api/package.json", "bun.lock", "packages/db/package.json"],
+    "reason": "Explicitly approved coordinated Drizzle v1 RC6 / official Better Auth adapter upgrade; full Linux API validation passed."
+  },
+  "checks": [
+    "Native export equality",
+    "JSON/TOML/Python syntax",
+    "Scoped Bun formatting",
+    "Managed organisation-kit integrity",
+    "Git diff whitespace",
+    "Ignored local runtime/index paths",
+    "Post-relocation skill discovery: 55 skills, zero errors; 855 file hashes and 85 Git blobs preserved"
+  ],
+  "private_credential_loader_tests": {
+    "passed": 8
+  },
+  "rustfs": {
+    "tools": ["create_bucket", "delete_bucket", "get_object", "list_buckets", "list_objects", "upload_file"],
+    "listBucketsPassed": true,
+    "initialized": true,
+    "noCredentialsInStderr": true,
+    "stderrBytes": 0
+  },
+  "postgres": {
+    "launcher": ".agents/tools/postgres/run.py",
+    "profile": "unset-local-ro (env)",
+    "role": "unset_agent_ro",
+    "database": "postgres",
+    "isolated_profiles": 1,
+    "read_only_query_write_rejected": true,
+    "role_create_table_denied": true,
+    "application_rows_read": false,
+    "upstream_profile_access_mode_ro": false
+  },
+  "langfuse_project": {
+    "verifiedOn": "2026-11-27",
+    "protocol": "canonical launcher stdio entrypoint to pinned official HTTP server via private SSH Unix socket",
+    "capabilities": {
+      "tools": {}
+    },
+    "tools": [
+      "getHealth",
+      "listPrompts",
+      "getPrompt",
+      "listDatasets",
+      "getDataset",
+      "listObservations",
+      "getObservation",
+      "getObservationFieldSchema",
+      "getObservationFilterSchema",
+      "getMetricsSchema",
+      "queryMetrics"
+    ],
+    "read": {
+      "tool": "listPrompts",
+      "returned": 0
+    },
+    "writeDenied": true,
+    "unknownDenied": true,
+    "resourcesDenied": true,
+    "credentialOutput": false
+  },
+  "homelab": {
+    "deepwiki": "../../deploy/services/deepwiki/validation.json",
+    "langfuse": "../../deploy/services/langfuse/validation.json"
+  },
+  "drizzle": {
+    "version": "1.0.0-rc.6",
+    "mcp_discovery": true,
+    "native_allowed_tools": ["check", "export"],
+    "database_operations_performed_by_mcp": false,
+    "application_validation": {
+      "linux_api_check": "passed",
+      "tests_passed": 863,
+      "tests_failed": 0,
+      "assertions": 27981,
+      "test_files": 72,
+      "focused_postgres_auth_tests": 87,
+      "api_image_build": "passed",
+      "packaged_migrations_verified": 9,
+      "live_migration_performed": false
+    },
+    "read_operations": {
+      "check": "ok",
+      "export": "ok",
+      "exported_statements": 16,
+      "source_hashes_unchanged": true
+    }
+  },
+  "pre_push": {
+    "repository_format": "passed (555 files)",
+    "repository_eslint": "passed",
+    "managed_organisation_kit": "7dbc71f matches lock",
+    "offline_staged_secret_scan": {
+      "tool": "Trivy",
+      "files": 2565,
+      "findings": 0,
+      "runtime_or_private_state_files": 0
+    },
+    "native_defaults_after_relocation": {
+      "context7": 2,
+      "graphify": 8,
+      "serena-research": 10
+    },
+    "serena_refactor_tools": 16
+  }
+}

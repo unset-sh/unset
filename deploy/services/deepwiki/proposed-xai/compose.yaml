@@ -1,0 +1,24 @@
+# INACTIVE proposal. Apply only after owner-provisioned API access and cost approval.
+# Paths resolve relative to the service's base compose.yaml, used first in -f order.
+services:
+  deepwiki:
+    entrypoint: ["python", "/opt/deepwiki-xai-start.py"]
+    command: []
+    environment:
+      DEEPWIKI_XAI_APPROVED: ${DEEPWIKI_XAI_APPROVED:-no}
+      OPENROUTER_BASE_URL: https://api.x.ai/v1
+      DEEPWIKI_EMBEDDER_TYPE: ollama
+      DEEPWIKI_MAX_CONCURRENT_WIKI_TASKS: "1"
+      DEEPWIKI_WIKI_PAGE_CONCURRENCY: "1"
+      DEEPWIKI_WIKI_PAGE_RETRIES: "0"
+    volumes:
+      - ./proposed-xai/generator.json:/config/generator.json:ro
+      - ./proposed-xai/log_cfg.json:/app/log_cfg.json:ro
+      - ./proposed-xai/start.py:/opt/deepwiki-xai-start.py:ro
+    secrets:
+      - source: deepwiki_xai_api_key
+        target: deepwiki_xai_api_key
+
+secrets:
+  deepwiki_xai_api_key:
+    file: ${DEEPWIKI_XAI_KEY_FILE:?Provide the new owner-managed VM-only xAI API key file}

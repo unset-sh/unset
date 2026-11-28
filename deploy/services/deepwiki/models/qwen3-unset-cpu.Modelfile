@@ -1,0 +1,3 @@
+# Create only after check-models.py verifies the locked base digest.
+FROM qwen3:1.7b
+PARAMETER num_thread 1

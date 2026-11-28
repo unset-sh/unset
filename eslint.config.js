@@ -66,6 +66,11 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    // Isolated Node developer tools are plain JavaScript outside the application TypeScript projects.
+    files: [".agents/tools/**/*.mjs"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
     files: ["apps/web/**", "packages/rendering/**"],
     rules: { "no-restricted-syntax": ["error", ...focusedOrSkipped, hexColour] },
   },
@@ -91,6 +96,14 @@ export default defineConfig(
   {
     ignores: [
       ".claude/**",
+      // Pinned upstream agent knowledge and discovery links, not application source.
+      ".codex/agents/**",
+      ".agents/vendor/**",
+      ".agents/skills/**",
+      ".agents/specialists/**",
+      ".agents/plays/**",
+      ".agents/templates/**",
+      ".agents/data/**",
       "**/*.config.*",
       "**/.dependency-cruiser.cjs",
       // rendering's build output, named in its own .gitignore, which the root's includeIgnoreFile does not read.

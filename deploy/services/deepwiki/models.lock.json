@@ -1,0 +1,104 @@
+{
+  "reviewed_on": "2026-11-27",
+  "models": [
+    {
+      "name": "qwen3:1.7b",
+      "digest": "sha256:8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "manifest_url": "https://registry.ollama.ai/v2/library/qwen3/manifests/1.7b",
+      "download_bytes": 1359292957,
+      "license": "Apache-2.0",
+      "license_file": "LICENSE.qwen3",
+      "layers": [
+        {
+          "mediaType": "application/vnd.ollama.image.model",
+          "digest": "sha256:3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6",
+          "size": 1359279776
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.template",
+          "digest": "sha256:ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+          "size": 1723
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.license",
+          "digest": "sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+          "size": 11338
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.params",
+          "digest": "sha256:cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+          "size": 120
+        }
+      ]
+    },
+    {
+      "name": "nomic-embed-text:v1.5",
+      "digest": "sha256:0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+      "manifest_url": "https://registry.ollama.ai/v2/library/nomic-embed-text/manifests/v1.5",
+      "download_bytes": 274302030,
+      "license": "Apache-2.0",
+      "license_file": "LICENSE.nomic-embed-text",
+      "layers": [
+        {
+          "mediaType": "application/vnd.ollama.image.model",
+          "digest": "sha256:970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6",
+          "size": 274290656
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.license",
+          "digest": "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "size": 11357
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.params",
+          "digest": "sha256:ce4a164fc04605703b485251fe9f1a181688ba0eb6badb80cc6335c0de17ca0d",
+          "size": 17
+        }
+      ]
+    }
+  ],
+  "derived_models": [
+    {
+      "name": "qwen3-unset-cpu:1.7b",
+      "digest": "sha256:55df322d9f05d9b366e0255410149fc2a4f565afb5fdfde1aca6b0492c31ead7",
+      "from": "qwen3:1.7b",
+      "base_digest": "sha256:8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "parameters": {
+        "num_thread": 1
+      },
+      "license": "Apache-2.0",
+      "license_file": "LICENSE.qwen3",
+      "layers": [
+        {
+          "mediaType": "application/vnd.ollama.image.model",
+          "digest": "sha256:3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6",
+          "size": 1359279776,
+          "from": "qwen3:1.7b"
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.template",
+          "digest": "sha256:ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+          "size": 1723,
+          "from": "qwen3:1.7b"
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.license",
+          "digest": "sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+          "size": 11338,
+          "from": "qwen3:1.7b"
+        },
+        {
+          "mediaType": "application/vnd.ollama.image.params",
+          "digest": "sha256:97a5cb8a64318f5def0b3ef84e0f5058b9bca5cde35ab68282469fa096dd5e51",
+          "size": 135
+        }
+      ],
+      "optional": true,
+      "selected_by_deepwiki": false,
+      "inference_verified": false,
+      "recipe": "models/qwen3-unset-cpu.Modelfile",
+      "created_with": "Ollama0.40.16 POST /api/create from existing local model; no weight download",
+      "verification": "Active v2 manifest digest, API digest and weight/template/license layer digests checked; original tags unchanged"
+    }
+  ]
+}

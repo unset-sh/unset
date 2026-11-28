@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "openfga-docs": {
+      "type": "http",
+      "url": "https://openfga.mcp.kapa.ai/"
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "status": "inactive_proposal",
+  "reviewed_at": "2026-11-28T00:38:57.391893+00:00",
+  "deployed": false,
+  "model_requests": 0,
+  "real_credentials_read": 0,
+  "billing_actions": 0,
+  "deepwiki_commit": "9c28366cf43345e570a2440e008942b29dba9a20",
+  "deepwiki_image": "ghcr.io/asyncfuncai/deepwiki-open:sha-9c28366@sha256:d16868c1c4dc17b471128afc2275318a6a806c73fc204927d75c51ee67c03582",
+  "installed_dependencies_verified": {
+    "adalflow": "1.1.3",
+    "openai": "2.52.0"
+  },
+  "configuration": {
+    "generation_origin": "https://api.x.ai/v1",
+    "generation_model": "grok-4.7",
+    "upstream_provider_route": "openrouter",
+    "intermediary_service": false,
+    "embedding_provider": "ollama",
+    "embedding_model": "nomic-embed-text:v1.5",
+    "catalog_default": "ollama",
+    "qa_default_caveat": "Ask inherits cached wiki authoring provider; select Ollama explicitly in Ask each fresh page session."
+  },
+  "checks": {
+    "startup_and_key_file_guards": "passed with synthetic files",
+    "installed_adapter": "passed with mocked aiohttp, denied DNS/socket connections and cleared environment",
+    "compose_merge": "passed; no published ports; approval=no; missing key reference rejected; no key values in environment",
+    "python_syntax": "passed",
+    "json_parse": "passed"
+  },
+  "activation_prerequisites": [
+    "Owner-provisioned new xAI API key on VM only; Grok app account is insufficient",
+    "Owner confirms selected model and API cost allowance",
+    "Review/approve proposal and run one bounded authenticated synthetic acceptance",
+    "Resolve new private app IP and preserve SSH-only access after any recreation"
+  ],
+  "limitations": [
+    "No authenticated xAI request made",
+    "Upstream custom-base adapter uses buffered legacy Chat Completions",
+    "Upstream ignores output-budget/reasoning fields; no local dollar ceiling",
+    "Existing API/model/embedding deployment remains unchanged"
+  ],
+  "sources": [
+    "https://docs.x.ai/developers/faq/accounts",
+    "https://docs.x.ai/developers/quickstart",
+    "https://docs.x.ai/developers/models/grok-4.7",
+    "https://docs.x.ai/developers/pricing",
+    "https://docs.x.ai/developers/faq/security",
+    "https://docs.x.ai/console/billing",
+    "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/clients/openrouter.py",
+    "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/chat/_stream.py",
+    "https://github.com/SylphAI-Inc/AdalFlow/blob/v1.1.3/adalflow/adalflow/components/model_client/openai_client.py"
+  ],
+  "files_sha256": {
+    "README.md": "0a24cde76ba317598e1341fc40772d3f56937bdbf3974e1c614d3932fe6e3834",
+    "compose.yaml": "6db1090f7b27f35b7d709f1aa56ddbe2d880c9decc617a025f01ea44d4380482",
+    "generator.json": "aa31ed8c279a9dd66125855d6d9575edf40b0733b303583eb0ff6d690da0b653",
+    "log_cfg.json": "ebb6631f054f0ed5caa943008a23cbe5f852222701b5b89ff9f1176e51032287",
+    "settings.env.example": "a81c7479be1bc00602262d1dbf63923cc909675e2900c52103ab14ff973dc478",
+    "start.py": "1cfb030d889526debe5e227c823c7c242ad978760a0e09bc3fa6b443845f158a",
+    "verify-offline.py": "4305bbc42a94ee3494ea5071990c8911e19990865a8844fda05a1081e56206a0"
+  }
+}

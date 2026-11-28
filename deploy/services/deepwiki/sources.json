@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "reviewed_on": "2026-11-27",
+  "status": "DeepWiki and Ollama healthy/idle; Ollama CPU18 quota1 GPUoff; local single-thread alias preserved but unselected and inference untested after user chose Grok; prior wiki incomplete",
+  "upstream": {
+    "repository": "https://github.com/AsyncFuncAI/deepwiki-open",
+    "commit": "9c28366cf43345e570a2440e008942b29dba9a20",
+    "commit_date": "2026-11-15T04:25:04Z",
+    "license": "MIT",
+    "license_file": "LICENSE.deepwiki",
+    "mcp": "No native MCP server found in reviewed routes, source tree and dependencies; no bridge installed"
+  },
+  "ollama": {
+    "version": "0.40.16",
+    "release_date": "2026-11-09T18:21:19Z",
+    "release_url": "https://github.com/ollama/ollama/releases/tag/v0.40.16",
+    "license": "MIT",
+    "license_file": "LICENSE.ollama"
+  },
+  "images": {
+    "deepwiki": {
+      "image": "ghcr.io/asyncfuncai/deepwiki-open:sha-9c28366",
+      "digest": "sha256:d16868c1c4dc17b471128afc2275318a6a806c73fc204927d75c51ee67c03582",
+      "pinned": "ghcr.io/asyncfuncai/deepwiki-open:sha-9c28366@sha256:d16868c1c4dc17b471128afc2275318a6a806c73fc204927d75c51ee67c03582",
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "manifestDigest": "sha256:e8ccc9f1c01a33a32f1dd96930f451052545898e332cef8265ae02eddf9e08c7",
+          "created": "2026-11-15T04:26:03.898644947Z",
+          "user": null,
+          "entrypoint": null,
+          "cmd": ["/app/start.sh"],
+          "labels": {
+            "org.opencontainers.image.created": "2026-11-15T04:25:24.708Z",
+            "org.opencontainers.image.description": "Open Source DeepWiki: AI-Powered Wiki Generator for GitHub/Gitlab/Bitbucket Repositories. Join the discord: https://discord.gg/gMwThUMeme",
+            "org.opencontainers.image.licenses": "MIT",
+            "org.opencontainers.image.revision": "9c28366cf43345e570a2440e008942b29dba9a20",
+            "org.opencontainers.image.source": "https://github.com/AsyncFuncAI/deepwiki-open",
+            "org.opencontainers.image.title": "deepwiki-open",
+            "org.opencontainers.image.url": "https://github.com/AsyncFuncAI/deepwiki-open",
+            "org.opencontainers.image.version": "main"
+          }
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "manifestDigest": "sha256:80963d5bc146b8d2fef3a58f13e003b6a8cfa23ca636e91ad2574ee33540524c",
+          "created": "2026-11-15T04:25:46.042893749Z",
+          "user": null,
+          "entrypoint": null,
+          "cmd": ["/app/start.sh"],
+          "labels": {
+            "org.opencontainers.image.created": "2026-11-15T04:25:23.553Z",
+            "org.opencontainers.image.description": "Open Source DeepWiki: AI-Powered Wiki Generator for GitHub/Gitlab/Bitbucket Repositories. Join the discord: https://discord.gg/gMwThUMeme",
+            "org.opencontainers.image.licenses": "MIT",
+            "org.opencontainers.image.revision": "9c28366cf43345e570a2440e008942b29dba9a20",
+            "org.opencontainers.image.source": "https://github.com/AsyncFuncAI/deepwiki-open",
+            "org.opencontainers.image.title": "deepwiki-open",
+            "org.opencontainers.image.url": "https://github.com/AsyncFuncAI/deepwiki-open",
+            "org.opencontainers.image.version": "main"
+          }
+        }
+      ]
+    },
+    "ollama": {
+      "image": "docker.io/ollama/ollama:0.40.16",
+      "digest": "sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592",
+      "pinned": "docker.io/ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592",
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "manifestDigest": "sha256:a372a1c0d1e15b68e9521189785c3ca17795c26c2356f8b1b10122cfb59ed0d7",
+          "created": "2026-11-09T22:58:19.41994598Z",
+          "user": null,
+          "entrypoint": ["/bin/ollama"],
+          "cmd": ["serve"],
+          "labels": {
+            "org.opencontainers.image.version": "24.04"
+          }
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "manifestDigest": "sha256:125793ec9ab40287b3bec4ba11df41d787e4d6a45c169f2198d49669a179977e",
+          "created": "2026-11-09T23:19:01.142590508Z",
+          "user": null,
+          "entrypoint": ["/bin/ollama"],
+          "cmd": ["serve"],
+          "labels": {
+            "org.opencontainers.image.version": "24.04"
+          }
+        }
+      ]
+    }
+  },
+  "image_verification": {
+    "method": "Registry index bytes SHA-256 equals Docker-Content-Digest; linux/amd64 and linux/arm64 manifests/config metadata reviewed. DeepWiki revision matches selected commit. Pinned linux/amd64 images pulled and running on approved CT631.",
+    "minimum_age_days": 7,
+    "not_verified": ["Publisher signatures/attestations", "Vulnerability scans"],
+    "rejected_image": "Ollama0.40.17 has Nov21 image creation despite Nov10 release; selected0.40.16 Nov9 builds"
+  },
+  "reviewed_source_files": [
+    {
+      "path": "README.md",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/README.md",
+      "blob_sha": "e1f1916d9959f7371478d4f46e97092b5ba65635"
+    },
+    {
+      "path": "Ollama-instruction.md",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/Ollama-instruction.md",
+      "blob_sha": "5b90faba03954666ad3f463d9eec377a82dafbbe"
+    },
+    {
+      "path": "Dockerfile",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/Dockerfile",
+      "blob_sha": "75a9f547d9488dc21d93ccdbf4651aa39066a33a"
+    },
+    {
+      "path": "api/config.py",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/config.py",
+      "blob_sha": "225a1369c9e64f42d60e237febeb209e5303ea4e"
+    },
+    {
+      "path": "api/routers/auth.py",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/routers/auth.py",
+      "blob_sha": "9607e231783af204319d135b59b1d1646b168b52"
+    },
+    {
+      "path": "api/routers/chat.py",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/routers/chat.py",
+      "blob_sha": "b33a925296ea54b234cf1714d94db80490f9513c"
+    },
+    {
+      "path": "api/repository.py",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/repository.py",
+      "blob_sha": "b87b8ff5b76ba96392194392f05fbc2ef23d52e1"
+    },
+    {
+      "path": "api/rag/pipeline.py",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/rag/pipeline.py",
+      "blob_sha": "d5fb90c55b3cec82107ab91962ea90302ecf22e8"
+    },
+    {
+      "path": "api/main.py",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/main.py",
+      "blob_sha": "1b024874d389374a32d48fdc6c5c9208b81db23d"
+    },
+    {
+      "path": "src/utils/websocketClient.ts",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/src/utils/websocketClient.ts",
+      "blob_sha": "b090b041cfde208e0b5079edcbca7dd3c8ae83b8"
+    },
+    {
+      "path": "api/config/generator.json",
+      "url": "https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/config/generator.json",
+      "blob_sha": "f88179098556f614eeba3db2bd29cb650c2ccd70"
+    }
+  ],
+  "runtime_choices": {
+    "ollama": "Dedicated local Ollama on CT631, CPU-only after thermal stop; existing model and index volumes preserved",
+    "cloud_models": "OLLAMA_NO_CLOUD=1 on dedicated daemon; provider catalog contains only Ollama",
+    "private_repos": "Token support exists upstream but is out of scope because clone URLs carry credentials",
+    "access": "No published host ports; authenticated SSH relay to private container IP; UI auth code is not API authentication",
+    "default_gpu": "GPU disabled; host-specific compose.cpu-homelab.yaml restricts only Ollama to CPU18 E-core with quota1",
+    "persistent_volumes": ["deepwiki-data", "ollama-data"],
+    "gpu_sources": [
+      "https://docs.ollama.com/gpu",
+      "https://docs.ollama.com/docker",
+      "https://docs.docker.com/compose/how-tos/gpu-support/"
+    ],
+    "cpu_topology": {
+      "host": "pve-01 / CT631 llm-01",
+      "cpu": "Intel Core i9-12950HX",
+      "kernel_cpu_atom": "16-23",
+      "kernel_cpu_core": "0-15",
+      "ct_allowed": "1-2,5,11,13,15,18,23",
+      "selected": "18",
+      "selected_core_ids": [34],
+      "selected_max_khz": 3600000,
+      "constraint": "Host-specific; recheck after host/CT CPU changes; no automatic broadening",
+      "verified_process_affinity": [18]
+    },
+    "generation_alias": {
+      "name": "qwen3-unset-cpu:1.7b",
+      "digest": "sha256:55df322d9f05d9b366e0255410149fc2a4f565afb5fdfde1aca6b0492c31ead7",
+      "selected": false,
+      "inference_tested": false
+    }
+  },
+  "references": {
+    "intel_cpu_thermal_limit": "https://www.intel.com/content/www/us/en/products/sku/228439/intel-core-i912950hx-processor-30m-cache-up-to-5-00-ghz/specifications.html",
+    "compose_cpuset": "https://docs.docker.com/reference/compose-file/container-spec/#cpuset",
+    "ollama_thread_flag": "https://github.com/ollama/ollama/blob/v0.40.16/llm/llama_server.go#L448",
+    "ollama_create": "https://github.com/ollama/ollama/blob/v0.40.16/server/create.go",
+    "ollama_manifest_resolution": "https://github.com/ollama/ollama/blob/v0.40.16/manifest/paths.go"
+  }
+}

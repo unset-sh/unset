@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "deny": [
+      "mcp__graphify__list_prs",
+      "mcp__graphify__get_pr_impact",
+      "mcp__graphify__triage_prs",
+      "mcp__trivy-mcp__scan_image",
+      "mcp__trivy-mcp__scan_repository",
+      "mcp__drizzle__generate",
+      "mcp__drizzle__fix_conflicts",
+      "mcp__drizzle__push",
+      "mcp__drizzle__up",
+      "mcp__drizzle__pull",
+      "mcp__postgres-mcp__postgres_mcp_list_databases",
+      "mcp__postgres-mcp__postgres_mcp_bulk_load_csv",
+      "mcp__postgres-mcp__postgres_mcp_describe_csv",
+      "mcp__postgres-mcp__postgres_mcp_get_metrics_group",
+      "mcp__postgres-mcp__postgres_mcp_modify",
+      "mcp__postgres-mcp__postgres_mcp_add_connection",
+      "mcp__postgres-mcp__postgres_mcp_remove_connection",
+      "mcp__rustfs__upload_file",
+      "mcp__rustfs__create_bucket",
+      "mcp__rustfs__delete_bucket",
+      "mcp__langfuse-docs__submitFeedback",
+      "mcp__openfga-docs__give_feedback"
+    ]
+  }
+}

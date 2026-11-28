@@ -1,0 +1,7 @@
+{
+  "name": "unset-eslint-mcp-tool-runtime",
+  "private": true,
+  "dependencies": {
+    "@eslint/mcp": "0.3.17"
+  }
+}

@@ -1,0 +1,27 @@
+# Copy into the repo-local SERENA_HOME on first setup; never into ~/.serena.
+language_backend: LSP
+agent_interface: tools
+gui_log_window: false
+web_dashboard: false
+web_dashboard_open_on_launch: false
+trace_lsp_communication: false
+base_modes: []
+default_modes: [planning]
+fixed_tools:
+  - search_for_pattern
+  - get_symbols_overview
+  - find_symbol
+  - find_referencing_symbols
+  - find_implementations
+  - find_declaration
+  - get_diagnostics_for_file
+  - activate_project
+  - get_current_config
+  - initial_instructions
+project_serena_folder_location: "$projectDir/.agents/tools/.state/serena/project"
+trusted_project_path_patterns: []
+ls_specific_settings:
+  typescript:
+    typescript_version: 6.0.3
+    typescript_language_server_version: 6.1.0
+projects: []

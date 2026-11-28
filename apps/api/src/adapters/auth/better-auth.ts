@@ -6,7 +6,8 @@
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
+// Better Auth 1.7.25's v2 adapter supplies the schema generator for Drizzle 1.x relations.
+import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
 import type { AccessFacts } from "../../domains/access/index.ts";
 import type { Secret } from "../../shared/config/index.ts";

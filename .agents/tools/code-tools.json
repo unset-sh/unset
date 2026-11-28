@@ -1,0 +1,867 @@
+{
+  "date": "2026-11-27",
+  "scope": "@ROOT@",
+  "installer": "uv0.11.8 / npm11.12.1",
+  "releaseAgeCutoff": "2026-11-20T00:00:00Z",
+  "globalConfigurationChanged": false,
+  "applicationDependenciesChanged": false,
+  "scansOrIndexesRun": true,
+  "modelRequestsMade": false,
+  "commonLaunchRequirements": {
+    "cwd": "@ROOT@",
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    "credentialHandling": "Use a sanitized environment; do not inherit provider, cloud, GitHub or Semgrep tokens. HOME was preserved, not redirected; tool-specific state variables prevent user config changes.",
+    "unsetEnv": [
+      "SEMGREP_APP_TOKEN",
+      "GRAPHIFY_API_KEY",
+      "ANTHROPIC_API_KEY",
+      "OPENAI_API_KEY",
+      "GEMINI_API_KEY",
+      "GOOGLE_API_KEY",
+      "MOONSHOT_API_KEY",
+      "DEEPSEEK_API_KEY",
+      "AZURE_OPENAI_API_KEY",
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "AWS_SESSION_TOKEN",
+      "GH_TOKEN",
+      "GITHUB_TOKEN"
+    ],
+    "concurrency": "Use one Serena profile per project at a time; serialize graph generation. Current transport checks launched isolated servers and stopped them afterward."
+  },
+  "tools": [
+    {
+      "id": "serena",
+      "name": "Serena",
+      "version": "2.1.0",
+      "releaseDate": "2026-10-19",
+      "license": "GPL-3.0-or-later; SolidLSP MIT",
+      "source": "https://github.com/oraios/serena/releases/tag/v2.1.0",
+      "runtimeDirectory": "@ROOT@/.agents/tools/.runtime/serena",
+      "prerequisites": "Python3.12.13",
+      "installCommand": [
+        "uv",
+        "pip",
+        "install",
+        "--no-config",
+        "--python",
+        ".agents/tools/.runtime/serena/bin/python",
+        "--cache-dir",
+        ".agents/tools/.state/uv-code-cache",
+        "--exclude-newer",
+        "2026-11-20T00:00:00Z",
+        "serena-agent==2.1.0"
+      ],
+      "dependencySnapshot": ".agents/tools/serena/requirements.lock",
+      "status": "installed; local project activation and research symbol overview passed",
+      "launch": {
+        "command": "@ROOT@/.agents/tools/.runtime/serena/bin/serena",
+        "args": [
+          "start-mcp-server",
+          "--transport",
+          "stdio",
+          "--context",
+          "codex",
+          "--mode",
+          "planning",
+          "--agent-interface",
+          "tools",
+          "--enable-web-dashboard",
+          "false",
+          "--enable-gui-log-window",
+          "false",
+          "--open-web-dashboard",
+          "false",
+          "--project",
+          "@ROOT@"
+        ],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "OTEL_SDK_DISABLED": "true",
+          "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/serena/cache",
+          "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/serena/config",
+          "SERENA_HOME": "@ROOT@/.agents/tools/.state/serena",
+          "SERENA_USAGE_REPORTING": "false"
+        },
+        "cwd": "@ROOT@"
+      },
+      "verification": {
+        "status": "passed",
+        "serverInfo": {
+          "name": "Serena",
+          "version": "2.1.0",
+          "websiteUrl": "https://oraios.github.io/serena"
+        },
+        "protocolVersion": "2025-03-26",
+        "tools": [
+          "search_for_pattern",
+          "get_symbols_overview",
+          "find_symbol",
+          "find_referencing_symbols",
+          "find_implementations",
+          "find_declaration",
+          "get_diagnostics_for_file",
+          "activate_project",
+          "get_current_config",
+          "initial_instructions"
+        ],
+        "scope": "initialize + tools/list for both profiles; research project activation and get_symbols_overview on one TypeScript source; no editing/model call",
+        "refactorTools": [
+          "replace_in_files",
+          "replace_symbol_body",
+          "insert_after_symbol",
+          "insert_before_symbol",
+          "search_for_pattern",
+          "get_symbols_overview",
+          "find_symbol",
+          "find_referencing_symbols",
+          "find_implementations",
+          "find_declaration",
+          "get_diagnostics_for_file",
+          "rename_symbol",
+          "safe_delete_symbol",
+          "activate_project",
+          "get_current_config",
+          "initial_instructions"
+        ],
+        "projectActivation": "Passed; TypeScript language server initialized locally in 0.123 seconds with the preinstalled runtime.",
+        "initialUse": {
+          "tool": "serena",
+          "command": [
+            "@ROOT@/.agents/tools/.runtime/serena/bin/serena",
+            "start-mcp-server",
+            "--transport",
+            "stdio",
+            "--context",
+            "codex",
+            "--mode",
+            "planning",
+            "--agent-interface",
+            "tools",
+            "--enable-web-dashboard",
+            "false",
+            "--enable-gui-log-window",
+            "false",
+            "--open-web-dashboard",
+            "false",
+            "--project",
+            "@ROOT@"
+          ],
+          "status": "passed",
+          "credentialEnvironment": "fresh allowlist; no provider credentials",
+          "networkPermission": "sandbox default; no escalation",
+          "sourceContentSaved": false,
+          "serverInfo": {
+            "name": "Serena",
+            "version": "2.1.0",
+            "websiteUrl": "https://oraios.github.io/serena"
+          },
+          "toolCall": {
+            "name": "get_symbols_overview",
+            "arguments": {
+              "relative_path": "apps/api/src/shared/unreachable.ts",
+              "depth": 0,
+              "max_answer_chars": 3000
+            }
+          },
+          "advertisedToolCount": 10,
+          "symbolCountsByKind": {
+            "Function": 1
+          },
+          "symbolCount": 1,
+          "projectActivation": "passed",
+          "readOnlyToolsVerified": true,
+          "elapsedSeconds": 1.3
+        },
+        "telemetry": "SERENA_USAGE_REPORTING=false verified from installed source and retry log. Earlier metadata-only startup ping failed DNS in sandbox; no source payload."
+      },
+      "setupFileHashes": {
+        ".agents/tools/serena/serena-config.yml": "63464f8185d7743994b20f510566d7a05b91c049ac369885924f53ba195a69d8",
+        ".agents/tools/serena/refactor-project.yml": "535600724b08f2565d316b7f5e6c3a11e6cb2432773c4e274aba194488d6a406",
+        ".agents/tools/serena/project-proposal.yml": "7bf71fb4359546ae13cbe50b554d57cad8cda1394e7864e363024f3c6b75fce0",
+        ".agents/tools/serena/refactor-config.yml": "2b78dd504572e89a68d7af4ad330adaf4deb8c92dc60991d3bf56d7fcdf07c76",
+        ".agents/tools/serena/requirements.in": "4c06eb5d9f9a535819ac8d8d47dcf26ca786cc976029e3a26709b9ddb92b34c0",
+        ".agents/tools/serena/requirements.lock": "133fe3469c71e52f85b479cfb89c696d1393ead36bf398debf9d0eb90652b874"
+      },
+      "aliases": {
+        "serena-research": {
+          "command": "@ROOT@/.agents/tools/.runtime/serena/bin/serena",
+          "args": [
+            "start-mcp-server",
+            "--transport",
+            "stdio",
+            "--context",
+            "codex",
+            "--mode",
+            "planning",
+            "--agent-interface",
+            "tools",
+            "--enable-web-dashboard",
+            "false",
+            "--enable-gui-log-window",
+            "false",
+            "--open-web-dashboard",
+            "false",
+            "--project",
+            "@ROOT@"
+          ],
+          "env": {
+            "DO_NOT_TRACK": "1",
+            "OTEL_SDK_DISABLED": "true",
+            "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/serena/cache",
+            "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/serena/config",
+            "SERENA_HOME": "@ROOT@/.agents/tools/.state/serena",
+            "SERENA_USAGE_REPORTING": "false"
+          },
+          "cwd": "@ROOT@"
+        },
+        "serena-refactor": {
+          "command": "@ROOT@/.agents/tools/.runtime/serena/bin/serena",
+          "args": [
+            "start-mcp-server",
+            "--transport",
+            "stdio",
+            "--context",
+            "codex",
+            "--mode",
+            "editing",
+            "--agent-interface",
+            "tools",
+            "--enable-web-dashboard",
+            "false",
+            "--enable-gui-log-window",
+            "false",
+            "--open-web-dashboard",
+            "false",
+            "--project",
+            "@ROOT@"
+          ],
+          "env": {
+            "DO_NOT_TRACK": "1",
+            "OTEL_SDK_DISABLED": "true",
+            "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/serena-refactor/cache",
+            "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/serena-refactor/config",
+            "SERENA_HOME": "@ROOT@/.agents/tools/.state/serena-refactor",
+            "SERENA_USAGE_REPORTING": "false"
+          },
+          "cwd": "@ROOT@"
+        }
+      },
+      "stateBootstrap": [
+        {
+          "source": ".agents/tools/serena/serena-config.yml",
+          "destination": ".agents/tools/.state/serena/serena_config.yml"
+        },
+        {
+          "source": ".agents/tools/serena/project-proposal.yml",
+          "destination": ".agents/tools/.state/serena/project/project.yml"
+        },
+        {
+          "source": ".agents/tools/serena/refactor-config.yml",
+          "destination": ".agents/tools/.state/serena-refactor/serena_config.yml"
+        },
+        {
+          "source": ".agents/tools/serena/refactor-project.yml",
+          "destination": ".agents/tools/.state/serena-refactor/project/project.yml"
+        }
+      ],
+      "languageServer": {
+        "typescript": "6.0.3",
+        "typescript-language-server": "6.1.0",
+        "runtimeDirectory": "@ROOT@/.agents/tools/.runtime/serena-node",
+        "reason": "TypeScript6 retains the JavaScript compiler API required by this language-server path; the product TypeScript7 checker is untouched.",
+        "runtimeLinks": [
+          ".agents/tools/.state/serena/language_servers/static/TypeScriptLanguageServer/ts-lsp-6.0.3-6.1.0",
+          ".agents/tools/.state/serena-refactor/language_servers/static/TypeScriptLanguageServer/ts-lsp-6.0.3-6.1.0"
+        ],
+        "linkTarget": "@ROOT@/.agents/tools/.runtime/serena-node",
+        "source": "https://github.com/typescript-language-server/typescript-language-server",
+        "license": "Apache-2.0 (language server); Apache-2.0 (TypeScript)",
+        "installCommand": [
+          "npm",
+          "install",
+          "--prefix",
+          ".agents/tools/.runtime/serena-node",
+          "--cache",
+          ".agents/tools/.state/npm-code-cache",
+          "--ignore-scripts",
+          "--save-exact",
+          "--no-audit",
+          "--no-fund",
+          "typescript@6.0.3",
+          "typescript-language-server@6.1.0"
+        ],
+        "setupFileHashes": {
+          ".agents/tools/serena-node/package-lock.json": "7301570dedd4de7d0955421c5c995933117e9db9686f4cb767365be5868b1524",
+          ".agents/tools/serena-node/package.json": "01318418acb358edf47f2705b50c80c5bf3e2d736e0f2783498f51818ae83e54"
+        },
+        "nodeRequirement": ">=22.22.2 from typescript-language-server6.1.0 package manifest; installed Node25.9.0 satisfies it."
+      },
+      "limitations": [
+        "Research is an explicit10-tool fixed list; planning mode alone retained editing tools because upstream base_modes includes editing.",
+        "Refactor profile explicitly retains six editing operations plus semantic tools. It is on demand and has a separate metadata directory.",
+        "No generic shell or memory-edit tools exposed in either profile.",
+        "Only TypeScript language-server support is preinstalled. Svelte component handling uses the separate official Svelte tools; Serena Svelte LSP is not installed.",
+        "One real TypeScript symbol overview verified; cross-package references and refactor edits remain untested.",
+        "No init/setup CLI or instruction rewrites. State is ignored and distinct for research/refactor."
+      ]
+    },
+    {
+      "id": "graphify",
+      "name": "Graphify local MCP",
+      "version": "0.9.113",
+      "releaseDate": "2026-11-19",
+      "license": "Apache-2.0; preserve LICENSE-MIT and NOTICE",
+      "source": "https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.113",
+      "runtimeDirectory": "@ROOT@/.agents/tools/.runtime/graphify",
+      "prerequisites": "Python3.12.13",
+      "installCommand": [
+        "uv",
+        "pip",
+        "install",
+        "--no-config",
+        "--python",
+        ".agents/tools/.runtime/graphify/bin/python",
+        "--cache-dir",
+        ".agents/tools/.state/uv-code-cache",
+        "--exclude-newer",
+        "2026-11-20T00:00:00Z",
+        "graphifyy[mcp,sql]==0.9.113"
+      ],
+      "dependencySnapshot": ".agents/tools/graphify/requirements.lock",
+      "status": "installed; initial local code-only graph and graph_stats MCP call passed",
+      "launch": {
+        "command": "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify-mcp",
+        "args": ["--graph", "@ROOT@/.agents/tools/.state/graphify/graphify-out/graph.json", "--transport", "stdio"],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "OTEL_SDK_DISABLED": "true",
+          "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/graphify/cache",
+          "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/graphify/config",
+          "GRAPHIFY_BACKEND": "none",
+          "GRAPHIFY_QUERY_LOG_DISABLE": "1",
+          "GRAPHIFY_OUT": ".agents/tools/.state/graphify/graphify-out"
+        },
+        "cwd": "@ROOT@"
+      },
+      "verification": {
+        "status": "passed",
+        "serverInfo": {
+          "name": "graphify",
+          "version": "0.9.113"
+        },
+        "protocolVersion": "2025-03-26",
+        "tools": [
+          "query_graph",
+          "get_node",
+          "get_section",
+          "get_neighbors",
+          "get_community",
+          "god_nodes",
+          "graph_stats",
+          "shortest_path",
+          "list_prs",
+          "get_pr_impact",
+          "triage_prs"
+        ],
+        "scope": "initialize + tools/list + graph_stats; initial local code-only AST index; no LLM/provider/model or GitHub PR call",
+        "initialIndex": {
+          "status": "passed",
+          "exitCode": 0,
+          "elapsedSeconds": 6.0,
+          "command": [
+            "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify",
+            "extract",
+            "@ROOT@",
+            "--code-only",
+            "--no-dedup",
+            "--max-workers",
+            "2",
+            "--exclude",
+            "apps/api/internal/",
+            "--exclude",
+            "packages/lexicons/types/",
+            "--exclude",
+            "apps/api/src/adapters/auth/schema.ts",
+            "--exclude",
+            ".agents/",
+            "--exclude",
+            ".agents/",
+            "--exclude",
+            ".claude/",
+            "--exclude",
+            ".codex/",
+            "--exclude",
+            ".git/",
+            "--exclude",
+            "node_modules/",
+            "--exclude",
+            "**/node_modules/",
+            "--exclude",
+            "**/.git/",
+            "--exclude",
+            "**/.agents/",
+            "--exclude",
+            "**/.claude/",
+            "--exclude",
+            "**/.codex/",
+            "--exclude",
+            "**/.svelte-kit/",
+            "--exclude",
+            "**/build/",
+            "--exclude",
+            "**/dist/",
+            "--exclude",
+            "**/coverage/",
+            "--exclude",
+            "**/generated/",
+            "--exclude",
+            "**/__generated__/",
+            "--exclude",
+            "**/*.generated.*",
+            "--exclude",
+            "**/.env*",
+            "--exclude",
+            "**/secrets/",
+            "--exclude",
+            "**/*.pem",
+            "--exclude",
+            "**/*.key",
+            "--exclude",
+            "**/.turbo/",
+            "--exclude",
+            "**/.cache/"
+          ],
+          "env": {
+            "HOME": "/Users/alex",
+            "USER": "alex",
+            "TMPDIR": "/var/folders/pk/prqk5y2165b7mp_wxvpx2m800000gn/T/",
+            "LANG": "C.UTF-8",
+            "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "DO_NOT_TRACK": "1",
+            "OTEL_SDK_DISABLED": "true",
+            "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/graphify/cache",
+            "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/graphify/config",
+            "GRAPHIFY_BACKEND": "none",
+            "GRAPHIFY_QUERY_LOG_DISABLE": "1",
+            "GRAPHIFY_OUT": ".agents/tools/.state/graphify/graphify-out"
+          },
+          "excludes": [
+            "apps/api/internal/",
+            "packages/lexicons/types/",
+            "apps/api/src/adapters/auth/schema.ts",
+            ".agents/",
+            ".agents/",
+            ".claude/",
+            ".codex/",
+            ".git/",
+            "node_modules/",
+            "**/node_modules/",
+            "**/.git/",
+            "**/.agents/",
+            "**/.claude/",
+            "**/.codex/",
+            "**/.svelte-kit/",
+            "**/build/",
+            "**/dist/",
+            "**/coverage/",
+            "**/generated/",
+            "**/__generated__/",
+            "**/*.generated.*",
+            "**/.env*",
+            "**/secrets/",
+            "**/*.pem",
+            "**/*.key",
+            "**/.turbo/",
+            "**/.cache/"
+          ],
+          "codeOnly": true,
+          "providerBackend": "none",
+          "graph": "@ROOT@/.agents/tools/.state/graphify/graphify-out/graph.json",
+          "log": "@ROOT@/.agents/tools/.state/graphify/initial-index.log",
+          "networkPermission": "sandbox default (no escalation)",
+          "credentials": "fresh allowlist environment; no provider/auth environment inherited"
+        },
+        "initialUse": {
+          "tool": "graphify",
+          "command": [
+            "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify-mcp",
+            "--graph",
+            "@ROOT@/.agents/tools/.state/graphify/graphify-out/graph.json",
+            "--transport",
+            "stdio"
+          ],
+          "status": "passed",
+          "credentialEnvironment": "fresh allowlist; no provider credentials",
+          "networkPermission": "sandbox default; no escalation",
+          "sourceContentSaved": false,
+          "serverInfo": {
+            "name": "graphify",
+            "version": "0.9.113"
+          },
+          "toolCall": {
+            "name": "graph_stats",
+            "arguments": {}
+          },
+          "advertisedToolCount": 11,
+          "stats": {
+            "Nodes": 6140,
+            "Edges": 12754,
+            "Communities": 369,
+            "EXTRACTED": 99,
+            "INFERRED": 1,
+            "AMBIGUOUS": 0
+          },
+          "elapsedSeconds": 0.69
+        },
+        "exclusionAudit": {
+          "manifestFileCount": 1296,
+          "excludedManifestPaths": 0,
+          "excludedNodeSourcePaths": 0,
+          "externalAbsoluteSourcePaths": 0,
+          "graphBytes": 6086024,
+          "nodeCount": 6140,
+          "edgeCount": 12754,
+          "sqlManifestFileCount": 9,
+          "parserIncomplete": false
+        }
+      },
+      "setupFileHashes": {
+        ".agents/tools/graphify/requirements.in": "cd02b805c4424d56860c6f86ec4f5acc397dc99fda2402712a0a50dda437dd9a",
+        ".agents/tools/graphify/requirements.lock": "5d3101fc6afd06bd0560328de1421d68a2ee6a9c09c5008c5f0bb9e5a924fb8f",
+        ".agents/tools/graphify/index.json": "000220a6292b6b0d37f7f6fd39abd1203558b70136f3c1e6aa5154d8ec778eb2"
+      },
+      "recommendedEnabledTools": [
+        "query_graph",
+        "get_node",
+        "get_section",
+        "get_neighbors",
+        "get_community",
+        "god_nodes",
+        "graph_stats",
+        "shortest_path"
+      ],
+      "limitations": [
+        "GRAPHIFY_BACKEND=none disables all LLM/provider fallback, including Claude CLI; GRAPHIFY_QUERY_LOG_DISABLE=1 disables query logging.",
+        "Local MCP exposes PR tools by default; limit active tools to recommendedEnabledTools for architecture-only use.",
+        "Local structural graph, not exhaustive semantic comprehension. Some supported data or test files yield no symbols. No LLM extraction or community labels used.",
+        "Only graph query tools were exercised; no GitHub PR tools called.",
+        "No hosted service, upload, hooks or GitHub PR calls used. Existing global0.9.15 unchanged.",
+        "INFERRED graph edges are structural heuristics from local extraction; no model was invoked."
+      ],
+      "indexRecipe": ".agents/tools/graphify/index.json",
+      "indexCommand": {
+        "command": "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify",
+        "args": [
+          "extract",
+          "@ROOT@",
+          "--code-only",
+          "--no-dedup",
+          "--max-workers",
+          "2",
+          "--exclude",
+          "apps/api/internal/",
+          "--exclude",
+          "packages/lexicons/types/",
+          "--exclude",
+          "apps/api/src/adapters/auth/schema.ts",
+          "--exclude",
+          ".agents/",
+          "--exclude",
+          ".agents/",
+          "--exclude",
+          ".claude/",
+          "--exclude",
+          ".codex/",
+          "--exclude",
+          ".git/",
+          "--exclude",
+          "node_modules/",
+          "--exclude",
+          "**/node_modules/",
+          "--exclude",
+          "**/.git/",
+          "--exclude",
+          "**/.agents/",
+          "--exclude",
+          "**/.claude/",
+          "--exclude",
+          "**/.codex/",
+          "--exclude",
+          "**/.svelte-kit/",
+          "--exclude",
+          "**/build/",
+          "--exclude",
+          "**/dist/",
+          "--exclude",
+          "**/coverage/",
+          "--exclude",
+          "**/generated/",
+          "--exclude",
+          "**/__generated__/",
+          "--exclude",
+          "**/*.generated.*",
+          "--exclude",
+          "**/.env*",
+          "--exclude",
+          "**/secrets/",
+          "--exclude",
+          "**/*.pem",
+          "--exclude",
+          "**/*.key",
+          "--exclude",
+          "**/.turbo/",
+          "--exclude",
+          "**/.cache/"
+        ],
+        "cwd": "@ROOT@",
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "OTEL_SDK_DISABLED": "true",
+          "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/graphify/cache",
+          "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/graphify/config",
+          "GRAPHIFY_BACKEND": "none",
+          "GRAPHIFY_QUERY_LOG_DISABLE": "1",
+          "GRAPHIFY_OUT": ".agents/tools/.state/graphify/graphify-out"
+        },
+        "environmentPolicy": "Use sanitized environment without provider/auth/cloud tokens; GRAPHIFY_BACKEND=none must remain set. Do not add --backend none (unsupported CLI value).",
+        "excludes": [
+          "apps/api/internal/",
+          "packages/lexicons/types/",
+          "apps/api/src/adapters/auth/schema.ts",
+          ".agents/",
+          ".agents/",
+          ".claude/",
+          ".codex/",
+          ".git/",
+          "node_modules/",
+          "**/node_modules/",
+          "**/.git/",
+          "**/.agents/",
+          "**/.claude/",
+          "**/.codex/",
+          "**/.svelte-kit/",
+          "**/build/",
+          "**/dist/",
+          "**/coverage/",
+          "**/generated/",
+          "**/__generated__/",
+          "**/*.generated.*",
+          "**/.env*",
+          "**/secrets/",
+          "**/*.pem",
+          "**/*.key",
+          "**/.turbo/",
+          "**/.cache/"
+        ],
+        "output": "@ROOT@/.agents/tools/.state/graphify/graphify-out/graph.json",
+        "initialVerification": {
+          "stats": {
+            "Nodes": 6140,
+            "Edges": 12754,
+            "Communities": 369,
+            "EXTRACTED": 99,
+            "INFERRED": 1,
+            "AMBIGUOUS": 0
+          },
+          "manifestFiles": 1296,
+          "sqlFiles": 9,
+          "excludedPathViolations": 0
+        },
+        "limitations": [
+          "Local structural graph, not exhaustive semantic comprehension. Some supported data or test files yield no symbols. No LLM extraction or community labels used.",
+          "Only graph query tools were exercised; no GitHub PR tools called."
+        ]
+      },
+      "optionalDependencies": [
+        {
+          "name": "tree-sitter-sql",
+          "version": "0.3.13",
+          "license": "MIT",
+          "source": "https://github.com/derekstride/tree-sitter-sql",
+          "reason": "Official Graphify sql extra; all 9 SQL migration sources now indexed.",
+          "verification": "uv pip check: 60 installed packages compatible"
+        }
+      ]
+    },
+    {
+      "id": "semgrep",
+      "name": "Semgrep CE and official local MCP",
+      "version": "1.186.0",
+      "releaseDate": "2026-11-18",
+      "license": "LGPL-2.1; registry rules separately licensed",
+      "source": "https://github.com/semgrep/semgrep/releases/tag/v1.186.0",
+      "runtimeDirectory": "@ROOT@/.agents/tools/.runtime/semgrep",
+      "prerequisites": "Python3.12.13 / macOSarm64",
+      "installCommand": [
+        "uv",
+        "pip",
+        "install",
+        "--no-config",
+        "--python",
+        ".agents/tools/.runtime/semgrep/bin/python",
+        "--cache-dir",
+        ".agents/tools/.state/uv-code-cache",
+        "--exclude-newer",
+        "2026-11-20T00:00:00Z",
+        "semgrep==1.186.0"
+      ],
+      "dependencySnapshot": ".agents/tools/semgrep/requirements.lock",
+      "status": "installed; MCP initialize and tools/list passed",
+      "launch": {
+        "command": "@ROOT@/.agents/tools/.runtime/semgrep/bin/semgrep",
+        "args": ["mcp", "--transport", "stdio"],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "OTEL_SDK_DISABLED": "true",
+          "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/semgrep/cache",
+          "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/semgrep/config",
+          "SEMGREP_SEND_METRICS": "off",
+          "SEMGREP_ENABLE_VERSION_CHECK": "0",
+          "SEMGREP_SETTINGS_FILE": "@ROOT@/.agents/tools/.state/semgrep/settings.yml",
+          "SEMGREP_LOG_FILE": "@ROOT@/.agents/tools/.state/semgrep/semgrep.log",
+          "SSL_CERT_FILE": "@ROOT@/.agents/tools/.runtime/semgrep/lib/python3.12/site-packages/certifi/cacert.pem",
+          "SEMGREP_FINDINGS_DISABLED": "true",
+          "SEMGREP_SCAN_REMOTE_DISABLED": "true",
+          "SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED": "true",
+          "SEMGREP_RULE_SCHEMA_DISABLED": "true",
+          "USE_SEMGREP_RPC": "false"
+        },
+        "cwd": "@ROOT@"
+      },
+      "verification": {
+        "status": "passed",
+        "serverInfo": {
+          "name": "Semgrep",
+          "version": "1.29.0"
+        },
+        "protocolVersion": "2025-03-26",
+        "tools": [
+          "get_supported_languages",
+          "semgrep_scan_with_custom_rule",
+          "semgrep_scan",
+          "get_abstract_syntax_tree"
+        ],
+        "scope": "initialize + tools/list only; no tools/call, real source scan, index, model or credential requests"
+      },
+      "setupFileHashes": {
+        ".agents/tools/semgrep/requirements.in": "4b1f0d607f58cdac21472b5a34067c3a43803c5a569d6c2b79cc0828dc37b559",
+        ".agents/tools/semgrep/requirements.lock": "a689e7ab64f85705a5abecabece082a83277016011de61216ed6c57a70800b6e"
+      },
+      "networkAtStartup": "Official local stdio server1.186.0 unconditionally GETs semgrep.dev public OAuth metadata. Offline handshake fails; network-enabled discovery succeeded without code or credentials.",
+      "limitations": [
+        "Local CLI --version1.186.0 verified. Native CA loading needed SSL_CERT_FILE set to the installed certifi CA bundle; TLS verification remains enabled.",
+        "Metrics disabled; external findings/remote scans/supply-chain/schema tools disabled using upstream flags. Four local tools remain.",
+        "Use explicit reviewed/local rule configuration: auto configuration is rejected by upstream when metrics are off.",
+        "No scans, login, account configuration or Guardian hooks were run. Registry rule use may require later network access and separate license review."
+      ]
+    },
+    {
+      "id": "ast-grep-mcp",
+      "name": "ast-grep official maintainer MCP",
+      "version": "0.1.0 / 51d5a23f025c73c02032a98748dc06942548c5e1",
+      "releaseDate": "2026-11-05",
+      "license": "MIT",
+      "source": "https://github.com/ast-grep/ast-grep-mcp/tree/51d5a23f025c73c02032a98748dc06942548c5e1",
+      "runtimeDirectory": "@ROOT@/.agents/tools/.runtime/ast-grep-mcp",
+      "prerequisites": "Python3.14.6 / ast-grep CLI0.51.3",
+      "installCommand": [
+        "uv",
+        "pip",
+        "install",
+        "--no-config",
+        "--python",
+        ".agents/tools/.runtime/ast-grep-mcp/bin/python",
+        "--cache-dir",
+        ".agents/tools/.state/uv-code-cache",
+        "--exclude-newer",
+        "2026-11-20T00:00:00Z",
+        "git+https://github.com/ast-grep/ast-grep-mcp.git@51d5a23f025c73c02032a98748dc06942548c5e1"
+      ],
+      "dependencySnapshot": ".agents/tools/ast-grep-mcp/requirements.lock",
+      "status": "installed; MCP initialize and tools/list passed",
+      "launch": {
+        "command": "@ROOT@/.agents/tools/.runtime/ast-grep-mcp/bin/ast-grep-server",
+        "args": ["--transport", "stdio"],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "OTEL_SDK_DISABLED": "true",
+          "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/ast-grep-mcp/cache",
+          "XDG_CONFIG_HOME": "@ROOT@/.agents/tools/.state/ast-grep-mcp/config",
+          "AST_GREP_PATH": "@ROOT@/.agents/tools/.runtime/ast-grep/node_modules/.bin/ast-grep"
+        },
+        "cwd": "@ROOT@"
+      },
+      "verification": {
+        "status": "passed",
+        "serverInfo": {
+          "name": "ast-grep",
+          "version": ""
+        },
+        "protocolVersion": "2025-03-26",
+        "tools": ["dump_syntax_tree", "test_match_code_rule", "find_code", "find_code_by_rule"],
+        "scope": "initialize + tools/list only; no tools/call, real source scan, index, model or credential requests"
+      },
+      "setupFileHashes": {
+        ".agents/tools/ast-grep-mcp/requirements.in": "d0bbe509c0598fa2d29ad5564ea3b87b793e433807ed7eb7449954d9a8f06338",
+        ".agents/tools/ast-grep-mcp/requirements.lock": "c202a4605c032d2e70025138e74b1bcb8c47002c4d018b29d2e0b1e30b41bcaa"
+      }
+    },
+    {
+      "id": "ast-grep",
+      "name": "ast-grep CLI",
+      "version": "0.51.3",
+      "releaseDate": "2026-11-16",
+      "license": "MIT",
+      "source": "https://github.com/ast-grep/ast-grep/releases/tag/0.51.3",
+      "status": "installed; --version passed",
+      "command": "@ROOT@/.agents/tools/.runtime/ast-grep/node_modules/.bin/ast-grep",
+      "installCommand": [
+        "npm",
+        "install",
+        "--prefix",
+        ".agents/tools/.runtime/ast-grep",
+        "--cache",
+        ".agents/tools/.state/npm-code-cache",
+        "--ignore-scripts",
+        "--save-exact",
+        "--no-audit",
+        "--no-fund",
+        "@ast-grep/cli@0.51.3"
+      ],
+      "setupFileHashes": {
+        ".agents/tools/ast-grep/package-lock.json": "2f23bc37e804ee57af69bf6947911583e1a9e46b2fc0c80d90f3c1ad3c740dbf",
+        ".agents/tools/ast-grep/package.json": "8d492eb919c59f29da21e82f2d8564e25b4e58876b9b592feca46d53bc408fb3"
+      },
+      "limitations": [
+        "Postinstall disabled; official wrapper successfully resolves its packaged native binary at runtime and emits a harmless fallback warning. No scan or rewrite executed."
+      ]
+    }
+  ],
+  "dependencyChecks": [
+    {
+      "tool": "serena",
+      "returncode": 0,
+      "output": "Using Python 3.12.13 environment at: .agents/tools/.runtime/serena\nChecked 79 packages in 0.75ms\nAll installed packages are compatible\n"
+    },
+    {
+      "tool": "graphify",
+      "returncode": 0,
+      "output": "Using Python 3.12.13 environment at: .agents/tools/.runtime/graphify\nChecked 59 packages in 0.55ms\nAll installed packages are compatible\n"
+    },
+    {
+      "tool": "semgrep",
+      "returncode": 0,
+      "output": "Using Python 3.12.13 environment at: .agents/tools/.runtime/semgrep\nChecked 67 packages in 0.58ms\nAll installed packages are compatible\n"
+    },
+    {
+      "tool": "ast-grep-mcp",
+      "returncode": 0,
+      "output": "Using Python 3.14.6 environment at: .agents/tools/.runtime/ast-grep-mcp\nChecked 38 packages in 0.44ms\nAll installed packages are compatible\n"
+    }
+  ],
+  "dependencySnapshotPlatform": "macOS arm64; Python requirements.lock files are exact installed-environment snapshots, not cross-platform lockfiles. Re-resolve requirements.in with the release-age cutoff for another OS/Python.",
+  "localCodeIndexGenerated": true,
+  "securityScansRun": false,
+  "refactorsRun": false
+}
