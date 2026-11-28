@@ -1,15 +1,6 @@
 {
   "permissions": {
-    "deny": [
-      "Bash(curl:*)",
-      "Bash(npx:*)",
-      "Bash(pnpm dlx:*)",
-      "Bash(bunx:*)",
-      "WebFetch"
-    ],
-    "ask": [
-      "Bash(playwright-cli:*)",
-      "Bash(openspec:*)"
-    ]
+    "deny": ["Bash(curl:*)", "Bash(npx:*)", "Bash(pnpm dlx:*)", "Bash(bunx:*)", "WebFetch"],
+    "ask": ["Bash(playwright-cli:*)", "Bash(openspec:*)"]
   }
 }
