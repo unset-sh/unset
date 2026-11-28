@@ -91,6 +91,31 @@ describe("buckets", () => {
     expect(limits.consume("report10", { ip: ip("9.9.9.9") }).ok).toBe(true);
   });
 
+  test("client_keys_do_not_share_and_a_missing_key_is_one_bucket", () => {
+    const { limits } = limiter({
+      table: {
+        default: [{ capacity: 1, refillPerSec: 1, scope: "global" }],
+        login: [
+          { capacity: 2, refillPerSec: 1, scope: "client" },
+          { capacity: 100, refillPerSec: 100, scope: "global" },
+        ],
+      },
+    });
+    expect(limits.consume("login", { ip: ip("9.9.9.9"), client: "browser-a" }).ok).toBe(true);
+    expect(limits.consume("login", { ip: ip("9.9.9.9"), client: "browser-a" }).ok).toBe(true);
+    expect(limits.consume("login", { ip: ip("8.8.8.8"), client: "browser-a" }).ok).toBe(false);
+    expect(limits.consume("login", { ip: ip("8.8.8.8"), client: "browser-b" }).ok).toBe(true);
+    expect(limits.consume("login", { ip: null, client: null }).ok).toBe(true);
+    expect(limits.consume("login", { ip: null, client: null }).ok).toBe(true);
+    expect(limits.consume("login", { ip: ip("1.1.1.1"), client: null }).ok).toBe(false);
+    const secret = "client!secret";
+    limits.consume("login", { ip: ip("9.9.9.9"), client: secret });
+    for (const key of limits.keys()) expect(key).not.toContain(secret);
+    // A member pass has no client key and does not spend the browser's remaining token.
+    expect(limits.consume("login", { did: "did:plc:alice" }).ok).toBe(true);
+    expect(limits.consume("login", { ip: ip("8.8.8.8"), client: "browser-b" }).ok).toBe(true);
+  });
+
   test("unknown_ip_shared_strict_bucket", () => {
     const { limits } = limiter();
     expect(limits.consume("login", { ip: null }).ok).toBe(true);

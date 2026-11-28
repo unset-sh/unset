@@ -63,7 +63,9 @@ browser allowing secure cookies on HTTP loopback, which is not portable across b
 cookie protections to make a browser accept this setup.
 
 `socket` mode ignores `X-Forwarded-For` and every other forwarded address header. It retains site-wide and
-per-member limits, but has no per-client IP limit. It is also required for the optional host proxy example below:
+per-member limits, and has no per-client IP limit. Sign-in is limited per browser by a cookie the server
+mints and checks, with the shared sign-in ceiling as a backstop. It is also required for the optional host
+proxy example below:
 Docker Desktop can relay connections from unrelated containers as loopback, so trusting `127.0.0.1` would trust
 those containers' forwarded claims too. A broad private-network CIDR is not a proxy identity either.
 

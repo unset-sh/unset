@@ -1,11 +1,12 @@
 // The rate-limit primitive (P1.06; plan §5.2, §6): token buckets held only in process memory, under keys that are a
-// salted HMAC of the client's IP rate key or DID, so the map is never a record of who visited. The salt is 32 random
-// bytes, replaced every 24 h; it is never written, logged or exported.
+// salted HMAC of the client's IP rate key, server-checked client key or DID, so the map is never a record of who
+// visited. The salt is 32 random bytes, replaced every 24 h; it is never written, logged or exported.
 import { createHmac, randomBytes } from "node:crypto";
 import type { ClientIp } from "../client-ip.ts";
 import { definePolicies, type PolicyEntry, type PolicyName, type PolicyTable } from "./policy.ts";
 
-export type RateSubject = { ip: ClientIp | null } | { did: string };
+/** `client` is the server-checked sign-in key, or null when that request has none. A DID pass carries no client. */
+export type RateSubject = { ip: ClientIp | null; client?: string | null } | { did: string };
 export type RateVerdict = { ok: true } | { ok: false; retryAfterS: number };
 
 export type RateLimiterOptions = {
@@ -22,12 +23,41 @@ type Bucket = { tokens: number; lastRefill: number; lastSeen: number; capacity: 
 const SALT_TTL_MS = 24 * 60 * 60 * 1000;
 /** A bucket is swept once it has refilled and stood idle this long (the plan's 60 s TTL). */
 const IDLE_MS = 60_000;
-/** The unknown client and the overflow bucket get a tenth of the policy's capacity, at least 1. */
+/** The unknown address and the overflow bucket get a tenth of the policy's capacity, at least 1. */
 const strict = (capacity: number) => Math.max(1, Math.floor(capacity / 10));
 
-/** A salted HMAC of `text`, so a bucket key never names an address or a DID. */
+/** A salted HMAC of `text`, so a bucket key never names an address, a client key or a DID. */
 export const pseudonymOf = (salt: Uint8Array, text: string): string =>
   createHmac("sha256", salt).update(text).digest("base64url").slice(0, 22);
+
+/**
+ * The bucket for a server-checked client key. A missing key is one shared bucket of the entry's own size: the first
+ * sign-in has no cookie yet, and a client that omits or forges the cookie must not receive a fresh full bucket on
+ * every request. It is not the stricter unknown-IP bucket, which is for an address the resolver could not name.
+ */
+function clientBucket(
+  prefix: string,
+  entry: PolicyEntry,
+  subject: RateSubject,
+  pseudonym: (text: string) => string,
+): { key: string; capacity: number } | null {
+  if (!("ip" in subject)) return null;
+  const client = subject.client;
+  if (client === undefined || client === null || client === "")
+    return { key: `${prefix}client:unknown`, capacity: entry.capacity };
+  return { key: `${prefix}client:${pseudonym(client)}`, capacity: entry.capacity };
+}
+
+function ipBucket(
+  prefix: string,
+  entry: PolicyEntry,
+  subject: RateSubject,
+  pseudonym: (text: string) => string,
+): { key: string; capacity: number } | null {
+  if (!("ip" in subject)) return null;
+  if (subject.ip === null) return { key: `${prefix}ip:unknown`, capacity: strict(entry.capacity) };
+  return { key: `${prefix}ip:${pseudonym(subject.ip.rateKey())}`, capacity: entry.capacity };
+}
 
 /**
  * Step 1: the bucket key and capacity for one entry, or none when the entry's scope is not this subject's. Shared with
@@ -39,12 +69,20 @@ export function bucketKey(
   subject: RateSubject,
   pseudonym: (text: string) => string,
 ): { key: string; capacity: number } | null {
-  if (entry.scope === "global") return "ip" in subject ? { key: `${prefix}g`, capacity: entry.capacity } : null;
-  if (entry.scope === "did")
-    return "did" in subject ? { key: `${prefix}did:${pseudonym(subject.did)}`, capacity: entry.capacity } : null;
-  if (!("ip" in subject)) return null;
-  if (subject.ip === null) return { key: `${prefix}ip:unknown`, capacity: strict(entry.capacity) };
-  return { key: `${prefix}ip:${pseudonym(subject.ip.rateKey())}`, capacity: entry.capacity };
+  switch (entry.scope) {
+    case "global":
+      return "ip" in subject ? { key: `${prefix}g`, capacity: entry.capacity } : null;
+    case "did":
+      return "did" in subject ? { key: `${prefix}did:${pseudonym(subject.did)}`, capacity: entry.capacity } : null;
+    case "client":
+      return clientBucket(prefix, entry, subject, pseudonym);
+    case "ip":
+      return ipBucket(prefix, entry, subject, pseudonym);
+    default: {
+      const unreachable: never = entry.scope;
+      throw new Error(`unknown rate-limit scope: ${String(unreachable)}`);
+    }
+  }
 }
 
 export function createRateLimiter(table: PolicyTable, options: RateLimiterOptions) {

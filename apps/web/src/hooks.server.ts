@@ -19,7 +19,8 @@ import type { PageGroup, RoutePolicy } from "./lib/server/http/policy.ts";
 import { refusalPage, wantsPage } from "./lib/server/http/refusal-page.ts";
 import { policyOf } from "./lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "./lib/server/runtime.ts";
-import { cookieValue, dropCookie } from "./lib/server/sign-in/cookies.ts";
+import { cookieValue, dropCookie, putCookie } from "./lib/server/sign-in/cookies.ts";
+import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "./lib/server/sign-in/login-attempt.ts";
 import { isTheme } from "./lib/theme.ts";
 import { memberOf } from "./lib/server/sign-in/session.ts";
 
@@ -67,9 +68,22 @@ function requestProblem(request: Request, policy: RoutePolicy): Response | undef
 const limitOf = (request: Request, policy: RoutePolicy): PolicyName =>
   request.method === "POST" && policy.writeLimit !== undefined ? policy.writeLimit : policy.limit;
 
+/**
+ * The key that signs `__Host-login_attempt`. Scaled web already shares `RATE_LIMIT_KEY`; one process keeps its own.
+ * Revealed only here, where the signature is made and checked, and never logged.
+ */
+function attemptKey(): Uint8Array {
+  const configured = config.RATE_LIMIT_KEY;
+  return loginAttemptSigningKey(configured === undefined ? undefined : Buffer.from(configured.reveal(), "utf8"));
+}
+
+/** The sign-in client id, or null when the cookie is missing, repeated or not one this key signed. */
+const loginClientFrom = (header: string | null): string | null =>
+  verifiedLoginAttempt(cookieValue(header, "attempt"), attemptKey());
+
 async function limited(
   name: PolicyName,
-  subject: { ip: ClientIp | null } | { did: string },
+  subject: { ip: ClientIp | null; client?: string | null } | { did: string },
 ): Promise<Response | undefined> {
   const verdict = await services().limiter.consume(name, subject);
   return verdict.ok ? undefined : plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
@@ -84,12 +98,20 @@ const gate: Handle = async ({ event, resolve }) => {
   }
   const problem = requestProblem(event.request, policy);
   if (problem) return problem;
+  // Socket mode has no per-address key: the peer is the proxy, and a forwarding header is not a client. Sign-in
+  // counts a cookie web mints and checks. A new cookie is set only after the request is allowed, so dropping
+  // cookies stays on the shared bucket instead of collecting a new full bucket per try.
+  const name = limitOf(event.request, policy);
+  const signInClient = config.TRUSTED_PROXY_MODE === "socket" && name === "login";
+  const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
   const byIp = policy.probe
     ? undefined
-    : await limited(limitOf(event.request, policy), {
+    : await limited(name, {
         ip: clientIpOf(event.request.headers, event.getClientAddress()),
+        ...(client !== undefined ? { client } : {}),
       });
   if (byIp) return byIp;
+  if (client === null) putCookie(event.cookies, "attempt", mintLoginAttempt(attemptKey()));
   return withDeadline(
     event,
     policy,
