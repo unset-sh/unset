@@ -109,9 +109,11 @@ private-source, production-data or remote-write access.
 
 ## Runtime, privacy and operations
 
-Repository override: no minimum release-age requirement applies. This applies to
-application dependencies and agent/developer tools and supersedes the wait in the managed organisation
-rules. Review compatibility and pin versions; do not restore an age delay or exception list.
+Production dependencies wait 72 hours (`minimumReleaseAge` in `bunfig.toml`). A younger
+package is allowed only when `scripts/release-age-exceptions.json` names the GHSA or CVE
+it fixes. Packages already on staging before this rule keep a temporary exception that
+expires 72 hours after publication. Agent and developer tool installs use the same 72
+hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`).
 
 - Use pinned Bun, one workspace install and root lockfile. Preserve exact versions, shared catalog entries,
   isolated linking and disabled lifecycle scripts. Preserve the
