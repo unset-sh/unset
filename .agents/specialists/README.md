@@ -62,6 +62,12 @@ MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other up
 | [security-team-lead](claude/security-team-lead.md)             | Coordinate a broad security assessment and consolidate findings     | `securability-engineering-review` plus relevant reviewers                               | Scoped research/scanning; native delegation availability must be checked      |
 | [mobile-security-reviewer](claude/mobile-security-reviewer.md) | Native Android/iOS source review when such code exists              | `mobile-code-review`                                                                    | Source review and authorized platform checks                                  |
 
+Claude grants for these six security reviewers are Read, Grep and Glob. The code reviewer
+also grants `Bash(semgrep:*)` and `Bash(python3 .agents/tools/run.py:*)`. The dependency
+auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py:*)`. Unscoped Bash
+and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no
+command allowlist. The Svelte editor is unchanged.
+
 ## Client discovery and maintenance
 
 Canonical definitions live in `claude/` and `codex/`. Native `.claude/agents/*.md` and

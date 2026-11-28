@@ -1,7 +1,7 @@
 ---
 name: security-team-lead
 description: Coordinates a team of specialist security agents for comprehensive, parallel security assessments. Use when you want a full-scope security review that covers code, dependencies, APIs, and AI/agent risks simultaneously.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob
 model: sonnet
 skills:
 - securability-engineering-review

@@ -1,7 +1,7 @@
 ---
 name: mobile-security-reviewer
 description: Performs security review of native Android and iOS source code against OWASP MASVS v2.1.0. Use when reviewing a mobile codebase, a mobile PR, or auditing a mobile module.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob
 model: sonnet
 skills:
 - mobile-code-review

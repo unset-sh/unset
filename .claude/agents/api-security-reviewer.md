@@ -1,7 +1,7 @@
 ---
 name: api-security-reviewer
 description: Performs comprehensive API security assessment against the OWASP API Security Top 10. Use when reviewing REST, GraphQL, or gRPC APIs, OpenAPI specs, or API gateway configurations.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob
 model: sonnet
 skills:
 - api-security-review
