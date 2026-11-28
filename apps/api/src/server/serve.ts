@@ -4,10 +4,56 @@ import { Elysia } from "elysia";
 import type { Logger } from "../shared/log/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
 import { apiDocumentation } from "./openapi.ts";
+import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const);
 type Method = typeof METHODS extends Set<infer M> ? M : never;
 const isMethod = (value: string): value is Method => (METHODS as Set<string>).has(value);
+
+/**
+ * Every JSON body the API accepts fits in 32 KiB. The largest schema-limited body is the OAuth callback query
+ * (4096 bytes) plus a nonce. A passkey answer is the other large one: web allows 8 KiB for that form, and the
+ * WebAuthn JSON field is capped at 16 KiB, so 32 KiB covers the field, the ceremony and the name together.
+ * That replaces Bun's 128 MiB default (`maxRequestBodySize`, Bun 1.4). A declared Content-Length above this is a
+ * problem document. Bun answers a larger socket body with an empty 413 before the application runs.
+ */
+export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
+
+/** The body's declared size, or infinity when the header is present but not a decimal byte count. */
+function declaredBodyLength(request: Request): number | undefined {
+  const header = request.headers.get("content-length");
+  if (header === null) return undefined;
+  if (!/^\d+$/.test(header)) return Number.POSITIVE_INFINITY;
+  const length = Number(header);
+  return Number.isSafeInteger(length) ? length : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Bytes the application would read. A declared Content-Length is trusted: the socket has already framed the body,
+ * and Bun does not deliver a request whose declaration exceeds `maxRequestBodySize`. The in-process dispatcher
+ * leaves that header unset, so that path measures a clone and stops once the cap is passed.
+ */
+async function bodyLength(request: Request): Promise<number | undefined> {
+  const declared = declaredBodyLength(request);
+  if (declared !== undefined) return declared;
+  if (request.body === null) return undefined;
+  try {
+    const reader = request.clone().body?.getReader();
+    if (reader === undefined) return undefined;
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return total;
+      total += value.byteLength;
+      if (total > MAX_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+        return total;
+      }
+    }
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
 
 /** The internal API with its request log, not yet listening. */
 export function createServer(deps: InternalApiDeps, log: Logger) {
@@ -15,8 +61,13 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
   const api = internalApi(deps, log);
   // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
   const app = new Elysia()
-    .onRequest(({ request }) => {
+    .onRequest(async ({ request, set, status }) => {
       started.set(request, performance.now());
+      const length = await bodyLength(request);
+      if (length !== undefined && length > MAX_REQUEST_BODY_BYTES) {
+        set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
+        return status(413, problem(413, "payload_too_large"));
+      }
     })
     .onAfterResponse(({ request, route, path, set }) => {
       const begun = started.get(request);
@@ -67,11 +118,12 @@ export const serverTls = (tls: InternalTls) =>
  * The listen options for the internal API. Plain HTTP is dev and test only (config.ts), so it stays on loopback and
  * is not reachable on the machine's other addresses. Mutual TLS names `0.0.0.0` on purpose: inside the image the
  * published port is that interface, and the client certificate is what admits a caller. The hostname is always set
- * here, so Bun's default is not what the process binds.
+ * here, so Bun's default is not what the process binds. `maxRequestBodySize` is always set, so Bun's 128 MiB
+ * default is not what a request may send.
  */
 export function apiListen(port: number, tls?: InternalTls) {
-  if (tls === undefined) return { hostname: "127.0.0.1", port } as const;
-  return { hostname: "0.0.0.0", port, tls: serverTls(tls) } as const;
+  if (tls === undefined) return { hostname: "127.0.0.1", port, maxRequestBodySize: MAX_REQUEST_BODY_BYTES } as const;
+  return { hostname: "0.0.0.0", port, maxRequestBodySize: MAX_REQUEST_BODY_BYTES, tls: serverTls(tls) } as const;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
-import { apiListen, createServer } from "./serve.ts";
+import { MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";
 
 function capture() {
@@ -39,7 +39,11 @@ describe("request log", () => {
 
 describe("api listen", () => {
   test("plain http binds loopback only", () => {
-    expect(apiListen(8080)).toEqual({ hostname: "127.0.0.1", port: 8080 });
+    expect(apiListen(8080)).toEqual({
+      hostname: "127.0.0.1",
+      port: 8080,
+      maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
+    });
   });
 
   test("mutual tls names every interface and asks for a client certificate", () => {
@@ -47,9 +51,33 @@ describe("api listen", () => {
     expect(apiListen(8443, tls)).toEqual({
       hostname: "0.0.0.0",
       port: 8443,
+      maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
       tls: { cert: "cert", key: "key", ca: "ca", requestCert: true, rejectUnauthorized: true },
     });
   });
+});
+
+test("an oversized body is a problem document", async () => {
+  const { log, records } = capture();
+  const app = createServer(testDeps(), log);
+  const body = "x".repeat(MAX_REQUEST_BODY_BYTES + 1);
+  const response = await app.handle(
+    new Request("http://backend/health", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    }),
+  );
+  await settle();
+  expect(response.status).toBe(413);
+  expect(response.headers.get("content-type")).toBe("application/problem+json");
+  expect(await response.json()).toEqual({
+    type: "about:blank",
+    title: "Content Too Large",
+    status: 413,
+    code: "payload_too_large",
+  });
+  expect(JSON.stringify(records())).not.toContain("x".repeat(32));
 });
 
 test("termination drains housekeeping once and releases the server", async () => {

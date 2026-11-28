@@ -108,6 +108,7 @@ mapper in `src/server/`:
 | `403`  | the request may not do this                                        | `untrusted_origin` (a cookie without web's Origin) |
 | `404`  | no such resource                                                   | `not_found`                                        |
 | `409`  | the resource changed since it was read                             | `conflict`                                         |
+| `413`  | the body is larger than the listener allows                        | `payload_too_large`                                |
 | `422`  | the request does not match its schema                              | `invalid_request`                                  |
 | `500`  | backend failed, including a response that breaks its schema        | `failed`                                           |
 | `502`  | an upstream service answered, but wrongly                          | `failed`                                           |

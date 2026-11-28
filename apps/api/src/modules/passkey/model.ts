@@ -26,6 +26,24 @@ const Name = t.String({ minLength: 1, maxLength: 64, pattern: "\\S" });
  */
 const WebAuthnJson = t.Record(t.String(), t.Unknown());
 /**
+ * The authenticator's answer, which the client chooses. 16 KiB is twice web's 8 KiB form limit for this body
+ * (about 1.2 KiB measured for "none" attestation on 2026-11-26) and stays inside the listener's 32 KiB cap.
+ * Creation options are the server's own JSON and stay `WebAuthnJson`: a long `excludeCredentials` list must not
+ * become a 500 from this cap.
+ */
+export const WEBAUTHN_JSON_BYTES = 16 * 1024;
+const fitsWebAuthnJson = (value: unknown): boolean => {
+  try {
+    return Buffer.byteLength(JSON.stringify(value)) <= WEBAUTHN_JSON_BYTES;
+  } catch {
+    return false;
+  }
+};
+const WebAuthnAnswer = t.Refine(
+  t.Record(t.String({ maxLength: 128 }), t.Unknown(), { maxProperties: 32 }),
+  fitsWebAuthnJson,
+);
+/**
  * What binds an answer to the registration it answers; web keeps it server-side between the two calls.
  * Cookie-octet only (RFC 6265): the finish route places this value in a Cookie header, so a semicolon, a comma,
  * a space, a backslash or a control character would add or fold a header field. The pattern is anchored because
@@ -35,7 +53,7 @@ const COOKIE_OCTET = "^[\\u0021\\u0023-\\u002B\\u002D-\\u003A\\u003C-\\u005B\\u0
 const Ceremony = t.String({ minLength: 1, maxLength: 512, pattern: COOKIE_OCTET });
 
 export const RegistrationStarted = closed({ options: WebAuthnJson, ceremony: Ceremony });
-export const RegistrationAnswer = closed({ ceremony: Ceremony, response: WebAuthnJson, name: t.Optional(Name) });
+export const RegistrationAnswer = closed({ ceremony: Ceremony, response: WebAuthnAnswer, name: t.Optional(Name) });
 export const PasskeyRename = closed({ name: Name });
 
 /** Refusals every passkey route shares: no session, not allowed, or no decision to be had. */
