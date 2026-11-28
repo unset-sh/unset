@@ -1090,6 +1090,20 @@
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
+      "name": "git-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": [],
+      "skill_loading": "No general git skill pack is installed. Follow AGENTS.md and the branch section of .claude/rules/org/working.md.",
+      "claude_source_path": ".agents/specialists/claude/git-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/git-engineer.toml",
+      "claude_path": ".claude/agents/git-engineer.md",
+      "claude_sha256": "48ae3a2a40ef670be0cfa189fe6bb0e6702fe73c8e1e4ecdf29552a4ec9ae59c",
+      "codex_path": ".codex/agents/git-engineer.toml",
+      "codex_sha256": "b10531a66da5c8b02b8660f3fda62e11190a637831d236f1ce6aa7a0708e634e",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
+    },
+    {
       "name": "mobile-security-reviewer",
       "source": "owasp",
       "upstream_path": ".agents/vendor/owasp/plugins/code-security-skills/agents/mobile-security-reviewer.md",
@@ -9372,7 +9386,7 @@
     "codex_skill_discovery": "57 repository skills discovered by native Codex with zero repository errors, including elysiajs; skills/list only, no model turn.",
     "codex_version": "0.169.0-alpha.11.1",
     "claude_skill_discovery": "Static paths/frontmatter only; live discovery not exercised",
-    "specialist_dispatch": "Not exercised in native clients. All 16 roles, 32 canonical/client export pairs and native formats are checked; nine original Claude/Codex prompt bodies match. Independent static task walkthroughs validate intended routing, not runtime dispatch or tool-access enforcement.",
+    "specialist_dispatch": "Not exercised in native clients. All 17 roles, 34 canonical/client export pairs and native formats are checked; ten original Claude/Codex prompt bodies match. Independent static task walkthroughs validate intended routing, not runtime dispatch or tool-access enforcement.",
     "source_integrity": "All 885 recorded source hashes, 115 recorded Git blob identities and 201 discovery/resource links verified after the Elysia installation and Cursor native links. Existing upstream bytes, source pins, legal notices and managed organisation copies are preserved.",
     "reference_catalog": "27 TanStack skills retained as reference-only; all 30 package skills and their declared requirements resolve locally. Three Svelte entrypoints have native discovery links.",
     "custom_architecture_review": "Skill validator and14local links passed; targeted behavioral review preserved documented adapter-node/Bun integration and unresolved storage provider choice. Historical native discovery before writing-for-agents:55skills/0errors; automatic dispatch not claimed.",
