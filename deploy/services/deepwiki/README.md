@@ -10,7 +10,8 @@ The deployed selection is `compose.yaml` + `compose.no-publish.yaml` +
 `compose.cpu-homelab.yaml` + `openai/compose.yaml` + `openai/compose.private.yaml`,
 with the `dedicated-ollama`
 profile and `DEEPWIKI_OLLAMA_URL=http://ollama:11434`. **No host ports are
-published.** Both services are healthy. Ollama uses CPU18 only, a one-core quota
+published.** The base file also defines an authenticating proxy; the tunnel
+targets that proxy. Ollama uses CPU18 only, a one-core quota
 and no GPU attachment. Existing embeddings and retrieval stay local; the completed
 private wiki used explicit source context without preparing an embedding index.
 
@@ -79,39 +80,45 @@ optional dedicated fallback needs a 16 GiB host: its two limits total 14 GiB.
 Upstream quotes 8 GB minimum for a combined setup. CPU generation can be slow.
 The base Compose file attaches no GPU; the optional GPU override is explicit.
 
-On a reviewed Docker 28+ target, the base application ports bind to loopback:
-web 13010 and API 18001. The deployed no-publication override removes both. Ollama has no
-published port. The project network permits egress for public HTTPS Git clones
-and initial model downloads. It is not an outbound allowlist. Model configuration
-contains only Ollama in the base configuration; the deployed OpenAI overlay adds
-a fixed cloud model whose calls are currently disabled. The dedicated fallback
-sets `OLLAMA_NO_CLOUD=1`; verify
-that setting independently on the existing service before sending source code.
+On a reviewed Docker 28+ target, only the `proxy` service binds loopback ports:
+web 13010 and API 18001. DeepWiki itself publishes no ports. The deployed
+no-publication override removes the proxy ports as well. Ollama has no published
+port. The project network permits egress for public HTTPS Git clones and initial
+model downloads. It is not an outbound allowlist. Model configuration contains
+only Ollama in the base configuration; the deployed OpenAI overlay adds a fixed
+cloud model whose calls are currently disabled. The dedicated fallback sets
+`OLLAMA_NO_CLOUD=1`; verify that setting independently on the existing service
+before sending source code.
 
-Use an SSH tunnel from a trusted browser and machine. The upstream authorization
-code is a UI gate: repo/chat routes lack server authorization and the API enables
-wildcard CORS. Do not publish these ports, add a Pangolin route or treat the UI
-code as access control. Acceptance includes the historical public/synthetic runs
-and the one explicitly approved filtered Unset snapshot. Only that immutable
-snapshot is mounted read-only; no live checkout, Git credentials, SSH agent, host
-home or Docker socket is supplied. The separately approved OpenAI key is a private
-read-only file mount used only by the bounded Python adapter; it is absent from
-container environment variables and browser input.
+Use an SSH tunnel from a trusted browser and machine, and point it at the proxy.
+The proxy requires the operator password file before it forwards either port.
+DeepWiki's own authorization code remains a UI gate and is not the access
+control. At startup the API process replaces the image's wildcard CORS allow-list
+with `http://127.0.0.1:13010`, and the proxy drops any upstream CORS header and
+sets that same origin. Do not publish these ports, add a Pangolin route, or
+treat the UI code as access control. Acceptance includes the historical
+public/synthetic runs and the one explicitly approved filtered Unset snapshot.
+Only that immutable snapshot is mounted read-only; no live checkout, Git
+credentials, SSH agent, host home or Docker socket is supplied. The separately
+approved OpenAI key remains a private read-only file, now mounted only on the
+`openai-broker` sidecar. It is absent from the indexing container, from
+container environment variables, and from browser input.
 
 **Docker older than 28:** localhost publication has a documented same-L2 access
 issue. The reviewed CT631 target uses Docker 26 and must include
 `-f compose.no-publish.yaml` after `-f compose.yaml` in every Compose command.
-That override publishes no ports and requires Compose 2.24.4+. Reach the private
-DeepWiki container IP through an authenticated SSH connection to its Docker
-host, forwarding local 13010 to container port 3000 and local 8001 to container
-port 8001. Resolve the container IP again after recreation. Do not change host
+That override publishes no ports and requires Compose 2.24.4+. Reach the proxy
+container IP, not the DeepWiki container, through an authenticated SSH connection
+to its Docker host. Forward local 13010 to proxy port 3000 and local 8001 to
+proxy port 8001. Resolve the proxy IP again after recreation. Do not change host
 firewall rules, upgrade Docker or publish ports to bypass this restriction.
 The normal loopback commands below apply only to a reviewed Docker 28+ target.
 
 ## Operate the deployed homelab instance
 
-The operator-owned `deployment.env` contains only the project name, local
-Ollama origin and unused base port defaults. The current
+The operator-owned `deployment.env` contains the project name, local Ollama
+origin, unused base port defaults, and the proxy password file path. It does
+not contain the password. The current
 `deployment.openai.private-f561ef3c740d.env` contains only reviewed key/ledger/snapshot
 path references and `DEEPWIKI_OPENAI_ENABLED=no`. The historical public
 `deployment.openai.env` is retained but is not selected. Commands
@@ -237,20 +244,24 @@ to generator.json would be ignored by that source; a bounded production output
 budget for Ollama needs a separately reviewed application change. The bounded
 OpenAI overlay has its own enforced input/output and spending limits.
 
-The client SSH tunnel binds only `127.0.0.1:13010` and `127.0.0.1:8001`.
-The currently verified private application address is `172.19.0.3`; resolve it
-again after recreating DeepWiki. With those local ports free, open a tunnel:
+The client SSH tunnel binds only `127.0.0.1:13010` and `127.0.0.1:8001`, and
+those forwards must target the proxy container. The historical private address
+`172.19.0.3` was the DeepWiki container before the proxy existed; resolve the
+proxy address again after recreating the project. With those local ports free,
+open a tunnel:
 
 ```sh
 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
   -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -i ~/.ssh/id_ed25519 \
   -M -S /tmp/unset-tool-setup-20261127/deepwiki-ssh.sock -fN \
-  -L 127.0.0.1:13010:172.19.0.3:3000 -L 127.0.0.1:8001:172.19.0.3:8001 \
+  -L 127.0.0.1:13010:<proxy-container-ip>:3000 -L 127.0.0.1:8001:<proxy-container-ip>:8001 \
   root@10.10.0.81
 ```
 
-Open <http://127.0.0.1:13010>. The tunnel is already open for this deployment;
-do not start a second copy on the same ports. Close it when finished:
+Open <http://127.0.0.1:13010> and sign in with the operator proxy password. Close
+the tunnel when it is idle, including as soon as the browser session is finished.
+Closing it is a host action. This repository does not start, keep, or stop the
+SSH client:
 
 ```sh
 ssh -S /tmp/unset-tool-setup-20261127/deepwiki-ssh.sock -O exit root@10.10.0.81
@@ -295,10 +306,11 @@ upstream model manifest fails closed:
 docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml run --rm --no-deps --entrypoint python deepwiki /opt/deepwiki-check-models.py --pull --approved-existing-origin http://approved-local-ollama-host:11434
 ```
 
-Start the application after model verification succeeds:
+Start the proxy after model verification succeeds. Compose starts DeepWiki first
+because the proxy waits for it to be healthy:
 
 ```sh
-docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml up -d --wait --wait-timeout 300 deepwiki
+docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml up -d --wait --wait-timeout 300 proxy
 ```
 
 The published startup script warns about missing OpenAI/Google keys. They are
@@ -316,16 +328,21 @@ From the client, substitute the approved SSH host:
 ssh -N -L 13010:127.0.0.1:13010 -L 8001:127.0.0.1:18001 <approved-ssh-host>
 ```
 
-Open `http://127.0.0.1:13010`. Keep the **client-side API tunnel on port 8001**:
+On this Docker 28 path the host addresses are the proxy. Open `http://127.0.0.1:13010` and sign in. Close the SSH tunnel when it is idle; that command runs on the host, not in this repository. Keep the **client-side API tunnel on port 8001**:
 the published frontend derives its API/WebSocket address from the browser's
 hostname and that build-time default. A runtime variable cannot rebuild the
 browser code. If host ports differ, change the right-hand tunnel targets while
 retaining local API port 8001.
 
+An unauthenticated request is refused before it reaches DeepWiki. This check
+does not use the password:
+
 ```sh
-curl --fail http://127.0.0.1:8001/health
-curl --fail http://127.0.0.1:8001/models/config
+curl --silent --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:8001/health
 ```
+
+The response is `401`. The browser sign-in form on port 13010 sets an HttpOnly
+cookie for `127.0.0.1`. Do not put the password in a shell command or a log.
 
 The base catalogue contains only `ollama`, defaulting to `qwen3:1.7b`. The deployed
 overlay also lists `openai` / `gpt-6.2-sol`, although external generation is now
@@ -349,7 +366,7 @@ docker compose --profile dedicated-ollama --env-file /absolute/path/deepwiki-set
 docker compose --env-file /absolute/path/deepwiki-settings.env -f compose.yaml run --rm --no-deps --entrypoint python deepwiki /opt/deepwiki-check-models.py --pull
 ```
 
-Then start `deepwiki` with the earlier command. No existing inference service
+Then start `proxy` with the earlier command. No existing inference service
 needs to be stopped or have its models removed to use this fallback.
 
 ## Data, credentials and execution boundary
@@ -368,8 +385,12 @@ to this deployment; upstream still accepts them.** The approved private run
 uses a filtered Git snapshot transferred over SSH, not a credentialed clone.
 Its root-owned private parent, read-only files, strict manifest and dedicated
 ledger bind the run to one source revision. Broader private access still needs
-review of credentials, cache ownership, API authorization and logs. Local paths
-visible inside the container are accepted; mount only the approved snapshot.
+review of credentials, cache ownership, API authorization and logs. Repository
+intake accepts `https://github.com/<owner>/<repo>` only. The one exception is
+the exact `DEEPWIKI_PRIVATE_SOURCE_ROOT` from the reviewed private snapshot, so
+that cached local wiki keeps its source identity. Every other local path is
+rejected. A GitHub-only rule with no snapshot exception would hide that wiki,
+so the snapshot root stays allowed and nothing else on the filesystem does.
 
 The inspected indexing path clones and reads files, embeds text and calls a
 model; it does not deliberately install repository dependencies or run builds.

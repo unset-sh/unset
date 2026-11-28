@@ -1,13 +1,18 @@
 # Last overlay after the existing no-publish and CPU-only homelab files.
 # External generation remains disabled until the owner explicitly enables it.
+# The OpenAI key file is mounted only on openai-broker.
 services:
   deepwiki:
     environment:
       DEEPWIKI_OPENAI_ENABLED: ${DEEPWIKI_OPENAI_ENABLED:-no}
+      DEEPWIKI_OPENAI_ROLE: indexer
+      DEEPWIKI_OPENAI_BROKER_URL: http://openai-broker:8099
       DEEPWIKI_EMBEDDER_TYPE: ollama
       DEEPWIKI_MAX_CONCURRENT_WIKI_TASKS: "1"
       DEEPWIKI_WIKI_PAGE_CONCURRENCY: "1"
       DEEPWIKI_WIKI_PAGE_RETRIES: "0"
+    networks:
+      - deepwiki-openai
     volumes:
       - ./openai/generator.json:/config/generator.json:ro
       - ./openai/bounded_openai.py:/app/api/clients/bounded_openai.py:ro
@@ -16,6 +21,42 @@ services:
       - ./openai/patched/api/services/research.py:/app/api/services/research.py:ro
       - ./openai/patched/api/services/wiki/tasks.py:/app/api/services/wiki/tasks.py:ro
       - ./openai:/opt/deepwiki-openai:ro
+      - type: bind
+        source: ${DEEPWIKI_OPENAI_LEDGER_DIR:?Set the existing private persistent run-ledger directory}
+        target: /run/deepwiki-openai
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      openai-broker:
+        condition: service_healthy
+
+  openai-broker:
+    restart: unless-stopped
+    init: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    image: ghcr.io/asyncfuncai/deepwiki-open:sha-9c28366@sha256:d16868c1c4dc17b471128afc2275318a6a806c73fc204927d75c51ee67c03582
+    user: "0:0"
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 64
+    stop_grace_period: 20s
+    command: ["python", "/opt/deepwiki-openai/broker.py"]
+    environment:
+      DEEPWIKI_OPENAI_ROLE: broker
+      DEEPWIKI_OPENAI_ENABLED: ${DEEPWIKI_OPENAI_ENABLED:-no}
+      DEEPWIKI_OPENAI_PROFILE: ${DEEPWIKI_OPENAI_PROFILE:-public}
+      DEEPWIKI_EMBEDDER_TYPE: ollama
+      PYTHONPATH: /app
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks:
+      - deepwiki-openai
+    volumes:
+      - ./openai/bounded_openai.py:/app/api/clients/bounded_openai.py:ro
+      - ./openai/source_context.py:/app/api/clients/source_context.py:ro
+      - ./openai/broker.py:/opt/deepwiki-openai/broker.py:ro
       - type: bind
         source: ${DEEPWIKI_OPENAI_LEDGER_DIR:?Set the existing private persistent run-ledger directory}
         target: /run/deepwiki-openai
@@ -28,4 +69,20 @@ services:
         bind:
           create_host_path: false
     tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
       - /run/deepwiki-openai-key:rw,noexec,nosuid,nodev,size=1m,mode=0700
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/health', timeout=2).read()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+networks:
+  deepwiki-openai:

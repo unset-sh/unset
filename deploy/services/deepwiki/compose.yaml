@@ -40,17 +40,19 @@ services:
       GIT_ALLOW_PROTOCOL: https
       LOG_FILE_PATH: /tmp/deepwiki/application.log
       XDG_CACHE_HOME: /tmp/cache
+      DEEPWIKI_CORS_ORIGIN: http://127.0.0.1:13010
+      PYTHONPATH: /opt/deepwiki-guard
+    command: ["python", "/opt/deepwiki-guard/serve.py"]
     volumes:
       - deepwiki-data:/root/.adalflow
       - ./config:/config:ro
       - ./check-models.py:/opt/deepwiki-check-models.py:ro
       - ./models.lock.json:/opt/deepwiki-models.lock.json:ro
+      - ./serve.py:/opt/deepwiki-guard/serve.py:ro
+      - ./repo_policy.py:/opt/deepwiki-guard/repo_policy.py:ro
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=512m
       - /app/.next/cache:rw,nosuid,nodev,size=128m
-    ports:
-      - "127.0.0.1:${DEEPWIKI_WEB_PORT:-13010}:3000"
-      - "127.0.0.1:${DEEPWIKI_API_PORT:-18001}:8001"
     healthcheck:
       test:
         [
@@ -90,6 +92,51 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+
+  proxy:
+    <<: *common
+    image: ghcr.io/asyncfuncai/deepwiki-open:sha-9c28366@sha256:d16868c1c4dc17b471128afc2275318a6a806c73fc204927d75c51ee67c03582
+    user: "0:0"
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    stop_grace_period: 10s
+    command: ["python", "/opt/deepwiki-proxy/proxy.py"]
+    environment:
+      DEEPWIKI_CORS_ORIGIN: http://127.0.0.1:13010
+      DEEPWIKI_UPSTREAM_WEB: deepwiki:3000
+      DEEPWIKI_UPSTREAM_API: deepwiki:8001
+      DEEPWIKI_PROXY_AUTH_FILE: /run/deepwiki-proxy/password
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /opt/deepwiki-proxy
+    volumes:
+      - ./proxy.py:/opt/deepwiki-proxy/proxy.py:ro
+      - ./repo_policy.py:/opt/deepwiki-proxy/repo_policy.py:ro
+      - type: bind
+        source: ${DEEPWIKI_PROXY_PASSWORD_FILE:?Set the operator-owned proxy password file}
+        target: /run/deepwiki-proxy/password
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=32m
+      - /run/deepwiki-proxy:rw,noexec,nosuid,nodev,size=1m,mode=0700
+    ports:
+      - "127.0.0.1:${DEEPWIKI_WEB_PORT:-13010}:3000"
+      - "127.0.0.1:${DEEPWIKI_API_PORT:-18001}:8001"
+    depends_on:
+      deepwiki:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/ | grep -qx 401 && curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8001/health | grep -qx 401",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
 
 volumes:
   deepwiki-data:

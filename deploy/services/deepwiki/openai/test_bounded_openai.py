@@ -2,6 +2,7 @@ import asyncio
 import importlib.util
 import json
 import multiprocessing
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -68,6 +69,47 @@ class LedgerTests(unittest.TestCase):
             with self.assertRaises(module.Blocked):
                 await module.generate('Synthetic', enabled=False, ledger_path=self.path, key_path=self.root/'absent')
         asyncio.run(check())
+    def test_indexer_posts_one_fixed_call_and_does_not_open_the_key(self):
+        opened = []
+        real_open = os.open
+        key = self.root / 'key'
+        def spy(path, flags, *args, **kwargs):
+            if os.fspath(path) == os.fspath(key):
+                opened.append(path)
+            return real_open(path, flags, *args, **kwargs)
+        class Body:
+            status = 200
+            def read(self, _n):
+                return b'{"text":"page"}'
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+        captured = {}
+        def fake_open(_self, request, timeout=None):
+            captured['url'] = request.full_url
+            captured['body'] = json.loads(request.data.decode())
+            return Body()
+        async def check():
+            env = {
+                'DEEPWIKI_OPENAI_ROLE': 'indexer',
+                'DEEPWIKI_OPENAI_ENABLED': 'yes',
+                'DEEPWIKI_OPENAI_BROKER_URL': 'http://openai-broker:8099',
+                'DEEPWIKI_EMBEDDER_TYPE': 'ollama',
+            }
+            with patch.dict(os.environ, env), patch('os.open', spy), patch.object(module.urllib.request.OpenerDirector, 'open', fake_open):
+                with module.wiki_scope(module.APPROVED_REPO):
+                    text = await module.generate('Synthetic page', ledger_path=self.path, key_path=key)
+            self.assertEqual(text, 'page')
+            env['DEEPWIKI_OPENAI_BROKER_URL'] = 'https://api.openai.com'
+            with patch.dict(os.environ, env):
+                with module.wiki_scope(module.APPROVED_REPO):
+                    with self.assertRaises(module.Blocked):
+                        await module.generate('Synthetic page', ledger_path=self.path, key_path=key)
+        asyncio.run(check())
+        self.assertEqual(opened, [])
+        self.assertEqual(captured['url'], 'http://openai-broker:8099/generate')
+        self.assertEqual(set(captured['body']), {'prompt', 'scope', 'repo_url', 'model'})
 
     def test_private_run_cannot_reuse_or_change_completed_public_ledger(self):
         for _ in range(8):
