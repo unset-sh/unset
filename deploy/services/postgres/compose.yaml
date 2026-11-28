@@ -1,9 +1,20 @@
 # Postgres 18, the one server every Unset service with a database uses. Each service gets its own database and its
 # own role (Alex, 2026-11-25); init/ creates them on the first start of an empty volume only.
 # Image: postgres:18 index digest, the one CI and the root compose.yaml pin.
+#
+# This digest's image config has no User. Its entrypoint starts as root, chowns PGDATA
+# (/var/lib/postgresql/18/docker, on the postgres-data volume) and /run/postgresql, then `gosu postgres`
+# (uid 999 in this image; https://github.com/docker-library/docs/blob/master/postgres/README.md,
+# "Arbitrary --user"). read_only stays off: /run/postgresql is the server socket directory on the root
+# filesystem, so the official image cannot run with a read-only root. The data directory is the volume.
+# The capabilities below are only what that entrypoint needs to chown the data directory and drop to
+# the postgres user.
 services:
   postgres:
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
     environment:
       # The official image reads the superuser password from this file (https://hub.docker.com/_/postgres,
       # "Docker Secrets").
