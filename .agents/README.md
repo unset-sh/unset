@@ -113,10 +113,12 @@ The current integrity check covers 885 recorded source hashes, 115 Git blobs and
 201 discovery/resource links, including the 57 Cursor links. Existing source pins,
 upstream bodies, licences and managed organisation copies are unchanged; the Elysia source is added at its recorded pin.
 
-The seven upstream specialist adapters preserve upstream prompt bodies. Claude's comma-separated
-skill metadata is converted to a YAML list. Codex receives native metadata and
-explicit paths to required skills. Both receive resource locations. Codex
-inherits its parent model, permissions and MCP connections; Claude retains
+Six upstream specialist adapters preserve upstream prompt bodies. `svelte-file-editor` replaces the
+unpinned `npx` fallback with launcher id `svelte` (`python3 .agents/tools/run.py svelte`) and allow-lists
+Read, Grep, Glob, Edit, Write, the `svelte` MCP tools, and Bash for that launcher only. Claude's comma-separated
+skill metadata is converted to a YAML list. Codex receives
+native metadata and explicit paths to required skills. Both receive resource locations. Codex
+inherits its parent model, permissions and MCP connections; other Claude specialists retain
 upstream tools/model/worktree metadata. A declared tool is not task authorization.
 The portable Svelte definition is used without `permissionMode: acceptEdits`.
 The nine original roles inherit the parent model/tools/permissions and read selected skills through
