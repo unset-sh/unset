@@ -43,10 +43,30 @@ work and obtain scope before editing or publishing there. `Undefined6799/unset` 
 
 ## Specialist delegation
 
-For bounded engineering or review assignments, select the matching role in the
-[specialist routing guide](.agents/specialists/README.md). The main agent coordinates; keep one writer
-per file and bring in an independent reviewer when the change needs one. Scoped guides identify the
-relevant roles. Specialist selection does not replace their skill triggers or grant tool access.
+The coordinator passes each bounded job to the specialist below and keeps one writer per file. A routine
+edit stays with the coordinator. The [specialist routing guide](.agents/specialists/README.md) holds each
+role's skills, tools, and completion checks. Choosing a role leaves the matching skill's task condition in
+force and grants no extra tool access. Bring in an independent reviewer when the change needs one.
+
+| Specialist               | Job to pass                                                                   |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| architecture-reviewer    | A decision on boundaries, data ownership, contracts, or deployment trade-offs |
+| api-engineer             | An API route, operation, adapter, or Eden/OpenAPI contract change             |
+| authorization-engineer   | A permission, visibility, ownership, or tuple change, including its deny path |
+| data-engineer            | A schema, query, migration, transaction, or cache change                      |
+| git-engineer             | A commit, pull request, merge into staging, or cleanup of a merged branch     |
+| atproto-engineer         | A lexicon, XRPC, identifier, or PDS record change                             |
+| design-system-engineer   | A shared token, theme, brand asset, or UI SDK contract                        |
+| platform-engineer        | An image, Compose service, health check, or repository CI caller              |
+| browser-qa               | A browser check of a flow, responsive state, keyboard path, or failure        |
+| agent-tooling-engineer   | A first-party instruction, specialist, skill discovery, or MCP adapter change |
+| svelte-file-editor       | A Svelte component or module to create, edit, or review                       |
+| code-security-reviewer   | A review of code and web trust boundaries                                     |
+| api-security-reviewer    | An independent review of API authentication, authorization, and exposure      |
+| dependency-auditor       | An advisory, lockfile, or supply-chain assessment                             |
+| ai-security-assessor     | A review of agent permissions, MCP servers, or an LLM integration             |
+| security-team-lead       | A broad security assessment that needs several reviewers consolidated         |
+| mobile-security-reviewer | A review of native Android or iOS source, when that code exists               |
 
 ## Shared skill routing
 
