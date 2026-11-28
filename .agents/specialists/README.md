@@ -46,7 +46,8 @@ reviews consequential decisions; the main agent retains coordination.
 
 ## Existing upstream roles
 
-These canonical bodies and their source provenance remain unchanged.
+Vendor files stay unchanged. `svelte-file-editor` allow-lists Read, Grep, Glob, Edit, Write, the `svelte`
+MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other upstream bodies stay unchanged.
 
 | Specialist                                                     | Trigger                                                             | Skills                                                                                  | Tools when needed                                                             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |

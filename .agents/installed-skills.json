@@ -1148,10 +1148,10 @@
       "upstream_body_sha256": "94d379f46eed1076651543efaba5f984117132384502d02060fa608c1ca4547c",
       "skills": ["svelte-code-writer", "svelte-core-bestpractices"],
       "claude_path": ".claude/agents/svelte-file-editor.md",
-      "claude_sha256": "2aed3bd75b8f4453272c17a1db209e1301992db684af4426cce7257231e0207c",
+      "claude_sha256": "1330d1edd83fc04c1066da5d6ab040dbd60a6a76f760f0d6d3ebde2834098c7d",
       "codex_path": ".codex/agents/svelte-file-editor.toml",
-      "codex_sha256": "20bc5f53afcb04f34f53102e6a5c2f36d67a6a76c2beb4455c6b8d9d4822d67c",
-      "adaptation": "Native metadata format and repository resource paths only; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Codex inherits parent model, permissions and MCPs.",
+      "codex_sha256": "ae846b0629ba288cd8c91dab1f424de73a8a49ee64b5865a9d7ae6386d74ad73",
+      "adaptation": "Native metadata format and repository resource paths. Claude tools allow-list is Read, Grep, Glob, Edit, Write, mcp__svelte__*, and Bash only for `python3 .agents/tools/run.py svelte`. The unpinned npx fallback is replaced with launcher id svelte. Upstream vendor file unchanged. Central specialist definitions have byte-identical real-file client exports. Codex inherits parent model, permissions and MCPs; it has no separate Read/Grep/Glob allow-list.",
       "claude_source_path": ".agents/specialists/claude/svelte-file-editor.md",
       "codex_source_path": ".agents/specialists/codex/svelte-file-editor.toml"
     }

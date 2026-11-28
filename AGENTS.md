@@ -69,7 +69,9 @@ paste the whole skill inventory into always-loaded instructions.
 
 Tool names refer to the [launcher catalog](.agents/tools/launchers.json). Run standalone installed
 CLIs from the repository root as `python3 .agents/tools/run.py <cli-id> ...`; `--check <tool-id>` only checks
-local prerequisites. The [profile files](.agents/tools/profiles/) group optional MCP servers; follow the
+local prerequisites. Do not run `npx`, `pnpm dlx`, or `bunx` for repository agent tools. Use the pinned
+launcher `python3 .agents/tools/run.py <id>` when one exists. The Svelte MCP launcher id is `svelte`.
+The [profile files](.agents/tools/profiles/) group optional MCP servers; follow the
 client activation instructions in tool setup and check authentication before relying on one. Native MCP
 availability depends on the active client/session. Use existing authenticated GitHub app access; do not
 start the inactive native GitHub MCP or AWS operations just because they are installed.
