@@ -127,8 +127,9 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
             },
           );
           if (outcome.ok) return outcome;
-          // A refused callback's grant ends only if no session of that account rides on it. Run after the sign-in's
-          // scope, which still held that account's lock.
+          // A refused callback's grant (a mismatch, or one missing a required scope) ends only if no session of that
+          // account rides on it. A narrow grant is a failed attempt, not evidence the other browsers are compromised.
+          // Run after the sign-in's scope, which still held that account's lock.
           if ("stray" in outcome) {
             const stray = outcome.stray;
             const remaining = async () => {

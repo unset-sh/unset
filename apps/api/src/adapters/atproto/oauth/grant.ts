@@ -54,19 +54,27 @@ export type FinishFailure = CallbackFailure | "scope_missing" | "state_mismatch"
 export type FinishResult =
   | { readonly ok: true; readonly did: Did }
   /**
-   * A callback that is not this browser's, or not for the account it typed. The server's grant for `stray` is kept,
-   * since the library put it in place of that account's token set, which its other sessions ride on; the caller
-   * ends it with `endIfLast` once the sign-in's scope is over.
+   * A callback that is not this browser's, not for the account it typed, or whose grant misses a required scope.
+   * The server's grant for `stray` is kept, since the library put it in place of that account's token set, which
+   * its other sessions ride on; the caller ends it with `endIfLast` once the sign-in's scope is over, and only
+   * when no other session remains. A missing scope is a failed attempt, not evidence those sessions are compromised.
    */
-  | { readonly ok: false; readonly reason: "state_mismatch" | "account_mismatch"; readonly stray: Did }
-  | { readonly ok: false; readonly reason: Exclude<FinishFailure, "state_mismatch" | "account_mismatch"> };
+  | {
+      readonly ok: false;
+      readonly reason: "state_mismatch" | "account_mismatch" | "scope_missing";
+      readonly stray: Did;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: Exclude<FinishFailure, "state_mismatch" | "account_mismatch" | "scope_missing">;
+    };
 
 export type Grant = {
   /** The authorization server's URL for `handle`, where web sends the browser, bound to `nonce` (BROWSER_NONCE). */
   start(handle: string, nonce: string, deadline: AbortSignal): Promise<StartResult>;
   /**
    * The DID the server vouched for, with its token set stored, only when `nonce` is the one the sign-in started with
-   * and the DID is the one its handle named. A wrong scope is revoked; a mismatch names its stray grant.
+   * and the DID is the one its handle named. A missing scope or a mismatch names its stray grant.
    */
   finish(query: URLSearchParams, nonce: string): Promise<FinishResult>;
   /**
@@ -157,9 +165,10 @@ export function createGrant(options: GrantOptions): Grant {
         return { ok: false, reason: "account_mismatch", stray: result.did };
       }
       if (!grantCovers(result.scope).ok) {
+        // The library already stored this grant over the account's token set. Revoking it here would delete that
+        // set and, through migration 0006, every session on the DID. The caller ends it with endIfLast instead.
         log.warn("pds.scope_missing");
-        await result.revoke();
-        return { ok: false, reason: "scope_missing" };
+        return { ok: false, reason: "scope_missing", stray: result.did };
       }
       return { ok: true, did: result.did };
     },
