@@ -1058,10 +1058,10 @@
       "upstream_body_sha256": "d83530b238f7b784651287bd45ab5ffe0bde69799efc6f2cbed0d23049140cd6",
       "skills": ["sca-audit"],
       "claude_path": ".claude/agents/dependency-auditor.md",
-      "claude_sha256": "af3a2dffa77948aabce47ba7688cde0fa461da221bef5ed35a4beb840acb0d42",
+      "claude_sha256": "9beb0bdf949b19a52e699d27f2d8ca443791b36fa94eb88d6c1bded5922258d6",
       "codex_path": ".codex/agents/dependency-auditor.toml",
       "codex_sha256": "f934f5f269603e9ed088ad3c6ccbb22b10ce4ba7e2a89cca1535b72120109f15",
-      "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Claude shell access is limited to trivy fs. Codex shell execution is disabled; model and MCPs are inherited.",
+      "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Claude shell access is limited to osv-scanner and trivy fs. Codex shell execution is disabled; model and MCPs are inherited.",
       "claude_source_path": ".agents/specialists/claude/dependency-auditor.md",
       "codex_source_path": ".agents/specialists/codex/dependency-auditor.toml"
     },
@@ -9422,7 +9422,7 @@
       "cursor_specialist_exports": 0,
       "model_overrides_added": false,
       "permission_overrides_added": true,
-      "security_reviewer_tools": "Claude grants Read, Grep, and Glob. dependency-auditor also grants Bash(trivy fs:*). Unscoped Bash and WebFetch are omitted. Codex roles disable shell_tool.",
+      "security_reviewer_tools": "Claude grants Read, Grep, and Glob. dependency-auditor also grants Bash(osv-scanner:*) and Bash(trivy fs:*). Unscoped Bash and WebFetch are omitted. Codex roles disable shell_tool.",
       "conditional_skill_loading": true,
       "tool_routing": "Preferences only; client enforcement and native specialist dispatch remain unverified."
     }

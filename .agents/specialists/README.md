@@ -62,7 +62,7 @@ MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other up
 | [mobile-security-reviewer](claude/mobile-security-reviewer.md) | Native Android/iOS source review when such code exists              | `mobile-code-review`                                                                    | Source review and authorized platform checks                                  |
 
 Claude grants for these six security reviewers are Read, Grep and Glob. The dependency
-auditor also grants `Bash(trivy fs:*)` because its instructions name Trivy. Unscoped Bash
+auditor also grants `Bash(osv-scanner:*)` and `Bash(trivy fs:*)` because its instructions name those scanners. Unscoped Bash
 and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no
 command allowlist. The Svelte editor is unchanged.
 

@@ -127,7 +127,7 @@ explicit paths to required skills. Both receive resource locations. Codex
 inherits its parent model and MCP connections. The six security reviewers disable
 Codex `shell_tool`. Claude retains upstream model and worktree metadata, and those
 reviewers grant Read, Grep and Glob. The dependency auditor also grants
-`Bash(trivy fs:*)`. Unscoped Bash and WebFetch are not granted. A declared tool
+`Bash(osv-scanner:*)` and `Bash(trivy fs:*)`. Unscoped Bash and WebFetch are not granted. A declared tool
 is not task authorization.
 The portable Svelte definition is used without `permissionMode: acceptEdits`.
 The nine original roles inherit the parent model/tools/permissions and read selected skills through
