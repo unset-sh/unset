@@ -82,13 +82,24 @@ const loadExceptions = (root: string): Exceptions => {
   }
   return {
     adoptedBeforeRule: adopted.map((entry) => {
-      if (!isRecord(entry) || typeof entry.name !== "string" || typeof entry.version !== "string" || typeof entry.removeAfter !== "string") {
+      if (
+        !isRecord(entry) ||
+        typeof entry.name !== "string" ||
+        typeof entry.version !== "string" ||
+        typeof entry.removeAfter !== "string"
+      ) {
         throw new Error(`${EXCEPTIONS_NAME} has an adopted exception without name, version, and removeAfter`);
       }
       return { name: entry.name, version: entry.version, removeAfter: entry.removeAfter };
     }),
     vulnerabilityFixes: fixes.map((entry) => {
-      if (!isRecord(entry) || typeof entry.name !== "string" || typeof entry.version !== "string" || typeof entry.advisory !== "string" || !/^(GHSA-|CVE-)/.test(entry.advisory)) {
+      if (
+        !isRecord(entry) ||
+        typeof entry.name !== "string" ||
+        typeof entry.version !== "string" ||
+        typeof entry.advisory !== "string" ||
+        !/^(GHSA-|CVE-)/.test(entry.advisory)
+      ) {
         throw new Error(`${EXCEPTIONS_NAME} vulnerability exception needs name, version, and a GHSA or CVE id`);
       }
       return { name: entry.name, version: entry.version, advisory: entry.advisory };
@@ -116,7 +127,9 @@ const main = async (): Promise<number> => {
   for (const [name, version] of productionDependencies(root)) {
     const published = await publishedAt(name, version);
     const adopted = exceptions.adoptedBeforeRule.find((entry) => entry.name === name && entry.version === version);
-    const vulnerability = exceptions.vulnerabilityFixes.find((entry) => entry.name === name && entry.version === version);
+    const vulnerability = exceptions.vulnerabilityFixes.find(
+      (entry) => entry.name === name && entry.version === version,
+    );
     const decision = ageDecision(published, now, adopted, vulnerability);
     if (decision === "ok") continue;
     const when = new Date(published).toISOString();
@@ -128,7 +141,9 @@ const main = async (): Promise<number> => {
   }
   if (problems.length > 0) {
     console.error(problems.join("\n"));
-    console.error("A production package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.");
+    console.error(
+      "A production package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.",
+    );
     return 1;
   }
   console.log("Production dependencies are at least 72 hours old, or are an allowed exception.");

@@ -25,13 +25,23 @@ describe("ageDecision", () => {
 
   test("accepts an already adopted package until its exception expires", () => {
     expect(
-      ageDecision(now - hour, now, { name: "example", version: "1.0.0", removeAfter: "2026-11-29T00:00:00Z" }, undefined),
+      ageDecision(
+        now - hour,
+        now,
+        { name: "example", version: "1.0.0", removeAfter: "2026-11-29T00:00:00Z" },
+        undefined,
+      ),
     ).toBe("ok");
   });
 
   test("rejects an adopted package after the exception expires", () => {
     expect(
-      ageDecision(now - hour, now, { name: "example", version: "1.0.0", removeAfter: "2026-11-28T00:00:00Z" }, undefined),
+      ageDecision(
+        now - hour,
+        now,
+        { name: "example", version: "1.0.0", removeAfter: "2026-11-28T00:00:00Z" },
+        undefined,
+      ),
     ).toBe("expired-exception");
   });
 });
