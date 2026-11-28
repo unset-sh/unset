@@ -26,6 +26,13 @@ PROFILES = {
 }
 
 
+BASE_SETTINGS = ROOT / ".claude/settings.base.json"
+# https://code.claude.com/docs/en/permissions (read 2026-11-27): deny is checked
+# before allow, and a broader deny wins. mcp__<server>__* would also deny every
+# enabled tool, so that wildcard is only for a server with no enabled tools.
+PERMISSION_LISTS = ("allow", "ask", "deny")
+
+
 def toml_value(key, value):
     line = key + " = " + json.dumps(value)
     if isinstance(value, list) and len(line) > 120:
@@ -33,12 +40,79 @@ def toml_value(key, value):
     return line
 
 
+def claude_tool(server, tool):
+    return "mcp__" + server + "__" + tool
+
+
+def claude_rules(catalog):
+    allow = []
+    deny = []
+    for name, spec in catalog["servers"].items():
+        enabled = spec.get("enabled_tools", [])
+        disabled = spec.get("disabled_tools", [])
+        if not enabled:
+            deny.append(claude_tool(name, "*"))
+            continue
+        blocked = set(disabled)
+        for tool in enabled:
+            if tool not in blocked:
+                allow.append(claude_tool(name, tool))
+        for tool in disabled:
+            deny.append(claude_tool(name, tool))
+    return allow, deny
+
+
+def load_base_settings():
+    if not BASE_SETTINGS.is_file():
+        raise SystemExit("Missing hand-maintained Claude settings: .claude/settings.base.json")
+    text = BASE_SETTINGS.read_text()
+    if not text.strip():
+        return {}
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise SystemExit(".claude/settings.base.json must be a JSON object")
+    return data
+
+
+def permission_list(source, key):
+    if key not in source:
+        return []
+    value = source[key]
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise SystemExit("Claude permission " + key + " must be a list of strings")
+    return value
+
+
+def merge_claude_settings(generated, base):
+    base_permissions = base.get("permissions", {})
+    if not isinstance(base_permissions, dict):
+        raise SystemExit(".claude/settings.base.json permissions must be an object")
+    generated_permissions = generated.get("permissions", {})
+    permissions = {}
+    for key in PERMISSION_LISTS:
+        merged = []
+        for item in permission_list(generated_permissions, key) + permission_list(base_permissions, key):
+            if item not in merged:
+                merged.append(item)
+        if merged:
+            permissions[key] = merged
+    for key, value in base_permissions.items():
+        if key not in PERMISSION_LISTS:
+            permissions[key] = value
+    result = {}
+    for key, value in base.items():
+        if key == "permissions" or key.startswith("_"):
+            continue
+        result[key] = value
+    result["permissions"] = permissions
+    return result
+
+
 def outputs():
     catalog = json.loads((TOOLS / "launchers.json").read_text())
     claude = {"mcpServers": {}}
     codex = ["# Exported from .agents/tools/launchers.json by .agents/tools/export-clients.py."]
     entries = {}
-    deny = []
     for name, spec in catalog["servers"].items():
         codex += ["", "[mcp_servers." + name + "]"]
         if "url" in spec:
@@ -56,13 +130,11 @@ def outputs():
             claude["mcpServers"][name] = entry
         codex.append("enabled = " + str(spec["default_enabled"]).lower())
         codex += ["startup_timeout_sec = 60", "tool_timeout_sec = 120"]
-        if spec.get("enabled_tools"):
-            codex.append(toml_value("enabled_tools", spec["enabled_tools"]))
-        for tool in spec.get("disabled_tools", []):
-            deny.append("mcp__" + name + "__" + tool)
+        codex.append(toml_value("enabled_tools", spec.get("enabled_tools", [])))
         if spec.get("disabled_tools"):
             codex.append(toml_value("disabled_tools", spec["disabled_tools"]))
-    settings = {"permissions": {"deny": deny}}
+    allow, deny = claude_rules(catalog)
+    settings = merge_claude_settings({"permissions": {"allow": allow, "deny": deny}}, load_base_settings())
     files = {
         ROOT / ".mcp.json": json.dumps(claude, indent=2) + "\n",
         ROOT / ".codex/config.toml": "\n".join(codex) + "\n",

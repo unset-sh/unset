@@ -18,7 +18,7 @@
   },
   "scripts": {
     "audit": "bun scripts/audit-advisories.ts",
-    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts",
+    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check",
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",
     "lint": "bun --bun eslint . --max-warnings 0"

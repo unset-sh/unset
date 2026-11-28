@@ -6,6 +6,8 @@ args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = ["resolve-library-id", "query-docs"]
+disabled_tools = ["submit-docs-feedback", "get-upgrade-guide", "grep-code", "glob-code", "read-code", "find-symbol"]
 
 [mcp_servers.svelte]
 command = "sh"
@@ -13,6 +15,7 @@ args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = ["get-documentation", "list-sections", "svelte-autofixer", "playground-link"]
 
 [mcp_servers.playwright]
 command = "sh"
@@ -25,6 +28,80 @@ args = [
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = [
+  "browser_click",
+  "browser_close",
+  "browser_console_messages",
+  "browser_drag",
+  "browser_drop",
+  "browser_emulate_media",
+  "browser_evaluate",
+  "browser_file_upload",
+  "browser_fill_form",
+  "browser_find",
+  "browser_handle_dialog",
+  "browser_hover",
+  "browser_navigate",
+  "browser_navigate_back",
+  "browser_network_request",
+  "browser_network_requests",
+  "browser_press_key",
+  "browser_resize",
+  "browser_run_code_unsafe",
+  "browser_select_option",
+  "browser_snapshot",
+  "browser_take_screenshot",
+  "browser_type",
+  "browser_wait_for",
+  "browser_tabs",
+  "browser_get_config",
+  "browser_network_state_set",
+  "browser_route",
+  "browser_route_list",
+  "browser_unroute",
+  "browser_cookie_clear",
+  "browser_cookie_delete",
+  "browser_cookie_get",
+  "browser_cookie_list",
+  "browser_cookie_set",
+  "browser_localstorage_clear",
+  "browser_localstorage_delete",
+  "browser_localstorage_get",
+  "browser_localstorage_list",
+  "browser_localstorage_set",
+  "browser_sessionstorage_clear",
+  "browser_sessionstorage_delete",
+  "browser_sessionstorage_get",
+  "browser_sessionstorage_list",
+  "browser_sessionstorage_set",
+  "browser_set_storage_state",
+  "browser_storage_state",
+  "browser_annotate",
+  "browser_hide_highlight",
+  "browser_highlight",
+  "browser_resume",
+  "browser_start_recording",
+  "browser_start_tracing",
+  "browser_start_video",
+  "browser_stop_recording",
+  "browser_stop_tracing",
+  "browser_stop_video",
+  "browser_video_chapter",
+  "browser_video_hide_actions",
+  "browser_video_show_actions",
+  "browser_mouse_click_xy",
+  "browser_mouse_down",
+  "browser_mouse_drag_xy",
+  "browser_mouse_move_xy",
+  "browser_mouse_up",
+  "browser_mouse_wheel",
+  "browser_pdf_save",
+  "browser_generate_locator",
+  "browser_verify_element_visible",
+  "browser_verify_list_visible",
+  "browser_verify_text_visible",
+  "browser_verify_value",
+]
 
 [mcp_servers.chrome-devtools]
 command = "sh"
@@ -37,6 +114,41 @@ args = [
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = [
+  "list_console_messages",
+  "get_console_message",
+  "get_css_styles",
+  "emulate",
+  "click",
+  "hover",
+  "fill",
+  "type_text",
+  "drag",
+  "fill_form",
+  "upload_file",
+  "press_key",
+  "handle_dialog",
+  "lighthouse_audit",
+  "set_logpoints",
+  "take_heapsnapshot",
+  "list_network_requests",
+  "get_network_request",
+  "list_pages",
+  "select_page",
+  "close_page",
+  "new_page",
+  "navigate_page",
+  "resize_page",
+  "performance_start_trace",
+  "performance_stop_trace",
+  "performance_analyze_insight",
+  "screencast_start",
+  "screencast_stop",
+  "take_screenshot",
+  "evaluate_script",
+  "take_snapshot",
+  "wait_for",
+]
 
 [mcp_servers.repomix]
 command = "sh"
@@ -44,6 +156,14 @@ args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = [
+  "pack_codebase",
+  "read_repomix_output",
+  "grep_repomix_output",
+  "file_system_read_file",
+  "file_system_read_directory",
+]
+disabled_tools = ["pack_remote_repository", "generate_skill", "attach_packed_output"]
 
 [mcp_servers.serena-research]
 command = "sh"
@@ -154,6 +274,7 @@ env_vars = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = []
 
 [mcp_servers.drizzle]
 command = "sh"
@@ -208,6 +329,7 @@ url = "https://mcp.deepwiki.com/mcp"
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = ["ask_wiki_question", "read_wiki_contents", "read_wiki_structure"]
 
 [mcp_servers.langfuse-docs]
 url = "https://langfuse.com/api/mcp"
@@ -248,12 +370,14 @@ url = "https://mcp.better-auth.com/mcp"
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = ["search_docs", "get_doc"]
 
 [mcp_servers.vercel]
 url = "https://mcp.vercel.com"
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = []
 
 [mcp_servers.openfga-docs]
 url = "https://openfga.mcp.kapa.ai/"
@@ -269,3 +393,4 @@ args = ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
+enabled_tools = ["lint-files"]
