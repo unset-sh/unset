@@ -204,6 +204,77 @@ describe("backend accounts", () => {
     });
   });
 
+  test("notifications_reads_the_inbox_and_marks_and_dismisses_by_id", async () => {
+    const entry = {
+      id: "00000000-0000-4000-8000-000000000001",
+      reason: "sign_in",
+      topic: null,
+      sentAt: "2026-11-28T06:30:25.000Z",
+      seen: false,
+    };
+    const listed = over(200, { data: [entry], count: 1, cursor: entry.id });
+    expect(await listed.accounts.notifications(TOKEN, deadline(), 5)).toEqual({
+      ok: true,
+      list: { entries: [entry], count: 1, more: true },
+    });
+    expect([listed.seen[0]?.method, listed.seen[0]?.url, listed.seen[0]?.headers.get("authorization")]).toEqual([
+      "GET",
+      "http://backend.internal:3000/me/notifications?limit=5",
+      `Bearer ${TOKEN}`,
+    ]);
+    expect(listed.seen[0]?.headers.has("cookie")).toBe(false);
+    expect(await over(200, { data: [], count: 0 }).accounts.notifications(TOKEN, deadline(), 50)).toEqual({
+      ok: true,
+      list: { entries: [], count: 0, more: false },
+    });
+    const calls = [
+      [
+        "seen",
+        { upTo: entry.id },
+        (a: ReturnType<typeof over>["accounts"]) => a.markNotificationsSeen(TOKEN, deadline(), entry.id),
+      ],
+      [
+        "dismissals",
+        { ids: [entry.id] },
+        (a: ReturnType<typeof over>["accounts"]) => a.dismissNotifications(TOKEN, deadline(), [entry.id]),
+      ],
+      [
+        "dismissals",
+        { upTo: entry.id },
+        (a: ReturnType<typeof over>["accounts"]) => a.dismissNotificationsUpTo(TOKEN, deadline(), entry.id),
+      ],
+    ] as const;
+    for (const [path, body, run] of calls) {
+      const sent = over(204);
+      expect(await run(sent.accounts)).toEqual({ ok: true });
+      expect(sent.seen[0]).toMatchObject({
+        method: "POST",
+        url: `http://backend.internal:3000/me/notifications/${path}`,
+        body,
+      });
+      expect(sent.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    }
+  });
+
+  test("notification_refusals_are_mapped_and_say_when_the_session_is_gone", async () => {
+    for (const [status, code, expected] of [
+      [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [403, "forbidden", { ok: false, code: "notifications.forbidden" }],
+      [422, "invalid_request", { ok: false, code: "http.bad_request" }],
+      [503, "authorization_unavailable", { ok: false, code: "notifications.unavailable" }],
+      [500, "failed", { ok: false, code: "notifications.unavailable" }],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.notifications(TOKEN, deadline(), 5)).toEqual(expected);
+      expect(await refused.markNotificationsSeen(TOKEN, deadline(), "x")).toEqual(expected);
+      expect(await refused.dismissNotifications(TOKEN, deadline(), ["x"])).toEqual(expected);
+      expect(await refused.dismissNotificationsUpTo(TOKEN, deadline(), "x")).toEqual(expected);
+    }
+    await expect(
+      over(403, problem(403, "untrusted_origin")).accounts.notifications(TOKEN, deadline(), 5),
+    ).rejects.toThrow(AppError);
+  });
+
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
     const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT };
     const { accounts, seen } = over(200, session);

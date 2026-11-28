@@ -1,0 +1,132 @@
+// The notification inbox's rows (notification-store.ts, migration 20261128063025_notifications) against real Postgres,
+// connected as `backend`. Every read, mark and delete is one member's, and a sign-in alert stays out of reach of the
+// browser that signed in.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { NotificationId } from "../../domains/notifications/notifications.ts";
+import type { NotificationViewer } from "../../domains/notifications/store.ts";
+import { createNotificationStore } from "./notification-store.ts";
+import type { Pool } from "./pool.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+let postgres: TestPostgres;
+let database: string;
+let backend: Pool;
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend");
+});
+afterAll(() => postgres.stop());
+
+const admin = (text: string) => postgres.sql(database, text);
+const at = (minutes: number) => new Date(Date.UTC(2026, 10, 28, 6, minutes));
+const member = (sessionCreatedAt: Date, userId: string = crypto.randomUUID()): NotificationViewer => ({
+  userId,
+  sessionId: crypto.randomUUID(),
+  sessionCreatedAt,
+});
+
+/** Inserts one ordinary entry per minute given and returns their ids, oldest first. */
+async function sent(viewer: NotificationViewer, minutes: readonly number[]): Promise<NotificationId[]> {
+  const store = createNotificationStore(backend);
+  for (const minute of minutes) await store.insert(viewer.userId, { reason: "sign_in" }, at(minute));
+  const rows = await admin(
+    `SELECT id FROM app.notification WHERE user_id = '${viewer.userId}' ORDER BY created_at, id`,
+  );
+  return rows.split("\n") as NotificationId[];
+}
+
+describe("notification store", () => {
+  test("a member lists only their own entries, newest first", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const bob = member(at(0));
+    const [older, newer] = await sent(alice, [1, 2]);
+    if (older === undefined || newer === undefined) throw new Error("entries were not stored");
+    await sent(bob, [3]);
+    const listed = await store.list(alice, 10);
+    expect(listed.map((entry) => entry.id)).toEqual([newer, older]);
+    expect(listed.every((entry) => !entry.seen && entry.reason === "sign_in" && entry.topic === null)).toBe(true);
+    expect((await store.list(alice, 1)).map((entry) => entry.id)).toEqual([newer]);
+  });
+
+  test("a sign-in alert is hidden from the browser that signed in and shown to older ones", async () => {
+    const store = createNotificationStore(backend);
+    const old = member(at(0));
+    const fresh = member(at(5), old.userId);
+    await store.insert(old.userId, { reason: "sign_in", olderSessionsOnly: true }, fresh.sessionCreatedAt);
+    const [alert] = await store.list(old, 10);
+    if (alert === undefined) throw new Error("the alert was not listed to the older browser");
+    expect(await store.list(fresh, 10)).toEqual([]);
+    expect(await store.dismiss(fresh, [alert.id])).toEqual([]);
+    await store.markSeen(fresh, alert.id);
+    expect((await store.list(old, 10))[0]?.seen).toBe(false);
+    await store.markSeen(old, alert.id);
+    // Seen on its own row, so every older browser counts it seen.
+    expect((await store.list(member(at(1), old.userId), 10))[0]?.seen).toBe(true);
+  });
+
+  test("marking seen moves forward only, and another member's id marks nothing", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const [first, second] = await sent(alice, [1, 2]);
+    const [bobs] = await sent(member(at(0)), [3]);
+    if (first === undefined || second === undefined || bobs === undefined) throw new Error("entries were not stored");
+    await store.markSeen(alice, bobs);
+    expect((await store.list(alice, 10)).map((entry) => entry.seen)).toEqual([false, false]);
+    await store.markSeen(alice, second);
+    expect((await store.list(alice, 10)).map((entry) => entry.seen)).toEqual([true, true]);
+    await store.markSeen(alice, first);
+    expect((await store.list(alice, 10)).map((entry) => entry.seen)).toEqual([true, true]);
+    // The account mark covers the member's other browsers for ordinary entries.
+    expect((await store.list(member(at(0), alice.userId), 10)).map((entry) => entry.seen)).toEqual([true, true]);
+  });
+
+  test("dismissing named ids deletes only the member's own, once", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const bob = member(at(0));
+    const [mine, kept] = await sent(alice, [1, 2]);
+    const [bobs] = await sent(bob, [3]);
+    if (mine === undefined || kept === undefined || bobs === undefined) throw new Error("entries were not stored");
+    expect((await store.dismiss(alice, [mine, bobs])).map((entry) => entry.id)).toEqual([mine]);
+    expect(await store.dismiss(alice, [mine])).toEqual([]);
+    expect((await store.list(alice, 10)).map((entry) => entry.id)).toEqual([kept]);
+    expect((await store.list(bob, 10)).map((entry) => entry.id)).toEqual([bobs]);
+  });
+
+  test("dismissing up to one entry keeps any sent after it, and another member's id deletes nothing", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const [first, second, third] = await sent(alice, [1, 2, 3]);
+    const [bobs] = await sent(member(at(0)), [9]);
+    if (first === undefined || second === undefined || third === undefined || bobs === undefined) {
+      throw new Error("entries were not stored");
+    }
+    expect(await store.dismissUpTo(alice, bobs)).toEqual([]);
+    expect((await store.dismissUpTo(alice, second)).map((entry) => entry.id).toSorted()).toEqual(
+      [first, second].toSorted(),
+    );
+    expect((await store.list(alice, 10)).map((entry) => entry.id)).toEqual([third]);
+  });
+
+  test("a repeated dedupe key keeps one entry", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    await store.insert(alice.userId, { reason: "sign_in", dedupeKey: "k1" }, at(1));
+    await store.insert(alice.userId, { reason: "sign_in", dedupeKey: "k1" }, at(2));
+    expect(await store.list(alice, 10)).toHaveLength(1);
+  });
+
+  test("the sweep deletes entries older than the retention, and running it again deletes nothing", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(new Date(0));
+    const now = Date.now();
+    await store.insert(alice.userId, { reason: "sign_in" }, new Date(now - 31 * 86_400_000));
+    await store.insert(alice.userId, { reason: "sign_in" }, new Date(now - 86_400_000));
+    expect(await store.sweep()).toBeGreaterThanOrEqual(1);
+    expect(await store.list(alice, 10)).toHaveLength(1);
+    expect(await store.sweep()).toBe(0);
+  });
+});

@@ -13,7 +13,8 @@
 //   server route with its policy and honest results, then the palette lists them.
 // - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.
-// - Messages and Notifications: real lists with counts, loading and error states; until then they say it is coming.
+// - Messages: a real list with a count, loading and error states; until then it says it is coming.
+// - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
 // - Community and Explore (tabs): a page each with its route and policy; then the entry gets its `route`.
 import type { IconName } from "#lib/components/icon/index.js";
 import type { RouteId } from "$app/types";
