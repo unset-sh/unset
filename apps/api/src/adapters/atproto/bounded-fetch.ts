@@ -97,7 +97,7 @@ async function readCapped(response: Response, signal: AbortSignal): Promise<Resp
  * ends it when that signal is only cancellation, or when the caller passed none. The body is counted and then
  * returned unparsed. Over the cap, this throws and the caller's `response.json()` never runs.
  */
-export function boundAtprotoFetch(fetch: Fetch, timeoutMs = ATPROTO_FETCH_TIMEOUT_MS): Fetch {
+export function boundAtprotoFetch(guarded: Fetch, timeoutMs = ATPROTO_FETCH_TIMEOUT_MS): Fetch {
   return async (input, init) => {
     const caller = callerSignal(input, init);
     const timeout = new AbortController();
@@ -106,7 +106,7 @@ export function boundAtprotoFetch(fetch: Fetch, timeoutMs = ATPROTO_FETCH_TIMEOU
     }, timeoutMs);
     const signal = caller === undefined ? timeout.signal : AbortSignal.any([caller, timeout.signal]);
     try {
-      const response = await untilAbort(fetch(input, { ...init, signal }), signal);
+      const response = await untilAbort(guarded(input, { ...init, signal }), signal);
       return await readCapped(response, signal);
     } finally {
       clearTimeout(timer);
