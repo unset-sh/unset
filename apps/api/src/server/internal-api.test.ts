@@ -42,6 +42,37 @@ describe("OAuth client discovery", () => {
     expect(await response.json()).toEqual(metadata);
   });
 
+  test("a response that breaks its schema is 500 failed and is logged without the value", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const marker = "not-a-uri";
+    const response = await createServer(
+      testDeps({
+        oauthClientMetadata: () => ({
+          ...metadata,
+          client_id: marker,
+        }),
+      }),
+      log,
+    ).handle(new Request("http://backend/auth/oauth-client-metadata"));
+    expect(response.status).toBe(500);
+    expect(await problemOf(response)).toEqual({
+      type: "about:blank",
+      title: "Internal Server Error",
+      status: 500,
+      code: "failed",
+    });
+    const schema = lines
+      .map((line) => JSON.parse(line) as { event?: string; route?: string; reason?: string })
+      .find((line) => line.event === "http.response_schema");
+    expect(schema).toMatchObject({
+      event: "http.response_schema",
+      route: "/auth/oauth-client-metadata",
+      reason: "response",
+    });
+    expect(lines.join("")).not.toContain(marker);
+  });
+
   test("private_jwk_fields_cannot_cross_the_response_contract", async () => {
     const app = internalApi(
       testDeps({

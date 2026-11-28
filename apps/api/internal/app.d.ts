@@ -11,7 +11,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
         readonly title: "Unprocessable Content";
         readonly status: 422;
         readonly code: "invalid_request";
-    }, 422>>, import("elysia/types").ErrorDefinitionEntry<typeof import("elysia").ParseError, import("elysia").ElysiaStatus<400, {
+    }, 422> | import("elysia").ElysiaStatus<500, {
+        readonly type: "about:blank";
+        readonly title: "Internal Server Error";
+        readonly status: 500;
+        readonly code: "failed";
+    }, 500>>, import("elysia/types").ErrorDefinitionEntry<typeof import("elysia").ParseError, import("elysia").ElysiaStatus<400, {
         readonly type: "about:blank";
         readonly title: "Bad Request";
         readonly status: 400;
@@ -629,13 +634,13 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         type: "about:blank";
                         title: "Bad Request";
                         status: 400;
-                        code: "text_invalid" | "text_too_long";
-                        field: "description" | "displayName";
+                        code: "invalid_request";
                     } | {
                         type: "about:blank";
                         title: "Bad Request";
                         status: 400;
-                        code: "invalid_request";
+                        code: "text_invalid" | "text_too_long";
+                        field: "description" | "displayName";
                     };
                     401: {
                         type: "about:blank";

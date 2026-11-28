@@ -15,6 +15,8 @@ const EVENTS = [
   "http.deadline",
   "http.listen_failed",
   "http.drain",
+  // A response that failed its own schema. The route template and the word `response` only.
+  "http.response_schema",
   // P1.11, the migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
   // version and Postgres SQLSTATE, never the error message, which can carry data), and the run finished.
   "migrate.database_ahead",
