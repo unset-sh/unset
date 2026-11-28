@@ -77,8 +77,12 @@ export const FieldProblem = <
     { additionalProperties: false },
   );
 
-/** Elysia validates params as well as bodies; every route shares these refusals (internal-api.ts `onError`). */
+/**
+ * Every route shares these refusals (internal-api.ts `onError`). Elysia validates params as well as bodies (`422`).
+ * A body that does not parse is `400` where the route parses one. An error no handler caught is `500`.
+ */
 export const ALWAYS = {
+  400: Problem(400, ["invalid_request"]),
   422: Problem(422, ["invalid_request"]),
   500: Problem(500, ["failed"]),
 };

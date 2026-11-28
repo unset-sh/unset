@@ -129,11 +129,12 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         body: RegistrationAnswer,
         response: {
           201: PasskeyBody,
-          400: AnswerRefused,
           401: AddRefused[401],
           403: AddRefused[403],
           503: AddRefused[503],
           ...ALWAYS,
+          // After ALWAYS, so ceremony refusals stay with the shared `invalid_request`.
+          400: AnswerRefused,
         },
         detail: {
           summary: "Finish adding a passkey or security key",

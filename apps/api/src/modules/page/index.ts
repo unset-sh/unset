@@ -71,13 +71,14 @@ export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
         body: PageEditBody,
         response: {
           200: PageBody,
-          400: BadBody,
           401: PageRefused[401],
           403: PageRefused[403],
           409: WriteConflict,
           502: WriteFailed,
           503: PageRefused[503],
           ...ALWAYS,
+          // After ALWAYS: the same `invalid_request` problem, kept with this route's name.
+          400: BadBody,
         },
         detail: {
           summary: "Choose who sees the caller's profile",

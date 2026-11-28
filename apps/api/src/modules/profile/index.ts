@@ -82,13 +82,14 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
         body: ProfileEditBody,
         response: {
           200: ProfileBody,
-          400: EditRefused,
           401: ProfileRefused[401],
           403: ProfileRefused[403],
           409: WriteConflict,
           502: WriteFailed,
           503: ProfileRefused[503],
           ...ALWAYS,
+          // After ALWAYS, so a named field refusal stays with the shared `invalid_request`.
+          400: EditRefused,
         },
         detail: {
           summary: "Edit the caller's display name and description; an empty one removes it",
