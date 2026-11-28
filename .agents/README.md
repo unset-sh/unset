@@ -176,10 +176,10 @@ Use applicable installed versions and the current task's authorization.
 The official [`elysiajs` skill](skills/elysiajs/SKILL.md) is installed directly from
 [`elysiajs/skills@1466d85`](https://github.com/elysiajs/skills/tree/1466d85aa4f2a0fec91f71311e65bbfa91aa7dc5/elysia).
 Its entrypoint, metadata and all 23 references are local, unchanged upstream files;
-this is not a loader or rewritten guide. The pinned skill repository declares no
-license, so its license remains unverified. Alex explicitly requested this direct
-installation into the private repository. The separate framework's MIT license
-is not assigned to these files.
+this is not a loader or rewritten guide. The Elysia skill was installed at Alex's
+request, the skills repository declares no licence, and this repository does not
+assert a redistribution licence. The separate framework's MIT licence is not
+assigned to these files.
 
 The skill targets v2 release candidates, but its metadata and version reference
 retain an older beta.32 source baseline. Keep the installed Elysia `2.0.0-rc.6`,
