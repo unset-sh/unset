@@ -16,7 +16,10 @@ export async function readPublicRecord(
   collection: string,
   rkey: string,
 ): Promise<PublicRecord> {
-  const agent = new Agent({ service, fetch: fetch as typeof globalThis.fetch });
+  const agent = new Agent({
+    service,
+    fetch: Object.assign(fetch, { preconnect: () => undefined }),
+  });
   try {
     const { data } = await agent.com.atproto.repo.getRecord({ repo, collection, rkey });
     return { ok: true, value: data.value };

@@ -20,12 +20,10 @@
   <Card.Root role="region" aria-labelledby="profile-name">
     <Card.Header>
       <span
-        role="img"
-        aria-label={data.name}
+        aria-hidden="true"
         class="bg-muted text-muted-foreground mb-2 flex size-16 items-center justify-center rounded-md text-xl"
+        >{letter}</span
       >
-        <span aria-hidden="true">{letter}</span>
-      </span>
       <Card.Title>
         <h1 id="profile-name" class="text-2xl font-semibold break-all">{data.name}</h1>
       </Card.Title>

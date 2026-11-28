@@ -41,10 +41,9 @@ async function txtFor(hostname: string, timeoutMs: number): Promise<string[] | n
 }
 
 export function createPublicProfiles(options: PublicProfileOptions) {
-  // The resolvers and the Agent parse what they fetch, so each response is capped first (bounded-fetch.ts).
-  const bounded = boundAtprotoFetch(options.fetch);
-  // Bun's fetch type has preconnect; the resolver only calls fetch (library-fetch.ts).
-  const fetch = bounded as typeof globalThis.fetch;
+  // The resolvers and the Agent parse the response, so it is capped first (bounded-fetch.ts).
+  // Bun's Fetch type adds preconnect. Nothing here calls it, and a preconnect would open a socket outside the guard.
+  const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
   const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
   const handles = new AtprotoHandleResolver({
     fetch,
@@ -66,7 +65,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       } catch {
         return { ok: false, reason: "not_found" };
       }
-      const record = await readPublicRecord(bounded, service, resolved.did, PROFILE.collection, PROFILE.rkey);
+      const record = await readPublicRecord(fetch, service, resolved.did, PROFILE.collection, PROFILE.rkey);
       if (!record.ok) return record;
       const displayName = readField("displayName", record.value);
       const description = readField("description", record.value);

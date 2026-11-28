@@ -9,6 +9,7 @@ export function profileName(profile: {
   readonly handle?: string;
   readonly displayName?: string;
 }): string {
-  if (profile.displayName) return profile.displayName;
+  const displayName = profile.displayName?.trim();
+  if (displayName) return displayName;
   return profile.handle && profile.handle !== "handle.invalid" ? profile.handle : profile.did;
 }
