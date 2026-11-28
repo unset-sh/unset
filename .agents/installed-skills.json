@@ -898,9 +898,9 @@
       "claude_source_path": ".agents/specialists/claude/agent-tooling-engineer.md",
       "codex_source_path": ".agents/specialists/codex/agent-tooling-engineer.toml",
       "claude_path": ".claude/agents/agent-tooling-engineer.md",
-      "claude_sha256": "dc43907e93d7cbaf0f1d6eaec1991bb01618b4469a9b0915595e1b79471bc006",
+      "claude_sha256": "f5479c51b4fabbc943129bf8522e2068035c308f9da7aab4154a32a7866c721a",
       "codex_path": ".codex/agents/agent-tooling-engineer.toml",
-      "codex_sha256": "eee948aca7141743c3b39e9b718023b33bc27e296807956caa852d72255947c9",
+      "codex_sha256": "2d0c3b5472654b1b39af9cf6e87db58dfe1f896e8d52a224224ab81342a09530",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -934,9 +934,9 @@
       "claude_source_path": ".agents/specialists/claude/api-engineer.md",
       "codex_source_path": ".agents/specialists/codex/api-engineer.toml",
       "claude_path": ".claude/agents/api-engineer.md",
-      "claude_sha256": "79fca9307d38da5d169449ad2f2f5cf2fb809a4567bd8f498ad9dac2f1e06c3f",
+      "claude_sha256": "0bf97ce3824e356691280be79a4d66b717d1dbf6ba0887c82cb6ad48ad025508",
       "codex_path": ".codex/agents/api-engineer.toml",
-      "codex_sha256": "2869fe51efc8a0ca54c591e3a6b28e86b7bae2b653b032604765dcd861ddae76",
+      "codex_sha256": "0002c125375f546b0482785b187c2540755d5f7f739eb124c6a1bdbf99cef216",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -962,9 +962,9 @@
       "claude_source_path": ".agents/specialists/claude/architecture-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/architecture-reviewer.toml",
       "claude_path": ".claude/agents/architecture-reviewer.md",
-      "claude_sha256": "4b0569eecbca79eb40e48cc85448eff42c90dadbf54f58b2fe025b2548c00a89",
+      "claude_sha256": "1ed51e8c7f7c3e70fc617832ca0e5f4354fba70d948c92eb569a880bcf11f373",
       "codex_path": ".codex/agents/architecture-reviewer.toml",
-      "codex_sha256": "d811e7e1774c2514c7805b837eda328e5af27dbad2cf6bc098aa4b71a45de80c",
+      "codex_sha256": "3f3958dfaf78c64aa78886aff4b5618f11458d917b9f5aca9fe0cf7581ab93ae",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -976,9 +976,9 @@
       "claude_source_path": ".agents/specialists/claude/atproto-engineer.md",
       "codex_source_path": ".agents/specialists/codex/atproto-engineer.toml",
       "claude_path": ".claude/agents/atproto-engineer.md",
-      "claude_sha256": "2745d794605405e06fc89961fe37ad004a25a3618be2cc4f5c93811a8056eb0f",
+      "claude_sha256": "4dac047d4ac1c1de7afd52c563308a71a5ef1b53061aa72acb317e9e4aee88bf",
       "codex_path": ".codex/agents/atproto-engineer.toml",
-      "codex_sha256": "d0eea207d36381f09f8173d8386ee626d31da0c339fb9d208bdfdce49d7e3c86",
+      "codex_sha256": "df77f93534f68d73bbe58f1f5d03f614b34266bdf0110d0b7fb7665e5ae2a618",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1084,9 +1084,9 @@
       "claude_source_path": ".agents/specialists/claude/design-system-engineer.md",
       "codex_source_path": ".agents/specialists/codex/design-system-engineer.toml",
       "claude_path": ".claude/agents/design-system-engineer.md",
-      "claude_sha256": "59ed42b460ce91272e17a39bb5fad596e72786906490cb0ee196f13b24b49181",
+      "claude_sha256": "3eee086de1952990a6ae7cdd4c9c88c6d20c77afec4176a997f9c493e67fe387",
       "codex_path": ".codex/agents/design-system-engineer.toml",
-      "codex_sha256": "7665be546be54b0c9628a3f2946811cfc0f1c521b6bc253ec38c82ddf2ae5be6",
+      "codex_sha256": "bbeb5e4ebb24367f25ea094e3e3b4b55a35a873916f4648964aae17b22775cf6",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1122,9 +1122,9 @@
       "claude_source_path": ".agents/specialists/claude/platform-engineer.md",
       "codex_source_path": ".agents/specialists/codex/platform-engineer.toml",
       "claude_path": ".claude/agents/platform-engineer.md",
-      "claude_sha256": "41f9abaa8a4980186bfdcc8388a4b6379da8e7fb1d8c801e2d9ea9adfe145277",
+      "claude_sha256": "09b3e60e3b3ccad109008fcaddc4412a2baa3e067ab9f6f50d606ad128c95b01",
       "codex_path": ".codex/agents/platform-engineer.toml",
-      "codex_sha256": "2c2133f22ed8b57a6f158eb64f3dcfd0b4476c114d142ca88b35eac9ca9d13a0",
+      "codex_sha256": "6f19940601628f80b1fb7de267f8369251b4460f359d98a470f4436946f5a19d",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {

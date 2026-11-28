@@ -33,7 +33,7 @@ is not evidence that a migration is complete.
 
 Use the pinned shadcn CLI and the `svelte` analyzer in the `web` profile. Choose Playwright in that
 profile or Chrome DevTools in `browser-debug` for changed interactions; use one browser controller.
-Context7 supplies version-specific references. Serena currently covers TypeScript, not Svelte
+Call Context7 only when the installed UI skills leave a version question unanswered. Send the library name and a short question, and no repository text. Serena currently covers TypeScript, not Svelte
 files. These are tool-selection preferences; inherited client access and the shared contract still apply.
 
 ## Implement and verify

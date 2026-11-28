@@ -14,7 +14,7 @@ Tool names and profiles refer to [the installed catalog](../../.agents/tools/REA
 | Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` detects drift.              |
 | Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                        |
 | Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured.        |
-| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | Existing API adapter tests and Context7/official XRPC references; no client migration is automatic. |
+| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | Existing API adapter tests and official XRPC references. Context7 only after those leave a version question unanswered. No client migration is automatic. |
 
 Map upstream repository paths/scripts to this package's installed versions and Bun commands.
 Resolve missing upstream style-guide/sibling references in the pinned upstream repository.
