@@ -8,6 +8,7 @@ import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import {
   createAuth,
   createAuthDatabase,
@@ -175,6 +176,11 @@ serve(
     sessions: createSessions(auth),
     passkeys: createPasskeys(auth),
     profiles,
+    publicProfiles: createPublicProfiles({
+      fetch: libraryFetch(guard),
+      plcUrl,
+      dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+    }),
     pages,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
