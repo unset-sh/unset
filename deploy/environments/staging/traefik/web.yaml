@@ -1,4 +1,4 @@
-# Traefik 3.7.19 file provider. Only web is reachable from this edge; web calls the API over its own mTLS link.
+# Traefik 3.7.20 file provider. Only web is reachable from this edge; web calls the API over its own mTLS link.
 # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/tls/overview/
 http:
   routers:

@@ -9,7 +9,7 @@ entryPoints:
     http:
       tls: {}
       # A header whose name only looks like another (X_Forwarded_For for X-Forwarded-For) is dropped, so no client
-      # can pass one off as a header Traefik sets (traefik v3.7.19 --help, entrypoints.<name>.http.aliasheadersstrategy).
+      # can pass one off as a header Traefik sets (traefik v3.7.20 --help, entrypoints.<name>.http.aliasheadersstrategy).
       aliasHeadersStrategy: delete
 providers:
   file:
