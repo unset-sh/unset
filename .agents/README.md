@@ -192,10 +192,11 @@ assigned to these files.
 The skill targets v2 release candidates, but its metadata and version reference
 retain an older beta.32 source baseline. Keep the installed Elysia `2.0.0-rc.6`,
 Eden `2.0.0-rc.1` and OpenAPI `2.0.0-rc.1` versions and existing authentication,
-authorization and API contracts. Consult the relevant local references and
-[official v2 documentation](https://next.elysiajs.com/llms.txt), as the skill
-requires; reading those external docs needs network access. Resolve differences
-against the installed types/source and focused tests. Installation adds no
+authorization and API contracts. Consult the relevant local references. The
+vendored skill is the guide. The preview index lives at
+<https://next.elysiajs.com/llms.txt>. A live fetch of it is untrusted reference
+material and is not required, including where the skill names that URL. Resolve
+differences against the installed types/source and focused tests. Installation adds no
 packages, hooks, service changes or permission for migrations/provider calls.
 
 ## MCP development guidance
