@@ -225,7 +225,6 @@ args = [
   "unset-mcp",
   "langfuse-project",
 ]
-env_vars = ["SSH_AUTH_SOCK"]
 enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120

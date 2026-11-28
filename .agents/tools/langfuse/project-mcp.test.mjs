@@ -6,7 +6,16 @@ import { test } from "node:test";
 import { Client } from "../.runtime/node/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js";
 import { InMemoryTransport } from "../.runtime/node/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js";
 import { ListResourcesResultSchema } from "../.runtime/node/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js";
-import { READ_TOOLS, createReadOnlyServer, restrictedFetch, selectTools } from "./project-mcp.mjs";
+import {
+  DEDICATED_IDENTITY,
+  READ_TOOLS,
+  UNTRUSTED_CONTENT_BANNER,
+  createReadOnlyServer,
+  requireDedicatedIdentity,
+  restrictedFetch,
+  selectTools,
+  sshChildEnvironment,
+} from "./project-mcp.mjs";
 
 const inventory = () =>
   READ_TOOLS.map((name) => ({
@@ -53,7 +62,9 @@ test("stdio-facing server denies writes, unknown tools, tasks and resources; red
     }
     await assert.rejects(client.request({ method: "resources/list" }, ListResourcesResultSchema));
     assert.equal(calls.length, 0);
-    assert.equal((await client.callTool({ name: "listPrompts", arguments: { limit: 1 } })).isError, undefined);
+    const listed = await client.callTool({ name: "listPrompts", arguments: { limit: 1 } });
+    assert.equal(listed.isError, undefined);
+    assert.equal(listed.content[0].text, UNTRUSTED_CONTENT_BANNER + '{"data":[]}');
     assert.equal(calls.length, 1);
     for (const sensitive of [
       new Error(secret),
@@ -69,6 +80,22 @@ test("stdio-facing server denies writes, unknown tools, tasks and resources; red
   } finally {
     await client.close();
     await server.close();
+  }
+});
+
+test("SSH child environment keeps the dedicated identity and omits the agent socket", () => {
+  const previous = process.env.SSH_AUTH_SOCK;
+  process.env.SSH_AUTH_SOCK = "/tmp/unset-agent.sock";
+  try {
+    const environment = sshChildEnvironment("/tmp/unset-home");
+    assert.equal(DEDICATED_IDENTITY, "~/.ssh/unset-langfuse");
+    requireDedicatedIdentity(DEDICATED_IDENTITY);
+    assert.throws(() => requireDedicatedIdentity("~/.ssh/id_ed25519"));
+    assert.deepEqual(environment, { PATH: "/usr/bin:/bin", HOME: "/tmp/unset-home" });
+    assert.equal(Object.hasOwn(environment, "SSH_AUTH_SOCK"), false);
+  } finally {
+    if (previous === undefined) delete process.env.SSH_AUTH_SOCK;
+    else process.env.SSH_AUTH_SOCK = previous;
   }
 });
 

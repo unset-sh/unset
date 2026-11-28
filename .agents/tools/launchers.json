@@ -294,7 +294,7 @@
       "command": "node",
       "args": ["@ROOT@/.agents/tools/langfuse/project-mcp.mjs"],
       "env": {},
-      "forward_env": ["SSH_AUTH_SOCK"],
+      "forward_env": [],
       "default_enabled": false,
       "enabled_tools": [
         "getHealth",
