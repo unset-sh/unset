@@ -5,7 +5,7 @@
   "hostKeyAlias": "unset-langfuse-641",
   "hostKeyFingerprint": "SHA256:sooKYtYw12YboMFO3BCIVrnv5fFIVeXn0qgnzYuhwzA",
   "knownHostsSha256": "a4ff25a1a70161572fab9f7c8166a7e64100bf5de22d863b238863dc7ca71e53",
-  "identityFile": "~/.ssh/id_ed25519",
+  "identityFile": "~/.ssh/unset-langfuse",
   "remoteCredentialFile": "/srv/langfuse-private/project-mcp-credentials.json",
   "projectId": "unset-homelab",
   "endpoint": "http://127.0.0.1:13000/api/public/mcp",

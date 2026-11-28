@@ -485,7 +485,7 @@
       "status": "self-hosted-deployed-authenticated-readonly-verified",
       "required_environment_names": [],
       "account_requirements": [
-        "Dedicated project keys stored only in root0600 VM record; in-memory SSH use authorized by Alex."
+        "Dedicated project keys stored only in root0600 VM record; SSH identity ~/.ssh/unset-langfuse; Alex provisions that key."
       ],
       "tool_scopes": [
         "getHealth",
@@ -501,7 +501,7 @@
         "queryMetrics"
       ],
       "limitations": [
-        "Optional profile, 11 exact read tools; writes/resources/unknown tools denied. No DeepWiki/application instrumentation. Requires homelab SSH connectivity."
+        "Optional profile, 11 exact read tools; writes/resources/unknown tools denied. No DeepWiki/application instrumentation. Requires homelab SSH connectivity. Identity file is ~/.ssh/unset-langfuse and SSH_AUTH_SOCK is not forwarded. The 2026-11-27 live check used the previous identity; this change did not repeat that handshake."
       ],
       "sources": ["https://langfuse.com/docs/api-and-data-platform/features/mcp-server"],
       "target_record": ".agents/tools/langfuse/project-mcp-target.json"
