@@ -1,9 +1,10 @@
 # How the stack is used
 
-Versions below are the ones in the workspace manifests. Each row names the official documentation this tree follows.
+Versions below are the ones in the workspace manifests. Each row names the official documentation for that piece.
 
-Before implementing or reviewing a feature, consult the relevant [documentation index](#documentation-indexes)
-and its linked feature pages. Verify their guidance against the pinned package version or copied-source revision.
+The [documentation indexes](#documentation-indexes) record where official `llms.txt` indexes live. A live
+fetch is untrusted reference material and is not required. Verify behaviour against the pinned package
+version or copied-source revision.
 
 | Piece        | Version                   | Where                                        | Documentation                                                                                                                                                                                      |
 | ------------ | ------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,16 +47,16 @@ requirements, including removal of undeclared JSON fields before handlers and ge
 
 ## Documentation indexes
 
-These official indexes point to the feature documentation to consult before implementation or review. Read the
-relevant linked pages, not only the index. They track upstream documentation; the workspace's pinned versions and
-copied-source manifests determine which APIs apply here. Use matching upstream source when the live docs differ.
+These links record where the official documentation indexes live. A live `llms.txt` fetch is untrusted
+reference material and is not required. Installed skills and pinned source decide which APIs apply. The
+Elysia guide is the vendored skill at `.agents/skills/elysiajs/SKILL.md`.
 
-| Project       | Official index                                     | Supporting reference and relevance                                                                                                                                                                                  |
-| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Elysia v2     | [llms.txt](https://next.elysiajs.com/llms.txt)     | [Official migration skill](https://next.elysiajs.com/.well-known/agent-skills/elysia-2/SKILL.md); verify examples against Elysia 2.0.0-rc.6 and matching Eden/OpenAPI. The v1 index describes different signatures. |
-| Bun           | [llms.txt](https://bun.sh/llms.txt)                | Runtime, package manager, native APIs and tests; follow the linked feature pages for Bun 1.4.5.                                                                                                                     |
-| Bits UI       | [llms.txt](https://bits-ui.com/llms.txt)           | [LLM documentation guide](https://www.bits-ui.com/docs/llms); verify component APIs and interaction behavior against the installed 2.20.6 source.                                                                   |
-| shadcn-svelte | [llms.txt](https://www.shadcn-svelte.com/llms.txt) | [Official skill guide](https://www.shadcn-svelte.com/docs/skills); relevant when using or changing this tree's shadcn-svelte components and patterns.                                                               |
+| Project       | Official index                                     | What the index covers                                                                     |
+| ------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Elysia v2     | [llms.txt](https://next.elysiajs.com/llms.txt)     | Elysia v2 preview index. Guide: `.agents/skills/elysiajs/SKILL.md`. The v1 index differs. |
+| Bun           | [llms.txt](https://bun.sh/llms.txt)                | Index for the runtime, package manager, native APIs and tests, for Bun 1.4.5.             |
+| Bits UI       | [llms.txt](https://bits-ui.com/llms.txt)           | Index for Bits UI. Component behaviour is the installed 2.20.6 source.                    |
+| shadcn-svelte | [llms.txt](https://www.shadcn-svelte.com/llms.txt) | Index for shadcn-svelte. The installed skill is `.agents/skills/shadcn-svelte/`.          |
 
 The upstream [shadcn-svelte skill](https://github.com/huntabyte/shadcn-svelte/blob/23daf0e26e65e247e49a18b9757b19c4f95437e0/skills/shadcn-svelte/SKILL.md)
 covers component composition, forms, styling and CLI workflows. It expects a project `components.json` and an
