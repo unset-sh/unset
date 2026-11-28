@@ -309,8 +309,8 @@
             hidden
             {@attach holdForm}
             use:enhance={() => {
-              return async ({ update }) => {
-                await update({ invalidateAll: false });
+              return async ({ result }) => {
+                if (result.type !== "success") hiddenCount = null;
               };
             }}
           >
