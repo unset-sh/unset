@@ -79,7 +79,7 @@ from the environment's files, never the container runtime's socket, runs as an u
 filesystem, and keeps no access log. **No web route is enabled by default.**
 
 `environments/local/traefik/web.yaml.example` preserves the former route to `host.docker.internal:3000`. Traefik
-3.7.19's [directory provider](https://github.com/traefik/traefik/blob/v3.7.19/pkg/provider/file/file.go#L480-L486)
+3.7.20's [directory provider](https://github.com/traefik/traefik/blob/v3.7.20/pkg/provider/file/file.go#L516-L522)
 ignores its `.example` extension. This is an optional Docker Desktop proxy experiment, not a supported portable
 local setup: on Linux, `host-gateway` reaches the host's bridge address, not its loopback-only listener. Do not
 widen the host listener to make that route work.
