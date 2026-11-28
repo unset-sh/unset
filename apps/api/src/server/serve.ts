@@ -12,7 +12,7 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
 /** The internal API with its request log, not yet listening. */
 export function createServer(deps: InternalApiDeps, log: Logger) {
   const started = new WeakMap<Request, number>();
-  const api = internalApi(deps);
+  const api = internalApi(deps, log);
   // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
   const app = new Elysia()
     .onRequest(({ request }) => {

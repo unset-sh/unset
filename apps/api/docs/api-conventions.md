@@ -95,8 +95,9 @@ mapper in `src/server/`:
 - **`field`** is the one other extension member. A refusal of one field of the body names it (`"field":
 "description"`), so web can show the message beside that field. It is the field's name from the schema, never
   what was in it, and each route's schema lists the fields it can name. Alex agreed to it on 2026-11-25.
-- Schema failures (`422`) and unexpected errors (`500`) go through the same mapper, as `invalid_request` and
-  `failed`.
+- Request schema failures (`422`) and unexpected errors (`500`) go through the same mapper, as `invalid_request`
+  and `failed`. A response that fails its own schema is a server failure: `500` `failed`. The log line names the
+  route template and the word `response`, and does not include the invalid value or the validator's message.
 
 | Status | Meaning here                                                       | Example codes                                      |
 | ------ | ------------------------------------------------------------------ | -------------------------------------------------- |
@@ -105,8 +106,8 @@ mapper in `src/server/`:
 | `403`  | the request may not do this                                        | `untrusted_origin` (a cookie without web's Origin) |
 | `404`  | no such resource                                                   | `not_found`                                        |
 | `409`  | the resource changed since it was read                             | `conflict`                                         |
-| `422`  | the body or query does not match the schema                        | `invalid_request`                                  |
-| `500`  | backend failed                                                     | `failed`                                           |
+| `422`  | the request does not match its schema                              | `invalid_request`                                  |
+| `500`  | backend failed, including a response that breaks its schema        | `failed`                                           |
 | `502`  | an upstream service answered, but wrongly                          | `failed`                                           |
 | `503`  | a dependency could not be reached in time, or backend is not ready | `pds_unreachable`, `identity_unavailable`          |
 
