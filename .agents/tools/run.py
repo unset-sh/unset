@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Launch a pinned repository tool without loading dotenv files or login shells."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,10 +13,73 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / ".agents/tools"
+# Human approval covers this launcher, the catalog, and first-party programs it starts.
+APPROVAL_FILES = (
+    "run.py",
+    "launchers.json",
+    "postgres/run.py",
+    "langfuse/project-mcp.mjs",
+)
+APPROVAL_REFRESH = "python3 .agents/tools/run.py --approve"
 
 
 def fail(message):
     raise SystemExit(message)
+
+
+def approval_path():
+    return Path.home() / ".config" / "unset-agent" / "launcher.sha256"
+
+
+def launcher_digest():
+    digest = hashlib.sha256()
+    for relative in APPROVAL_FILES:
+        data = (TOOLS / relative).read_bytes()
+        digest.update(relative.encode())
+        digest.update(b"\0")
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    return digest.hexdigest()
+
+
+def refuse_approval():
+    fail(
+        "Launcher approval does not match run.py, launchers.json, and the first-party adapters. "
+        "A human can refresh it with: " + APPROVAL_REFRESH
+    )
+
+
+def write_approval():
+    path = approval_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        descriptor = os.open(path, flags, 0o600)
+    except OSError:
+        fail("Could not write ~/.config/unset-agent/launcher.sha256.")
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w") as stream:
+            stream.write(launcher_digest() + "\n")
+    except OSError:
+        fail("Could not write ~/.config/unset-agent/launcher.sha256.")
+
+
+def require_approval():
+    """Refuse a present hash that does not match. A missing file still starts."""
+    path = approval_path()
+    if not path.is_symlink() and not path.exists():
+        return
+    if path.is_symlink():
+        refuse_approval()
+    try:
+        recorded = path.read_text().strip()
+    except (OSError, UnicodeError):
+        refuse_approval()
+    if recorded != launcher_digest():
+        refuse_approval()
 
 
 def expand(value, environment):
@@ -78,14 +142,24 @@ def prepare_serena(name):
 
 
 def main():
+    arguments = sys.argv[1:]
+    if arguments[:1] == ["--approve"]:
+        if arguments != ["--approve"]:
+            fail("Usage: python3 .agents/tools/run.py --approve")
+        write_approval()
+        print("Wrote launcher approval for run.py, launchers.json, and the first-party adapters.")
+        return
+    require_approval()
     catalog = json.loads((TOOLS / "launchers.json").read_text())
     entries = {**catalog["servers"], **catalog["cli"]}
-    arguments = sys.argv[1:]
     check = bool(arguments and arguments[0] == "--check")
     if check:
         arguments.pop(0)
     if not arguments or arguments[0] not in entries:
-        fail("Usage: python3 .agents/tools/run.py [--check] NAME [CLI arguments]\nNames: " + ", ".join(entries))
+        fail(
+            "Usage: python3 .agents/tools/run.py --approve | [--check] NAME [CLI arguments]\nNames: "
+            + ", ".join(entries)
+        )
     name, *extra = arguments
     spec = entries[name]
     if "url" in spec:
