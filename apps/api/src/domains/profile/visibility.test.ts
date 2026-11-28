@@ -60,14 +60,30 @@ describe("writing the level", () => {
   });
 });
 
-/** A page store over one record, and an authorizer that remembers each level in order. */
+/**
+ * A page store over one record, and an authorizer that remembers each level in order.
+ * `landThenFail` stores the write, then answers as a lost response. `conflictWith` is the page another save left;
+ * this save loses the swap. `rereadFails` is a load that works once, then cannot be repeated.
+ */
 function world(
-  options: { stored?: unknown; saveFails?: boolean; factFails?: (visibility: Visibility) => boolean } = {},
+  options: {
+    stored?: unknown;
+    saveFails?: boolean;
+    landThenFail?: boolean;
+    conflictWith?: unknown;
+    rereadFails?: boolean;
+    factFails?: (visibility: Visibility) => boolean;
+  } = {},
 ) {
   let value: unknown = options.stored ?? null;
+  let reads = 0;
   const events: string[] = [];
   const store: PageStore = {
-    load: async () => ({ ok: true, value }),
+    load: async () => {
+      reads += 1;
+      if (options.rereadFails === true && reads > 1) return { ok: false, failure: "pds_unreachable" };
+      return { ok: true, value };
+    },
     save: async (_did, build) => {
       if (options.saveFails) {
         events.push("write failed");
@@ -75,6 +91,17 @@ function world(
       }
       const built = build(value);
       if (!built.ok) return built;
+      if (options.landThenFail) {
+        value = built.record;
+        events.push(`page ${String(built.record.visibility)}`);
+        events.push("write failed");
+        return { ok: false, failure: "pds_unreachable" };
+      }
+      if ("conflictWith" in options) {
+        value = options.conflictWith;
+        events.push("write conflict");
+        return { ok: false, failure: "conflict" };
+      }
       value = built.record;
       events.push(`page ${String(built.record.visibility)}`);
       return { ok: true };
@@ -116,10 +143,34 @@ describe("changing who sees the profile", () => {
     expect(w.value()).toBeNull();
   });
 
-  test("a narrowing whose write fails puts the level before back", async () => {
+  test("a narrowing whose write fails records the level the page still holds", async () => {
     const w = world({ saveFails: true });
     expect(await w.visibility.set(DID, "owner-only")).toEqual({ ok: false, reason: "pds_unreachable" });
     expect(w.events).toEqual(["fact owner-only", "write failed", "fact public"]);
+  });
+
+  test("a narrowing whose answer was lost records the level the page holds", async () => {
+    const w = world({ stored: { visibility: "public", createdAt: NOW }, landThenFail: true });
+    expect(await w.visibility.set(DID, "owner-only")).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(w.events).toEqual(["fact owner-only", "page owner-only", "write failed", "fact owner-only"]);
+    expect(readVisibility(w.value())).toBe("owner-only");
+  });
+
+  test("a narrowing that conflicts records the level the winning save left", async () => {
+    const w = world({
+      stored: { visibility: "public", createdAt: NOW },
+      conflictWith: { visibility: "owner-only", createdAt: NOW },
+    });
+    expect(await w.visibility.set(DID, "signed-in")).toEqual({ ok: false, reason: "conflict" });
+    expect(w.events).toEqual(["fact signed-in", "write conflict", "fact owner-only"]);
+    expect(readVisibility(w.value())).toBe("owner-only");
+  });
+
+  test("a narrowing whose reread fails records the narrower of the two levels", async () => {
+    const w = world({ stored: { visibility: "public", createdAt: NOW }, saveFails: true, rereadFails: true });
+    expect(await w.visibility.set(DID, "signed-in")).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(w.events).toEqual(["fact signed-in", "write failed", "fact signed-in"]);
+    expect(readVisibility(w.value())).toBe("public");
   });
 
   test("a widening the authorizer cannot take leaves the profile as narrow as it was, and says so", async () => {
