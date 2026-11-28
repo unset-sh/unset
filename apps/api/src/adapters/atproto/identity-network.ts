@@ -74,13 +74,17 @@ export function createIdentityNetwork(options: IdentityNetworkOptions): Identity
     async get(url: URL, request: FetchRequest): Promise<HttpOutcome> {
       if (!allowed(url, request.target, plcUrl)) return { kind: "refused" };
       try {
+        const maxBytes = Math.min(request.maxBytes, MAX_BYTES);
         const response = await options.guard.request(request.target === "plc" ? plc : atproto, {
           url: url.href,
           method: "GET",
           headers: { accept: request.accept },
           timeoutMs: options.httpTimeoutMs,
-          maxBytes: Math.min(request.maxBytes, MAX_BYTES),
+          maxBytes,
         });
+        // DID documents ask for at most 64 KiB and well-known handles for less, both under the 1 MiB atproto
+        // response cap. Drop a larger body here so the domain never parses it.
+        if (response.body.byteLength > maxBytes) return { kind: "refused" };
         return { kind: "response", status: response.status, body: response.body };
       } catch (error) {
         return { kind: failure(error) };

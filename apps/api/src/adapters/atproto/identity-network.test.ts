@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createDidResolver, parseDid, parseHandle, resolveHandle } from "../../domains/identity/index.ts";
 import { ConfigError } from "../../shared/config/index.ts";
 import type { NetGuardCode, Policy, TxtResolver } from "../egress/index.ts";
 import { NetGuardError } from "../egress/index.ts";
@@ -165,6 +166,48 @@ describe("identity network on net-guard", () => {
       kind: "records",
       records: ["did=did:plc:abc", "v=spf1"],
     });
+  });
+
+  test("oversized_did_and_handle_bodies_are_refused_before_parse", async () => {
+    const did = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa");
+    if (did === null) throw new Error("fixture did");
+    const parsed: number[] = [];
+    const original = JSON.parse;
+    JSON.parse = ((text: string, reviver?: (key: string, value: unknown) => unknown) => {
+      parsed.push(text.length);
+      return original(text, reviver);
+    }) as typeof JSON.parse;
+    try {
+      const huge = new Uint8Array(1024 * 1024 + 1);
+      const { guard: didGuard } = guardAnswering(async () => ({ status: 200, body: huge }));
+      const didNet = network(didGuard);
+      expect(
+        await didNet.get(new URL(`https://plc.directory/${did}`), {
+          target: "plc",
+          maxBytes: 64 * 1024,
+          accept: "application/did+ld+json, application/json",
+        }),
+      ).toEqual({ kind: "refused" });
+      await expect(
+        createDidResolver({
+          network: didNet,
+          plcUrl: new URL("https://plc.directory"),
+          cacheTtlS: 0,
+          cacheMax: 1,
+        })(did, { consistency: "fresh" }),
+      ).rejects.toMatchObject({ name: "IdentityError", kind: "invalid_doc" });
+
+      // Spaces trim away. If this body were decoded, resolution would find the DID.
+      const handleBody = new TextEncoder().encode(`${did}${" ".repeat(2048)}`);
+      const { guard: handleGuard } = guardAnswering(async () => ({ status: 200, body: handleBody }));
+      const handleNet = network(handleGuard, async () => []);
+      const handle = parseHandle("alice.example.com");
+      if (handle === null) throw new Error("fixture handle");
+      expect(await resolveHandle(handleNet, handle)).toEqual({ status: "not_found" });
+      expect(parsed.filter((length) => length > 1024)).toEqual([]);
+    } finally {
+      JSON.parse = original;
+    }
   });
 
   test("txt_failures", async () => {
