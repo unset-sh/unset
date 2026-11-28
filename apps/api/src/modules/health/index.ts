@@ -1,6 +1,6 @@
 // Readiness: whether the server can serve requests now.
 import { Elysia } from "elysia";
-import { UNTRUSTED_ORIGIN } from "../../server/problem.ts";
+import { ALWAYS, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { HealthOk, HealthUnavailable } from "./model.ts";
 
 export type HealthDeps = {
@@ -16,7 +16,7 @@ export function healthRoutes({ ready }: HealthDeps) {
     "/health",
     {
       // The origin gate (internal-api.ts) refuses a cookie without web's Origin on every route, this one too.
-      response: { 200: HealthOk, 403: UNTRUSTED_ORIGIN, 503: HealthUnavailable },
+      response: { 200: HealthOk, 403: UNTRUSTED_ORIGIN, 503: HealthUnavailable, ...ALWAYS },
       detail: {
         summary: "Readiness: whether backend can serve requests now",
         description: "A probe, not a refusal: it answers its status document in both cases.",

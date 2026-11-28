@@ -95,13 +95,15 @@ mapper in `src/server/`:
 - **`field`** is the one other extension member. A refusal of one field of the body names it (`"field":
 "description"`), so web can show the message beside that field. It is the field's name from the schema, never
   what was in it, and each route's schema lists the fields it can name. Alex agreed to it on 2026-11-25.
-- Request schema failures (`422`) and unexpected errors (`500`) go through the same mapper, as `invalid_request`
-  and `failed`. A response that fails its own schema is a server failure: `500` `failed`. The log line names the
-  route template and the word `response`, and does not include the invalid value or the validator's message.
+- A body that does not parse (`400` `invalid_request`), request schema failures (`422` `invalid_request`) and
+  unexpected errors (`500` `failed`) go through the same mapper. Elysia 2.0.0-rc.6 does not read a body on GET
+  or HEAD. Other methods in this API do, including a route that declares no body schema. A response that fails
+  its own schema is a server failure: `500` `failed`. The log line names the route template and the word
+  `response`, and does not include the invalid value or the validator's message.
 
 | Status | Meaning here                                                       | Example codes                                      |
 | ------ | ------------------------------------------------------------------ | -------------------------------------------------- |
-| `400`  | the input was well formed but refused                              | `handle_unverified`, `consent_denied`, `expired`   |
+| `400`  | the body did not parse, or the input was well formed but refused   | `invalid_request`, `handle_unverified`, `expired`  |
 | `401`  | no valid session                                                   | `no_session`                                       |
 | `403`  | the request may not do this                                        | `untrusted_origin` (a cookie without web's Origin) |
 | `404`  | no such resource                                                   | `not_found`                                        |

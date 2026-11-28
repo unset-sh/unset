@@ -83,11 +83,12 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         body: SignInBody,
         response: {
           200: SignInStarted,
-          400: StartRefused[400],
           403: UNTRUSTED_ORIGIN,
           502: StartRefused[502],
           503: StartRefused[503],
           ...ALWAYS,
+          // After ALWAYS, so this route's codes stay with the shared `invalid_request`.
+          400: StartRefused[400],
         },
         detail: {
           summary: "Start a sign-in: the authorization server's URL for a handle",
@@ -116,11 +117,12 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         body: CallbackBody,
         response: {
           200: SessionToken,
-          400: CompleteRefused[400],
           403: UNTRUSTED_ORIGIN,
           502: CompleteRefused[502],
           503: CompleteRefused[503],
           ...ALWAYS,
+          // After ALWAYS, so this route's codes stay with the shared `invalid_request`.
+          400: CompleteRefused[400],
         },
         detail: {
           summary: "Complete a sign-in from the callback query: a session token and its expiry",

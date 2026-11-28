@@ -136,10 +136,33 @@ describe("every refusal is an RFC 9457 problem document", () => {
     });
   });
 
-  test("a body that is not JSON is 400 invalid_request", async () => {
+  test("a body that is not JSON is 400 invalid_request on a route that parses one", async () => {
+    // Sign-in declares a body, so Elysia parses it and a malformed body is ParseError.
     const response = await post(internalApi(testDeps()), "/auth/sign-in/atproto", "{not json");
     expect(response.status).toBe(400);
     expect(await problemOf(response)).toEqual({
+      type: "about:blank",
+      title: "Bad Request",
+      status: 400,
+      code: "invalid_request",
+    });
+  });
+
+  test("malformed JSON on a route with no body schema follows the method", async () => {
+    // Elysia 2.0.0-rc.6 parses a body for methods other than GET and HEAD, even when the route declares no body
+    // schema, and raises ParseError. GET /health leaves the body unread.
+    const app = internalApi(testDeps({ ready: async () => true, sessions: { signOut: async () => "ok" } }));
+    const health = await app.handle(
+      new Request("http://backend/health", {
+        method: "GET",
+        headers: { "content-type": "application/json" },
+        body: "{not json",
+      }),
+    );
+    expect(health.status).toBe(200);
+    const signOut = await post(app, "/auth/sign-out", "{not json");
+    expect(signOut.status).toBe(400);
+    expect(await problemOf(signOut)).toEqual({
       type: "about:blank",
       title: "Bad Request",
       status: 400,

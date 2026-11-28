@@ -4,7 +4,36 @@ import { ROUTE_ACCESS } from "./internal-api.ts";
 import { createServer } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";
 
-type Schema = { properties?: Record<string, unknown> };
+type Schema = {
+  const?: unknown;
+  enum?: readonly unknown[];
+  anyOf?: readonly Schema[];
+  oneOf?: readonly Schema[];
+  properties?: Record<string, Schema | undefined>;
+};
+
+/** Problem `code` values a response schema can carry, including a union of problem documents. */
+function codesIn(schema: Schema | undefined): string[] {
+  if (schema === undefined) return [];
+  const codes = [
+    ...codesIn(schema.properties?.code),
+    ...(schema.anyOf ?? []).flatMap(codesIn),
+    ...(schema.oneOf ?? []).flatMap(codesIn),
+  ];
+  if (Array.isArray(schema.enum)) {
+    for (const code of schema.enum) if (typeof code === "string") codes.push(code);
+  }
+  if (typeof schema.const === "string") codes.push(schema.const);
+  return codes;
+}
+
+/** Whether `schema` is a problem document for `status`, or a union of them. */
+function declaresStatus(schema: Schema | undefined, status: number): boolean {
+  if (schema === undefined) return false;
+  if (schema.properties?.status?.const === status) return true;
+  return [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].some((branch) => declaresStatus(branch, status));
+}
+
 type Operation = { responses: Record<string, { content?: Record<string, { schema: Schema }> }> };
 type Document = { openapi: string; info: { title: string }; paths: Record<string, Record<string, Operation>> };
 
@@ -44,6 +73,20 @@ describe("live OpenAPI documentation", () => {
     );
     const expected = Object.keys(ROUTE_ACCESS).map((route) => route.replace(/:([^/]+)/g, "{$1}"));
     expect(routes.toSorted()).toEqual(expected.toSorted());
+  });
+
+  test("every route documents a malformed body as 400 invalid_request", async () => {
+    const spec = await document();
+    const operations = Object.values(spec.paths).flatMap((methods) => Object.values(methods));
+    expect(operations.length).toBeGreaterThan(0);
+    for (const operation of operations) {
+      // A union of problem documents (PATCH /me/profile) is emitted under application/json; a single problem
+      // document is application/problem+json. Either way the status and code are in the contract.
+      const schemas = Object.values(operation.responses["400"]?.content ?? {}).map((media) => media.schema);
+      expect(schemas.some((schema) => declaresStatus(schema, 400) && codesIn(schema).includes("invalid_request"))).toBe(
+        true,
+      );
+    }
   });
 
   test("path validation refusals retain their problem content type and schema", async () => {

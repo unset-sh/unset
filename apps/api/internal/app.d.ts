@@ -61,6 +61,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                 200: {
                     status: "ok";
                 };
+                400: {
+                    type: "about:blank";
+                    title: "Bad Request";
+                    status: 400;
+                    code: "invalid_request";
+                };
                 403: {
                     type: "about:blank";
                     title: "Forbidden";
@@ -72,7 +78,23 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     readonly status: 403;
                     readonly code: "untrusted_origin";
                 };
+                422: {
+                    type: "about:blank";
+                    title: "Unprocessable Content";
+                    status: 422;
+                    code: "invalid_request";
+                } | {
+                    readonly type: "about:blank";
+                    readonly title: "Unprocessable Content";
+                    readonly status: 422;
+                    readonly code: "invalid_request";
+                };
                 500: {
+                    type: "about:blank";
+                    title: "Internal Server Error";
+                    status: 500;
+                    code: "failed";
+                } | {
                     readonly type: "about:blank";
                     readonly title: "Internal Server Error";
                     readonly status: 500;
@@ -119,6 +141,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                 };
                             }[];
                         };
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
                     };
                     403: {
                         type: "about:blank";
@@ -304,6 +332,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                 headers: unknown;
                 response: {
                     204: undefined;
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
                     401: {
                         type: "about:blank";
                         title: "Unauthorized";
@@ -366,6 +400,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         did: string;
                         expiresAt: string;
                     };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
                     401: {
                         type: "about:blank";
                         title: "Unauthorized";
@@ -420,6 +460,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     headers: unknown;
                     response: {
                         204: undefined;
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
                         401: {
                             type: "about:blank";
                             title: "Unauthorized";
@@ -496,6 +542,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             lastActiveAt: string;
                         }[];
                     };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
                     401: {
                         type: "about:blank";
                         title: "Unauthorized";
@@ -560,6 +612,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         handle?: string;
                         displayName?: string;
                         description?: string;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
                     };
                     401: {
                         type: "about:blank";
@@ -716,6 +774,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     200: {
                         visibility: "owner-only" | "public" | "signed-in";
                     };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
                     401: {
                         type: "about:blank";
                         title: "Unauthorized";
@@ -862,6 +926,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         options: Record<string, unknown>;
                         ceremony: string;
                     };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
                     401: {
                         type: "about:blank";
                         title: "Unauthorized";
@@ -922,6 +992,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     headers: unknown;
                     response: {
                         204: undefined;
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
                         401: {
                             type: "about:blank";
                             title: "Unauthorized";
@@ -993,6 +1069,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             synced: boolean;
                             createdAt: string;
                         };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
                         401: {
                             type: "about:blank";
                             title: "Unauthorized";
@@ -1062,6 +1144,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             synced: boolean;
                             createdAt: string;
                         }[];
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
                     };
                     401: {
                         type: "about:blank";
