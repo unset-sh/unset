@@ -74,7 +74,7 @@ client activation instructions in tool setup and check authentication before rel
 availability depends on the active client/session. Use existing authenticated GitHub app access; do not
 start the inactive native GitHub MCP or AWS operations just because they are installed.
 
-Use Context7 for version-specific documentation lookup, Serena for symbol navigation/refactoring and
+Context7 is opt-in for version-specific documentation lookup. Use Serena for symbol navigation/refactoring and
 Graphify for dependency-impact exploration when those questions need tools. Verify conclusions against
 source. Select the scoped profile in [tool setup](.agents/tools/README.md); availability does not grant
 private-source, production-data or remote-write access.

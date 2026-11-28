@@ -1,15 +1,5 @@
 {
   "mcpServers": {
-    "context7": {
-      "type": "stdio",
-      "command": "sh",
-      "args": [
-        "-c",
-        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
-        "unset-mcp",
-        "context7"
-      ]
-    },
     "serena-research": {
       "type": "stdio",
       "command": "sh",
