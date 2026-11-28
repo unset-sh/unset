@@ -257,6 +257,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "root")).toContain("bun scripts/audit-advisories.ts");
     expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
     expect(jobBlock(yml, "root")).toContain("bun scripts/verify-agent-assets.ts");
+    expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
     for (const workspace of loadWorkspaces(repo)) {
       const block = jobBlock(yml, workspace.id);
       const key = workspace.id.toUpperCase();
