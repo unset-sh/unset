@@ -98,11 +98,16 @@ export type VisibilityOptions = {
   readonly now: () => string;
 };
 
+/** The less open of two levels. A failed reread records this. */
+const narrower = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
+
 /**
  * Who sees the member's profile: read from their main page, and changed there and in the authorizer. The two are
  * kept so that a failure halfway never shows the profile to more people than the member chose. A narrowing is
- * recorded with the authorizer before the page is written, a widening only after; when the write fails after a
- * narrowing, the level before is put back so the two agree again, and if that fails too the profile stays narrower.
+ * recorded with the authorizer before the page is written, a widening only after. When the narrowing's write
+ * fails, the page is read again and the level it holds is recorded; a lost answer or another save can leave the
+ * page narrower than this call first saw. When that reread fails, the narrower of the level first read and the
+ * level asked for is recorded.
  * The page is public on the network, so another app may still show it: the lexicon calls the choice a request to
  * apps.
  */
@@ -133,7 +138,10 @@ export function createProfileVisibility(options: VisibilityOptions) {
       if (narrowing && !(await recorded(did, visibility))) return { ok: false, reason: "authorization_unavailable" };
       const saved = await store.save(did, (existing) => withVisibility(visibility, existing, options.now()));
       if (!saved.ok) {
-        if (narrowing) await recorded(did, before);
+        if (narrowing) {
+          const again = await store.load(did);
+          await recorded(did, again.ok ? readVisibility(again.value) : narrower(before, visibility));
+        }
         return { ok: false, reason: "code" in saved ? saved.code : saved.failure };
       }
       if (!narrowing && !(await recorded(did, visibility))) return { ok: false, reason: "authorization_unavailable" };
