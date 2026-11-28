@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../adapters/atproto/oauth/grant.ts";
+import { grantCovers } from "../adapters/atproto/oauth/scopes.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
@@ -100,8 +101,11 @@ function standInGrant(store: ReturnType<typeof createOAuthSessionStore>, lockPoo
       await lock.tokenSets.del(did);
       await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } } as never);
       // The real grant compares the sealed nonce and DID with this browser's (grant.test.ts); the library has stored
-      // the server's grant by then, so a refusal names it.
+      // the server's grant by then, so a refusal names it. `scope` stands in for the token's scope: a grant that
+      // does not cover what sign-in requires is the same kind of refusal, named for endIfLast rather than revoked.
       if (nonce !== NONCE) return { ok: false, reason: "state_mismatch", stray: did };
+      const scope = query.get("scope");
+      if (scope !== null && !grantCovers(scope).ok) return { ok: false, reason: "scope_missing", stray: did };
       return { ok: true, did };
     },
   };
@@ -666,6 +670,34 @@ describe("sign-in and session", () => {
     const second = await signIn(DID_A);
     expect(await whoami(first)).toBe(DID_A);
     expect(await whoami(second)).toBe(DID_A);
+  });
+
+  test("a narrow grant with no other session is refused and that grant ends", async () => {
+    await signOutEverywhere(DID_B);
+    ended.length = 0;
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_B}&scope=atproto`, nonce: NONCE },
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe("scope_missing");
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_B}'`)).toBe("0");
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+  });
+
+  test("a narrow grant on a second sign-in returns scope_missing and leaves the first session", async () => {
+    await signOutEverywhere(DID_A);
+    const first = await signIn(DID_A);
+    ended.length = 0;
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_A}&scope=atproto`, nonce: NONCE },
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe("scope_missing");
+    expect(await whoami(first)).toBe(DID_A);
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_A}'`)).toBe("1");
+    expect(ended).toEqual([]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(true);
   });
 
   test("a refused callback for a signed-in account leaves its sessions and grant", async () => {

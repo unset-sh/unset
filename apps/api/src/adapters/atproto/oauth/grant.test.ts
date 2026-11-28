@@ -1,6 +1,6 @@
 // grant.ts: what sign-in and sign-out see of the OAuth client. A callback is accepted only for the browser and the
-// account that started it; a wrong scope is revoked, a mismatch names its grant for the caller to end once it is
-// the last; ending a grant leaves no token set even when the revocation fails.
+// account that started it; a wrong scope or a mismatch names its grant for the caller to end once it is the last;
+// ending a grant leaves no token set even when the revocation fails.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
@@ -58,11 +58,17 @@ describe("grant", () => {
     expect(revoked).toEqual([]);
   });
 
-  test("finish_revokes_a_grant_missing_the_profile_scope", async () => {
+  test("finish_names_a_grant_missing_the_profile_scope_without_revoking", async () => {
+    // A narrow grant is a failed attempt. finish does not revoke it: that would delete the account's token set and
+    // every session on it. The caller ends the named grant with endIfLast, and only when no other session remains.
     const { fake, revoked } = client(sealed(NONCE), "atproto");
     const grant = createGrant({ client: fake, ...deps });
-    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: false, reason: "scope_missing" });
-    expect(revoked).toEqual(["callback"]);
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({
+      ok: false,
+      reason: "scope_missing",
+      stray: DID,
+    });
+    expect(revoked).toEqual([]);
   });
 
   test("finish_refuses_a_sign_in_another_browser_started_without_revoking", async () => {
