@@ -1,6 +1,6 @@
 # Specialist routing
 
-Sixteen specialist definitions are available for Codex and Claude: nine original Unset engineering roles
+Seventeen specialist definitions are available for Codex and Claude: ten original Unset engineering roles
 and seven preserved upstream roles. Select the role whose trigger matches the assigned responsibility.
 The main agent coordinates the task and integrates the results.
 
@@ -35,6 +35,7 @@ Read the role body for conditional skill paths and completion checks.
 | [api-engineer](claude/api-engineer.md)                     | API routes, operations, adapters and Eden/OpenAPI contracts                               | `elysiajs`, `openfga`, `scalar-api-reference`; conditional TypeScript/security guidance               | Serena, Better Auth docs, Bun contract checks. Context7 only after the Elysia skill leaves a version question unanswered |
 | [authorization-engineer](claude/authorization-engineer.md) | Permissions, relationships, visibility and tuple synchronization                          | `openfga`, `security-guidance`; scoped security/architecture review                                   | `fga` CLI, OpenFGA tests, documentation-only `openfga-docs`                          |
 | [data-engineer](claude/data-engineer.md)                   | Schema, queries, migration mechanics, transactions and cache consistency                  | `drizzle`, `postgresql-best-practices`; `valkey` for caching                                          | Drizzle check/export, read-only PostgreSQL profile, disposable fixtures              |
+| [git-engineer](claude/git-engineer.md)                     | Branches, commits, pull requests, merges, and cleanup of merged branches                 | Repository git rules in `AGENTS.md` and `working.md`. No general git skill pack is installed.         | `git` and `gh`. Delete a remote branch only after its pull request is merged.        |
 | [atproto-engineer](claude/atproto-engineer.md)             | Lexicons, XRPC, identifiers, PDS records and protocol compatibility                       | `lex-setup`, `lex-schema`, `lex-data`, `lex-client`                                                   | Package generators/checks, adapter tests. Context7 only after official protocol references leave a version question unanswered. No AT Protocol MCP is configured |
 | [design-system-engineer](claude/design-system-engineer.md) | Shared visual/component contracts, tokens, themes and approved brand/UI SDK work          | `shadcn-svelte`, `ui-sdk`, Svelte skills; TanStack for relevant tables                                | Svelte analyzer, shadcn CLI, one browser controller                                  |
 | [platform-engineer](claude/platform-engineer.md)           | Images, Compose, service topology, health and repository CI callers                       | Docker skills, `iac-security-review`, `github-actions-hardening`; relevant GitHub/Dependabot guidance | Docker/Compose, Trivy, current GitHub app, scoped storage inspection                 |
@@ -65,7 +66,7 @@ MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other up
 
 Canonical definitions live in `claude/` and `codex/`. Native `.claude/agents/*.md` and
 `.codex/agents/*.toml` are byte-identical real-file exports; update both central/client copies and
-[manifest hashes](../installed-skills.json) together. The nine original roles have matching prompt bodies
+[manifest hashes](../installed-skills.json) together. The ten original roles have matching prompt bodies
 in both formats, inherit their parent model, and read skills conditionally through explicit file paths.
 They do not preload the entire skill catalog or override permissions/worktree behavior.
 

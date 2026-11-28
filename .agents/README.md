@@ -2,7 +2,7 @@
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
 There are 53 official upstream skills, three explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and 16 specialist definitions each for Codex and Claude (nine original engineering roles and seven upstream roles).
+community skills, one custom Unset architecture skill, and 17 specialist definitions each for Codex and Claude (ten original engineering roles and seven upstream roles).
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -65,8 +65,8 @@ been implemented by installing the skills.
 Microsoft PostgreSQL also supplies `postgresql-best-practices` and `pg-graph`,
 installed with a local read-only PostgreSQL profile. Apache AGE remains uninstalled.
 
-The [specialist routing guide](specialists/README.md) maps all 16 roles to their triggers, skills,
-owning scopes and tools. Nine original roles cover architecture, API, authorization, data, AT Protocol,
+The [specialist routing guide](specialists/README.md) maps all 17 roles to their triggers, skills,
+owning scopes and tools. Ten original roles cover architecture, API, authorization, data, git, AT Protocol,
 design systems, platform work, browser QA and agent tooling. The seven upstream Svelte/security roles
 are preserved. Mobile and AI-product reviews apply when those components exist; installing a role
 does not establish an application feature.
@@ -127,7 +127,7 @@ native metadata and explicit paths to required skills. Both receive resource loc
 inherits its parent model, permissions and MCP connections; other Claude specialists retain
 upstream tools/model/worktree metadata. A declared tool is not task authorization.
 The portable Svelte definition is used without `permissionMode: acceptEdits`.
-The nine original roles inherit the parent model/tools/permissions and read selected skills through
+The ten original roles inherit the parent model/tools/permissions and read selected skills through
 explicit paths; their prompts specify task preferences rather than enforced tool restrictions. Their
 canonical Claude/Codex prompt bodies match, and native exports remain byte-identical real files.
 
