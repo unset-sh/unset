@@ -16,11 +16,11 @@
             "refs": [
               "sh.unset.md.defs#document",
               "sh.unset.embed.defs#pictures",
-              "sh.unset.block.links",
-              "sh.unset.block.buttons",
-              "sh.unset.block.showcase"
+              "sh.unset.card.links",
+              "sh.unset.card.buttons",
+              "sh.unset.card.showcase"
             ],
-            "description": "What the card holds: a markdown document, pictures from the library, links, buttons or a showcase."
+            "description": "What the card holds: a markdown document, pictures from the library, links, buttons, or a showcase. The links, buttons, and showcase names are sh.unset.card.* and may be revised before these lexicons are published."
           },
           "width": {
             "type": "string",

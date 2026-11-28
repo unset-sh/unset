@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "sh.unset.block.links",
+  "id": "sh.unset.card.links",
   "defs": {
     "main": {
       "type": "object",
       "required": ["items"],
-      "description": "A set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites.",
+      "description": "A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites.",
       "properties": {
         "title": {
           "type": "string",

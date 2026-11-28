@@ -32,63 +32,63 @@ export declare const $isTypeOf: <TValue extends {
 export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt: l.DatetimeString;
-        image: l.BlobRef;
         aspectRatio: EmbedDefs.AspectRatio;
+        image: l.BlobRef;
         $type: "sh.unset.embed.image";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt: l.DatetimeString;
-        image: l.BlobRef;
         aspectRatio: EmbedDefs.AspectRatio;
+        image: l.BlobRef;
         $type: "sh.unset.embed.image";
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     createdAt: l.DatetimeString;
-    image: l.BlobRef;
     aspectRatio: EmbedDefs.AspectRatio;
+    image: l.BlobRef;
     $type: "sh.unset.embed.image";
 }>;

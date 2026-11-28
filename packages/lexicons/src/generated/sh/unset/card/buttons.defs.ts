@@ -4,15 +4,15 @@
 
 import { l } from '@atproto/lex-schema'
 
-const $nsid = 'sh.unset.block.buttons'
+const $nsid = 'sh.unset.card.buttons'
 
 type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** A short pitch with buttons. The first button is the main one. */
+/** A card body: a short pitch with buttons. The first button is the main one. */
 type Main = {
-  $type?: 'sh.unset.block.buttons'
+  $type?: 'sh.unset.card.buttons'
 
   /**
    * The pitch's heading.
@@ -32,7 +32,7 @@ type Main = {
 
 export type { Main }
 
-/** A short pitch with buttons. The first button is the main one. */
+/** A card body: a short pitch with buttons. The first button is the main one. */
 const main = /*#__PURE__*/ l.typedObject<Main>(
   $nsid,
   'main',
@@ -78,7 +78,7 @@ export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
 
 /** Opens an email to a published address. */
 type Email = {
-  $type?: 'sh.unset.block.buttons#email'
+  $type?: 'sh.unset.card.buttons#email'
 
   /**
    * An email address. Readers check that it is a single plain address before building a mailto link from it.
@@ -101,7 +101,7 @@ export { email }
 
 /** Opens a link. */
 type Link = {
-  $type?: 'sh.unset.block.buttons#link'
+  $type?: 'sh.unset.card.buttons#link'
 
   /**
    * An http or https URL. Readers ignore any other scheme.

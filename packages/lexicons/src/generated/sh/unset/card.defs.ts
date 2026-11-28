@@ -5,9 +5,9 @@
 import { l } from '@atproto/lex-schema'
 import * as MdDefs from './md/defs.defs.ts'
 import * as EmbedDefs from './embed/defs.defs.ts'
-import * as BlockLinks from './block/links.defs.ts'
-import * as BlockButtons from './block/buttons.defs.ts'
-import * as BlockShowcase from './block/showcase.defs.ts'
+import * as CardLinks from './card/links.defs.ts'
+import * as CardButtons from './card/buttons.defs.ts'
+import * as CardShowcase from './card/showcase.defs.ts'
 
 const $nsid = 'sh.unset.card'
 
@@ -20,14 +20,14 @@ type Main = {
   $type: 'sh.unset.card'
 
   /**
-   * What the card holds: a markdown document, pictures from the library, links, buttons or a showcase.
+   * What the card holds: a markdown document, pictures from the library, links, buttons, or a showcase. The links, buttons, and showcase names are sh.unset.card.* and may be revised before these lexicons are published.
    */
   content:
     | l.$Typed<MdDefs.Document>
     | l.$Typed<EmbedDefs.Pictures>
-    | l.$Typed<BlockLinks.Main>
-    | l.$Typed<BlockButtons.Main>
-    | l.$Typed<BlockShowcase.Main>
+    | l.$Typed<CardLinks.Main>
+    | l.$Typed<CardButtons.Main>
+    | l.$Typed<CardShowcase.Main>
 
   /**
    * Width on wide screens. Absent or unknown means full.
@@ -60,14 +60,12 @@ const main = /*#__PURE__*/ l.record<'tid', Main>(
         /*#__PURE__*/ l.typedRef<EmbedDefs.Pictures>(
           (() => EmbedDefs.pictures) as any,
         ),
-        /*#__PURE__*/ l.typedRef<BlockLinks.Main>(
-          (() => BlockLinks.main) as any,
+        /*#__PURE__*/ l.typedRef<CardLinks.Main>((() => CardLinks.main) as any),
+        /*#__PURE__*/ l.typedRef<CardButtons.Main>(
+          (() => CardButtons.main) as any,
         ),
-        /*#__PURE__*/ l.typedRef<BlockButtons.Main>(
-          (() => BlockButtons.main) as any,
-        ),
-        /*#__PURE__*/ l.typedRef<BlockShowcase.Main>(
-          (() => BlockShowcase.main) as any,
+        /*#__PURE__*/ l.typedRef<CardShowcase.Main>(
+          (() => CardShowcase.main) as any,
         ),
       ],
       true,
