@@ -4,7 +4,7 @@ import { services } from "#lib/server/compose.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
 import { config } from "#lib/server/runtime.ts";
 import type { PageServerLoad } from "./$types";
-import { profilePath } from "./path.ts";
+import { profileName, profilePath } from "./path.ts";
 
 const FALLBACK_DESCRIPTION = "A profile on unset.";
 
@@ -21,12 +21,10 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
   }
   const path = profilePath(read.profile);
   if (url.pathname !== path) redirect(301, path);
-  const name =
-    read.profile.displayName ??
-    (read.profile.handle === "handle.invalid" ? read.profile.did : read.profile.handle) ??
-    read.profile.did;
+  const name = profileName(read.profile);
   return {
     profile: read.profile,
+    name,
     seo: publicPageSeo(
       {
         path,
