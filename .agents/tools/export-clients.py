@@ -26,7 +26,7 @@ PROFILES = {
 }
 
 
-BASE_SETTINGS = ROOT / ".claude/settings.base.json"
+BASE_SETTINGS = TOOLS / "settings.base.json"
 # https://code.claude.com/docs/en/permissions (read 2026-11-27): deny is checked
 # before allow, and a broader deny wins. mcp__<server>__* would also deny every
 # enabled tool, so that wildcard is only for a server with no enabled tools.
@@ -64,13 +64,13 @@ def claude_rules(catalog):
 
 def load_base_settings():
     if not BASE_SETTINGS.is_file():
-        raise SystemExit("Missing hand-maintained Claude settings: .claude/settings.base.json")
+        raise SystemExit("Missing hand-maintained Claude settings: .agents/tools/settings.base.json")
     text = BASE_SETTINGS.read_text()
     if not text.strip():
         return {}
     data = json.loads(text)
     if not isinstance(data, dict):
-        raise SystemExit(".claude/settings.base.json must be a JSON object")
+        raise SystemExit(".agents/tools/settings.base.json must be a JSON object")
     return data
 
 
@@ -86,7 +86,7 @@ def permission_list(source, key):
 def merge_claude_settings(generated, base):
     base_permissions = base.get("permissions", {})
     if not isinstance(base_permissions, dict):
-        raise SystemExit(".claude/settings.base.json permissions must be an object")
+        raise SystemExit(".agents/tools/settings.base.json permissions must be an object")
     generated_permissions = generated.get("permissions", {})
     permissions = {}
     for key in PERMISSION_LISTS:

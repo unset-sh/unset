@@ -1,3 +1,0 @@
-{
-  "_comment": "Hand-maintained Claude Code settings. export-clients.py merges this file into .claude/settings.json and drops keys whose names start with _. Issue 157 owns the skill deny and ask entries."
-}
