@@ -2,7 +2,7 @@
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
 There are 53 official upstream skills, three explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and seven specialist definitions each for Codex and Claude.
+community skills, one custom Unset architecture skill, and 16 specialist definitions each for Codex and Claude (nine original engineering roles and seven upstream roles).
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -64,11 +64,11 @@ been implemented by installing the skills.
 Microsoft PostgreSQL also supplies `postgresql-best-practices` and `pg-graph`,
 installed with a local read-only PostgreSQL profile. Apache AGE remains uninstalled.
 
-The specialist names are `svelte-file-editor`, `code-security-reviewer`,
-`dependency-auditor`, `api-security-reviewer`, `mobile-security-reviewer`,
-`security-team-lead`, and `ai-security-assessor`. Mobile and AI-product reviews
-are available for relevant future tasks; their installation does not establish
-that Unset has a mobile or LLM application.
+The [specialist routing guide](specialists/README.md) maps all 16 roles to their triggers, skills,
+owning scopes and tools. Nine original roles cover architecture, API, authorization, data, AT Protocol,
+design systems, platform work, browser QA and agent tooling. The seven upstream Svelte/security roles
+are preserved. Mobile and AI-product reviews apply when those components exist; installing a role
+does not establish an application feature.
 
 ## Source, discovery and compatibility
 
@@ -113,12 +113,15 @@ The current integrity check covers 885 recorded source hashes, 115 Git blobs and
 201 discovery/resource links, including the 57 Cursor links. Existing source pins,
 upstream bodies, licences and managed organisation copies are unchanged; the Elysia source is added at its recorded pin.
 
-Specialist adapters preserve upstream prompt bodies. Claude's comma-separated
+The seven upstream specialist adapters preserve upstream prompt bodies. Claude's comma-separated
 skill metadata is converted to a YAML list. Codex receives native metadata and
 explicit paths to required skills. Both receive resource locations. Codex
 inherits its parent model, permissions and MCP connections; Claude retains
 upstream tools/model/worktree metadata. A declared tool is not task authorization.
 The portable Svelte definition is used without `permissionMode: acceptEdits`.
+The nine original roles inherit the parent model/tools/permissions and read selected skills through
+explicit paths; their prompts specify task preferences rather than enforced tool restrictions. Their
+canonical Claude/Codex prompt bodies match, and native exports remain byte-identical real files.
 
 OWASP's `security-team-lead` describes orchestration, but its upstream tool list
 does not include `Agent`. Experimental teams have not been enabled or tested.

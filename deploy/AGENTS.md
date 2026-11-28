@@ -3,6 +3,11 @@
 Apply the [root instructions](../AGENTS.md). Before changing a service or environment, read its README
 and the [deployment guide](README.md); establish the target and current runtime before operating it.
 
+Use `platform-engineer` for delegated service, image or topology work. Coordinate agent-service/MCP
+integration with `agent-tooling-engineer`, and request `architecture-reviewer` for consequential
+boundary changes. Follow the [specialist guide](../.agents/specialists/README.md); role selection
+preserves the existing target and deployment authorization.
+
 ## Task routing
 
 Tool names and profiles refer to [the installed catalog](../.agents/tools/README.md) and [profile files](../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.

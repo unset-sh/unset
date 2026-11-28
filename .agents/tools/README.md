@@ -6,18 +6,10 @@ The [skill coverage](coverage.md), [skill/specialist manifest](../installed-skil
 
 ## Team routing
 
-These are the seven installed specialist roles plus the main coordinating agent. This table describes task routing; tools are not automatically restricted to a specialist by its name.
-
-| Agent                      | Work                                                                                          | Tools when needed                                                                                                                                                                |
-| -------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main agent / architecture  | Scope work, inspect boundaries and relationships, delegate bounded tasks, consolidate results | Graphify for repository relationships; Serena research for exact symbols; Context7 for versioned upstream APIs. AWS Well-Architected skill is methodology only.                  |
-| `svelte-file-editor`       | Svelte/SvelteKit components and routes                                                        | Svelte MCP, shadcn-svelte CLI, ESLint MCP; one of Playwright or Chrome DevTools for browser verification. Serena covers TypeScript; its Svelte language server is not installed. |
-| `security-team-lead`       | Threat model, security review scope and findings triage                                       | Graphify and Serena research; delegate to the reviewers below. Enable scanners only for the agreed scope.                                                                        |
-| `code-security-reviewer`   | Code, secrets and web security review                                                         | Serena research, ast-grep, Semgrep CE; local bounded rules and targeted source.                                                                                                  |
-| `api-security-reviewer`    | API contracts, authentication and authorization                                               | Serena research, ast-grep, OpenFGA CLI for local model validation; database access only after the read-only profile is selected.                                                 |
-| `dependency-auditor`       | Dependency and supply-chain review                                                            | Trivy CLI/MCP, lockfiles, optional read-only GitHub security/Dependabot tools. Include tool runtimes only when the task requests that scope.                                     |
-| `ai-security-assessor`     | AI integration, agent and MCP trust boundaries                                                | Installed OWASP AI skills, Graphify, Serena research; Langfuse documentation. Project traces require explicit instance/project access.                                           |
-| `mobile-security-reviewer` | Native Android/iOS source review                                                              | Installed mobile security skill and relevant source tools. Dormant for this web/API repository unless native code is introduced.                                                 |
+The [specialist routing guide](../specialists/README.md) is the canonical map of all 16 roles, their
+skills and expected tools. The main agent coordinates; the architecture reviewer provides scoped
+advice. The nine original engineering roles complement the seven existing Svelte/security roles.
+Tool preferences guide selection and are not automatically enforced access restrictions.
 
 Start with the smallest relevant source slice. Use Graphify for relationships and Serena for definitions/references; use ast-grep for syntax patterns and Semgrep for explicit security rules. Repomix is for preparing a selected context bundle, not a prerequisite for ordinary navigation. OpenSpec can keep a proposal, design, changed requirements and implementation tasks together for a substantial change. It complements Graphify's view of existing code; it does not replace code review or tests. Its CLI and router skill are installed, but `openspec init` has not been run and no workflow has been adopted.
 

@@ -3,19 +3,22 @@
 Apply the [root instructions](../../AGENTS.md). This package owns the editable visual contract, generated
 styles/assets, fixed default link card, brand guidelines, Hugo guide and private Svelte gallery.
 
-## Task routing
+Use `design-system-engineer` for delegated shared visual/component-contract work, the existing
+`svelte-file-editor` for assigned Svelte implementation, and `browser-qa` for interaction verification.
+Keep one file owner through the [specialist guide](../../.agents/specialists/README.md).
 
+## Task routing
 
 Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-| When | Read | Tools when needed |
-| --- | --- | --- |
-| Composing/styling shadcn components or changing registry workflows | [shadcn-svelte](../../.agents/skills/shadcn-svelte/SKILL.md) | Pinned `shadcn-svelte` CLI and Svelte analyser; inspect provenance changes. |
-| Editing/analyzing Svelte components or Svelte modules | [svelte-code-writer](../../.agents/skills/svelte-code-writer/SKILL.md), [svelte-core-bestpractices](../../.agents/skills/svelte-core-bestpractices/SKILL.md) | `svelte` MCP in the web profile; `svelte-file-editor` specialist when available. |
-| Evaluating or implementing the approved UI SDK integration | [ui-sdk](../../.agents/skills/ui-sdk/SKILL.md), including its Svelte references | Svelte analyser plus Playwright or Chrome DevTools for the approved interaction; no UI SDK MCP is configured. |
-| Creating a TanStack Table v9 table | [getting-started](../../.agents/skills/getting-started/SKILL.md) | Context7 for the installed Table version; Svelte analyser and gallery interaction checks. |
-| Changing controlled table state/reactivity | [table-state](../../.agents/skills/table-state/SKILL.md) | Svelte analyser and relevant gallery tests; browser tool for state transitions. |
-| Virtualizing table rows or columns | [with-tanstack-virtual](../../.agents/skills/with-tanstack-virtual/SKILL.md) | Playwright/Chrome DevTools for scroll, focus and layout; Svelte analyser. |
+| When                                                               | Read                                                                                                                                                         | Tools when needed                                                                                             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Composing/styling shadcn components or changing registry workflows | [shadcn-svelte](../../.agents/skills/shadcn-svelte/SKILL.md)                                                                                                 | Pinned `shadcn-svelte` CLI and Svelte analyser; inspect provenance changes.                                   |
+| Editing/analyzing Svelte components or Svelte modules              | [svelte-code-writer](../../.agents/skills/svelte-code-writer/SKILL.md), [svelte-core-bestpractices](../../.agents/skills/svelte-core-bestpractices/SKILL.md) | `svelte` MCP in the web profile; `svelte-file-editor` specialist when available.                              |
+| Evaluating or implementing the approved UI SDK integration         | [ui-sdk](../../.agents/skills/ui-sdk/SKILL.md), including its Svelte references                                                                              | Svelte analyser plus Playwright or Chrome DevTools for the approved interaction; no UI SDK MCP is configured. |
+| Creating a TanStack Table v9 table                                 | [getting-started](../../.agents/skills/getting-started/SKILL.md)                                                                                             | Context7 for the installed Table version; Svelte analyser and gallery interaction checks.                     |
+| Changing controlled table state/reactivity                         | [table-state](../../.agents/skills/table-state/SKILL.md)                                                                                                     | Svelte analyser and relevant gallery tests; browser tool for state transitions.                               |
+| Virtualizing table rows or columns                                 | [with-tanstack-virtual](../../.agents/skills/with-tanstack-virtual/SKILL.md)                                                                                 | Playwright/Chrome DevTools for scroll, focus and layout; Svelte analyser.                                     |
 
 Use package-qualified TanStack references from the [skill catalog](../../.agents/README.md) for other
 table features. These routes do not select additional libraries.

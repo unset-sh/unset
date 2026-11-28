@@ -4,6 +4,11 @@ Apply the root [AGENTS.md](../../AGENTS.md). This app owns SvelteKit pages, SSR,
 browser/device integrations and its image. API owns product operations, brand owns the visual contract,
 and `deploy/` owns topology and selected releases.
 
+For delegated shared component or visual-contract work, use `design-system-engineer`; use
+`browser-qa` for bounded interaction/acceptance checks. The existing `svelte-file-editor` handles
+assigned Svelte implementation. Follow the [specialist guide](../../.agents/specialists/README.md)
+and keep one writer per file.
+
 ## Skills and tools by task
 
 Read matching skills before editing; root guidance also applies. Select by the behaviour being changed,

@@ -3,6 +3,10 @@
 Apply the [root instructions](../../AGENTS.md). This package owns shared schema/helpers; the
 [API](../../apps/api/AGENTS.md) owns auth schema, migration files and migration execution.
 
+Use `data-engineer` for delegated schema, query or migration-mechanics work. The API retains its
+migration-runner ownership; coordinate the affected files through the
+[specialist guide](../../.agents/specialists/README.md).
+
 ## Task routing
 
 Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.

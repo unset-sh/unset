@@ -248,7 +248,7 @@
     "files": 885,
     "links": 201,
     "skills": 57,
-    "native_specialists_per_client": 7,
+    "native_specialists_per_client": 16,
     "mismatches": 0,
     "custom_architecture_review": "Targeted evidence-based behavioral review passed; automatic selection and specialist dispatch unverified.",
     "canonical_root": ".agents",
@@ -407,7 +407,7 @@
     "verified_on": "2026-11-28",
     "first_party_scopes": 13,
     "claude_imports": 13,
-    "relative_links_checked": 164,
+    "relative_links_checked": 174,
     "missing_links": 0,
     "method": "Static links/import checks plus independent task walkthroughs; no claim of live client specialist dispatch",
     "walkthroughs": [
@@ -541,5 +541,36 @@
     },
     "production_image": "sha256:152e3f5551f16781ca852a590f4e045d0a3c20fb27257ac1322743c21fb48235",
     "production_smoke": "Network disabled, read-only filesystem;17 OpenAPI routes and9 unchanged migration SQL hashes"
+  },
+  "specialist_definitions": {
+    "roles_per_client": 16,
+    "original_engineering_roles": 9,
+    "upstream_roles": 7,
+    "native_dispatch": "Not exercised",
+    "tool_restrictions": "Advisory role preferences, no new client permission restrictions or grants",
+    "checks": {
+      "canonical_export_pairs": 32,
+      "new_cross_client_bodies": 9,
+      "upstream_definitions_preserved": 7,
+      "referenced_paths": 62,
+      "first_party_scope_links": 174,
+      "claude_scope_imports": 13,
+      "toml_and_yaml_metadata": "Parsed; only intended keys on original roles",
+      "formatting": "Nine role prompts, shared routing guide and scoped instructions passed selected checks",
+      "instruction_walkthroughs": 10
+    },
+    "routing_walkthroughs": [
+      "Cross-service ownership: architecture advisory, coordinator retains assignment ownership",
+      "Private route: API with OpenFGA guidance and deny/unavailable tests",
+      "Visibility/revocation: authorization with model modules, tuples and stale-state recovery",
+      "Migration: data with API-owned runner and separate generation/application",
+      "XRPC: AT Protocol with schema/consumer compatibility",
+      "Shared component contract: design system with bounded Svelte implementation",
+      "Browser failure: QA evidence, one browser controller, implementation handoff",
+      "MCP adapter: tooling with source/permission review and isolated handshake checks",
+      "Routine TypeScript typo: main agent can remain owner",
+      "README typo: main agent uses matching documentation guidance without a specialist"
+    ],
+    "verified_at": "2026-11-27T21:51:30.043004-05:00"
   }
 }

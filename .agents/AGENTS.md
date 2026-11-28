@@ -4,6 +4,10 @@ Apply the [root instructions](../AGENTS.md). This folder owns shared skills, spe
 launchers/profiles and upstream provenance. Hosted services belong in `deploy/services/`; application
 packages remain outside tool runtimes.
 
+Use `agent-tooling-engineer` for delegated first-party prompt, discovery or MCP integration work.
+Use `ai-security-assessor` for an independent trust-boundary review. The
+[specialist guide](specialists/README.md) defines ownership and handoffs.
+
 ## Skills by task
 
 Tool names and profiles refer to [the installed catalog](tools/README.md) and [profile files](tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.

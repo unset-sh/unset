@@ -4,6 +4,11 @@ Apply the root [AGENTS.md](../../AGENTS.md). This app owns authoritative product
 adapters, contracts, AT Protocol integration, migrations and its image. Web owns screens/device integrations;
 `deploy/` owns topology/rollout. PDS image customization is outside this repository.
 
+For delegated API implementation, use `api-engineer`. Bring in `authorization-engineer` for changed
+permission semantics/tuple lifecycle, `data-engineer` for persistence or migration mechanics, and
+`atproto-engineer` for protocol changes. Ownership and handoffs follow the
+[specialist guide](../../.agents/specialists/README.md).
+
 ## Skills and tools by task
 
 Read matching skills before editing. An API change can touch several rows; authorization is part of the

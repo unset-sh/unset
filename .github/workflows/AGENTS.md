@@ -3,6 +3,10 @@
 Apply the [root instructions](../../AGENTS.md). This folder owns product workflow callers;
 shared CI, release and docs-export implementation belongs to `unset-sh/tooling`.
 
+Use `platform-engineer` for delegated product CI caller changes and `dependency-auditor` for an
+independent dependency assessment. Follow the [specialist guide](../../.agents/specialists/README.md);
+shared workflow implementation remains with its existing repository owner.
+
 ## Task routing
 
 Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.

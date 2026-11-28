@@ -2,6 +2,9 @@
 
 Apply the [root instructions](../../AGENTS.md). This package owns `sh.unset.*` schemas and generated code.
 
+Use `atproto-engineer` for delegated schema, identifier, XRPC or PDS-compatibility work.
+See the [specialist guide](../../.agents/specialists/README.md) for ownership and completion handoffs.
+
 ## Task routing
 
 Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.

@@ -2,6 +2,9 @@
 
 Apply the [root instructions](../../AGENTS.md). This package owns the OpenFGA model and the `may()` capability.
 
+Use `authorization-engineer` for delegated permission/model/tuple changes, with API callers assigned
+to their owner. See the [specialist guide](../../.agents/specialists/README.md).
+
 ## Task routing
 
 Load the matching guidance before the relevant work.

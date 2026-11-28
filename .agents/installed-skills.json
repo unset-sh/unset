@@ -162,7 +162,7 @@
       "repository": "unset-sh/unset",
       "classification": "original-project-guidance",
       "license": "AGPL-3.0-only",
-      "provenance": "Current repository instructions and Nov26 review commits; source references recorded in the skill."
+      "provenance": "Original architecture guidance and specialist prompts based on current repository instructions and recorded review decisions; upstream skill sources remain individually pinned."
     },
     "mattpocock--skills": {
       "repository": "mattpocock/skills",
@@ -880,6 +880,30 @@
   ],
   "agents": [
     {
+      "name": "agent-tooling-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": [
+        "writing-for-agents",
+        "build-mcp-server",
+        "build-mcp-app",
+        "build-mcpb",
+        "mcp-server-review",
+        "agent-security-audit",
+        "langfuse",
+        "llm-risk-assess",
+        "unset-architecture-review"
+      ],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/agent-tooling-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/agent-tooling-engineer.toml",
+      "claude_path": ".claude/agents/agent-tooling-engineer.md",
+      "claude_sha256": "dc43907e93d7cbaf0f1d6eaec1991bb01618b4469a9b0915595e1b79471bc006",
+      "codex_path": ".codex/agents/agent-tooling-engineer.toml",
+      "codex_sha256": "eee948aca7141743c3b39e9b718023b33bc27e296807956caa852d72255947c9",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
+    },
+    {
       "name": "ai-security-assessor",
       "source": "owasp",
       "upstream_path": ".agents/vendor/owasp/plugins/ai-security-skills/agents/ai-security-assessor.md",
@@ -892,6 +916,28 @@
       "adaptation": "Native metadata format and repository resource paths only; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Codex inherits parent model, permissions and MCPs.",
       "claude_source_path": ".agents/specialists/claude/ai-security-assessor.md",
       "codex_source_path": ".agents/specialists/codex/ai-security-assessor.toml"
+    },
+    {
+      "name": "api-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": [
+        "elysiajs",
+        "openfga",
+        "typescript-publish-types",
+        "typescript-build-references",
+        "typescript-strict",
+        "scalar-api-reference",
+        "security-guidance"
+      ],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/api-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/api-engineer.toml",
+      "claude_path": ".claude/agents/api-engineer.md",
+      "claude_sha256": "79fca9307d38da5d169449ad2f2f5cf2fb809a4567bd8f498ad9dac2f1e06c3f",
+      "codex_path": ".codex/agents/api-engineer.toml",
+      "codex_sha256": "2869fe51efc8a0ca54c591e3a6b28e86b7bae2b653b032604765dcd861ddae76",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
       "name": "api-security-reviewer",
@@ -908,6 +954,76 @@
       "codex_source_path": ".agents/specialists/codex/api-security-reviewer.toml"
     },
     {
+      "name": "architecture-reviewer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": ["unset-architecture-review", "aws-well-architected-review", "openfga"],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/architecture-reviewer.md",
+      "codex_source_path": ".agents/specialists/codex/architecture-reviewer.toml",
+      "claude_path": ".claude/agents/architecture-reviewer.md",
+      "claude_sha256": "4b0569eecbca79eb40e48cc85448eff42c90dadbf54f58b2fe025b2548c00a89",
+      "codex_path": ".codex/agents/architecture-reviewer.toml",
+      "codex_sha256": "d811e7e1774c2514c7805b837eda328e5af27dbad2cf6bc098aa4b71a45de80c",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
+    },
+    {
+      "name": "atproto-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": ["lex-setup", "lex-schema", "lex-data", "lex-client", "security-guidance"],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/atproto-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/atproto-engineer.toml",
+      "claude_path": ".claude/agents/atproto-engineer.md",
+      "claude_sha256": "2745d794605405e06fc89961fe37ad004a25a3618be2cc4f5c93811a8056eb0f",
+      "codex_path": ".codex/agents/atproto-engineer.toml",
+      "codex_sha256": "d0eea207d36381f09f8173d8386ee626d31da0c339fb9d208bdfdce49d7e3c86",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
+    },
+    {
+      "name": "authorization-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": [
+        "openfga",
+        "security-guidance",
+        "code-review-security",
+        "api-security-review",
+        "unset-architecture-review"
+      ],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/authorization-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/authorization-engineer.toml",
+      "claude_path": ".claude/agents/authorization-engineer.md",
+      "claude_sha256": "a501c888b6de5e49b124b93fe3753bafdcdc65831e24d478e40b56f90e4a7bb9",
+      "codex_path": ".codex/agents/authorization-engineer.toml",
+      "codex_sha256": "449cbc2f47aa2316a58a160be376c1cdbb31d8f7da3e534120220f1019940d68",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
+    },
+    {
+      "name": "browser-qa",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": [
+        "playwright-cli",
+        "svelte-code-writer",
+        "svelte-core-bestpractices",
+        "shadcn-svelte",
+        "ui-sdk",
+        "openfga",
+        "web-security-review"
+      ],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/browser-qa.md",
+      "codex_source_path": ".agents/specialists/codex/browser-qa.toml",
+      "claude_path": ".claude/agents/browser-qa.md",
+      "claude_sha256": "d91747433905c58bc1699ce93e61b14c87ec099bbcc891e8022bd5dd4a6a1186",
+      "codex_path": ".codex/agents/browser-qa.toml",
+      "codex_sha256": "2662ab09e0fefb5a1f740c44afe8d741bdccbc17d7c4f87d3177322e39da50fb",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
+    },
+    {
       "name": "code-security-reviewer",
       "source": "owasp",
       "upstream_path": ".agents/vendor/owasp/plugins/code-security-skills/agents/code-security-reviewer.md",
@@ -920,6 +1036,20 @@
       "adaptation": "Native metadata format and repository resource paths only; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Codex inherits parent model, permissions and MCPs.",
       "claude_source_path": ".agents/specialists/claude/code-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/code-security-reviewer.toml"
+    },
+    {
+      "name": "data-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": ["drizzle", "postgresql-best-practices", "valkey", "unset-architecture-review", "typescript-strict"],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/data-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/data-engineer.toml",
+      "claude_path": ".claude/agents/data-engineer.md",
+      "claude_sha256": "72b67ddea569fadd30b54c33e5dc73cb7ec694ffa61d6ae1b9dc79569ef3e756",
+      "codex_path": ".codex/agents/data-engineer.toml",
+      "codex_sha256": "d54c85b4e3452ff360b3de7d5a2204ab8e0b0577eb952e8dfc29a11dea192fe1",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
       "name": "dependency-auditor",
@@ -936,6 +1066,30 @@
       "codex_source_path": ".agents/specialists/codex/dependency-auditor.toml"
     },
     {
+      "name": "design-system-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": [
+        "shadcn-svelte",
+        "svelte-code-writer",
+        "svelte-core-bestpractices",
+        "ui-sdk",
+        "getting-started",
+        "table-state",
+        "with-tanstack-virtual",
+        "typescript-strict",
+        "unset-architecture-review"
+      ],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/design-system-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/design-system-engineer.toml",
+      "claude_path": ".claude/agents/design-system-engineer.md",
+      "claude_sha256": "59ed42b460ce91272e17a39bb5fad596e72786906490cb0ee196f13b24b49181",
+      "codex_path": ".codex/agents/design-system-engineer.toml",
+      "codex_sha256": "7665be546be54b0c9628a3f2946811cfc0f1c521b6bc253ec38c82ddf2ae5be6",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
+    },
+    {
       "name": "mobile-security-reviewer",
       "source": "owasp",
       "upstream_path": ".agents/vendor/owasp/plugins/code-security-skills/agents/mobile-security-reviewer.md",
@@ -948,6 +1102,30 @@
       "adaptation": "Native metadata format and repository resource paths only; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Codex inherits parent model, permissions and MCPs.",
       "claude_source_path": ".agents/specialists/claude/mobile-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/mobile-security-reviewer.toml"
+    },
+    {
+      "name": "platform-engineer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": [
+        "docker-project-foundations",
+        "docker-build-strategies",
+        "docker-compose-patterns",
+        "docker-destructive-guardrails",
+        "iac-security-review",
+        "github-actions-hardening",
+        "dependabot",
+        "sca-audit",
+        "gh-skill"
+      ],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/platform-engineer.md",
+      "codex_source_path": ".agents/specialists/codex/platform-engineer.toml",
+      "claude_path": ".claude/agents/platform-engineer.md",
+      "claude_sha256": "41f9abaa8a4980186bfdcc8388a4b6379da8e7fb1d8c801e2d9ea9adfe145277",
+      "codex_path": ".codex/agents/platform-engineer.toml",
+      "codex_sha256": "2c2133f22ed8b57a6f158eb64f3dcfd0b4476c114d142ca88b35eac9ca9d13a0",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
       "name": "security-team-lead",
@@ -9194,7 +9372,7 @@
     "codex_skill_discovery": "57 repository skills discovered by native Codex with zero repository errors, including elysiajs; skills/list only, no model turn.",
     "codex_version": "0.169.0-alpha.11.1",
     "claude_skill_discovery": "Static paths/frontmatter only; live discovery not exercised",
-    "specialist_dispatch": "Not exercised. Native files remain real-file exports; central/export hashes, native formats and upstream prompt preservation were verified after relocation.",
+    "specialist_dispatch": "Not exercised in native clients. All 16 roles, 32 canonical/client export pairs and native formats are checked; nine original Claude/Codex prompt bodies match. Independent static task walkthroughs validate intended routing, not runtime dispatch or tool-access enforcement.",
     "source_integrity": "All 885 recorded source hashes, 115 recorded Git blob identities and 201 discovery/resource links verified after the Elysia installation and Cursor native links. Existing upstream bytes, source pins, legal notices and managed organisation copies are preserved.",
     "reference_catalog": "27 TanStack skills retained as reference-only; all 30 package skills and their declared requirements resolve locally. Three Svelte entrypoints have native discovery links.",
     "custom_architecture_review": "Skill validator and14local links passed; targeted behavioral review preserved documented adapter-node/Bun integration and unresolved storage provider choice. Historical native discovery before writing-for-agents:55skills/0errors; automatic dispatch not claimed.",
@@ -9223,6 +9401,29 @@
       "codex_discovery": "enabled; zero repository discovery errors",
       "claude_discovery": "static links and frontmatter only",
       "cursor_discovery": "static links and frontmatter only; fresh session not exercised"
+    },
+    "specialist_catalog": {
+      "roles_per_client": 16,
+      "upstream_roles_preserved": 7,
+      "original_roles_added": [
+        "architecture-reviewer",
+        "api-engineer",
+        "authorization-engineer",
+        "data-engineer",
+        "atproto-engineer",
+        "design-system-engineer",
+        "platform-engineer",
+        "browser-qa",
+        "agent-tooling-engineer"
+      ],
+      "canonical_directory": ".agents/specialists",
+      "shared_contract": ".agents/specialists/README.md",
+      "native_exports": [".claude/agents", ".codex/agents"],
+      "cursor_specialist_exports": 0,
+      "model_overrides_added": false,
+      "permission_overrides_added": false,
+      "conditional_skill_loading": true,
+      "tool_routing": "Preferences only; client enforcement and native specialist dispatch remain unverified."
     }
   },
   "layout": {

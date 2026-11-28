@@ -40,6 +40,13 @@ Worker and mobile apps are planned. Create a folder with its first real responsi
 customization, shared automation and organisation policy have other owners; identify cross-repository
 work and obtain scope before editing or publishing there. `Undefined6799/unset` remains read-only.
 
+## Specialist delegation
+
+For bounded engineering or review assignments, select the matching role in the
+[specialist routing guide](.agents/specialists/README.md). The main agent coordinates; keep one writer
+per file and bring in an independent reviewer when the change needs one. Scoped guides identify the
+relevant roles. Specialist selection does not replace their skill triggers or grant tool access.
+
 ## Shared skill routing
 
 Folder guides add framework and domain skills. Links identify the canonical files; client-visible names
