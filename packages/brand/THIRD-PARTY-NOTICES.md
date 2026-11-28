@@ -8,6 +8,10 @@
   `c3b21a62055c7d7b97a220eb5a9efb4d1b7fc8fc`. The inherited style adapters carry
   their full notice in `dist/SHADCN-LICENSE.md`. The website also preserves its
   vendored component notice. Source: <https://github.com/huntabyte/shadcn-svelte>.
+- svelte-toolbelt 0.7.1, 0.9.3, 0.10.6 and 0.10.7: MIT, from the upstream
+  repository `LICENSE` at each of these tags. These versions are the ones in
+  `bun.lock`. npm metadata for them has no `license` field. Source:
+  <https://github.com/huntabyte/svelte-toolbelt>.
 
 The existing `LICENSE` and `LICENSE-ASSETS.md` remain authoritative for Unset's
 own material. The reserved Unset mark/app icons and third-party Tabler icons have
