@@ -30,17 +30,25 @@ export type PolicyName = keyof typeof policies & string;
 const SIGN_IN_CEILING = { capacity: 600, refillPerSec: 10, scope: "global" } as const;
 
 /**
+ * Per-browser sign-in limit in socket mode. The peer address is the proxy for every visitor, so the per-IP entry
+ * cannot be used, and a forwarding header is not a client. The key is the `__Host-login_attempt` cookie web mints
+ * and checks (hooks.server.ts). Same size as the per-IP login entry: 10 at once, 10 a minute. The ceiling stays.
+ */
+const SIGN_IN_CLIENT = { capacity: 10, refillPerSec: 10 / 60, scope: "client" } as const;
+
+/**
  * The table without its per-address entries, for socket mode (ADR 0042): behind the edge every request has the edge's
- * address, so an `ip` entry would be one bucket for everyone. `login` gets the sign-in ceiling; per-DID entries stay.
+ * address, so an `ip` entry would be one bucket for everyone. `login` keeps a per-client cookie bucket and the
+ * sign-in ceiling; per-DID entries stay.
  */
 function withoutAddressEntries(table: PolicyTable): PolicyTable {
   const kept = Object.entries(table).map(([name, policy]) => {
     const entries = policy.filter((entry) => entry.scope !== "ip");
-    return [name, name === "login" ? [...entries, SIGN_IN_CEILING] : entries] as const;
+    return [name, name === "login" ? [SIGN_IN_CLIENT, ...entries, SIGN_IN_CEILING] : entries] as const;
   });
   return definePolicies(Object.fromEntries(kept));
 }
 
-/** Per address in `header` mode (the edge names the client); ceilings only in `socket` mode. */
+/** Per address in `header` mode (the edge names the client). In `socket` mode, ceilings, and a per-cookie sign-in limit. */
 export const policiesFor = (mode: "header" | "socket"): PolicyTable =>
   mode === "socket" ? withoutAddressEntries(policies) : policies;

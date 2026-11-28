@@ -98,9 +98,11 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - Security headers on every response, files and refusals included: a Content-Security-Policy, `nosniff`,
   `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS.
 - A rate limit per client address and a site-wide ceiling. In `socket` mode the site-wide and per-member limits
-  remain, but there is no per-client IP limit. With `VALKEY_URL` set, the per-address and per-member limits are shared by every copy
-  of web, and each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own
-  memory until it does, and logs `ratelimit.shared_unavailable` at most once a minute.
+  remain, and forwarded addresses are not client keys. Sign-in is limited per browser by the
+  `__Host-login_attempt` cookie, which web mints and checks, with the shared sign-in ceiling as a backstop. With
+  `VALKEY_URL` set, the per-address, per-member and per-sign-in-client limits are shared by every copy of web, and
+  each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own memory until
+  it does, and logs `ratelimit.shared_unavailable` at most once a minute.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
 - A deadline. Past it the visitor gets 503.

@@ -13,9 +13,12 @@ Browser → HTTPS Pangolin → tunnel + HTTPS Traefik :8443 → private HTTP web
 
 Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
 an egress network for identity/PDS requests; Postgres and OpenFGA stay on the private data network. Web uses
-its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=socket`: member/site limits remain, while
-per-client IP limits are absent. Before using header mode, verify the actual forwarding chain and configure
-exclusive proxy addresses. Add shared TLS Valkey before scaling web. RustFS is not a current API startup
+its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=socket`: member and site limits remain.
+Forwarded address headers are ignored, so there is no per-client IP limit. Sign-in (`POST /login` and
+`GET /auth/callback`) is limited per browser by the `__Host-login_attempt` cookie, which web mints and
+checks itself, with the shared sign-in ceiling kept as a backstop. Before using header mode, verify the
+actual forwarding chain and configure exclusive proxy addresses. Add shared TLS Valkey before scaling web.
+RustFS is not a current API startup
 dependency and is not included in this first environment.
 
 ## Before first boot

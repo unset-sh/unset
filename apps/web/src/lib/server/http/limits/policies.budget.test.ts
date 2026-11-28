@@ -6,13 +6,14 @@
 // changes a limit; a realistic use refused here would be written as `test.fails` and reported.
 //
 // Staging and production run in socket mode (the old app's deployment/compose.dev.yaml TRUSTED_PROXY_MODE: socket; its ADR 0042): the
-// edge holds each address to its zones, and here only the site-wide and per-member buckets stay.
+// edge holds each address to its zones. Here the site-wide and per-member buckets stay, and sign-in adds a per-client
+// bucket keyed by the server-checked login cookie, plus the shared ceiling.
 
 import { describe, expect, test } from "vitest";
 import { createClientIpResolver, createRateLimiter, type PolicyName } from "../index.ts";
 import { policiesFor } from "./policies.ts";
 
-type Request = { at: number; policy: PolicyName; address: string; did?: string };
+type Request = { at: number; policy: PolicyName; address: string; did?: string; client?: string | null };
 
 /** How many of `requests` (in time order) the web process refuses in `mode`. */
 function refused(mode: "header" | "socket", requests: readonly Request[]): number {
@@ -35,7 +36,11 @@ function refused(mode: "header" | "socket", requests: readonly Request[]): numbe
   for (const request of [...requests].sort((a, b) => a.at - b.at)) {
     clock = request.at;
     const ip = clientIp(new Headers(), request.address);
-    const byIp = limiter.consume(request.policy, { ip });
+    // Socket-mode sign-in has no address key. A request that names no client shares the one missing-key bucket.
+    const byIp = limiter.consume(request.policy, {
+      ip,
+      ...(mode === "socket" && request.policy === "login" ? { client: request.client ?? null } : {}),
+    });
     const byDid = byIp.ok && request.did !== undefined ? limiter.consume(request.policy, { did: request.did }) : byIp;
     if (!byIp.ok || !byDid.ok) count += 1;
   }
@@ -87,20 +92,54 @@ describe("the whole site behind the edge", () => {
   });
 
   test("three_hundred_members_signing_in_within_one_minute_pass", () => {
-    // POST /login and the callback both count under `login`; in socket mode that is the site-wide sign-in ceiling,
-    // 600 at once and 10 a second since P1.21j (it was 120 and 2).
+    // POST /login and the callback both count under `login`. Each browser has its own cookie (10 at once, 10 a
+    // minute). The shared ceiling is 600 at once and 10 a second since P1.21j (it was 120 and 2).
     const signIns = Array.from({ length: 300 }, (_, n) => [
-      { at: n * 200, policy: "login", address: EDGE },
-      { at: n * 200 + 3000, policy: "login", address: EDGE },
+      { at: n * 200, policy: "login" as const, address: EDGE, client: `member-${n}` },
+      { at: n * 200 + 3000, policy: "login" as const, address: EDGE, client: `member-${n}` },
     ]).flat();
     expect(refused("socket", signIns)).toBe(0);
+  });
+
+  test("two_sign_in_clients_do_not_share_a_bucket", () => {
+    const one = paced(11, 0, (at) => ({ at, policy: "login", address: EDGE, client: "browser-a" }));
+    expect(refused("socket", one)).toBe(1);
+    const other = { at: 0, policy: "login" as const, address: EDGE, client: "browser-b" };
+    expect(refused("socket", [...one, other])).toBe(1);
+  });
+
+  test("one_sign_in_client_is_limited_without_emptying_the_ceiling", () => {
+    // 10 a second is the ceiling's refill: one client at that rate for a minute would hold the shared bucket empty
+    // if every request took a token. Their own bucket stops them, and other browsers can still sign in.
+    const one = paced(600, 100, (at) => ({ at, policy: "login", address: EDGE, client: "browser-a" }));
+    const refusedOne = refused("socket", one);
+    expect(refusedOne).toBeGreaterThan(500);
+    const others = Array.from({ length: 30 }, (_, n) => ({
+      at: 60_000,
+      policy: "login" as const,
+      address: EDGE,
+      client: `other-${n}`,
+    }));
+    expect(refused("socket", [...one, ...others])).toBe(refusedOne);
+  });
+
+  test("omitting_the_login_key_does_not_open_a_fresh_bucket_per_request", () => {
+    const omitted = paced(11, 0, (at) => ({ at, policy: "login", address: EDGE, client: null }));
+    expect(refused("socket", omitted)).toBe(1);
+    const named = { at: 0, policy: "login" as const, address: EDGE, client: "browser-a" };
+    expect(refused("socket", [...omitted, named])).toBe(1);
   });
 
   test("a_sign_in_flood_past_the_ceiling_is_refused", () => {
     expect(
       refused(
         "socket",
-        paced(601, 0, (at) => ({ at, policy: "login", address: EDGE })),
+        Array.from({ length: 601 }, (_, n) => ({
+          at: 0,
+          policy: "login" as const,
+          address: EDGE,
+          client: `flood-${n}`,
+        })),
       ),
     ).toBe(1);
   });
