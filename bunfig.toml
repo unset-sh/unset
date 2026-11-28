@@ -4,6 +4,11 @@
 exact = true
 ignoreScripts = true
 linker = "isolated"
+# 72 hours, as defense in depth. CI enforces this via scripts/release-age.ts because
+# bun install --minimum-release-age does not re-check packages already in the lockfile.
+# A production package may be taken sooner only when it fixes an important vulnerability
+# named in scripts/release-age-exceptions.json.
+minimumReleaseAge = 259200
 # Every @unset-sh package lives in this workspace now. The scope stays pointed at GitHub Packages, so a stray
 # @unset-sh dependency can never resolve from the public registry; installing one would need a read token.
 [install.scopes]
