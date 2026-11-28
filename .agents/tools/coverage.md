@@ -118,7 +118,7 @@ The reviewed [codebase-design](https://www.aihero.dev/skills-codebase-design),
 [domain-modeling](https://www.aihero.dev/skills-domain-modeling) remain proposed community skills, not installed.
 The design reference helps evaluate whether an interface hides useful complexity. The architecture survey
 uses that reference plus `grilling` and `domain-modeling`; a selected installation must include those companion
-skills and supporting files. Its report is a temporary HTML artifact; its follow-up can edit a glossary or ADR.
+skills and supporting files. Its report is a temporary HTML file written to `.agents/artifacts/`; its follow-up can edit a glossary or ADR.
 Domain modeling distinguishes agreed domain vocabulary from implementation details and speculative decisions.
 The documented workflows introduce no required MCP server or external service. A browser is useful for viewing
 the report; repository/file access and optional subagents supply the remaining capabilities.

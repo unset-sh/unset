@@ -5,8 +5,10 @@ build/
 secrets/
 *.tgz
 
-# Repo-scoped agent tool installations and generated local state.
+# Repo-scoped agent tool installations, generated local state, and agent reports.
 .agents/tools/.runtime/
 .agents/tools/.state/
+.agents/artifacts/*
+!.agents/artifacts/README.md
 .agents/**/__pycache__/
 .agents/**/*.pyc

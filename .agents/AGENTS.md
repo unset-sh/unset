@@ -31,6 +31,8 @@ Tool names and profiles refer to [the installed catalog](tools/README.md) and [p
   relative and valid after relocation. The release-managed `org-*` skills follow their separate kit process.
 - `specialists/` is canonical. Native files in `.codex/agents/` and `.claude/agents/` are checked exports;
   update source, exports and manifest hashes together. A discovered specialist is not a verified dispatch.
+- `artifacts/` is where an agent writes a report or survey for a person to read. The folder is
+  gitignored apart from its readme. Accepted conclusions move into the owning docs or code.
 - Consult [README.md](README.md) for inventory and [tools/README.md](tools/README.md) for actual readiness.
   Keep installed, configured, authenticated, exercised and deferred states distinct.
 

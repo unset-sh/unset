@@ -145,6 +145,8 @@ Verify affected generated contracts/provenance, review the final diff and update
 behaviour changes. Report checks as passed, failed or not run. Local inspection does not prove CI, browser,
 deployment or specialist dispatch success. Never disable checks or accept snapshots mechanically. Keep
 working notes out of app docs; organisation note procedures do not grant cross-repository write scope.
+Write agent-generated reports and surveys to `.agents/artifacts/`. That folder is gitignored apart
+from its readme.
 
 ## Code Review Rules
 

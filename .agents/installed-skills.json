@@ -9434,6 +9434,7 @@
     "vendor": ".agents/vendor",
     "specialist_exports": "Real files required for native client compatibility; central definitions are authoritative.",
     "custom": ".agents/custom",
+    "artifacts": ".agents/artifacts",
     "cursor_skills": ".cursor/skills"
   },
   "reference_only_skills": [
