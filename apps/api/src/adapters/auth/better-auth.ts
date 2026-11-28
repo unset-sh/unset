@@ -22,8 +22,8 @@ export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
 /** A use at least this long after the session's last renewal renews it: one day, the same default. */
 export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
 /**
- * A sensitive action (adding a passkey now; deleting the account later) needs a session signed in this recently: one
- * day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
+ * A sensitive action (adding, renaming or removing a passkey now; deleting the account later) needs a session signed
+ * in this recently: one day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
  * dist/api/routes/session.mjs `freshSessionMiddleware`). Alex, 2026-11-26: this once-a-day check, and no idle check.
  */
 export const SESSION_FRESH_AGE_S = 24 * 60 * 60;

@@ -334,20 +334,31 @@ describe("passkeys", () => {
     await signOutEverywhere(DID_A);
   });
 
-  test("adding one needs a sign-in within the day; renaming or removing does not", async () => {
+  test("adding, renaming and removing need a sign-in within the day", async () => {
     const token = await signIn(DID_A);
     const { body: started } = await startRegistration(token);
-    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
-    const stored = String(token.split(".")[0]);
-    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
-    const late = await startRegistration(token);
-    expect([late.status, late.body.code]).toEqual([403, "sign_in_again"]);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop")).status).toBe(201);
     const [passkey] = await passkeysOf(token);
     const renamed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
       headers: bearer(token),
       body: { name: "Phone" },
     });
     expect([renamed.status, ((await renamed.json()) as { name: string }).name]).toEqual([200, "Phone"]);
+
+    const stored = String(token.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
+    const late = await startRegistration(token);
+    expect([late.status, late.body.code]).toEqual([403, "sign_in_again"]);
+    const staleRename = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
+      headers: bearer(token),
+      body: { name: "Tablet" },
+    });
+    expect([staleRename.status, ((await staleRename.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    const staleRemove = await call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) });
+    expect([staleRemove.status, ((await staleRemove.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect(await passkeysOf(token)).toEqual([{ ...passkey, name: "Phone" }]);
+
+    await admin(`UPDATE auth.session SET "createdAt" = now() WHERE token = '${stored}'`);
     expect((await call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) })).status).toBe(204);
     expect(await passkeysOf(token)).toEqual([]);
     await signOutEverywhere(DID_A);

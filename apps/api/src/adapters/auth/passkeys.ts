@@ -1,11 +1,15 @@
 // The member's passkeys as the internal API uses them: Better Auth's passkey plugin (@better-auth/passkey 1.7.25,
 // better-auth.ts), called through `auth.api.*` with the caller's own session, so the plugin's checks all hold: a
-// session, a fresh one to add a passkey (`freshSessionMiddleware`), and only the member's own passkey to rename or
-// remove (`requireResourceOwnership`). No WebAuthn is verified here; no Better Auth type leaves this file.
+// session, and only the member's own passkey to rename or remove (`requireResourceOwnership`). Adding one needs a
+// fresh session because the plugin applies `freshSessionMiddleware`. Renaming and removing need one too: those routes
+// do not (dist/index.mjs `/passkey/update-passkey` and `/passkey/delete-passkey`), so this file compares the session's
+// start with `SESSION_FRESH_AGE_S` before calling them, the same window `freshSessionMiddleware` uses (better-auth
+// 1.7.25 dist/api/routes/session.mjs). A `SESSION_NOT_FRESH` from the plugin is `sign_in_again`, not `not_found`.
+// No WebAuthn is verified here; no Better Auth type leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/service.ts";
-import type { Auth } from "./better-auth.ts";
+import { SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 
 /** The plugin's challenge cookie (`advanced.webAuthnChallengeCookie`, its default), before Better Auth's prefix. */
 const CHALLENGE_COOKIE = "better-auth-passkey";
@@ -48,6 +52,27 @@ const COOKIE_OCTET = /^[\u0021\u0023-\u002B\u002D-\u003A\u003C-\u005B\u005D-\u00
 export function createPasskeys(auth: Auth): PasskeysPort {
   /** The challenge cookie's full name, with the prefix Better Auth gives it on an https origin. */
   const cookieName = auth.$context.then((context) => context.createAuthCookie(CHALLENGE_COOKIE).name);
+
+  /**
+   * `stale` when the session started at least `SESSION_FRESH_AGE_S` ago. The same comparison as
+   * `freshSessionMiddleware` (better-auth 1.7.25 dist/api/routes/session.mjs): `Date.now() - createdAt >= freshAge`,
+   * with `freshAge` this configuration's `session.freshAge`. `absent` when there is no session; the plugin is still
+   * asked, and its refusal stays `not_found`.
+   */
+  const freshness = async (headers: Headers): Promise<"fresh" | "stale" | "absent"> => {
+    const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    if (found === null) return "absent";
+    const createdAt = new Date(found.session.createdAt).getTime();
+    if (Date.now() - createdAt >= SESSION_FRESH_AGE_S * 1000) return "stale";
+    return "fresh";
+  };
+
+  /** A client error from the plugin: a stale session is `sign_in_again`; any other below 500 is `not_found`. */
+  const refused = (error: unknown): "sign_in_again" | "not_found" | null => {
+    if (refusal(error) === "SESSION_NOT_FRESH") return "sign_in_again";
+    if (error instanceof APIError && error.statusCode < 500) return "not_found";
+    return null;
+  };
 
   return {
     async list(headers) {
@@ -110,29 +135,31 @@ export function createPasskeys(auth: Auth): PasskeysPort {
       }
     },
 
-    // The routes have found the session already, so the plugin's UNAUTHORIZED here is its answer for a passkey of
-    // another member (`requireResourceOwnership` with `forbiddenStatus: "UNAUTHORIZED"`): not found, as one that
-    // does not exist, so a member cannot learn another's passkey ids.
+    // Update and delete do not apply `freshSessionMiddleware`, so a stale session is refused here, before the plugin.
+    // The plugin's UNAUTHORIZED is a passkey of another member (`requireResourceOwnership`,
+    // `forbiddenStatus: "UNAUTHORIZED"`): not found, as one that does not exist. `SESSION_NOT_FRESH` is not that.
     async rename(headers, id, name) {
+      if ((await freshness(headers)) === "stale") return { ok: false, reason: "sign_in_again" };
       if (!UUID.test(id)) return { ok: false, reason: "not_found" };
       try {
         const { passkey } = (await auth.api.updatePasskey({ headers, body: { id, name } })) as { passkey: Stored };
         return { ok: true, passkey: summary(passkey) };
       } catch (error) {
-        if (error instanceof APIError && error.statusCode < 500) {
-          return { ok: false, reason: "not_found" };
-        }
+        const reason = refused(error);
+        if (reason !== null) return { ok: false, reason };
         throw error;
       }
     },
 
     async remove(headers, id) {
+      if ((await freshness(headers)) === "stale") return "sign_in_again";
       if (!UUID.test(id)) return "not_found";
       try {
         await auth.api.deletePasskey({ headers, body: { id } });
         return "ok";
       } catch (error) {
-        if (error instanceof APIError && error.statusCode < 500) return "not_found";
+        const reason = refused(error);
+        if (reason !== null) return reason;
         throw error;
       }
     },

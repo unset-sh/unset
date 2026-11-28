@@ -40,11 +40,15 @@ export type PasskeysPort = {
     | { ok: true; passkey: PasskeySummary }
     | { ok: false; reason: "no_session" | "sign_in_again" | "ceremony_expired" | "refused" }
   >;
+  /**
+   * `sign_in_again`: the session started more than a day ago (`SESSION_FRESH_AGE_S`), the same window as adding one.
+   * `not_found`: no passkey of this member has that id, whether or not another member's does.
+   */
   rename(
     headers: Headers,
     id: string,
     name: string,
-  ): Promise<{ ok: true; passkey: PasskeySummary } | { ok: false; reason: "not_found" }>;
-  /** `not_found`: no passkey of this member has that id, whether or not another member's does. */
-  remove(headers: Headers, id: string): Promise<"ok" | "not_found">;
+  ): Promise<{ ok: true; passkey: PasskeySummary } | { ok: false; reason: "not_found" | "sign_in_again" }>;
+  /** `not_found` and `sign_in_again` mean the same as on `rename`. */
+  remove(headers: Headers, id: string): Promise<"ok" | "not_found" | "sign_in_again">;
 };

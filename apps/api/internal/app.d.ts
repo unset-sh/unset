@@ -932,7 +932,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             type: "about:blank";
                             title: "Forbidden";
                             status: 403;
-                            code: "forbidden" | "untrusted_origin";
+                            code: "forbidden" | "sign_in_again" | "untrusted_origin";
                         } | {
                             readonly type: "about:blank";
                             readonly title: "Forbidden";
@@ -1003,7 +1003,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             type: "about:blank";
                             title: "Forbidden";
                             status: 403;
-                            code: "forbidden" | "untrusted_origin";
+                            code: "forbidden" | "sign_in_again" | "untrusted_origin";
                         } | {
                             readonly type: "about:blank";
                             readonly title: "Forbidden";

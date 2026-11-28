@@ -175,16 +175,17 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         response: {
           200: PasskeyBody,
           404: NotFound,
-          401: PasskeyRefused[401],
-          403: PasskeyRefused[403],
-          503: PasskeyRefused[503],
+          401: AddRefused[401],
+          403: AddRefused[403],
+          503: AddRefused[503],
           ...ALWAYS,
         },
         detail: {
           summary: "Rename one of the caller's passkeys",
           description:
-            "Wraps the passkey plugin's `auth.api.updatePasskey`. Another member's passkey is `not_found`, as one " +
-            "that does not exist.",
+            "Wraps the passkey plugin's `auth.api.updatePasskey`. `sign_in_again`: the session started more than a " +
+            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. Another member's passkey is " +
+            "`not_found`, as one that does not exist.",
           tags: ["passkey"],
         },
       },
@@ -195,7 +196,15 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.rename(request.headers, params.id, name);
         if (result.ok) return body(result.passkey);
-        return status(404, problem(404, result.reason));
+        const { reason } = result;
+        switch (reason) {
+          case "sign_in_again":
+            return status(403, problem(403, reason));
+          case "not_found":
+            return status(404, problem(404, reason));
+          default:
+            return unreachable(reason);
+        }
       },
     )
     .delete(
@@ -205,16 +214,18 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         response: {
           204: t.Undefined(),
           404: NotFound,
-          401: PasskeyRefused[401],
-          403: PasskeyRefused[403],
-          503: PasskeyRefused[503],
+          401: AddRefused[401],
+          403: AddRefused[403],
+          503: AddRefused[503],
           ...ALWAYS,
         },
         detail: {
           summary: "Remove one of the caller's passkeys",
           description:
-            "Wraps the passkey plugin's `auth.api.deletePasskey`. Removing the last one is allowed: the member then " +
-            "confirms a sensitive action by signing in again. Another member's passkey is `not_found`.",
+            "Wraps the passkey plugin's `auth.api.deletePasskey`. `sign_in_again`: the session started more than a " +
+            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. Removing the last one is " +
+            "allowed: the member then confirms a sensitive action by signing in again. Another member's passkey is " +
+            "`not_found`.",
           tags: ["passkey"],
         },
       },
@@ -224,8 +235,16 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         if (caller === "forbidden") return status(403, problem(403, caller));
         if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.remove(request.headers, params.id);
-        if (result === "ok") return status(204, undefined);
-        return status(404, problem(404, result));
+        switch (result) {
+          case "ok":
+            return status(204, undefined);
+          case "sign_in_again":
+            return status(403, problem(403, result));
+          case "not_found":
+            return status(404, problem(404, result));
+          default:
+            return unreachable(result);
+        }
       },
     );
 }
