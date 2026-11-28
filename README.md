@@ -137,7 +137,8 @@ bun run check
 ```
 
 `bun run check` runs `bun fmt --check`, ESLint, the boundary rules, the dependency advisory check, each
-workspace's type check, `bun test` from the root, the agent-kit copy check and `bun scripts/verify-agent-assets.ts`. CI runs those checks by folder. A pull request always runs the root
+workspace's type check, `bun test` from the root, the agent-kit copy check, `bun scripts/verify-agent-assets.ts` and
+`python3 .agents/tools/export-clients.py --check`. CI runs those checks by folder. A pull request always runs the root
 checks, and a workspace's own check and tests when that folder or a folder it depends on changed. A push to
 `staging` or `main` runs every workspace.
 

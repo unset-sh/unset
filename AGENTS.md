@@ -157,8 +157,9 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 ## Complete and verify the change
 
 Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries,
-dependency advisories, workspace checks, tests, organisation-kit integrity and recorded agent-asset hashes. Format with `bun run format`; a script named `fmt`
-would shadow Bun's command. Brand retains its own formatting/check ownership.
+dependency advisories, workspace checks, tests, organisation-kit integrity, recorded agent-asset hashes and MCP client export drift. Format with
+`bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
+ownership.
 
 Use disposable integration services from root `compose.yaml`; `deploy/environments/local` is a different
 stack. Verify targets and volume ownership, isolate fixtures and never delete volumes to fix tests.

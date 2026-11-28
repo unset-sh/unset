@@ -196,6 +196,10 @@
       "mcp__openfga-docs__search_open_fga_knowledge_sources",
       "mcp__eslint__lint-files"
     ],
+    "ask": [
+      "Bash(playwright-cli:*)",
+      "Bash(openspec:*)"
+    ],
     "deny": [
       "mcp__context7__submit-docs-feedback",
       "mcp__context7__get-upgrade-guide",
@@ -229,7 +233,12 @@
       "mcp__rustfs__delete_bucket",
       "mcp__langfuse-docs__submitFeedback",
       "mcp__vercel__*",
-      "mcp__openfga-docs__give_feedback"
+      "mcp__openfga-docs__give_feedback",
+      "Bash(curl:*)",
+      "Bash(npx:*)",
+      "Bash(pnpm dlx:*)",
+      "Bash(bunx:*)",
+      "WebFetch"
     ]
   }
 }
