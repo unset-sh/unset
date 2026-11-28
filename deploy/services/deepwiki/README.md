@@ -7,10 +7,43 @@ It uses its own model and repository volumes. Unset's application dependencies
 and the host's Docker, NVIDIA and firewall configuration are unchanged.
 
 The deployed selection is `compose.yaml` + `compose.no-publish.yaml` +
-`compose.cpu-homelab.yaml` + `openai/compose.yaml`, with the `dedicated-ollama`
+`compose.cpu-homelab.yaml` + `openai/compose.yaml` + `openai/compose.private.yaml`,
+with the `dedicated-ollama`
 profile and `DEEPWIKI_OLLAMA_URL=http://ollama:11434`. **No host ports are
 published.** Both services are healthy. Ollama uses CPU18 only, a one-core quota
-and no GPU attachment; repository embeddings and retrieval stay local.
+and no GPU attachment. Existing embeddings and retrieval stay local; the completed
+private wiki used explicit source context without preparing an embedding index.
+
+The approved private Unset wiki completed **12 nonempty pages** on 28 November 2026. It documents a filtered, immutable snapshot of commit
+`f561ef3c740d24a423339a6d240d391ede24584f`: 552 files, 2,314,164 bytes, manifest
+SHA-256 `3d704a112cb9bee22a046f1f91eba6f9d12f077da250d3838b5200a6454cfcb1`.
+The selected source was explicitly authorized for OpenAI. Structure generation
+received its inventory and root README; each page received its designated files
+in full with numbered lines. This authoring path built no FAISS index and made
+no Ollama embedding requests. Snapshot files were never executed.
+
+Thirteen completed requests used 202,453 input and 20,582 output tokens, reserving
+US$4.259840 within the separately approved US$10 allowance. The reservation is
+not verified billing. No smoke request, paid retry or regeneration was made.
+The saved pages contain 222–1,248 words each. An independent audit verified
+490 source links, including 372 line citations, against the approved commit,
+snapshot paths/hashes and valid line ranges. It found no missing-source requests
+or generation-error placeholders. Targeted API, OpenFGA and Drizzle review found
+no material contradiction; this is not an exhaustive factual or coverage review.
+See the [private-run record](openai/private-run.md) for source selection, checks
+and limitations.
+
+External generation is disabled again. DeepWiki is healthy; the private cache
+and ledger survived disablement, the historical public ledger remained unchanged,
+and Ollama was not recreated. The verified nonempty private wiki is available at
+<http://127.0.0.1:13010/unset-sh/unset-f561ef3c740d24a423339a6d240d391ede24584f-3d704a112cb9?type=local&language=en>.
+**Local Ask/search for this snapshot remains unprepared and untested.** The wiki
+initially selects its cached authoring provider; cloud Ask is denied. Manually
+selecting Ollama and submitting a question may build a missing embedding index.
+Opening a wiki with no valid cache automatically submits generation upstream;
+verify the cached owner/repo/type/language before navigating to another identity.
+
+## Historical public self-wiki
 
 The approved public self-wiki finished on 28 November 2026 using the
 [bounded OpenAI overlay](openai/README.md). External generation is now disabled
@@ -58,9 +91,10 @@ that setting independently on the existing service before sending source code.
 Use an SSH tunnel from a trusted browser and machine. The upstream authorization
 code is a UI gate: repo/chat routes lack server authorization and the API enables
 wildcard CORS. Do not publish these ports, add a Pangolin route or treat the UI
-code as access control. Only public repositories and synthetic prompts are in
-the acceptance scope. No Git credentials, SSH agents, host repository mounts
-or Docker socket are supplied. The separately approved OpenAI key is a private
+code as access control. Acceptance includes the historical public/synthetic runs
+and the one explicitly approved filtered Unset snapshot. Only that immutable
+snapshot is mounted read-only; no live checkout, Git credentials, SSH agent, host
+home or Docker socket is supplied. The separately approved OpenAI key is a private
 read-only file mount used only by the bounded Python adapter; it is absent from
 container environment variables and browser input.
 
@@ -77,8 +111,10 @@ The normal loopback commands below apply only to a reviewed Docker 28+ target.
 ## Operate the deployed homelab instance
 
 The operator-owned `deployment.env` contains only the project name, local
-Ollama origin and unused base port defaults. `deployment.openai.env` contains
-only private file/directory references and `DEEPWIKI_OPENAI_ENABLED=no`. Commands
+Ollama origin and unused base port defaults. The current
+`deployment.openai.private-f561ef3c740d.env` contains only reviewed key/ledger/snapshot
+path references and `DEEPWIKI_OPENAI_ENABLED=no`. The historical public
+`deployment.openai.env` is retained but is not selected. Commands
 on `llm-01` use the
 local Docker Unix socket and an empty Docker configuration directory:
 
@@ -87,12 +123,13 @@ cd /opt/unset-agent-services/deepwiki
 env -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
   DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG="$PWD/.docker-empty" \
   docker compose --project-name unset-deepwiki-homelab \
-  --profile dedicated-ollama --env-file deployment.env --env-file deployment.openai.env \
+  --profile dedicated-ollama --env-file deployment.env \
+  --env-file deployment.openai.private-f561ef3c740d.env \
   -f compose.yaml -f compose.no-publish.yaml -f compose.cpu-homelab.yaml \
-  -f openai/compose.yaml ps
+  -f openai/compose.yaml -f openai/compose.private.yaml ps
 ```
 
-Use the same four-file and two-env-file selection for this host's future
+Use the same five-file and two-env-file selection for this host's future
 start/update commands, retaining external generation disabled. The earlier CPU
 fallback used the first three files and ran `up -d --no-deps --wait ollama`, recreating
 only Ollama and preserving both the model volume and DeepWiki repository/index
@@ -292,12 +329,13 @@ curl --fail http://127.0.0.1:8001/models/config
 
 The base catalogue contains only `ollama`, defaulting to `qwen3:1.7b`. The deployed
 overlay also lists `openai` / `gpt-6.2-sol`, although external generation is now
-disabled. The cached wiki initially selects its authoring provider in Ask; select
-Ollama for local Ask. Model-selection metadata and local model availability were
-verified after the run, but no new local Ask inference or visual browser/WebSocket
-check was performed. Health proves the processes answer, not answer quality.
-Any later generation test needs its own approved scope; the completed public
-run is not an automatic retry allowance. Never include private messages, secrets
+disabled. A cached wiki initially selects its authoring provider in Ask; cloud
+Ask is denied. Local Ask for the private snapshot has no prepared or verified
+index, and selecting Ollama then submitting a question can start indexing.
+Model metadata and process health do not prove retrieval readiness or answer
+quality. No new local Ask inference or visual browser/WebSocket acceptance was
+performed. Any later generation or indexing test needs its own approved scope;
+the completed runs are not automatic retry allowances. Never include private messages, secrets
 or user data in an acceptance test.
 
 ## Optional dedicated CPU-only fallback
@@ -318,17 +356,20 @@ needs to be stopped or have its models removed to use this fallback.
 
 `deepwiki-data` holds clones, generated pages and serialized indexes;
 `ollama-data` holds model weights and Ollama's runtime state. Back up derived
-source data as sensitive if private use is later approved. Do not import
+source data and cached documentation as sensitive: the approved private snapshot
+and generated wiki now contain private repository material. Do not import
 untrusted cache volumes: upstream loads serialized LocalDB state. Never delete
 volumes to recover a failed start; keep rollback/restore copies separate.
 
 Upstream supports private GitHub/GitLab/Bitbucket tokens, but embeds them in
 clone URLs. They can enter Git process arguments and persist in clone metadata;
 masking some errors does not remove that exposure. **Do not supply private tokens
-in this initial deployment; upstream still accepts them.** A later design must review credentials,
-cache ownership, API authorization and logs. Local paths visible inside the
-container are also accepted; do not mount host homes, keys or source trees by
-convenience.
+to this deployment; upstream still accepts them.** The approved private run
+uses a filtered Git snapshot transferred over SSH, not a credentialed clone.
+Its root-owned private parent, read-only files, strict manifest and dedicated
+ledger bind the run to one source revision. Broader private access still needs
+review of credentials, cache ownership, API authorization and logs. Local paths
+visible inside the container are accepted; mount only the approved snapshot.
 
 The inspected indexing path clones and reads files, embeds text and calls a
 model; it does not deliberately install repository dependencies or run builds.
@@ -350,10 +391,12 @@ executed. Temperature peaked at 67°C during synthetic inference and 70°C durin
 indexing, below the 75°C test stop threshold.
 
 Those initial checks did not establish full wiki generation, answer quality or
-browser WebSocket interaction. The later bounded OpenAI run established a
-completed six-page cache with the content limitations stated above; post-run
-web, wiki and API routes returned HTTP200 after disabling external generation.
-Neither run establishes backup recovery or unattended thermal behaviour. The initial CPU test passed
+browser WebSocket interaction. The later bounded public OpenAI run established a
+six-page cache with the content limitations stated above; its post-run web, wiki
+and API routes returned HTTP200 after disabling external generation. The private
+run subsequently produced 12 cached pages using designated source files. These
+runs do not establish backup recovery, local private Ask readiness or unattended
+thermal behaviour. The initial CPU test passed
 embedding but failed an exact-word generation assertion with a shorter token
 budget and default thinking; no CPU generation quality claim is made.
 

@@ -1,14 +1,24 @@
 # Bounded OpenAI wiki generation
 
-This deployed overlay fixes the pinned DeepWiki image's native OpenAI Responses integration. It keeps repository embeddings and retrieval on local Ollama. External calls default to disabled; adding these files does not activate them.
+This deployed overlay fixes the pinned DeepWiki image's native OpenAI Responses integration and supplies explicit source files to each wiki page. The approved private Unset wiki completed twelve pages. **External generation is disabled**, with its snapshot, cache and separate ledger retained. Local Ask for the private snapshot has not been indexed or verified.
+
+## Completed private Unset run
+
+The selected source commit is `f561ef3c740d24a423339a6d240d391ede24584f`. Its filtered snapshot contains 552 regular text files, including all five OpenFGA modules, and was checked locally for secrets before SSH transfer. No Git credentials or working tree were copied. The structure request used only the selected inventory and README; pages received their complete designated files. Authoring did not build a FAISS index or run local embedding preparation.
+
+One structure and twelve pages completed in thirteen successful requests, without smoke or retries: 202,453 input tokens and 20,582 output tokens. The separate private ledger reserves **US$4.259840** within the approved US$10 allowance; this is not verified billing. All twelve cached pages contain substantive documentation, with no missing-source requests or error placeholders found.
+
+Independent review checked 490 source links and 372 line citations against the approved snapshot: commit destinations, supplied files, hashes and line ranges matched. Targeted comparisons found no material contradiction in the API, OpenFGA or guarded Drizzle migration explanations. Coverage is selective; these checks do not establish exhaustive correctness of every statement.
+
+Only DeepWiki was recreated to disable external calls. The cache's canonical JSON hash and both private/public ledger hashes were unchanged across disablement; Ollama remained unchanged and DeepWiki became healthy. The private profile and read-only snapshot mount remain configured. See the [private procedure](private-run.md) for the source selection, review and spending boundaries. Do not repeat initialization, reset a ledger or regenerate automatically.
+
+## Completed public trial
 
 The approved first run for the public `https://github.com/AsyncFuncAI/deepwiki-open`
 repository and its synthetic smoke test has finished. **External generation is
 now disabled** with `DEEPWIKI_OPENAI_ENABLED=no`; the persistent ledger and cached
 wiki are retained. The allowance was US$5 of model-token charges. Private
-repositories and cloud Ask/Q&A remain outside this run.
-
-## Observed run and current state
+repositories and cloud Ask/Q&A remain outside that completed run. A separately approved private Unset run has a US$10 allowance and its own immutable snapshot identity and ledger; it does not reuse or reset the public ledger.
 
 At 01:25:29 UTC on November 28, 2026, the single concise English wiki task reported
 six of six pages complete. The smoke, structure and six pages used eight
@@ -24,7 +34,7 @@ a retrieval-coverage limitation, not token-budget exhaustion. Nonempty output
 and a completed task do not establish complete or accurate documentation.
 No regeneration was performed.
 
-Only DeepWiki was recreated to disable external calls after the run. Both
+Only DeepWiki was recreated to disable external calls after that public run. Both
 services are healthy; the six-page cache and eight completed ledger entries
 survived. The disabled adapter refuses before key/provider access. Post-disable
 web, wiki and API routes returned HTTP200, and source hashes and private mount
@@ -47,7 +57,9 @@ DeepWiki `9c28366cf43345e570a2440e008942b29dba9a20` ships AdalFlow 1.1.3 and Ope
 - Verify Responses completion and usage before returning text; no incomplete/error text reaches the wiki cache.
 - Propagate errors without the upstream context-retry or error-placeholder behavior.
 - Generate pages sequentially, without retries; accept 1–13 uniquely identified pages.
-- Permit cloud calls only inside an approved public-wiki task or the single explicit synthetic smoke path. Local Ollama behavior is unchanged.
+- Permit cloud calls only inside the exact selected wiki task or its explicit synthetic smoke path. Cloud Ask remains denied. Local Ollama behavior is unchanged.
+- Use the selected tree and README for structure, then the full contents of each page's explicit source files. Authoring bypasses FAISS and Ollama embedding preparation; local Ask indexing is separate.
+- Verify all designated page files before page generation, fail on missing/oversized/changed files, and resolve validated source line citations to the approved commit. These checks do not prove the model's semantic accuracy.
 
 Sources: [pinned streamer](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/chat/_stream.py), [task generator](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/services/wiki/tasks.py), [research flow](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/services/research.py), [GPT-6.2 parameters](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra).
 
@@ -63,8 +75,8 @@ Prices were checked November 28, 2026; the adapter refuses new calls after 00:00
 
 ## Preparation and activation procedure
 
-The following records the reviewed activation procedure; this instance has
-already completed it and must remain disabled. Do not repeat initialization or
+The following records the public run's reviewed activation procedure; this instance has
+already completed it and must remain disabled. Use [the separate private procedure](private-run.md) for the newly approved scope. Do not repeat initialization or
 smoke against a new ledger. Use the existing CT631 service directory and project only. Keep `compose.no-publish.yaml` and `compose.cpu-homelab.yaml`; never include the GPU overlay for this run. Do not change Ollama, its models, embeddings, existing repository index or cache during provider setup.
 
 The operator supplies two absolute host paths through the existing nonsecret Compose settings mechanism:
@@ -79,7 +91,7 @@ Before enabling calls:
 1. Verify the pinned image and each source hash against `patches.json` and `validation.json`; review the full patch.
 2. Render Compose with nonsecret path settings only. Confirm no published ports, no GPU devices, local Ollama embeddings, read-only code/key mounts and the persistent private ledger bind.
 3. Run the offline test suite inside the pinned image: `python /opt/deepwiki-openai/verify-offline.py`. It clears its own environment, disables dotenv, uses synthetic keys/HTTP mocks, denies sockets and reads no owner key.
-4. With external generation still disabled, run `python /app/api/clients/bounded_openai.py initialize` once. Existing state is refused; do not repeat with a different path to recover a failed run. `status` prints only counts and reserved micro-USD.
+4. With external generation still disabled, run `PYTHONPATH=/app python -m api.clients.bounded_openai initialize` once. Use the module entry point: direct script execution puts `api/clients/` first on the import path and shadows the installed Anthropic package. Existing state is refused; do not repeat with a different path to recover a failed run. The same module command with `status` prints only counts and reserved micro-USD.
 5. After operator review, explicitly set `DEEPWIKI_OPENAI_ENABLED=yes` and recreate only DeepWiki with the reviewed overlays. The single `smoke` command uses the same ledger and prints only pass/fail metadata. The operator coordinates this paid step; the files do not execute it automatically.
 6. Select OpenAI/GPT-6.2 Sol for the approved public wiki. Completion requires successful status and a saved cache; inspect page content for usable source coverage as well as nonempty output. Keep Ask on Ollama. Inspect nonsecret ledger status after the run, then disable external calls again without deleting the ledger.
 

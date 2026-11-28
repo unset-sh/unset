@@ -1,0 +1,14 @@
+# Apply last, only after the exact snapshot/approval/manifest have been reviewed.
+# The private ledger directory contains approval.json and snapshot-manifest.json.
+services:
+  deepwiki:
+    environment:
+      DEEPWIKI_OPENAI_PROFILE: private
+      DEEPWIKI_OPENAI_ENABLED: ${DEEPWIKI_OPENAI_ENABLED:-no}
+    volumes:
+      - type: bind
+        source: ${DEEPWIKI_PRIVATE_SNAPSHOT_DIR:?Set the reviewed filtered snapshot files directory}
+        target: ${DEEPWIKI_PRIVATE_SOURCE_ROOT:?Set the exact source_root from approval.json}
+        read_only: true
+        bind:
+          create_host_path: false

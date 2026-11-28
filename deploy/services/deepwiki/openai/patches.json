@@ -10,12 +10,12 @@
     "api/services/research.py": {
       "upstream_git_blob_sha1": "19c076332855b5c16d2e9853cd6f241c099ee3d7",
       "upstream_sha256": "7b4d8dccd57750304beaffd4db9d60085e6286e379e9da12192a9e6b936f82be",
-      "patched_sha256": "b073a48c31ef4e742c6dde0975e389b6351c4718ab09c009565a34dd57877b19"
+      "patched_sha256": "42b9b27d3c028bc9ca1c843590b8ac43ed86cb844285fb9f78a182151e99b680"
     },
     "api/services/wiki/tasks.py": {
       "upstream_git_blob_sha1": "8762ebea0e8765ea499475bc1e5deeabf76daeef",
       "upstream_sha256": "429aec3f2d23e02d0039be8c8809f4ca7ce1225cd1268bbb90bc38a7e2f1c14e",
-      "patched_sha256": "31053c1de17daeeb32e3ff06e08677d039be5893b54bce43682d6d4780ba8d5c"
+      "patched_sha256": "ddde0a7cf40308552b189175923c560cc290f60616f39e726775055e4ad05c16"
     }
   }
 }

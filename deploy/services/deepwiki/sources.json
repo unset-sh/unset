@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_on": "2026-11-27",
-  "status": "DeepWiki and CPU18/quota1/GPU-off Ollama healthy; bounded public OpenAI run completed six cached pages with one missing-context page; external generation disabled afterward.",
+  "status": "DeepWiki and CPU18/quota1/GPU-off Ollama healthy. One authorized immutable 552-file private Unset snapshot produced 12 cached pages using explicit source context; external generation disabled afterward. Historical public six-page result and both ledgers preserved.",
   "upstream": {
     "repository": "https://github.com/AsyncFuncAI/deepwiki-open",
     "commit": "9c28366cf43345e570a2440e008942b29dba9a20",
@@ -159,8 +159,8 @@
   ],
   "runtime_choices": {
     "ollama": "Dedicated local Ollama on CT631, CPU-only after thermal stop; existing model and index volumes preserved",
-    "cloud_models": "OLLAMA_NO_CLOUD=1 on dedicated daemon; deployed bounded OpenAI overlay is disabled after the single approved public run; default provider remains Ollama.",
-    "private_repos": "Token support exists upstream but is out of scope because clone URLs carry credentials",
+    "cloud_models": "OLLAMA_NO_CLOUD=1 on dedicated daemon. The bounded OpenAI private overlay remains loaded but disabled after one approved 12-page run; no automatic retries or cloud Ask. The historical public ledger is unchanged.",
+    "private_repos": "One approved filtered snapshot of unset-sh/unset commit f561ef3c740d24a423339a6d240d391ede24584f is mounted read-only, 552 files/2314164 bytes, manifest SHA256 3d704a112cb9bee22a046f1f91eba6f9d12f077da250d3838b5200a6454cfcb1. No private Git credentials or live checkout are mounted; no source execution. Broader private access remains outside scope.",
     "access": "No published host ports; authenticated SSH relay to private container IP; UI auth code is not API authentication",
     "default_gpu": "GPU disabled; host-specific compose.cpu-homelab.yaml restricts only Ollama to CPU18 E-core with quota1",
     "persistent_volumes": ["deepwiki-data", "ollama-data"],
@@ -186,7 +186,8 @@
       "digest": "sha256:55df322d9f05d9b366e0255410149fc2a4f565afb5fdfde1aca6b0492c31ead7",
       "selected": false,
       "inference_tested": false
-    }
+    },
+    "private_authoring": "Structure inventory/root README and each page's full designated numbered source files are passed directly to the approved OpenAI model; no FAISS or Ollama embedding preparation. Local Ask/indexing is unprepared and untested."
   },
   "references": {
     "intel_cpu_thermal_limit": "https://www.intel.com/content/www/us/en/products/sku/228439/intel-core-i912950hx-processor-30m-cache-up-to-5-00-ghz/specifications.html",

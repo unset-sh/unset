@@ -11,6 +11,7 @@ services:
     volumes:
       - ./openai/generator.json:/config/generator.json:ro
       - ./openai/bounded_openai.py:/app/api/clients/bounded_openai.py:ro
+      - ./openai/source_context.py:/app/api/clients/source_context.py:ro
       - ./openai/patched/api/chat/_stream.py:/app/api/chat/_stream.py:ro
       - ./openai/patched/api/services/research.py:/app/api/services/research.py:ro
       - ./openai/patched/api/services/wiki/tasks.py:/app/api/services/wiki/tasks.py:ro

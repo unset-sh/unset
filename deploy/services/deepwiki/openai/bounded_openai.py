@@ -1,4 +1,4 @@
-"""One reviewed public-wiki run; no credentials or prompts in the durable ledger."""
+"""One explicitly selected wiki run; no credentials or prompts in the durable ledger."""
 
 import contextlib
 import contextvars
@@ -23,6 +23,18 @@ BUDGET_MICROUSD = 5_000_000
 RESERVATION_MICROUSD = MAX_INPUT * 5 + MAX_OUTPUT * 10
 RUN_ID = "deepwiki-public-first-20261128"
 PUBLIC_REPO = "https://github.com/AsyncFuncAI/deepwiki-open"
+APPROVED_REPO = PUBLIC_REPO
+APPROVAL = None
+SOURCE_ENTRIES = None
+if os.environ.get("DEEPWIKI_OPENAI_PROFILE", "public") == "private":
+    from api.clients.source_context import load_approval
+    APPROVAL, SOURCE_ENTRIES = load_approval('/run/deepwiki-openai/approval.json')
+    APPROVED_REPO = APPROVAL['source_root']
+    RUN_ID = APPROVAL['run_id']
+    BUDGET_MICROUSD = APPROVAL['budget_microusd']
+    MAX_ATTEMPTS = APPROVAL['max_attempts']
+elif os.environ.get("DEEPWIKI_OPENAI_PROFILE", "public") != "public":
+    raise RuntimeError('Unknown OpenAI run profile')
 LEDGER = Path("/run/deepwiki-openai/run.sqlite3")
 KEY = Path("/run/deepwiki-openai-key/api-key")
 PRICE_VALID_UNTIL = datetime(2026, 11, 29, tzinfo=timezone.utc)
@@ -179,8 +191,8 @@ class Ledger:
 
 @contextlib.contextmanager
 def wiki_scope(repo_url):
-    if repo_url != PUBLIC_REPO:
-        raise Blocked("Only the approved public repository may use this run")
+    if repo_url != APPROVED_REPO:
+        raise Blocked("Only the approved repository snapshot may use this run")
     token = _scope.set("wiki")
     try:
         yield
@@ -189,7 +201,7 @@ def wiki_scope(repo_url):
 
 
 def require_wiki_scope(repo_url, model):
-    if _scope.get() != "wiki" or repo_url != PUBLIC_REPO or model != MODEL:
+    if _scope.get() != "wiki" or repo_url != APPROVED_REPO or model != MODEL:
         raise Blocked("Cloud Q&A is disabled; choose Ollama in Ask")
 
 

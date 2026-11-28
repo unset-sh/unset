@@ -98,7 +98,16 @@ SSH socket; it does not depend on the browser tunnel. VM autostart, backups/rest
 The official DeepWiki MCP remains a separate hosted public-repository service. The approved community
 [DeepWiki-Open deployment](../../deploy/services/deepwiki/README.md) runs on llm-01/CT631 (`10.10.0.81`)
 with local Ollama, `qwen3:1.7b` generation and `nomic-embed-text:v1.5` embeddings. GPU inference, embeddings and
-public fixture indexing passed in short tests. The first public self-wiki completed six cached pages using the bounded OpenAI overlay; five contain documentation and one lacks relevant source context. Eight requests completed within the approved allowance, and external generation is disabled again. Local embeddings remain available; a private snapshot run and corrected page-source selection are separate work. Its current browser tunnel is <http://127.0.0.1:13010>; no host container ports
+public fixture indexing passed in short tests. The historical public self-wiki produced six pages, five
+substantive and one missing source context, using eight requests. The separately approved private wiki
+now has **12 cached pages** from an immutable 552-file snapshot of commit `f561ef3c740d24a423339a6d240d391ede24584f`.
+Its 13 requests used 202,453 input/20,582 output tokens and reserved US$4.259840 within a US$10 allowance;
+reservation is not verified billing. It supplied each page's designated source files directly, without
+building an embedding index or executing source. External generation is disabled again; both ledgers
+and the cache were preserved, and Ollama is unchanged. **Local Ask/search for the private snapshot is
+unprepared and untested**; the cached authoring provider remains selected initially and cloud Ask is denied.
+The service guide records the current five-file overlay and nonsecret private settings file. Its browser
+tunnel is <http://127.0.0.1:13010>; no host container ports
 are published. No native MCP exists in the reviewed DeepWiki-Open source, and DeepWiki-to-Langfuse tracing has
 not been integrated. Model output quality requires a representative review, not just a successful health check.
 

@@ -1,5 +1,6 @@
 """Run in the pinned image. Mock only HTTP; keep its installed SDK and source real."""
 import asyncio
+import hashlib
 import importlib.util
 import json
 import os
@@ -13,6 +14,7 @@ from unittest.mock import patch
 import httpx
 from openai import AsyncOpenAI
 import bounded_openai as bounded
+import source_context
 
 BASE=Path(__file__).parent
 
@@ -25,6 +27,7 @@ def load_patched(name, relative):
 
 import api.clients
 sys.modules['api.clients.bounded_openai']=bounded
+sys.modules['api.clients.source_context']=source_context
 import api.chat
 streaming=load_patched('api.chat._stream','api/chat/_stream.py')
 api.chat.ChatStreamer=streaming.ChatStreamer
@@ -157,5 +160,73 @@ class SDKTests(unittest.IsolatedAsyncioTestCase):
     async def test_empty_oversized_duplicate_structures_refused(self):
         for pages in [[],[SimpleNamespace(id=str(i)) for i in range(14)],[SimpleNamespace(id='a'),SimpleNamespace(id='a')]]:
             with self.assertRaises(bounded.Blocked):bounded.validate_structure(SimpleNamespace(pages=pages))
+
+    async def test_page_uses_explicit_files_instead_of_unrelated_rag(self):
+        from api.schemas import WikiPage
+        from api.config import OpenAIClient
+        (self.root/'a.ts').write_text('export const first = 1;\nexport const second = 2;\n')
+        request=SimpleNamespace(repo_url=str(self.root),type='local',token=None,provider='openai',model=bounded.MODEL,
+            language='en',excluded_dirs=[],excluded_files=[],included_dirs=[],included_files=[])
+        task=SimpleNamespace(request=request,default_branch='main')
+        page=WikiPage(id='one',title='Synthetic',content='',filePaths=['a.ts'],importance='high',relatedPages=[])
+        self.response_text='The file defines two constants [a.ts:1-2]().'
+        original_generate=bounded.generate
+        async def configured(prompt):
+            return await original_generate(prompt,enabled=True,ledger_path=self.ledger,key_path=self.key)
+        approval={'source_origin':'https://github.com/unset-sh/unset','commit':'a'*40}
+        with patch.object(bounded,'APPROVAL',approval),patch.object(bounded,'APPROVED_REPO',str(self.root)),patch.object(research,'prepare_repo_index',side_effect=AssertionError('RAG must not run')),patch.dict(research.configs['providers'],{'openai':{'model_client':OpenAIClient,'default_model':bounded.MODEL,'models':{bounded.MODEL:{}}}}),patch.object(bounded,'generate',side_effect=configured):
+            with bounded.wiki_scope(str(self.root)):
+                result=await tasks._generate_page(task,page)
+        self.assertIn('two constants',result.content)
+        self.assertIn('[a.ts:1-2](https://github.com/unset-sh/unset/blob/' + 'a'*40 + '/a.ts#L1-L2)',result.content)
+        self.assertIn('1: export const first = 1;',self.requests[0][1]['input'])
+        self.assertIn('2: export const second = 2;',self.requests[0][1]['input'])
+        self.assertNotIn('AT LEAST 5',self.requests[0][1]['input'])
+
+    async def test_dynamic_route_citation_resolves_to_exact_commit(self):
+        from api.services.wiki.content import post_process_wiki_content, RepoUrlContext
+        path='apps/web/src/routes/[handle]/+page.svelte'
+        content=source_context.validate_citations('[apps/web/src/routes/\\[handle\\]/+page.svelte:1-2]()',{path:2})
+        result=post_process_wiki_content(content,[path],RepoUrlContext(type='github',repo_url='https://github.com/unset-sh/unset',default_branch='a'*40))
+        self.assertIn('/blob/'+'a'*40+'/apps/web/src/routes/%5Bhandle%5D/%2Bpage.svelte#L1-L2',result)
+
+    async def test_missing_page_file_fails_before_count_or_paid_request(self):
+        from api.schemas import WikiPage
+        request=SimpleNamespace(repo_url=str(self.root),type='local',token=None,provider='openai',model=bounded.MODEL,language='en')
+        page=WikiPage(id='one',title='Synthetic',content='',filePaths=['missing.ts'],importance='high',relatedPages=[])
+        with self.assertRaises(source_context.SourceError):
+            await tasks._generate_page(SimpleNamespace(request=request,default_branch='main'),page)
+        self.assertEqual(self.requests,[])
+
+    async def test_private_structure_uses_sized_inventory_and_bounded_planning_prompt(self):
+        from api.config import OpenAIClient
+        data=b'Synthetic project README.\n';(self.root/'README.md').write_bytes(data)
+        entries={'README.md':{'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}}
+        request=SimpleNamespace(repo_url=str(self.root),type='local',token=None,provider='openai',model=bounded.MODEL,
+            language='en',excluded_dirs=[],excluded_files=[],included_dirs=[],included_files=[],owner='unset-sh',repo='synthetic',comprehensive=False)
+        task=SimpleNamespace(request=request,default_branch='main')
+        original_generate=bounded.generate
+        async def configured(prompt):
+            return await original_generate(prompt,enabled=True,ledger_path=self.ledger,key_path=self.key)
+        approval={'source_origin':'https://github.com/unset-sh/unset','commit':'a'*40}
+        with patch.object(bounded,'APPROVAL',approval),patch.object(bounded,'SOURCE_ENTRIES',entries),patch.object(bounded,'APPROVED_REPO',str(self.root)),patch.object(research,'prepare_repo_index',side_effect=AssertionError('No index for structure')),patch.dict(research.configs['providers'],{'openai':{'model_client':OpenAIClient,'default_model':bounded.MODEL,'models':{bounded.MODEL:{}}}}),patch.object(bounded,'generate',side_effect=configured):
+            with bounded.wiki_scope(str(self.root)):
+                structure=await tasks._determine_structure(task)
+        self.assertEqual(structure.pages[0].filePaths,['README.md'])
+        prompt=self.requests[0][1]['input']
+        for value in ['"path": "README.md"','"context_bytes":','"page_eligible": true','Synthetic project README.','1–40','96000','80000','32768','at most 13']:
+            self.assertIn(value,prompt)
+        self.assertNotIn('The complete file tree',prompt)
+        self.assertEqual(task.default_branch,'a'*40)
+
+    async def test_cloud_wiki_task_skips_index_build(self):
+        request=SimpleNamespace(repo_url=bounded.PUBLIC_REPO,type='github',token=None,provider='openai')
+        task=SimpleNamespace(request=request,repo_key='synthetic',status=None,error=None,wiki_structure=None)
+        async def structure(_):return SimpleNamespace(pages=[])
+        async def pages(*_):return {}
+        async def save(*_):return None
+        with patch.object(tasks,'prepare_repo_index',side_effect=AssertionError('No embeddings for authoring')),patch.object(tasks,'repo_index_exist',return_value=False),patch.object(tasks,'_determine_structure',side_effect=structure),patch.object(tasks,'_generate_pages',side_effect=pages),patch.object(tasks,'_save',side_effect=save):
+            await tasks._generate_repo_wiki(task)
+        self.assertEqual(task.status,tasks.TaskStatus.COMPLETED)
 
 if __name__=='__main__':unittest.main()

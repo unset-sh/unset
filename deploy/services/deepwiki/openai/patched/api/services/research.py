@@ -81,6 +81,7 @@ async def prepare_repo_index(
 
 async def research_chat(
     request: ChatCompletionRequest,
+    *, source_context: str | None = None,
 ) -> AsyncIterator[str]:
     if request.provider == "openai":
         from api.clients.bounded_openai import require_wiki_scope
@@ -98,15 +99,18 @@ async def research_chat(
                 input_too_large = True
 
     repo = Repo(repo_url=request.repo_url, repo_type=request.type)
-    if not repo_index_exist(repo=repo):
+    if source_context is None and not repo_index_exist(repo=repo):
         logger.warning(
             "Repo %s is not indexed yet. Call `/repo/prepare` first if encounter Timeout",
             repo.name,
         )
 
     try:
-        rag = await prepare_repo_index(request=request)
-        logger.info("Retriever prepared for %s", request.repo_url)
+        rag = None if source_context is not None else await prepare_repo_index(request=request)
+        if source_context is None:
+            logger.info("Retriever prepared for %s", request.repo_url)
+        else:
+            logger.info("Using verified source context without building a retrieval index")
 
     except ValueError as e:
         if "No valid documents with embeddings found" in str(e):
@@ -154,9 +158,9 @@ async def research_chat(
     query = last_message.content
 
     # Only retrieve documents if input is not too large
-    context_text = ""
+    context_text = source_context or ""
 
-    if not input_too_large:
+    if not input_too_large and source_context is None:
         try:
             rag_query = query
             # Try to perform RAG retrieval

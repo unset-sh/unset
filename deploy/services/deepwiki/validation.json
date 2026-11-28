@@ -1,6 +1,6 @@
 {
   "validated_on": "2026-11-28",
-  "result": "Public self-wiki pipeline completed six cached pages; five substantive, one missing source context. OpenAI disabled afterward; DeepWiki and single-E-core Ollama healthy; ledger and cache preserved.",
+  "result": "Authorized immutable 552-file private Unset snapshot produced 12 cached nonempty pages using designated source context. OpenAI disabled afterward; both ledgers/cache preserved, DeepWiki healthy and Ollama unchanged. Historical public 6-page result retained.",
   "compose_version": {
     "local_validation": "5.3.1",
     "deployment": "2.26.1-4"
@@ -24,32 +24,40 @@
     "Full public self-wiki GPU generation reached84C with HW/SW thermal slowdown; stopped only new Ollama, preserved model/index volumes and existing host workloads",
     "CPU fallback omits GPU override, retains CUDA_VISIBLE_DEVICES=-1, caps Ollama at2CPU; actual DeviceRequests/devices absent, model VRAM0",
     "Bounded CPU generation completed with think=false, context2048, num_predict24; nonempty output, exact-word match false (no exact-answer-quality claim)",
-    "CPU acceptance thermal samples GPU60–62C and CPU package56–64C; no persistent thermal controller added",
-    "Concise CPU self-wiki retry reached82C package temperature with GPU62C; monitor stopped only new Ollama and preserved models/index/application; package cooled53–58C",
+    "CPU acceptance thermal samples GPU60\u201362C and CPU package56\u201364C; no persistent thermal controller added",
+    "Concise CPU self-wiki retry reached82C package temperature with GPU62C; monitor stopped only new Ollama and preserved models/index/application; package cooled53\u201358C",
     "Reviewed90C/positive-counter guard observed one CPU thermal-throttle counter increment during self-wiki retry; stopped only new Ollama, preserved data, no hardware-policy change",
     "Host-specific override validated; live CT allowed set includes E-cores18,23; actual Ollama process affinity exactly18,23, quota2, no GPU attachment; model/index volumes unchanged",
     "2026-11-28: reviewed OpenAI overlay source hashes, private root0700 parent/file0600 mounts and no-key-environment/no-publication/no-GPU configuration verified on CT631",
     "Single approved public concise self-wiki completed six nonempty cached pages via bounded OpenAI; eight requests including smoke, no retries/blocks; quality review identified one missing-context page",
     "OpenAI disabled after completion; only DeepWiki recreated; all ledger rows and cached pages preserved, Ollama unchanged; web/wiki/API routes HTTP200",
     "Post-run model metadata defaults to Ollama/qwen3:1.7b and both pinned local models are visible; no new local Ask inference",
-    "Current mounted checker/model-lock SHA-256 match canonical files after approved DeepWiki recreations"
+    "Current mounted checker/model-lock SHA-256 match canonical files after approved DeepWiki recreations",
+    "Approved private snapshot: 552 immutable regular UTF-8 files/2314164 bytes from commit f561ef3c740d24a423339a6d240d391ede24584f; manifest 3d704a112cb9bee22a046f1f91eba6f9d12f077da250d3838b5200a6454cfcb1 verified before authoring",
+    "Private authoring used explicit full designated source files with numbered lines; no FAISS index, Ollama embeddings or repository code execution",
+    "One private wiki task completed 12 nonempty pages through 13 complete requests, no smoke/paid retries/errors;202453 input/20582 output tokens, USD4.259840 reserved within USD10 allowance",
+    "Parent independently read the final cache:12 substantive pages,222\u20131248 words each, with links to the approved commit; this is not exhaustive factual validation",
+    "Private profile disabled through DeepWiki-only recreation; private cache canonical JSON hash unchanged, both ledger file hashes unchanged, Ollama container unchanged and DeepWiki healthy",
+    "Independent private cache audit:490 approved-commit source links/372 line citations match supplied snapshot paths/hashes and valid ranges; no missing-source/error placeholders; targeted API/OpenFGA/Drizzle factual review found no material contradiction"
   ],
   "not_verified": [
     "Image signatures and vulnerability scan",
-    "Complete/factually exhaustive wiki coverage: one page requests missing sources; five substantive pages retain source-context limits",
+    "Complete/factually exhaustive historical public self-wiki coverage: one public page requests missing sources; five substantive public pages retain source-context limits",
     "Visual browser and WebSocket interaction after the bounded run; new local Ask inference was not performed",
     "Provider invoice, tax and unrelated account spending",
     "Backup restore and unattended thermal behaviour",
-    "Private repository credentials/access, which remain outside acceptance scope",
-    "Thermally sustainable full local self-wiki generation on this shared laptop host"
+    "Thermally sustainable full local self-wiki generation on this shared laptop host",
+    "Local Ask/search or embedding index for the private snapshot; changing the Ask provider and submitting can start index creation",
+    "Broader private repository credentials/access beyond the approved immutable snapshot",
+    "Exhaustive factual accuracy and source coverage of the 12-page private wiki; citation validity alone is not semantic verification"
   ],
-  "side_effects": "Authorized isolated CT631 project with pinned images, separate model/index volumes, approved public clones/indexes and synthetic/local inference history. The bounded OpenAI overlay used one smoke and one public six-page wiki, then was disabled through DeepWiki-only recreation. Private key and persistent ledger retained; no secret value exported. No application dependency, Docker daemon, driver, host firewall or other-project change.",
+  "side_effects": "Authorized isolated CT631 project with pinned images, separate model/index volumes and historical public/synthetic inference. One approved 552-file immutable Unset snapshot was transferred read-only and used for one 13-request private OpenAI wiki, then external generation was disabled. No private Git credentials/source execution, source/index deletion, public-ledger changes, Ollama recreation, Docker daemon/driver/firewall/power-policy or other-project changes.",
   "files_sha256": {
     "LICENSE.deepwiki": "70cd115ce99978e456859773a1f00b8d497116a815d93dbc82547d0f3ad59585",
     "LICENSE.nomic-embed-text": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "LICENSE.ollama": "e99709c986ea5d5f5b679fbe576575438278dfccb99df2e2883a332139007576",
     "LICENSE.qwen3": "d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
-    "README.md": "86806fae9ffc512921307c768c08ee39a4f07b3513f8711967e1fe8df336ad7d",
+    "README.md": "7eb07532e85dead39c2ed0d1de21d34c5e5c53bae19f5c1d4205bc18b625de01",
     "check-models.py": "9520be015faef96883ba0547164d05e8510e5767146f00fac0f389790c949497",
     "compose.cpu-homelab.yaml": "1031ef0999737a80c55312dfaaa2840358d718107dcb20c014194dd13839c14c",
     "compose.gpu.yaml": "bd25e8a4aca931b7032d934bf35cee42c494fc5b2d5c17f77e558827fc008a89",
@@ -59,7 +67,7 @@
     "config/generator.json": "b236851de5dedd839dbebd74579a1b0387a88209654ad079bd7be0cebebbe5eb",
     "models.lock.json": "91bf77bfe20d1c796d37cdeb0673fde7007452e8443e76d833669b8160e9b134",
     "settings.env.example": "9c7e3b4b8c0849e71ded49079c2fd21faacfaf77db9b5d18ad742675dde324b6",
-    "sources.json": "7774376b09fc7b34177c9e94a66257f12645e6085218ef7aae1bfc962caa2f19",
+    "sources.json": "adbc14dde91bb94581839b2f296d7262a1d3f0df42e09e6721de6f038e5b8b88",
     "validate.py": "661952ac2fe8d0a49e9a53331137d2e1ab8656de1b485a3f23cc3b8d2ebbe34c",
     "models/qwen3-unset-cpu.Modelfile": "92123331531762b76f35652caa0618dc65d89625be759289ac3272a39889039b"
   },
@@ -68,7 +76,13 @@
     "project": "unset-deepwiki-homelab",
     "directory": "/opt/unset-agent-services/deepwiki",
     "docker_version": "26.1.5+dfsg1",
-    "compose_files": ["compose.yaml", "compose.no-publish.yaml", "compose.cpu-homelab.yaml", "openai/compose.yaml"],
+    "compose_files": [
+      "compose.yaml",
+      "compose.no-publish.yaml",
+      "compose.cpu-homelab.yaml",
+      "openai/compose.yaml",
+      "openai/compose.private.yaml"
+    ],
     "profile": "dedicated-ollama",
     "ollama_origin": "http://ollama:11434",
     "gpu": {
@@ -100,7 +114,7 @@
     "public_fixture": "https://github.com/modelcontextprotocol/quickstart-resources",
     "included_dirs": ["weather-server-python"],
     "initial_cpu_generation_check": "Completed but failed exact-word assertion with 20-token budget and default thinking; repeated GPU test passed with thinking disabled. No CPU generation quality claim.",
-    "runtime_safety": "Historical local tests stopped/recreated only project Ollama. Bounded cloud setup and final disable recreated only DeepWiki; models/index/cache and persistent private ledger were preserved. No host driver/runtime/firewall/power policy changes.",
+    "runtime_safety": "Historical local tests changed only project Ollama. Private provider deployment and final disable recreated only DeepWiki; approved snapshot, models/index/cache and both ledgers preserved. No host driver/runtime/firewall/power-policy changes.",
     "cpu_fallback": {
       "cpu_only": true,
       "cpu_quota": 2,
@@ -126,13 +140,17 @@
       ]
     },
     "current_state": {
-      "checked_at_utc": "2026-11-28T01:27:31Z",
-      "deepwiki": "running healthy; bounded OpenAI overlay loaded but disabled",
+      "checked_at_utc": "2026-11-28T02:17:35Z",
+      "deepwiki": "running healthy; private OpenAI profile loaded but disabled",
       "ollama": "running healthy; affinity18/quota1/GPUoff; local embeddings retained",
       "self_wiki": "six cached nonempty pages; five substantive, one requests missing source excerpts",
       "external_generation_enabled": false,
       "default_local_model": "qwen3:1.7b",
-      "local_ask_inference_tested": false
+      "local_ask_inference_tested": false,
+      "private_wiki": "12 cached nonempty substantive pages from the approved 552-file immutable snapshot",
+      "local_private_ask_index_prepared": false,
+      "deepwiki_container_id": "34c62490be7839542688411639b391aa635fed4d832a7d95d8e0a59e29f4bf61",
+      "ollama_container_id": "856d43f247b1036413ceda1eec9621a43429b14eebdeeee0016f7cd1e6d567ab"
     },
     "cpu_self_wiki_thermal_stop": {
       "utc": "2026-11-27T23:57:42.519259+00:00",
@@ -396,7 +414,7 @@
       "checked_files": ["check-models.py", "models.lock.json"],
       "inference_run": false
     },
-    "env_files": ["deployment.env", "deployment.openai.env"],
+    "env_files": ["deployment.env", "deployment.openai.private-f561ef3c740d.env"],
     "public_openai_wiki_run": {
       "submitted_at_utc": "2026-11-28T01:17:26.781192+00:00",
       "completed_observed_at_utc": "2026-11-28T01:25:29.556886+00:00",
@@ -450,6 +468,78 @@
       "private_repositories_used": false,
       "secret_values_read_by_agent": false,
       "remote_evidence": "/opt/unset-agent-services/deepwiki/openai-run-closed.json"
+    },
+    "private_openai_wiki_run": {
+      "source_commit": "f561ef3c740d24a423339a6d240d391ede24584f",
+      "manifest_sha256": "3d704a112cb9bee22a046f1f91eba6f9d12f077da250d3838b5200a6454cfcb1",
+      "snapshot_files": 552,
+      "snapshot_bytes": 2314164,
+      "snapshot_directory": "/srv/deepwiki-private-snapshots/unset-f561ef3c740d24a423339a6d240d391ede24584f-3d704a112cb9",
+      "source_root": "/source/unset-f561ef3c740d24a423339a6d240d391ede24584f-3d704a112cb9",
+      "read_only_snapshot": true,
+      "source_executed": false,
+      "private_source_disclosure_authorized": true,
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "task_id": "local_unset-sh_unset-f561ef3c740d24a423339a6d240d391ede24584f-3d704a112cb9",
+      "submitted_at_utc": "2026-11-28T02:10:55.109000+00:00",
+      "task_status": "completed",
+      "task_submissions": 1,
+      "pages_completed": 12,
+      "pages_nonempty": 12,
+      "pages_substantive": 12,
+      "word_count_min": 222,
+      "word_count_max": 1248,
+      "retries": 0,
+      "smoke_requests": 0,
+      "error_present": false,
+      "context": "Full designated source files with numbered lines; no silent truncation or omission",
+      "authoring_builds_embedding_index": false,
+      "local_ask_index_prepared": false,
+      "local_ask_inference_tested": false,
+      "cloud_ask_allowed": false,
+      "usage": {
+        "approved_usd": "10.00",
+        "requests_complete": 13,
+        "input_tokens": 202453,
+        "output_tokens": 20582,
+        "reserved_usd": "4.259840",
+        "reservation_is_not_invoice": true,
+        "billing_verified": false,
+        "blocked": false
+      },
+      "cache_sha256_canonical_json": "3da6f07c56c6c16b7b2039c0e520c1ba18650d2c4b79616307b5fa3e6be5b825",
+      "client_wiki_url": "http://127.0.0.1:13010/unset-sh/unset-f561ef3c740d24a423339a6d240d391ede24584f-3d704a112cb9?type=local&language=en",
+      "external_generation_enabled_after_run": false,
+      "cache_preserved_after_disable": true,
+      "private_ledger_preserved_after_disable": true,
+      "public_ledger_unchanged": true,
+      "ollama_unchanged": true,
+      "ledger_directory": "/srv/deepwiki-openai-private-f561ef3c740d-3d704a112cb9",
+      "remote_evidence": "/srv/deepwiki-openai-private-f561ef3c740d-3d704a112cb9/closed.json",
+      "semantic_citation_review": "Independent structural audit plus targeted API/OpenFGA/Drizzle factual review passed; no exhaustive factual certification",
+      "disabled_at_utc": "2026-11-28T02:16:35.596388Z",
+      "runtime_verified_at_utc": "2026-11-28T02:17:35Z",
+      "public_ledger_sha256_after_disable": "1c05a3690f008c29c753acb0ef9ae66b9e11e96bce8e3cf639f223de282a5c82",
+      "private_ledger_sha256_after_disable": "050056e514702c95d24f3167c96b3a13c30a9ef6efa9c5dc02c25d8c2f2e459b",
+      "post_disable_http_status": {
+        "web": 200,
+        "wiki": 200,
+        "api_health": 200
+      },
+      "active_tasks_after_disable": 0,
+      "quality": {
+        "source_links": 490,
+        "line_citations": 372,
+        "approved_commit_matches": true,
+        "snapshot_paths_and_hashes_match": true,
+        "line_ranges_valid": true,
+        "missing_source_requests": 0,
+        "generation_error_placeholders": 0,
+        "targeted_factual_review": ["API", "OpenFGA", "Drizzle"],
+        "material_contradictions_in_targeted_review": 0,
+        "exhaustive_factual_review": false
+      }
     }
   }
 }

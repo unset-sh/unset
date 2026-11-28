@@ -5,6 +5,7 @@ import multiprocessing
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('bounded_openai', Path(__file__).with_name('bounded_openai.py'))
 if SPEC is not None and SPEC.loader is not None and Path(SPEC.origin).exists():
@@ -67,5 +68,25 @@ class LedgerTests(unittest.TestCase):
             with self.assertRaises(module.Blocked):
                 await module.generate('Synthetic', enabled=False, ledger_path=self.path, key_path=self.root/'absent')
         asyncio.run(check())
+
+    def test_private_run_cannot_reuse_or_change_completed_public_ledger(self):
+        for _ in range(8):
+            with module.Ledger(self.path) as ledger:
+                ticket=ledger.reserve(100,'wiki');ledger.complete(ticket,100,20)
+        before=self.path.read_bytes()
+        private=self.root/'private.sqlite3'
+        with patch.object(module,'RUN_ID','unset-private-'+'a'*40+'-'+'b'*64),patch.object(module,'BUDGET_MICROUSD',10_000_000):
+            with self.assertRaises(module.Blocked):
+                with module.Ledger(self.path):pass
+            with self.assertRaises(module.Blocked):module.initialize(self.path)
+            module.initialize(private)
+            for _ in range(15):
+                with module.Ledger(private) as ledger:
+                    ticket=ledger.reserve(100,'wiki');ledger.complete(ticket,100,20)
+            with module.Ledger(private) as ledger:
+                self.assertEqual(ledger.summary()['reserved_microusd'],4_915_200)
+                with self.assertRaises(module.Blocked):ledger.reserve(100,'wiki')
+        self.assertEqual(self.path.read_bytes(),before)
+        with module.Ledger(self.path) as ledger:self.assertEqual(ledger.summary()['attempts'],8)
 
 if __name__ == '__main__': unittest.main()
