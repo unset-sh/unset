@@ -6,7 +6,7 @@ release candidate, not the npm stable channel. Future upgrades need their own sc
 
 Bun `1.4.5` matches `.bun-version`; its official release archive checksum was verified before installation
 in ignored `.agents/tools/.runtime/bun/`. The provenance record is `bun-1.4.5.provenance.json` there. Bun was
-released November 19 and Drizzle RC6 November 20; both passed the seven-day release-age requirement.
+released November 19 and Drizzle RC6 November 20, 2026.
 No global runtime or settings changed.
 
 ## Why both packages changed

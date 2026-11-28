@@ -13,15 +13,16 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
 export function createServer(deps: InternalApiDeps, log: Logger) {
   const started = new WeakMap<Request, number>();
   const api = internalApi(deps);
-  // Elysia 1.4.32 sets `Context.route` to the raw path when no route matched, so only a registered template is logged.
+  // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
   const app = new Elysia()
     .onRequest(({ request }) => {
       started.set(request, performance.now());
     })
-    .onAfterResponse(({ request, route, set }) => {
+    .onAfterResponse(({ request, route, path, set }) => {
       const begun = started.get(request);
+      const template = route ?? path;
       log.info("http.request", {
-        route: templates.has(route) ? route : "/*",
+        route: templates.has(template) ? template : "/*",
         ...(isMethod(request.method) ? { method: request.method } : {}),
         status: typeof set.status === "number" ? set.status : 200,
         ...(begun === undefined ? {} : { ms: Math.round(performance.now() - begun) }),
@@ -97,8 +98,8 @@ export function serve(
   const stop = () => {
     if (stopping) return;
     log.info("http.drain");
-    // Elysia 1.4.32's Bun adapter invokes onStop only after HTTP drain and does not await it. Start our
-    // asynchronous housekeeping stop alongside HTTP drain, and observe failures from every stop operation.
+    // Start asynchronous housekeeping shutdown alongside HTTP drain, and observe failures from every
+    // stop operation. The application owns these resources independently of Elysia's listener lifecycle.
     stopping = Promise.allSettled([
       Promise.resolve().then(() => onShutdown?.()),
       Promise.resolve().then(() => app.stop()),

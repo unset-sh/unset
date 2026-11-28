@@ -1,17 +1,32 @@
-# AGENTS.md: packages/access
+# Authorization package
 
-Read the [root instructions](../../AGENTS.md). This package owns the authorization model and the `may()` capability used by callers.
+Apply the [root instructions](../../AGENTS.md). This package owns the OpenFGA model and the `may()` capability.
 
-## Rules
+## Task routing
 
-- OpenFGA is the authorization engine. Its SDK stays in `src/openfga/`; SDK types, errors and configuration do not cross that boundary.
-- `may()` fails closed: an unavailable or indeterminate authorization answer never grants access. Callers must handle unavailability without bypassing checks.
-- Edit the model in `model/*.fga` and its cases in `tests.fga.yaml`. Do not commit generated model JSON.
-- Test allowed and denied cases, unrelated users or organisations, model changes and unavailable OpenFGA. Consider stale tuples and partial failure when changing synchronization.
-- The application database remains authoritative. Define permitted writers, reconciliation and consistency explicitly for any relationship projection; do not assume writes across systems are atomic.
-- Keep store/model identifiers scoped to the intended environment. Model or tuple writes are operations, not read-only analysis; use disposable development data for experiments.
-- Production authorization changes need a reviewed rollout, compatibility and recovery plan. Do not weaken a model or approval gate to make a test pass.
+Load the matching guidance before the relevant work.
 
-## Verification
+Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-From this folder, `bun run check` checks types. From the repository root, `bun test packages/access/src/openfga` runs the adapter/model tests; the integration tests need the disposable OpenFGA service and its documented test configuration. `bun run write-model` writes a model and must only run against the explicitly selected, authorized environment.
+| When                                                        | Read                                                                       | Tools when needed                                                                                                                       |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Changing models, tuples, permissions or the OpenFGA adapter | [openfga](../../.agents/skills/openfga/SKILL.md)                           | Installed `fga` CLI and package OpenFGA tests on disposable data; optional `openfga` profile exposes documentation-only `openfga-docs`. |
+| Reviewing authorization security or failure handling        | [code-review-security](../../.agents/skills/code-review-security/SKILL.md) | Serena research for `may()` callers; targeted Semgrep CE/ast-grep and negative authorization tests.                                     |
+
+## Local rules
+
+- `may()` fails closed. Unavailable or indeterminate answers never grant access; callers handle failure without a bypass.
+- OpenFGA SDK types, errors and configuration stay in `src/openfga/`.
+- Edit `model/*.fga` together with their `model/fga.mod` membership and `tests.fga.yaml` cases. Generated model JSON stays uncommitted.
+- The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
+- Model and tuple writes target an explicitly authorized environment with scoped store/model identifiers. Use disposable data for experiments.
+- Production authorization changes require reviewed rollout, compatibility and recovery. Preserve the model's security boundaries when tests fail.
+
+## Completion checks
+
+Run `bun run check` here for types and `bun test packages/access/src/openfga` from the root for adapter/model tests.
+Real OpenFGA tests use `FGA_URL`/`FGA_KEY` and fail when the selected disposable service is unavailable.
+Cover allowed/denied cases, unrelated users or organisations, unavailability, stale tuples and synchronization failure.
+
+`bun run write-model` mutates the selected store; running tests does not authorize that operation.
+Report the checks run and any unavailable service.

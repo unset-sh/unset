@@ -194,8 +194,8 @@ prevents rollback; reverting image tags alone is not a database rollback.
 [sources.json](sources.json) records the source commit, exact multi-platform
 digests, child manifests and build dates. The Langfuse images match upstream
 commit `fe82bdc24d3bbaac919b20d8fe8708920a9a81a8` (November 19, 2026).
-PostgreSQL 17.11, ClickHouse 26.3.62.3, Redis 7.4.11 and the October 9 Chainguard
-MinIO build meet the seven-day age policy using the recorded metadata. The pinned
+The recorded dependency images are PostgreSQL 17.11, ClickHouse 26.3.62.3,
+Redis 7.4.11 and the October 9 Chainguard MinIO build. The pinned
 MinIO ARM image contains `sh`, `mc` and MinIO
 `RELEASE.2026-09-22T19-25-18Z` (`df34868a88cc8c396807e04a7e220810b321bdaa`).
 It runs as UID 65532; a fresh volume inherits `/data` as root-owned mode `0777`

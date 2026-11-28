@@ -30,12 +30,12 @@
     "Thinpool monitoring/autoextend remediation"
   ],
   "files_sha256": {
-    "sources.json": "1feae69ed329ac33494559f20771171469cf9d75cb35b37c476c23ab90c58dcc",
-    "vm-plan.md": "99f4bf64436ddeb8253607e4029645db669476745edc84f37f7bf32ad9acfe6d",
+    "sources.json": "232848f7f4f539e4fd6792b99449ead116deade36607aad8b6d3fc95f718ce25",
+    "vm-plan.md": "c6242ccb19be3966d2112886f48c23e1e937fdcd1770d9fb88f810f47e41ba62",
     "settings.env.example": "e1f3faf41b6437564f30ede68582251e36915beab7ed294e151547075a3999c7",
     "LICENSE.langfuse": "783452f3ba899bc3a95945da98631b370e8f1050f7eea56825b2171fbadfc5ce",
     "verify-os-image.sh": "7792b15ff43026568fecde853fe15dbb53d5be6e989305ec83b69f4443c9e72a",
-    "README.md": "91a23e85ea2a1d272eb3b5c26f81779ea300bca5a4071a1930ceb7a3eb40d62e",
+    "README.md": "2f08be9df0e49a6c56b2706559ca3d4140f3e1cb451ba5475d36df2e6c4e2af4",
     "vm-sources.json": "85f96ed7f643539bf9ef9997779d2c8cca733fec434cf10ff049490b9f62ecba",
     "deployment.md": "f3c87128786c9726bb1465f879998e1509e8c03711d8969844c3da232f01d011",
     "provision.py": "332afa10732f6d18fb3add456639e42273645be2e017414ca66f9989beab7b50",

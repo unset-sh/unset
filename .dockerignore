@@ -8,5 +8,6 @@
 .agents
 .codex
 .claude
+.cursor
 **/.env
 **/.env.*

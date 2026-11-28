@@ -100,6 +100,7 @@ export default defineConfig(
       ".codex/agents/**",
       ".agents/vendor/**",
       ".agents/skills/**",
+      ".cursor/skills/**",
       ".agents/specialists/**",
       ".agents/plays/**",
       ".agents/templates/**",

@@ -1,17 +1,33 @@
-# AGENTS.md: RustFS
+# RustFS instructions
 
-Read the [deployment instructions](../../AGENTS.md) and relevant environment guide. RustFS is an evaluated storage option, currently configured as a local/test fixture; the object-storage decision is not finalized. Garage remains an object-store candidate; recheck MinIO's maintenance status before considering adoption. Celld is a separate possible integration that uses object storage, not an S3 store replacement. Do not silently switch providers.
+Apply the [deployment instructions](../../AGENTS.md) and selected environment guide.
+RustFS is the current local/test storage fixture, not a finalized provider decision. Garage remains a
+candidate; recheck MinIO maintenance before adoption. Celld uses object storage and is not an S3-store replacement.
 
-## Rules
+## Task routing
 
-- Application features use the object-store port and S3 adapter. RustFS-specific configuration and fixtures stay at the deployment/integration boundary; do not leak provider URLs, credentials or behaviours into product rules.
-- Check the selected image/version and official RustFS documentation before changing installation, startup or configuration. Current fixtures use 1.0.7 by digest; do not upgrade merely for an agent integration.
-- Verify the S3 operations, error behaviour, object limits and signing/multipart semantics actual consumers need. Compatibility with the selected PDS must be tested separately from the application's S3 adapter; do not assume full S3 parity.
-- Preserve bucket bootstrap, public-access blocking, authentication and least-privilege policies. Use synthetic objects and disposable buckets for tests. Never read production objects or expose access keys to an agent by implication.
-- Keep console and auxiliary protocols disabled unless explicitly reviewed. Preserve network isolation, appropriate TLS and disabled startup update checks in the current configuration.
-- Review persistent storage ownership, capacity, health/monitoring, backup and restore, and recovery from partial failure. A healthy process alone does not prove bucket readiness or recoverability.
-- RustFS MCP is a separate permission decision. Inventory its read/write/admin tools, data exposure and credentials before configuration. Start with a bounded disposable/read-only scope; a skill installation does not authorize storage operations.
+Tool names and profiles refer to [the installed catalog](../../../.agents/tools/README.md) and [profile files](../../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-## Verification
+| When                                                         | Read                                                                                    | Tools when needed                                                                                        |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Changing service wiring, bootstrap or health configuration   | [docker-compose-patterns](../../../.agents/skills/docker-compose-patterns/SKILL.md)     | Docker Compose validation; authorized health/S3 integration checks.                                      |
+| Reviewing storage credentials, policies or exposure          | [code-review-security](../../../.agents/skills/code-review-security/SKILL.md)           | Read-only `rustfs` MCP in the storage profile for the local check bucket; Trivy for image/config review. |
+| Choosing a storage provider or changing ownership boundaries | [unset-architecture-review](../../../.agents/skills/unset-architecture-review/SKILL.md) | Graphify/Serena for actual S3 consumers; synthetic compatibility tests on the authorized target.         |
 
-Inspect this service's compose, bootstrap and healthcheck files together with the selected environment. Root test Compose and API S3 integration tests exercise the current fixture. Starting it, creating buckets or running write tests requires an authorized disposable environment. Record what was tested, including the consumer/PDS/version, and what remains unverified.
+Use official documentation matching the selected RustFS image; no dedicated RustFS skill is installed.
+
+## Local rules
+
+- Features use the object-store port/S3 adapter; RustFS URLs, credentials and behavior stay at the integration boundary.
+- Current fixtures pin RustFS 1.0.7 by digest. An agent integration does not justify an upgrade or provider switch.
+- Test consumers' S3 operations, errors, limits, signing and multipart behavior. Verify PDS compatibility separately; full S3 parity is not assumed.
+- Preserve bucket bootstrap, public-access blocks, authentication and least privilege. Tests use synthetic objects and disposable buckets; no implied production-object/key access.
+- Preserve disabled console/auxiliary protocols and startup update checks, network isolation and appropriate TLS.
+- Review storage ownership/capacity, health, backup/restore and partial-failure recovery; process health alone is insufficient.
+- RustFS MCP needs separate review of tools, data exposure and credentials. Skill installation grants no storage operations.
+
+## Completion checks
+
+Review Compose, bootstrap and healthcheck files with the selected environment.
+Run root test Compose/API S3 integration checks only against an authorized disposable target.
+Record the consumer/PDS/version actually tested, bucket readiness and remaining compatibility/recovery gaps.

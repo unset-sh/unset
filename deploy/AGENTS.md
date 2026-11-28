@@ -1,33 +1,48 @@
-# AGENTS.md: deploy
+# Deployment instructions
 
-Read the [root instructions](../AGENTS.md), [deploy guide](README.md) and the relevant environment/service instructions before changing deployment definitions.
+Apply the [root instructions](../AGENTS.md). Before changing a service or environment, read its README
+and the [deployment guide](README.md); establish the target and current runtime before operating it.
 
-## Structure and runtime
+## Task routing
 
-- Keep `services/<name>/` grouped by service and `environments/<env>/` for selection and wiring. Do not create parallel Docker/Podman trees. An adopted runtime-specific file sits beside its service.
-- This directory started clean under org-0023. Reuse from the old deployment repository needs a reviewed copy with source provenance.
-- Root `compose.yaml` supplies disposable test dependencies; it is not a deployed environment.
-- Docker is the current local/test runtime. Podman is the intended staging/production direction, but checked-in staging presently uses Docker Engine/Compose, and Podman's Compose `include` support is unverified. Surface the gap and validate compatibility before proposing migration. Quadlet, Ansible and OpenTofu are not implemented here yet.
+Tool names and profiles refer to [the installed catalog](../.agents/tools/README.md) and [profile files](../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-## Operations and security
+| When                                                                 | Read                                                                                                        | Tools when needed                                                                                                                               |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Changing Compose services, networks, health checks or volumes        | [docker-compose-patterns](../.agents/skills/docker-compose-patterns/SKILL.md)                               | Docker Compose config validation and authorized service inspection; never print expanded secret settings.                                       |
+| Introducing a containerized development/service layout               | [docker-project-foundations](../.agents/skills/docker-project-foundations/SKILL.md)                         | Docker/Compose CLI with the selected disposable target.                                                                                         |
+| Changing Dockerfiles, image layers or build contexts                 | [docker-build-strategies](../.agents/skills/docker-build-strategies/SKILL.md)                               | Docker build/inspection; Trivy for image/package findings.                                                                                      |
+| Removing/resetting Docker resources                                  | [docker-destructive-guardrails](../.agents/skills/docker-destructive-guardrails/SKILL.md)                   | Docker inspection first; only the explicitly authorized resources may be removed.                                                               |
+| Reviewing supported IaC for exposure, privileges or secret handling  | [iac-security-review](../.agents/skills/iac-security-review/SKILL.md)                                       | Trivy configuration scanning and targeted Semgrep CE rules; validate findings against actual exposure.                                          |
+| Changing deployment boundaries, storage ownership or recovery design | [unset-architecture-review](../.agents/skills/unset-architecture-review/SKILL.md)                           | Graphify and Serena research for code impact; current service/config evidence for runtime claims.                                               |
+| Changing Langfuse or its instrumentation/data access                 | [langfuse](../.agents/skills/langfuse/SKILL.md), [service guide](services/langfuse/README.md)               | `langfuse-project` in the observability profile exposes verified reads; `langfuse-docs` supplies reference. Writes need separate authorization. |
+| Reviewing DeepWiki/RAG/provider data flow                            | [llm-risk-assess](../.agents/skills/llm-risk-assess/SKILL.md), [service guide](services/deepwiki/README.md) | Private DeepWiki API/cache and local model metadata; hosted `deepwiki` MCP is for public repositories only.                                     |
+| Explicitly authorized synthetic prompt-injection testing             | [prompt-injection-test](../.agents/skills/prompt-injection-test/SKILL.md)                                   | The explicitly selected isolated test harness; no production prompts, credentials or unbounded model calls.                                     |
 
-- Separate inspection/validation/planning from pulls, starts, restarts, provisioning, migrations and deployments. A configuration check does not authorize those operations or prove deployment success.
-- Pin images by digest, verify source revisions and attestations, and keep producer image builds in their apps. Preserve shared workflow ownership in `unset-sh/tooling`.
-- Store secret references only. Alex supplies staging/production secrets and certificates; do not create, read, copy, rotate or print those private values. Never render expanded secret configuration into logs or reports.
-- Staging/production configuration requires Alex's review. Production deployment, destructive infrastructure/database actions, irreversible migration and security/privacy weakening require explicit approval.
-- Use least privilege, restricted networks/ports, appropriate runtime users, resource limits and explicit persistent-volume ownership. Keep administrative surfaces closed by default. Do not weaken TLS verification or widen a listener to make an experiment work.
-- Preserve deployment order, schema compatibility, health/readiness checks and failure recovery. For stateful changes, document backup/restore evidence and rollback limits before rollout; an image rollback does not reverse data changes.
-- Logs and telemetry must omit secrets, private messages and unnecessary user identifiers. Use OpenTelemetry only through an explicitly implemented, privacy-aware integration; do not claim it is configured today.
-- Future Ansible/OpenTofu work must review inventory/state, provider pins, credentials, plan/diff and recovery before an approved apply. Do not create empty infrastructure folders just to match a suggested layout.
+For RustFS/Traefik work, also read that service's scoped instructions. Use pinned official documentation
+for Ansible, OpenTofu, Podman and service-specific gaps; installed guidance does not authorize tool connections.
 
-## Guidance for planned infrastructure
+## Layout and runtime
 
-- Podman adoption must validate rootless user/UID mappings, networks, volume permissions, resource limits and secrets. If Quadlet/systemd is selected, test startup ordering, restart behaviour, updates and rollback on the target Linux host. Compose compatibility is not evidence that these operational properties are equivalent.
-- Use OpenTofu's `tofu` commands and documentation for modules, providers, validation, plans, drift, imports and migrations. State and saved plans can contain secrets; protect storage, locking and access. Preparing a plan does not authorize apply, state editing or deletion.
-- Ansible changes need scoped inventories, idempotent roles/tasks, reviewed collection pins and recovery procedures. Review check/diff output for secrets; check mode cannot prove every task safe or predict every change. Executing a playbook against a host requires authorization for that target and action.
-- Linux operations cover SSH access, users/permissions, firewall, updates, systemd, filesystems, backups and incident recovery. Preserve a tested access/recovery path before changing remote login or network controls.
-- An approved OpenTelemetry integration should define useful metrics, traces, service health and alerts, with bounded retention and access. Verify redaction before enabling exporters; do not capture private message contents, session secrets or unnecessary user identifiers.
+- Keep reusable definitions in `services/<name>/`, selection/wiring in `environments/<env>/`, and any adopted runtime-specific file beside its service. Preserve reviewed provenance for copies from the old deployment repository.
+- Root `compose.yaml` supplies disposable test dependencies. It is separate from deployed environments.
+- Docker is current local/test runtime; checked-in staging also uses Docker Engine/Compose. Podman remains the intended direction, with Compose `include` support unverified. Quadlet, Ansible and OpenTofu are not implemented here.
+- Podman adoption needs verification of rootless users/UIDs, volume permissions, networks, secrets and `include`. Quadlet/systemd additionally needs target-host startup/restart/reboot behavior; Compose validation proves none of these.
 
-## Verification
+## Operations and trust
 
-Use the relevant environment's documented configuration-validation command with the operator's prepared inputs; do not read secret files to perform an audit. Check image references, mounts, ports, network memberships and service health contracts. Test runtime compatibility in a disposable environment only when starting it is authorized. Report what was actually validated and remaining prerequisites.
+- Separate configuration validation from pulls, starts, provisioning, migrations and deployments. Act within authorization for the selected target; staging/production configuration needs Alex's review.
+- Pin images by digest and verify source/signature/attestation claims separately. Producer images stay in their apps; shared workflow implementation stays in `unset-sh/tooling`. Image publication is not deployment.
+- Commit secret references only. Alex supplies staging/production credentials and private keys unless explicitly authorizing scoped provisioning; never print expanded Compose or container environments containing them.
+- Preserve least privilege, private administrative surfaces, restricted networks/ports, storage ownership and resource limits. Keep certificate-chain/hostname verification and an available access/recovery path.
+- For stateful changes, verify deployment order, schema compatibility, backup/restore and partial-failure recovery. An image rollback does not reverse data changes.
+- Ansible changes require scoped inventory, pinned collections, idempotent tasks and recovery; check/diff can reveal secrets and cannot prove safe execution. OpenTofu work uses `tofu`, reviewed providers and a plan; state/saved plans may contain secrets and do not authorize apply.
+- Observability needs explicit integration, masking, retention/access controls, bounded signals and sampling. Never capture private messages, sessions or unnecessary identifiers; do not claim OpenTelemetry is active from instructions alone.
+- DeepWiki's UI gate is not backend authorization. Preserve its SSH/no-published-port boundary and review external model data flow separately from local embeddings. Langfuse has dedicated data, networks and credentials; instrumentation is a separate privacy decision.
+
+## Completion checks
+
+Use the selected environment/service's documented configuration command with prepared inputs; avoid
+reading secret contents. Check images, mounts, ports, network membership and health contracts together.
+For authorized runtime changes, verify actual readiness, trust rejection, rollback and recovery on the target.
+Report configuration-only evidence separately from observed service behavior and remaining prerequisites.

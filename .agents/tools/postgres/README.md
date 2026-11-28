@@ -85,8 +85,8 @@ or production endpoint without a separate review.
 
 [runtime.json](runtime.json) records the source URL, npm integrity and binary hash.
 [Dockerfile](Dockerfile) uses the official Debian `trixie-20261104-slim` ARM64 digest and the
-unchanged official Microsoft Linux ARM64 `0.3.1` executable. Both published before the
-seven-day cutoff. The image contains the artifact's license and Debian's package notices.
+unchanged official Microsoft Linux ARM64 `0.3.1` executable. The image contains the artifact's
+license and Debian's package notices.
 
 Build context is `.agents/tools/.runtime/postgres-mcp-container/` and contains only Dockerfile,
 the verified `postgres-mcp` executable and its published `LICENSE`:

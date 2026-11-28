@@ -63,28 +63,21 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
   }
 
   return new Elysia({ name: "session" })
-    .get("/auth/oauth-client-metadata", () => oauthClientMetadata(), {
-      response: { 200: ClientMetadata, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
-      detail: {
-        summary: "The OAuth client's public registration document",
-        description:
-          "Web publishes this document at /oauth-client-metadata.json. It contains public signing keys only.",
-        tags: ["auth"],
+    .get(
+      "/auth/oauth-client-metadata",
+      {
+        response: { 200: ClientMetadata, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "The OAuth client's public registration document",
+          description:
+            "Web publishes this document at /oauth-client-metadata.json. It contains public signing keys only.",
+          tags: ["auth"],
+        },
       },
-    })
+      () => oauthClientMetadata(),
+    )
     .post(
       "/auth/sign-in/atproto",
-      async ({ body, status }) => {
-        const result = await sessions.start(body.handle, body.nonce);
-        if (result.ok) return { url: result.url };
-        // One branch per status, so each answer is checked against that status's schema; a reason with no status
-        // left is `never`, so a new one fails the type check until it has a status.
-        const { reason } = result;
-        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
-        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
-        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
-        return unreachable(reason);
-      },
       {
         parse: "json",
         body: SignInBody,
@@ -104,20 +97,20 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           tags: ["auth"],
         },
       },
-    )
-    .post(
-      "/auth/sign-in/atproto/callback",
-      async ({ request, body, status }) => {
-        const result = await sessions.complete(body.query, body.nonce, request.headers.get("user-agent") ?? undefined);
-        if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
+      async ({ body, status }) => {
+        const result = await sessions.start(body.handle, body.nonce);
+        if (result.ok) return { url: result.url };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.
         const { reason } = result;
-        if (answers(COMPLETE_STATUS, reason, 400)) return status(400, problem(400, reason));
-        if (answers(COMPLETE_STATUS, reason, 502)) return status(502, problem(502, reason));
-        if (answers(COMPLETE_STATUS, reason, 503)) return status(503, problem(503, reason));
+        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
+        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
+        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
         return unreachable(reason);
       },
+    )
+    .post(
+      "/auth/sign-in/atproto/callback",
       {
         parse: "json",
         body: CallbackBody,
@@ -138,15 +131,20 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           tags: ["auth"],
         },
       },
+      async ({ request, body, status }) => {
+        const result = await sessions.complete(body.query, body.nonce, request.headers.get("user-agent") ?? undefined);
+        if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
+        // One branch per status, so each answer is checked against that status's schema; a reason with no status
+        // left is `never`, so a new one fails the type check until it has a status.
+        const { reason } = result;
+        if (answers(COMPLETE_STATUS, reason, 400)) return status(400, problem(400, reason));
+        if (answers(COMPLETE_STATUS, reason, 502)) return status(502, problem(502, reason));
+        if (answers(COMPLETE_STATUS, reason, 503)) return status(503, problem(503, reason));
+        return unreachable(reason);
+      },
     )
     .post(
       "/auth/sign-out",
-      async ({ request, status }) => {
-        const outcome = await sessions.signOut(request.headers);
-        if (outcome === "no_session") return status(401, problem(401, "no_session"));
-        if (outcome === "failed") return status(503, problem(503, "failed"));
-        return status(204, undefined);
-      },
       {
         response: {
           204: t.Undefined(),
@@ -164,15 +162,15 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           tags: ["auth"],
         },
       },
+      async ({ request, status }) => {
+        const outcome = await sessions.signOut(request.headers);
+        if (outcome === "no_session") return status(401, problem(401, "no_session"));
+        if (outcome === "failed") return status(503, problem(503, "failed"));
+        return status(204, undefined);
+      },
     )
     .get(
       "/me/session",
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        return session === null
-          ? status(401, problem(401, "no_session"))
-          : { did: session.did, expiresAt: session.expiresAt.toISOString() };
-      },
       {
         response: { 200: SessionInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
@@ -184,19 +182,15 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           tags: ["auth"],
         },
       },
+      async ({ request, status }) => {
+        const session = await sessions.current(request.headers);
+        return session === null
+          ? status(401, problem(401, "no_session"))
+          : { did: session.did, expiresAt: session.expiresAt.toISOString() };
+      },
     )
     .get(
       "/me/sessions",
-      async ({ request, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
-        const result = await sessions.list(request.headers);
-        if (result.ok) return { data: result.sessions.map(body) };
-        if (result.reason === "sign_in_again") return status(403, problem(403, result.reason));
-        return status(401, problem(401, result.reason));
-      },
       {
         response: {
           200: SessionList,
@@ -214,9 +208,39 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           tags: ["auth"],
         },
       },
+      async ({ request, status }) => {
+        const caller = await allowed(request.headers);
+        if (caller === "no_session") return status(401, problem(401, caller));
+        if (caller === "forbidden") return status(403, problem(403, caller));
+        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
+        const result = await sessions.list(request.headers);
+        if (result.ok) return { data: result.sessions.map(body) };
+        if (result.reason === "sign_in_again") return status(403, problem(403, result.reason));
+        return status(401, problem(401, result.reason));
+      },
     )
     .delete(
       "/me/sessions/:id",
+      {
+        params: SessionId,
+        response: {
+          204: t.Undefined(),
+          401: DevicesRefused[401],
+          403: DevicesRefused[403],
+          404: SessionNotFound,
+          409: CurrentSession,
+          503: DevicesRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Sign out another of the caller's browsers",
+          description:
+            "Wraps Better Auth's `auth.api.revokeSession` for a session found in the caller's own list. " +
+            "`current_session`: this browser's own, which signs out with `POST /auth/sign-out` instead, so the AT " +
+            "Protocol grant ends with the account's last session. Another member's session is `not_found`.",
+          tags: ["auth"],
+        },
+      },
       async ({ request, params, status }) => {
         const caller = await allowed(request.headers);
         if (caller === "no_session") return status(401, problem(401, caller));
@@ -237,26 +261,6 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           default:
             return unreachable(outcome);
         }
-      },
-      {
-        params: SessionId,
-        response: {
-          204: t.Undefined(),
-          401: DevicesRefused[401],
-          403: DevicesRefused[403],
-          404: SessionNotFound,
-          409: CurrentSession,
-          503: DevicesRefused[503],
-          ...ALWAYS,
-        },
-        detail: {
-          summary: "Sign out another of the caller's browsers",
-          description:
-            "Wraps Better Auth's `auth.api.revokeSession` for a session found in the caller's own list. " +
-            "`current_session`: this browser's own, which signs out with `POST /auth/sign-out` instead, so the AT " +
-            "Protocol grant ends with the account's last session. Another member's session is `not_found`.",
-          tags: ["auth"],
-        },
       },
     );
 }

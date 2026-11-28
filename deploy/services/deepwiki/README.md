@@ -1,4 +1,4 @@
-# Run DeepWiki-Open with local Ollama
+# Run DeepWiki-Open in the homelab
 
 This runs community DeepWiki-Open with local Ollama on the approved CT631
 `llm-01` host (`10.10.0.81`). The isolated project is
@@ -7,17 +7,29 @@ It uses its own model and repository volumes. Unset's application dependencies
 and the host's Docker, NVIDIA and firewall configuration are unchanged.
 
 The deployed selection is `compose.yaml` + `compose.no-publish.yaml` +
-`compose.cpu-homelab.yaml`, with the `dedicated-ollama` profile and
-`DEEPWIKI_OLLAMA_URL=http://ollama:11434`. **No host ports are published.**
-DeepWiki and Ollama are healthy and idle. Ollama currently has CPU18 only, a
-one-core quota and no GPU attachment. The previous two-E-core self-wiki stopped
-at the reviewed 90°C CPU guard (sample of 91°C at 00:21:04 UTC on 28 November), before
-its structure completed. A local single-thread alias was created before the
-user selected Grok for the next generation attempt. That alias is preserved,
-but was not selected in DeepWiki or tested with inference. No further CPU wiki
-retry was started.
+`compose.cpu-homelab.yaml` + `openai/compose.yaml`, with the `dedicated-ollama`
+profile and `DEEPWIKI_OLLAMA_URL=http://ollama:11434`. **No host ports are
+published.** Both services are healthy. Ollama uses CPU18 only, a one-core quota
+and no GPU attachment; repository embeddings and retrieval stay local.
+
+The approved public self-wiki finished on 28 November 2026 using the
+[bounded OpenAI overlay](openai/README.md). External generation is now disabled
+again. Six nonempty pages remain cached: five contain documentation, while
+**Repository Intake, Indexing, and Model Configuration** requests source files
+that were absent from its retrieved excerpts. Other pages also state source
+coverage limits; completion does not establish complete documentation quality.
+No automatic retry or regeneration was performed.
+
+The smoke test, structure and six pages used eight completed requests, totalling
+101,082 input and 7,661 output tokens. The ledger reserved US$2.621440 of the
+US$5 allowance; this is a conservative reservation, not verified billing. The
+cache and ledger survived the final DeepWiki-only recreation, and Ollama's
+container was unchanged. The saved wiki is available through the private tunnel
+at <http://127.0.0.1:13010/AsyncFuncAI/deepwiki-open>.
+
 Models and repository/index volumes are preserved. The optional GPU override
-remains inactive.
+remains inactive. Earlier local generation tests and thermal stops are recorded
+below as historical evidence, not the current provider state.
 
 **The reviewed DeepWiki-Open revision has no native MCP server.** Its HTTP and
 WebSocket API is different from the official hosted DeepWiki MCP. No bridge or
@@ -38,15 +50,19 @@ On a reviewed Docker 28+ target, the base application ports bind to loopback:
 web 13010 and API 18001. The deployed no-publication override removes both. Ollama has no
 published port. The project network permits egress for public HTTPS Git clones
 and initial model downloads. It is not an outbound allowlist. Model configuration
-contains only Ollama. The dedicated fallback sets `OLLAMA_NO_CLOUD=1`; verify
+contains only Ollama in the base configuration; the deployed OpenAI overlay adds
+a fixed cloud model whose calls are currently disabled. The dedicated fallback
+sets `OLLAMA_NO_CLOUD=1`; verify
 that setting independently on the existing service before sending source code.
 
 Use an SSH tunnel from a trusted browser and machine. The upstream authorization
 code is a UI gate: repo/chat routes lack server authorization and the API enables
 wildcard CORS. Do not publish these ports, add a Pangolin route or treat the UI
 code as access control. Only public repositories and synthetic prompts are in
-the initial acceptance scope. No Git credentials, cloud keys, SSH agents, host
-repository mounts or Docker socket are supplied.
+the acceptance scope. No Git credentials, SSH agents, host repository mounts
+or Docker socket are supplied. The separately approved OpenAI key is a private
+read-only file mount used only by the bounded Python adapter; it is absent from
+container environment variables and browser input.
 
 **Docker older than 28:** localhost publication has a documented same-L2 access
 issue. The reviewed CT631 target uses Docker 26 and must include
@@ -61,19 +77,24 @@ The normal loopback commands below apply only to a reviewed Docker 28+ target.
 ## Operate the deployed homelab instance
 
 The operator-owned `deployment.env` contains only the project name, local
-Ollama origin and unused base port defaults. Commands on `llm-01` use the
+Ollama origin and unused base port defaults. `deployment.openai.env` contains
+only private file/directory references and `DEEPWIKI_OPENAI_ENABLED=no`. Commands
+on `llm-01` use the
 local Docker Unix socket and an empty Docker configuration directory:
 
 ```sh
 cd /opt/unset-agent-services/deepwiki
 env -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
   DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG="$PWD/.docker-empty" \
-  docker compose --profile dedicated-ollama --env-file deployment.env \
-  -f compose.yaml -f compose.no-publish.yaml -f compose.cpu-homelab.yaml ps
+  docker compose --project-name unset-deepwiki-homelab \
+  --profile dedicated-ollama --env-file deployment.env --env-file deployment.openai.env \
+  -f compose.yaml -f compose.no-publish.yaml -f compose.cpu-homelab.yaml \
+  -f openai/compose.yaml ps
 ```
 
-Use the same three-file selection for this host's future start/update commands.
-The approved CPU fallback ran `up -d --no-deps --wait ollama` with these files, recreating
+Use the same four-file and two-env-file selection for this host's future
+start/update commands, retaining external generation disabled. The earlier CPU
+fallback used the first three files and ran `up -d --no-deps --wait ollama`, recreating
 only Ollama and preserving both the model volume and DeepWiki repository/index
 volume. Do not add the GPU override to routine starts or delete volumes to switch
 modes.
@@ -94,16 +115,15 @@ which applies model parameters without downloading new weights when the base
 is installed. The active model store uses the pinned version's
 [`manifests-v2` resolver](https://github.com/ollama/ollama/blob/v0.40.16/manifest/paths.go);
 the legacy manifest directory is not authoritative. No alias generation test
-ran because the user switched to preparing Grok. DeepWiki's active catalog
+ran before the external-provider setup. DeepWiki's default local catalog
 still selects the original `qwen3:1.7b`; an idle healthy daemon does not establish
 that full local wiki generation is sustainable. The checker verifies the alias
 digest if installed and never creates it implicitly.
 
-The host files are current, but the running DeepWiki container retains the prior
-bind-mounted checker and model-lock inodes until its next approved recreation.
-The current alias was independently verified through the active v2 manifests
-and local Ollama API. No container recreation was performed just to refresh
-these auxiliary files after the user selected Grok.
+The approved provider setup and final disable step recreated only DeepWiki.
+Its mounted checker and model-lock hashes now match the canonical host files.
+The base models and optional alias remain in the model volume; no new alias
+inference or local Ask request was run during the external-provider acceptance.
 
 Recheck `/sys/fs/cgroup/cpuset.cpus.effective` and
 `/sys/devices/cpu_atom/cpus` on this host after a CT/host restart or CPU change.
@@ -173,11 +193,12 @@ An embedding request completed, but the task still had no wiki structure or
 pages when the guard fired. This is a recorded throttle event, not a claim of
 hardware damage.
 
-The application retains its 32000-token context setting to avoid silently
+The local Ollama configuration retains its 32000-token context setting to avoid silently
 truncating repository context. The pinned Ollama streamer already appends
 `/no_think` but only forwards temperature, top_p and num_ctx. Adding num_predict
 to generator.json would be ignored by that source; a bounded production output
-budget needs a separately reviewed application change.
+budget for Ollama needs a separately reviewed application change. The bounded
+OpenAI overlay has its own enforced input/output and spending limits.
 
 The client SSH tunnel binds only `127.0.0.1:13010` and `127.0.0.1:8001`.
 The currently verified private application address is `172.19.0.3`; resolve it
@@ -269,11 +290,15 @@ curl --fail http://127.0.0.1:8001/health
 curl --fail http://127.0.0.1:8001/models/config
 ```
 
-The catalogue should contain only `ollama`, defaulting to `qwen3:1.7b`. Health
-proves the processes answer, not that inference works. Generate a wiki from a
-small, explicitly selected public repository without a token, then ask one
-synthetic question. Verify browser WebSocket traffic, embedding and generation.
-Do not include private messages, secrets or user data in this acceptance check.
+The base catalogue contains only `ollama`, defaulting to `qwen3:1.7b`. The deployed
+overlay also lists `openai` / `gpt-6.2-sol`, although external generation is now
+disabled. The cached wiki initially selects its authoring provider in Ask; select
+Ollama for local Ask. Model-selection metadata and local model availability were
+verified after the run, but no new local Ask inference or visual browser/WebSocket
+check was performed. Health proves the processes answer, not answer quality.
+Any later generation test needs its own approved scope; the completed public
+run is not an automatic retry allowance. Never include private messages, secrets
+or user data in an acceptance test.
 
 ## Optional dedicated CPU-only fallback
 
@@ -313,20 +338,22 @@ permission to operate the homelab. Logs can contain repository URLs, file paths,
 prompt topics and exception details. Keep them local and bounded; do not export
 them into chats or enable debug logging for sensitive content.
 
-## Verified acceptance
+## Initial local acceptance (historical)
 
-Both pinned containers are healthy with read-only root filesystems. Both model
-manifest digests match the lock. Synthetic embedding returned 768 finite values;
-Qwen returned the expected short answer with thinking disabled and a 32-token
+The initial acceptance verified both pinned containers healthy with read-only
+root filesystems and both model manifest digests matching the lock. Synthetic
+embedding returned 768 finite values; Qwen returned the expected short answer with thinking disabled and a 32-token
 budget. CUDA logs confirmed all 29 model layers on GPU. The approved public
 `modelcontextprotocol/quickstart-resources` repository was cloned and its
 `weather-server-python` subtree indexed in 26 seconds; repository code was not
 executed. Temperature peaked at 67°C during synthetic inference and 70°C during
 indexing, below the 75°C test stop threshold.
 
-The private tunnel serves the web route and healthy API. These checks do not
-establish full wiki generation, answer quality, browser WebSocket interaction,
-backup recovery or unattended thermal behaviour. The initial CPU test passed
+Those initial checks did not establish full wiki generation, answer quality or
+browser WebSocket interaction. The later bounded OpenAI run established a
+completed six-page cache with the content limitations stated above; post-run
+web, wiki and API routes returned HTTP200 after disabling external generation.
+Neither run establishes backup recovery or unattended thermal behaviour. The initial CPU test passed
 embedding but failed an exact-word generation assertion with a shorter token
 budget and default thinking; no CPU generation quality claim is made.
 
@@ -334,8 +361,9 @@ budget and default thinking; no CPU generation quality claim is made.
 
 [sources.json](sources.json) records source and registry evidence. DeepWiki's
 November 15 source commit and image revision match. Ollama 0.40.16 has November 9
-image builds. Both meet the seven-day policy. The checked Ollama 0.40.17 image
-was rebuilt November 21 and was not selected despite its earlier release date.
+image builds. The separately checked Ollama 0.40.17 image was rebuilt November 21
+and is not the deployed pin. Source dates and selected digests remain recorded
+in the manifest.
 
 `models.lock.json` records full model manifest digests checked before and after
 provisioning. The reviewed Qwen download is about 1.36 GB, and Nomic about 274 MB;

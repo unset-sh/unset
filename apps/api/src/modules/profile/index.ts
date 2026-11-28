@@ -32,6 +32,25 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .get(
       "/me/profile",
+      {
+        response: {
+          200: ProfileBody,
+          401: ProfileRefused[401],
+          403: ProfileRefused[403],
+          502: ReadFailed,
+          503: ProfileRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The caller's profile: DID, verified handle and display name",
+          description:
+            "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own " +
+            "`sh.unset.actor.profile/self` record, read from their PDS over their OAuth session. The handle is present " +
+            "only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every " +
+            "session on it with it.",
+          tags: ["profile"],
+        },
+      },
       async ({ request, status }) => {
         const session = await sessions.current(request.headers);
         if (session === null) return status(401, problem(401, "no_session"));
@@ -55,28 +74,33 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
             return unreachable(reason);
         }
       },
+    )
+    .patch(
+      "/me/profile",
       {
+        parse: "json",
+        body: ProfileEditBody,
         response: {
           200: ProfileBody,
+          400: EditRefused,
           401: ProfileRefused[401],
           403: ProfileRefused[403],
-          502: ReadFailed,
+          409: WriteConflict,
+          502: WriteFailed,
           503: ProfileRefused[503],
           ...ALWAYS,
         },
         detail: {
-          summary: "The caller's profile: DID, verified handle and display name",
+          summary: "Edit the caller's display name and description; an empty one removes it",
           description:
-            "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own " +
-            "`sh.unset.actor.profile/self` record, read from their PDS over their OAuth session. The handle is present " +
-            "only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every " +
-            "session on it with it.",
+            "Reads the caller's `sh.unset.actor.profile/self`, changes only the fields the body names and writes it " +
+            "back with a " +
+            "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
+            "Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not " +
+            "written back under the caller's name.",
           tags: ["profile"],
         },
       },
-    )
-    .patch(
-      "/me/profile",
       async ({ request, body, status }) => {
         const session = await sessions.current(request.headers);
         if (session === null) return status(401, problem(401, "no_session"));
@@ -102,30 +126,6 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
           default:
             return unreachable(reason);
         }
-      },
-      {
-        parse: "json",
-        body: ProfileEditBody,
-        response: {
-          200: ProfileBody,
-          400: EditRefused,
-          401: ProfileRefused[401],
-          403: ProfileRefused[403],
-          409: WriteConflict,
-          502: WriteFailed,
-          503: ProfileRefused[503],
-          ...ALWAYS,
-        },
-        detail: {
-          summary: "Edit the caller's display name and description; an empty one removes it",
-          description:
-            "Reads the caller's `sh.unset.actor.profile/self`, changes only the fields the body names and writes it " +
-            "back with a " +
-            "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
-            "Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not " +
-            "written back under the caller's name.",
-          tags: ["profile"],
-        },
       },
     );
 }

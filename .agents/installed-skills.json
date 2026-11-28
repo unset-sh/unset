@@ -146,8 +146,7 @@
       "classification": "official-upstream",
       "license_paths": [".agents/vendor/anthropics--claude-plugins-official/plugins/mcp-server-dev/LICENSE"],
       "plugin_metadata_path": ".agents/vendor/anthropics--claude-plugins-official/plugins/mcp-server-dev/.claude-plugin/plugin.json",
-      "reviewed_via": "https://modelcontextprotocol.io/docs/2026-07-28/develop/build-with-agent-skills",
-      "minimum_source_age": "Commit predates the 2026-11-20 seven-day cutoff."
+      "reviewed_via": "https://modelcontextprotocol.io/docs/2026-07-28/develop/build-with-agent-skills"
     },
     "vercel-labs--ui": {
       "repository": "vercel-labs/ui",
@@ -157,7 +156,6 @@
       "classification": "official-upstream",
       "license_paths": [".agents/vendor/vercel-labs--ui/LICENSE"],
       "reviewed_via": "https://ui-sdk.dev/docs/agents/skills",
-      "minimum_source_age": "Commit is more than 168 hours old at installation on 2026-11-27 after 23:00 UTC.",
       "beta_accepted_by_user": true
     },
     "unset-custom": {
@@ -165,6 +163,31 @@
       "classification": "original-project-guidance",
       "license": "AGPL-3.0-only",
       "provenance": "Current repository instructions and Nov26 review commits; source references recorded in the skill."
+    },
+    "mattpocock--skills": {
+      "repository": "mattpocock/skills",
+      "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
+      "commit_date": "2026-11-19T13:34:58Z",
+      "source_url": "https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823/skills/productivity/writing-for-agents",
+      "license": "MIT",
+      "classification": "user-requested-community",
+      "license_paths": [".agents/vendor/mattpocock--skills/LICENSE"],
+      "current_content_verified_on": "2026-11-28",
+      "installer": "Official local skill-installer install-skill-from-github.py, --method download, explicit temporary --dest and pinned --ref; repository-only copy afterward.",
+      "current_content_evidence": "All installed files have identical Git blob IDs at current main bbadaa631c37af594e5a05c9cefacd9956136b18 (2026-11-27)."
+    },
+    "elysiajs--skills": {
+      "repository": "elysiajs/skills",
+      "commit": "1466d85aa4f2a0fec91f71311e65bbfa91aa7dc5",
+      "commit_date": "2026-10-19T18:25:24Z",
+      "source_url": "https://github.com/elysiajs/skills/tree/1466d85aa4f2a0fec91f71311e65bbfa91aa7dc5/elysia",
+      "classification": "official-upstream",
+      "license": "unverified; no license declared in the pinned skill repository",
+      "license_paths": [],
+      "license_caveat": "The Elysia framework MIT license is not applied to this separate skill repository. Direct installation into this private repository was explicitly requested by Alex; no redistribution license is asserted.",
+      "user_authorized_direct_installation": true,
+      "installed_on": "2026-11-28",
+      "installer": "Official skill-installer previously downloaded the pinned directory into a review artifact; all 25 files checked against recorded upstream Git blobs, then copied unchanged into this repository."
     }
   },
   "skills": [
@@ -808,7 +831,7 @@
       ],
       "caveats": [
         "User accepts UI SDK beta; this installation adds guidance only, without replacing shadcn-svelte/Bits UI or adding application dependencies.",
-        "Upstream automatic package installation and unpinned CDN examples do not override repository dependency scope, release-age or asset policies.",
+        "Upstream automatic package installation and unpinned CDN examples do not override repository dependency scope or asset policies.",
         "Do not mark real regressions as expected failures to make checks green. Upstream comment/JSDoc preferences defer to repository standards.",
         "Agent bridge and WebMCP are application integrations, not a standalone MCP server. Client callbacks supplement server authorization; preserve confirmation and secret/hidden-value boundaries.",
         "No executable scripts, hooks or plugins are included. The entrypoint, all seven supporting references and Apache-2.0 licence are preserved unchanged."
@@ -824,6 +847,35 @@
         "Architecture methodology only; no AWS account or operational connection.",
         "Current root/scoped instructions and actual source supersede historical decision details."
       ]
+    },
+    {
+      "name": "writing-for-agents",
+      "source": "mattpocock--skills",
+      "canonical_path": ".agents/vendor/mattpocock--skills/skills/productivity/writing-for-agents",
+      "status": "installed",
+      "runtime_dependencies": [],
+      "caveats": [
+        "Explicitly requested community writing guidance, preserved unchanged with its linked SKILL-MECHANICS.md, OpenAI display metadata, companion documentation and MIT license.",
+        "No scripts, hooks, application packages, external tools or global installation.",
+        "Pruning advice applies to behavioral relevance; preserve repository safety/authorization guardrails and release-managed organisation instructions.",
+        "Only this skill is installed; companion documentation links to other Matt Pocock skills do not install or authorize them."
+      ],
+      "codex_discovered_name": "writing-for-agents"
+    },
+    {
+      "name": "elysiajs",
+      "source": "elysiajs--skills",
+      "canonical_path": ".agents/vendor/elysiajs--skills/elysia",
+      "status": "installed",
+      "runtime_dependencies": [],
+      "caveats": [
+        "Official Elysia v2 skill entrypoint, metadata and all 23 linked reference files are preserved byte for byte. No scripts, hooks, application packages or global configuration were installed.",
+        "Standalone skill license is undeclared/unverified. The owner explicitly requested direct installation into this private repository; do not infer a license from the Elysia framework.",
+        "SKILL.md targets 2.0.0-rc.0 or newer; metadata and versions.md disclose an older beta.32 source baseline, including uncommitted upstream changes. Verify examples against installed Elysia 2.0.0-rc.6, Eden 2.0.0-rc.1 and OpenAPI 2.0.0-rc.1; this installation does not upgrade packages.",
+        "The skill directs agents to official current documentation, which requires network access when consulted. Local installed types, source and focused tests settle version conflicts; preserve existing authentication, authorization and wire contracts.",
+        "Integration, deployment, migration and model-provider examples are reference material, not permission to perform those actions or send private data."
+      ],
+      "codex_discovered_name": "elysiajs"
     }
   ],
   "agents": [
@@ -7851,6 +7903,276 @@
       "type": "file",
       "sha256": "959bfbaf5b599d15b667c1422ba43fdd4b30d7c7487a6e16682ca2b19f02747d",
       "bytes": 6276
+    },
+    {
+      "path": ".agents/vendor/mattpocock--skills/LICENSE",
+      "source": "mattpocock--skills",
+      "source_path": "LICENSE",
+      "type": "file",
+      "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+      "bytes": 1068,
+      "git_blob_sha": "f1dd2c09108dde1a5f56097cee8461b3ea834499"
+    },
+    {
+      "path": ".agents/vendor/mattpocock--skills/docs/productivity/writing-for-agents.md",
+      "source": "mattpocock--skills",
+      "source_path": "docs/productivity/writing-for-agents.md",
+      "type": "file",
+      "sha256": "c2f3971e2f4bc1c901c59f5dbbb9343276e601f618bee1d40b1927afe3678365",
+      "bytes": 7699,
+      "git_blob_sha": "b8604e71aea05be04590690e46af13c620432437"
+    },
+    {
+      "path": ".agents/vendor/mattpocock--skills/skills/productivity/writing-for-agents/SKILL.md",
+      "source": "mattpocock--skills",
+      "source_path": "skills/productivity/writing-for-agents/SKILL.md",
+      "type": "file",
+      "sha256": "551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a",
+      "bytes": 10886,
+      "git_blob_sha": "a37608daf6e835e767deecfb498facecaaba82ba"
+    },
+    {
+      "path": ".agents/vendor/mattpocock--skills/skills/productivity/writing-for-agents/SKILL-MECHANICS.md",
+      "source": "mattpocock--skills",
+      "source_path": "skills/productivity/writing-for-agents/SKILL-MECHANICS.md",
+      "type": "file",
+      "sha256": "c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059",
+      "bytes": 2629,
+      "git_blob_sha": "9cdbdb22aadc438755392216e75ad9a14cc9832e"
+    },
+    {
+      "path": ".agents/vendor/mattpocock--skills/skills/productivity/writing-for-agents/agents/openai.yaml",
+      "source": "mattpocock--skills",
+      "source_path": "skills/productivity/writing-for-agents/agents/openai.yaml",
+      "type": "file",
+      "sha256": "eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b",
+      "bytes": 102,
+      "git_blob_sha": "079c933b75743dec18b5d0c01006def20b6aad26"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/SKILL.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/SKILL.md",
+      "type": "file",
+      "sha256": "b96c53efb2edbe63b7f34675e499ba165311d992f24dd3bbe8ac40a79fec411b",
+      "bytes": 5691,
+      "git_blob_sha": "121856a5744a702c0b378dd3b8ad6a1c28b1d3f6"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/metadata.json",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/metadata.json",
+      "type": "file",
+      "sha256": "898c7b6587f94c9318d9ce8edb56e1d46a725ece0015cb58cc055a34c9351d63",
+      "bytes": 207,
+      "git_blob_sha": "6740104753719e569ab54697389aa64d186af099"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/ai-sdk.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/ai-sdk.md",
+      "type": "file",
+      "sha256": "34c4c070a0853a2786013e26f18486cb3fe9e76152b26a72e2676ec951c48d40",
+      "bytes": 1890,
+      "git_blob_sha": "b4707139d9180944e5558e350e4c9d085baacfbf"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/api.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/api.md",
+      "type": "file",
+      "sha256": "dc805ba470597f479316f7e2d77e55fdf951540da00e1aad3406b262c751d75c",
+      "bytes": 10775,
+      "git_blob_sha": "033ba3a1974e0a9928cfe4f32cad4233ddb1b2bc"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/better-auth.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/better-auth.md",
+      "type": "file",
+      "sha256": "0ab46126b292c7bc4cddfd9a56b112242823ca93eca571ddf308703c21418bca",
+      "bytes": 2722,
+      "git_blob_sha": "31f90e34798c051e2ba86463faed0d3f63d4ea26"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/cheat-sheet.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/cheat-sheet.md",
+      "type": "file",
+      "sha256": "34f6747f4442cd627612c1b7415f674d65e2b47b1c0281554b4985133cf6737c",
+      "bytes": 937,
+      "git_blob_sha": "939954cd491c90107f4243219f63db1a7c9b32fd"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/composition.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/composition.md",
+      "type": "file",
+      "sha256": "f35e5a9cc65f6fc0e2beb8535f477dca66f5e4813438c8a24c303fc9da0971a0",
+      "bytes": 9957,
+      "git_blob_sha": "c441bca7f7afb98c5b8202e54e1798f4191689ca"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/cookie.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/cookie.md",
+      "type": "file",
+      "sha256": "0df9017d34dc9e03929634f56f0ee992e1834dee1ab8d18629a76673ee1fa7d0",
+      "bytes": 4413,
+      "git_blob_sha": "0a6d22834514917d4c5d630ecec5cfdfb7ac1dca"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/deploy.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/deploy.md",
+      "type": "file",
+      "sha256": "908ca52a11b212622e6d9331100df4196fe36b7f87d712ae88e3cc43b52fabed",
+      "bytes": 7685,
+      "git_blob_sha": "7094400a4522b0f1fdfab81d18e30b0fbe96d30c"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/drizzle.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/drizzle.md",
+      "type": "file",
+      "sha256": "0be50a24fcae9d253d7f08bd8b907cdaeea0b9afaa46726ca3de5b50d5c5dc01",
+      "bytes": 3094,
+      "git_blob_sha": "fd2a4e934bf25a096bb872150a763855a820392b"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/eden.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/eden.md",
+      "type": "file",
+      "sha256": "48ee097231a96bc40fbe74ba8183201c7b30752a715448e05a96455ea3bc9c85",
+      "bytes": 11314,
+      "git_blob_sha": "aa59c676dba4d31ad6c1e124f200bf52a0de7a19"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/errors.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/errors.md",
+      "type": "file",
+      "sha256": "81f1c50f1b42e1d45bb26ad7ada9350ddf5f0efaaaeee003033c8c164b01deb3",
+      "bytes": 9189,
+      "git_blob_sha": "ded2dd1de66d6a05dcd88628b5311e9f7af8bd96"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/lifecycle.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/lifecycle.md",
+      "type": "file",
+      "sha256": "1e5128daf5183d502725d6a527dd0fe490b87f7380e1ea2efba6505da001bbe8",
+      "bytes": 8353,
+      "git_blob_sha": "e28a2aba643f64df51faeadfaaec4e619324af11"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/migration.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/migration.md",
+      "type": "file",
+      "sha256": "6a143ab0b2229a65f21acdb1605ec934ab27273c343d00bdb3e03d7603f70cc9",
+      "bytes": 4170,
+      "git_blob_sha": "de3a7a861a9bff86e24e1f59113a86606fecf79c"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/observability.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/observability.md",
+      "type": "file",
+      "sha256": "573cad8e5c855a590d70c54fbb40e444f8e7dc0b077ece22abc2263e3a0623f0",
+      "bytes": 5278,
+      "git_blob_sha": "59b043d19db0951245f3375bbced8696b5dbb06d"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/openapi.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/openapi.md",
+      "type": "file",
+      "sha256": "fb3a65f106733851e7edcbbb3676e7cd51c81457eeec7c84fc2701405e6a7181",
+      "bytes": 5321,
+      "git_blob_sha": "2ee75713b48e52ff6e0177aa0c5689633647038e"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/plugins.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/plugins.md",
+      "type": "file",
+      "sha256": "b186adf85c614752bcb407a6bd4a253f0aeb72b56280dc6c7613c044484568ec",
+      "bytes": 7981,
+      "git_blob_sha": "48877de0b5857ce04b80e155280287a8db4d196e"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/prisma.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/prisma.md",
+      "type": "file",
+      "sha256": "57d23dfe3e779c8dd9f41ff369d36d315efda4a3417b52f9fa8a20d63c1f6590",
+      "bytes": 2264,
+      "git_blob_sha": "0fd543f2041537c35da971c07e35018f0f72eec6"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/project-structure.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/project-structure.md",
+      "type": "file",
+      "sha256": "205a0c205922e510ae4686ee3de1b55976f263f472cc3075edc8324c69997209",
+      "bytes": 4545,
+      "git_blob_sha": "53f80f70de1e4f8eb422c5d32c269e5b3593f799"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/react-email.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/react-email.md",
+      "type": "file",
+      "sha256": "430803f8f2da3a379274c2b2441403510532b4def837fa8beac014bbf9e62241",
+      "bytes": 2093,
+      "git_blob_sha": "ea4948e287f8805f300c0599ede8c4ee611ab47b"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/runtimes.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/runtimes.md",
+      "type": "file",
+      "sha256": "719e1c4b79656836b08093bb8d14755eea28399387fd01cf2279403239abf92a",
+      "bytes": 11159,
+      "git_blob_sha": "5d4d662140c325e3c8f536239d2b19f55009766b"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/testing.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/testing.md",
+      "type": "file",
+      "sha256": "4c4ffbd8166009939e1a9df0a64928fe02699c873c0ee60f1752632c40836046",
+      "bytes": 2113,
+      "git_blob_sha": "e66691de1fadc6a99d2ffd55ce8212699759607c"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/validation.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/validation.md",
+      "type": "file",
+      "sha256": "4b79bfde09aa988ea37e35705b31fbca86cc9493ef8c0ac5d2f83f07637fa63a",
+      "bytes": 7753,
+      "git_blob_sha": "d3f26d8aa8962f1e50561acc5f38df45dbc4cf67"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/versions.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/versions.md",
+      "type": "file",
+      "sha256": "8285e4c6ba8d7c068fe84db048568011ba59260e7128f262ea01c842d3821126",
+      "bytes": 3131,
+      "git_blob_sha": "a2396dadbe970700016e32bb1e375387a0c2bfe3"
+    },
+    {
+      "path": ".agents/vendor/elysiajs--skills/elysia/references/websocket.md",
+      "source": "elysiajs--skills",
+      "source_path": "elysia/references/websocket.md",
+      "type": "file",
+      "sha256": "023deb2d976b594b4ed76b5977be9b12ed5d1a543ad54e1f36cf3efc0ea26722",
+      "bytes": 3389,
+      "git_blob_sha": "b57248aad287602570d255bc656fb3ff2d4bbd20"
     }
   ],
   "links": [
@@ -8553,10 +8875,315 @@
       "path": ".agents/skills/shadcn-svelte.LICENSE",
       "target": "../vendor/huntabyte--shadcn-svelte/LICENSE.md",
       "purpose": "Preserve the official Svelte guidance license path from staging; canonical source remains pinned."
+    },
+    {
+      "path": ".agents/skills/writing-for-agents",
+      "target": "../vendor/mattpocock--skills/skills/productivity/writing-for-agents",
+      "purpose": "Canonical skill entry"
+    },
+    {
+      "path": ".claude/skills/writing-for-agents",
+      "target": "../../.agents/skills/writing-for-agents",
+      "purpose": "Claude skill discovery"
+    },
+    {
+      "path": ".cursor/skills/gh-skill",
+      "target": "../../.agents/skills/gh-skill",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/docker-project-foundations",
+      "target": "../../.agents/skills/docker-project-foundations",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/docker-build-strategies",
+      "target": "../../.agents/skills/docker-build-strategies",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/docker-compose-patterns",
+      "target": "../../.agents/skills/docker-compose-patterns",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/docker-destructive-guardrails",
+      "target": "../../.agents/skills/docker-destructive-guardrails",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/playwright-cli",
+      "target": "../../.agents/skills/playwright-cli",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/openfga",
+      "target": "../../.agents/skills/openfga",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/scalar-api-reference",
+      "target": "../../.agents/skills/scalar-api-reference",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/svelte-code-writer",
+      "target": "../../.agents/skills/svelte-code-writer",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/svelte-core-bestpractices",
+      "target": "../../.agents/skills/svelte-core-bestpractices",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/valkey",
+      "target": "../../.agents/skills/valkey",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/agent-security-audit",
+      "target": "../../.agents/skills/agent-security-audit",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/agentic-ai-risk-assess",
+      "target": "../../.agents/skills/agentic-ai-risk-assess",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/ai-security-verification",
+      "target": "../../.agents/skills/ai-security-verification",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/llm-risk-assess",
+      "target": "../../.agents/skills/llm-risk-assess",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/mcp-server-review",
+      "target": "../../.agents/skills/mcp-server-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/multi-agentic-threat-model",
+      "target": "../../.agents/skills/multi-agentic-threat-model",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/prompt-injection-test",
+      "target": "../../.agents/skills/prompt-injection-test",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/api-security-review",
+      "target": "../../.agents/skills/api-security-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/code-review-security",
+      "target": "../../.agents/skills/code-review-security",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/iac-security-review",
+      "target": "../../.agents/skills/iac-security-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/mobile-code-review",
+      "target": "../../.agents/skills/mobile-code-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/prd-securability-enhancement",
+      "target": "../../.agents/skills/prd-securability-enhancement",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/sca-audit",
+      "target": "../../.agents/skills/sca-audit",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/secrets-scan",
+      "target": "../../.agents/skills/secrets-scan",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/securability-engineering",
+      "target": "../../.agents/skills/securability-engineering",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/securability-engineering-review",
+      "target": "../../.agents/skills/securability-engineering-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/security-guidance",
+      "target": "../../.agents/skills/security-guidance",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/web-security-review",
+      "target": "../../.agents/skills/web-security-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/github-actions-hardening",
+      "target": "../../.agents/skills/github-actions-hardening",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/dependabot",
+      "target": "../../.agents/skills/dependabot",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/postgresql-best-practices",
+      "target": "../../.agents/skills/postgresql-best-practices",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/pg-graph",
+      "target": "../../.agents/skills/pg-graph",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/lex-setup",
+      "target": "../../.agents/skills/lex-setup",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/lex-schema",
+      "target": "../../.agents/skills/lex-schema",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/lex-data",
+      "target": "../../.agents/skills/lex-data",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/lex-client",
+      "target": "../../.agents/skills/lex-client",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/shadcn-svelte",
+      "target": "../../.agents/skills/shadcn-svelte",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/typescript-project-setup",
+      "target": "../../.agents/skills/typescript-project-setup",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/typescript-publish-types",
+      "target": "../../.agents/skills/typescript-publish-types",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/typescript-build-references",
+      "target": "../../.agents/skills/typescript-build-references",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/typescript-strict",
+      "target": "../../.agents/skills/typescript-strict",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/typescript-update",
+      "target": "../../.agents/skills/typescript-update",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/aws-well-architected-review",
+      "target": "../../.agents/skills/aws-well-architected-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/drizzle",
+      "target": "../../.agents/skills/drizzle",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/langfuse",
+      "target": "../../.agents/skills/langfuse",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/openspec",
+      "target": "../../.agents/skills/openspec",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/getting-started",
+      "target": "../../.agents/skills/getting-started",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/table-state",
+      "target": "../../.agents/skills/table-state",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/with-tanstack-virtual",
+      "target": "../../.agents/skills/with-tanstack-virtual",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/build-mcp-server",
+      "target": "../../.agents/skills/build-mcp-server",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/build-mcp-app",
+      "target": "../../.agents/skills/build-mcp-app",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/build-mcpb",
+      "target": "../../.agents/skills/build-mcpb",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/ui-sdk",
+      "target": "../../.agents/skills/ui-sdk",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/unset-architecture-review",
+      "target": "../../.agents/skills/unset-architecture-review",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/writing-for-agents",
+      "target": "../../.agents/skills/writing-for-agents",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".agents/skills/elysiajs",
+      "target": "../vendor/elysiajs--skills/elysia",
+      "purpose": "Canonical skill discovery"
+    },
+    {
+      "path": ".claude/skills/elysiajs",
+      "target": "../../.agents/skills/elysiajs",
+      "purpose": "Claude native skill discovery; same canonical source"
+    },
+    {
+      "path": ".cursor/skills/elysiajs",
+      "target": "../../.agents/skills/elysiajs",
+      "purpose": "Cursor native skill discovery; same canonical source"
     }
   ],
   "deferred": [
-    "Better Auth and historical Elysia skills: standalone skill licensing unverified",
+    "Standalone Better Auth skill: licensing unverified. Official Elysia guidance is installed directly at the owner's explicit request with its unresolved license recorded.",
     "Vercel web-design-guidelines: component licensing only partially verified",
     "Ansible: no verified distributable official skill artifact",
     "AWS operational skills: not enabled because the current stack does not use AWS; architecture review methodology only",
@@ -8564,13 +9191,39 @@
     "Terramate/OpenTofu"
   ],
   "validation": {
-    "codex_skill_discovery": "55 repository skills discovered by native Codex with zero repository errors, including UI SDK and the custom architecture skill.",
+    "codex_skill_discovery": "57 repository skills discovered by native Codex with zero repository errors, including elysiajs; skills/list only, no model turn.",
     "codex_version": "0.169.0-alpha.11.1",
     "claude_skill_discovery": "Static paths/frontmatter only; live discovery not exercised",
     "specialist_dispatch": "Not exercised. Native files remain real-file exports; central/export hashes, native formats and upstream prompt preservation were verified after relocation.",
-    "source_integrity": "New GitHub source files and legal notices verified with Git blob SHA-1 and SHA-256; exact installed TanStack 9.0.0 package files verified with SHA-256. Official MCP development plugin files also verified with Git blob SHA-1 and SHA-256. UI SDK skill, all references and licence verified with Git blob SHA-1 and SHA-256.",
+    "source_integrity": "All 885 recorded source hashes, 115 recorded Git blob identities and 201 discovery/resource links verified after the Elysia installation and Cursor native links. Existing upstream bytes, source pins, legal notices and managed organisation copies are preserved.",
     "reference_catalog": "27 TanStack skills retained as reference-only; all 30 package skills and their declared requirements resolve locally. Three Svelte entrypoints have native discovery links.",
-    "custom_architecture_review": "Skill validator and14local links passed; targeted behavioral review preserved documented adapter-node/Bun integration and unresolved storage provider choice. Native discovery55skills/0errors; automatic dispatch not claimed."
+    "custom_architecture_review": "Skill validator and14local links passed; targeted behavioral review preserved documented adapter-node/Bun integration and unresolved storage provider choice. Historical native discovery before writing-for-agents:55skills/0errors; automatic dispatch not claimed.",
+    "writing_for_agents": "All5 source files verified by Git blob SHA-1 and SHA-256; complete skill and linked mechanics reference, display metadata, companion documentation and MIT license reviewed. Native Codex discovers writing-for-agents enabled; Claude uses the same canonical source through a verified link.",
+    "cursor_skill_discovery": {
+      "status": "static-only; fresh Cursor session not exercised",
+      "checked_on": "2026-11-28",
+      "skill_count": 57,
+      "native_root": ".cursor/skills",
+      "canonical_root": ".agents/skills",
+      "relative_links": 57,
+      "official_documentation": "https://cursor.com/docs/skills",
+      "source_bytes_preserved": true,
+      "fresh_session_discovery_verified": false,
+      "deduplication_across_compatible_roots_verified": false,
+      "prior_session_report": "An earlier 55-skill report does not verify the current 57-skill catalogue.",
+      "cursor_specialist_exports": 0
+    },
+    "elysiajs": {
+      "files": 25,
+      "references": 23,
+      "metadata_files": 1,
+      "upstream_bytes_preserved": true,
+      "license": "unverified; no declaration in pinned skill repository",
+      "installed_at_owner_request": true,
+      "codex_discovery": "enabled; zero repository discovery errors",
+      "claude_discovery": "static links and frontmatter only",
+      "cursor_discovery": "static links and frontmatter only; fresh session not exercised"
+    }
   },
   "layout": {
     "root": ".agents",
@@ -8579,7 +9232,8 @@
     "tools": ".agents/tools",
     "vendor": ".agents/vendor",
     "specialist_exports": "Real files required for native client compatibility; central definitions are authoritative.",
-    "custom": ".agents/custom"
+    "custom": ".agents/custom",
+    "cursor_skills": ".cursor/skills"
   },
   "reference_only_skills": [
     {

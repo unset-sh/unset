@@ -1,21 +1,39 @@
-# AGENTS.md: GitHub Actions
+# GitHub Actions instructions
 
-Read the [root instructions](../../AGENTS.md). This folder owns project workflow callers; shared CI, release and documentation-export implementation belongs to `unset-sh/tooling`.
+Apply the [root instructions](../../AGENTS.md). This folder owns product workflow callers;
+shared CI, release and docs-export implementation belongs to `unset-sh/tooling`.
 
-## Rules
+## Task routing
 
-- Pin actions and shared workflows to reviewed full commits, and images to digests. Validate the exact referenced workflow inputs and permission contract before changing a caller.
-- Default permissions to none and grant each job only what it needs. Do not expose secrets or write tokens to untrusted pull-request code; inspect event, checkout and artifact trust boundaries together.
-- Preserve required status names, affected-workspace/reverse-dependency selection and the aggregate `ci` result. A skipped job must not substitute for a failed required check.
-- Preserve exact Bun-version verification, frozen dependencies and current cache protections. Review cache/artifact reuse across trust boundaries before enabling it.
-- Automated reviewers post findings only; they must not approve, merge, enable auto-merge or promote branches. Production actions retain the owner's approval boundary.
-- Image publication is not deployment. Preserve source/digest/attestation linkage and environment review; never claim a service was deployed because its image built.
-- Diagnose from workflow files and sanitized logs first. Do not retry a mutating workflow, release or deployment without authorization for that action.
+Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-## Proposed security scanning
+| When                                                                   | Read                                                                               | Tools when needed                                                                               |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Editing/reviewing workflow events, permissions, checkouts or artifacts | [github-actions-hardening](../../.agents/skills/github-actions-hardening/SKILL.md) | Current authenticated GitHub app for workflow/status/log inspection; local YAML/source checks.  |
+| Configuring Dependabot or handling its update/security policy          | [dependabot](../../.agents/skills/dependabot/SKILL.md)                             | Current GitHub app for alerts/PRs; local config validation. Native GitHub MCP remains inactive. |
+| Reviewing dependency vulnerabilities or scanner findings               | [sca-audit](../../.agents/skills/sca-audit/SKILL.md)                               | Trivy on the selected lockfile/image and the current GitHub app for advisory context.           |
+| Reviewing source/configuration for secret exposure                     | [secrets-scan](../../.agents/skills/secrets-scan/SKILL.md)                         | Trivy secret scan with sanitized findings; never upload raw secret matches.                     |
 
-Trivy is not configured by these instructions. An approved integration should cover application dependencies, image digests, IaC and secret exposure, with verified Bun-lock support and pinned scanner inputs. Establish triage for existing findings before adding a gate for actionable new high/critical vulnerabilities and confirmed exposed secrets. An exception records finding/artifact, reason, owner, expiry and compensating control; no blanket suppression. Redact secret matches and scope SARIF/log/artifact visibility and retention.
+## Local rules
 
-## Verification
+- Pin actions/shared workflows to reviewed full commits and images to digests; verify the referenced input/permission contract.
+- Default permissions to none and grant per job. Review event, checkout, cache/artifact and token trust boundaries together; untrusted PR code never receives secrets or write credentials.
+- Preserve required status names, affected-workspace/reverse-dependency selection and aggregate `ci` failure propagation.
+- Preserve exact Bun-version verification, frozen installs and existing cache protections.
+- Automated reviewers post findings only: no approval, merge, auto-merge or branch promotion. Production retains the owner's approval.
+- Image publication is separate from deployment. Preserve source/digest/attestation linkage and environment review; account-feature failures are not permission to remove verification.
+- Diagnose sanitized logs/source before retrying. A mutating release/deployment retry requires authorization for that action.
 
-Check workflow syntax, referenced tooling revisions, event/permission boundaries and affected required statuses. Use `bun test scripts/affected-workspaces.test.ts` from the root when selection changes. Other checks follow the changed app/package's instructions. Record which local and remote checks actually ran; reviewing YAML does not prove the hosted workflow passed.
+## Scanning changes
+
+Trivy is not a CI integration merely because it is installed locally. For an approved integration, verify
+Bun-lock support and pinned scanner inputs; cover dependencies, image digests, IaC and secret exposure.
+Triage existing findings before gating actionable new high/critical vulnerabilities or confirmed exposed
+secrets. Exceptions name finding/artifact, reason, owner, expiry and compensating control; preserve
+redaction and appropriate SARIF/log/artifact visibility/retention.
+
+## Completion checks
+
+Check syntax, referenced revisions, events/permissions and affected required statuses.
+For selection changes, run `bun test scripts/affected-workspaces.test.ts` from the root.
+Run changed app/package checks as applicable and inspect hosted results before claiming CI passed.

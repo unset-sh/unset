@@ -1,0 +1,30 @@
+# Last overlay after the existing no-publish and CPU-only homelab files.
+# External generation remains disabled until the owner explicitly enables it.
+services:
+  deepwiki:
+    environment:
+      DEEPWIKI_OPENAI_ENABLED: ${DEEPWIKI_OPENAI_ENABLED:-no}
+      DEEPWIKI_EMBEDDER_TYPE: ollama
+      DEEPWIKI_MAX_CONCURRENT_WIKI_TASKS: "1"
+      DEEPWIKI_WIKI_PAGE_CONCURRENCY: "1"
+      DEEPWIKI_WIKI_PAGE_RETRIES: "0"
+    volumes:
+      - ./openai/generator.json:/config/generator.json:ro
+      - ./openai/bounded_openai.py:/app/api/clients/bounded_openai.py:ro
+      - ./openai/patched/api/chat/_stream.py:/app/api/chat/_stream.py:ro
+      - ./openai/patched/api/services/research.py:/app/api/services/research.py:ro
+      - ./openai/patched/api/services/wiki/tasks.py:/app/api/services/wiki/tasks.py:ro
+      - ./openai:/opt/deepwiki-openai:ro
+      - type: bind
+        source: ${DEEPWIKI_OPENAI_LEDGER_DIR:?Set the existing private persistent run-ledger directory}
+        target: /run/deepwiki-openai
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DEEPWIKI_OPENAI_KEY_FILE:?Set the owner-provisioned private OpenAI key file}
+        target: /run/deepwiki-openai-key/api-key
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /run/deepwiki-openai-key:rw,noexec,nosuid,nodev,size=1m,mode=0700

@@ -1,0 +1,25 @@
+{
+  "default_provider": "ollama",
+  "providers": {
+    "ollama": {
+      "default_model": "qwen3:1.7b",
+      "supportsCustomModel": false,
+      "models": {
+        "qwen3:1.7b": {
+          "options": {
+            "temperature": 0.7,
+            "top_p": 0.8,
+            "num_ctx": 32000
+          }
+        }
+      }
+    },
+    "openai": {
+      "default_model": "gpt-6.2-sol",
+      "supportsCustomModel": false,
+      "models": {
+        "gpt-6.2-sol": {}
+      }
+    }
+  }
+}

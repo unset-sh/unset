@@ -1,0 +1,138 @@
+--- a/api/chat/_stream.py
++++ b/api/chat/_stream.py
+@@ -173,23 +173,18 @@
+                 yield chunk.choices[0].delta.content
+ 
+ 
+-class OpenAIChatStreamer(_OpenAICompatStreamer):
++class OpenAIChatStreamer(ChatStreamer):
+     provider = "openai"
+-    error_hint = (
+-        "Please check that you have set the OPENAI_API_KEY "
+-        "environment variable with a valid API key."
+-    )
+-
+-    def __init__(self, *, model: str, model_config: MODEL_CFG):
+-        if not OPENAI_API_KEY:
+-            logger.warning("OPENAI_API_KEY not configured, but continuing with request")
+-
+-        super().__init__(model=model, model_config=model_config)
+-
+-    def _build_client(self):
+-        from api.clients import OpenAIClient
+-
+-        return OpenAIClient()
++
++    def __init__(self, *, model: str, model_config: MODEL_CFG):
++        from api.clients.bounded_openai import MODEL, Blocked
++        if model != MODEL:
++            raise Blocked("Only the reviewed OpenAI model is enabled")
++
++    async def respond_stream(self, prompt: str) -> AsyncIterator[str]:
++        from api.clients.bounded_openai import generate
++        # Buffer until completion and usage are verified; incomplete text is never cached.
++        yield await generate(prompt)
+ 
+ 
+ class AzureChatStreamer(_OpenAICompatStreamer):
+--- a/api/services/research.py
++++ b/api/services/research.py
+@@ -82,6 +82,9 @@
+ async def research_chat(
+     request: ChatCompletionRequest,
+ ) -> AsyncIterator[str]:
++    if request.provider == "openai":
++        from api.clients.bounded_openai import require_wiki_scope
++        require_wiki_scope(request.repo_url, request.model)
+     input_too_large = False
+     if request.messages and len(request.messages) > 0:
+         last_message = request.messages[-1]
+@@ -202,10 +205,20 @@
+                 else:
+                     logger.warning("No documents retrieved from RAG")
+             except Exception as e:
++                if request.provider == "openai":
++                    from api.clients.bounded_openai import Blocked
++                    raise Blocked("Local retrieval failed; no cloud request sent") from None
+                 logger.error(f"Error in RAG retrieval: {str(e)}")
+         except Exception as e:
++            if request.provider == "openai":
++                from api.clients.bounded_openai import Blocked
++                raise Blocked("Local retrieval failed; no cloud request sent") from None
+             logger.error(f"Error retrieving documents: {str(e)}")
+             context_text = ""
++
++    if request.provider == "openai" and not context_text.strip():
++        from api.clients.bounded_openai import Blocked
++        raise Blocked("Local retrieval returned no usable context; no cloud request sent")
+ 
+     # Get repository information
+     repo_url = request.repo_url
+@@ -266,6 +279,8 @@
+             async for chunk in streamer.respond_stream(prompt_func()):
+                 yield chunk
+         except Exception as e:
++            if streamer.provider == "openai":
++                raise
+             if is_token_limit_error(e):
+                 logger.warning("Token limit exceeded, retrying without context")
+                 try:
+--- a/api/services/wiki/tasks.py
++++ b/api/services/wiki/tasks.py
+@@ -210,6 +210,21 @@
+ 
+ 
+ async def generate_repo_wiki(task: WikiTask) -> None:
++    if task.request.provider == "openai":
++        from api.clients.bounded_openai import Blocked, wiki_scope
++        try:
++            if task.request.token:
++                raise Blocked("This run accepts public repositories without a Git token")
++            with wiki_scope(task.request.repo_url):
++                await _generate_repo_wiki(task)
++        except Blocked:
++            task.status = TaskStatus.FAILED
++            task.error = "Cloud wiki request is outside the approved public run"
++    else:
++        await _generate_repo_wiki(task)
++
++
++async def _generate_repo_wiki(task: WikiTask) -> None:
+     """Drive one task through the state machine (SPEC.md §7)."""
+     r = task.request
+     try:
+@@ -266,6 +281,8 @@
+ 
+ 
+ async def _generate_page_with_retry(task: WikiTask, page: WikiPage) -> WikiPage:
++    if task.request.provider == "openai":
++        return await _generate_page(task, page)
+     last_error: Exception | None = None
+     for attempt in range(WIKI_PAGE_RETRIES + 1):
+         try:
+@@ -308,7 +325,11 @@
+                     pass
+                 task.pages_done += 1
+ 
+-    await asyncio.gather(*(one(page) for page in structure.pages))
++    if task.request.provider == "openai":
++        for page in structure.pages:
++            await one(page)
++    else:
++        await asyncio.gather(*(one(page) for page in structure.pages))
+     return pages
+ 
+ 
+@@ -355,7 +376,11 @@
+     async for chunk in await research_chat(chat_request):
+         text += chunk
+ 
+-    return parse_wiki_structure(text, comprehensive=r.comprehensive)
++    structure = parse_wiki_structure(text, comprehensive=r.comprehensive)
++    if r.provider == "openai":
++        from api.clients.bounded_openai import validate_structure
++        return validate_structure(structure)
++    return structure
+ 
+ 
+ def _strip_markdown_fences(content: str) -> str:

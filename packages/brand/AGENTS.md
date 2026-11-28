@@ -1,30 +1,46 @@
-# AGENTS.md: packages/brand
+# Brand package
 
-Read the [root instructions](../../AGENTS.md). This package is Unset's editable visual contract and public guide, published as static CSS, JSON, fonts, mark and icon assets in `@unset-sh/brand`.
+Apply the [root instructions](../../AGENTS.md). This package owns the editable visual contract, generated
+styles/assets, fixed default link card, brand guidelines, Hugo guide and private Svelte gallery.
 
-## Ownership
+## Task routing
 
-- Own the contract/schema, generated tokens and optional style adapters, pinned assets and provenance, fixed default link card, brand guidelines, Hugo guide, private Svelte gallery and package build/check/release tooling.
-- Business rules, authentication, data fetching, app state and component behaviour belong to consumers in `apps/web` or `apps/api`. Data-driven preview images belong to `packages/rendering`; shared automation belongs to `unset-sh/tooling`.
-- The package moved from `unset-sh/brand` with history. That repository still publishes the package and guide until the release moves here. Do not add publication workflows or claim the migration is complete before the owner-approved release setup is verified.
-- Web uses the workspace package; other consumers use exact published versions. Do not claim a consumer migrated without checking its changes.
-- Preserve AGPL-3.0-only project licensing, OFL-1.1 fonts, reserved Unset marks/app icons, MIT Tabler data and vendored upstream notices. No outside code contributions for now.
 
-## Rules
+Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-- Use the official [shadcn-svelte skill](../../.agents/skills/shadcn-svelte/SKILL.md) for component composition, styling, design-system work and registry workflows. Alex has chosen this upstream workflow as the direction for the brand rework. The existing pinned-gallery pipeline describes the current implementation; it is not a permanent restriction on that rework. Evolve the implementation, provenance records, checks and documentation together. The migration has not yet been implemented.
-- UI SDK beta is also approved for the brand work. Use its official [ui-sdk skill](../../.agents/skills/ui-sdk/SKILL.md) and Svelte-specific references when evaluating or implementing that integration. Guidance is installed; runtime packages and component migration are not. Preserve the existing contract, accessibility and provenance checks while deciding which interactions adopt it.
-- For the existing TanStack table gallery and virtual-list adapters, use the version 9 [getting-started](../../.agents/skills/getting-started/SKILL.md), [table-state](../../.agents/skills/table-state/SKILL.md) and [with-tanstack-virtual](../../.agents/skills/with-tanstack-virtual/SKILL.md) guidance as relevant. These skills come from dependencies already used here. Package-qualified supporting references are mapped in [the skill catalog](../../.agents/README.md); this setup does not select additional TanStack libraries.
-- `src/contract.json` is editable source. Do not hand-edit `dist/` or duplicate palettes in the guide/gallery. Preserve status and provenance. [Decision 0001](docs/decisions/0001-contract-and-guide.md) supersedes the sheet-copy-only workflow.
-- Public imports use package exports. Website/tooling files stay outside the package archive. The shared package has no runtime dependencies or installation hooks.
-- Keep interaction behaviour in shadcn-svelte/Bits UI or the consumer; adapters style documented markup and states. Inspect both themes and affected interactions, including keyboard access and focus.
-- Pin fonts and icons. Do not introduce runtime CDNs, icon fonts or icon packages.
-- Follow the root Bun version, lock and installation policy, including the seven-day third-party release age. This package keeps its existing checks; root formatting/lint exceptions do not authorize unchecked changes.
-- Add a changeset for package changes. Preserve protected publication, version validation and attestation. Pages deploys from `main` only.
+| When | Read | Tools when needed |
+| --- | --- | --- |
+| Composing/styling shadcn components or changing registry workflows | [shadcn-svelte](../../.agents/skills/shadcn-svelte/SKILL.md) | Pinned `shadcn-svelte` CLI and Svelte analyser; inspect provenance changes. |
+| Editing/analyzing Svelte components or Svelte modules | [svelte-code-writer](../../.agents/skills/svelte-code-writer/SKILL.md), [svelte-core-bestpractices](../../.agents/skills/svelte-core-bestpractices/SKILL.md) | `svelte` MCP in the web profile; `svelte-file-editor` specialist when available. |
+| Evaluating or implementing the approved UI SDK integration | [ui-sdk](../../.agents/skills/ui-sdk/SKILL.md), including its Svelte references | Svelte analyser plus Playwright or Chrome DevTools for the approved interaction; no UI SDK MCP is configured. |
+| Creating a TanStack Table v9 table | [getting-started](../../.agents/skills/getting-started/SKILL.md) | Context7 for the installed Table version; Svelte analyser and gallery interaction checks. |
+| Changing controlled table state/reactivity | [table-state](../../.agents/skills/table-state/SKILL.md) | Svelte analyser and relevant gallery tests; browser tool for state transitions. |
+| Virtualizing table rows or columns | [with-tanstack-virtual](../../.agents/skills/with-tanstack-virtual/SKILL.md) | Playwright/Chrome DevTools for scroll, focus and layout; Svelte analyser. |
 
-## Verification
+Use package-qualified TanStack references from the [skill catalog](../../.agents/README.md) for other
+table features. These routes do not select additional libraries.
 
-After an authorized root dependency installation, run from this folder:
+## Contract and UI boundaries
+
+- `src/contract.json` is editable source; generate `dist/` and consume it in the guide/gallery. Preserve status and provenance instead of duplicating palettes. [Decision 0001](docs/decisions/0001-contract-and-guide.md) supersedes the sheet-copy-only workflow.
+- Alex selected official shadcn-svelte workflows for the brand rework and approved UI SDK beta. Those migrations are not implemented. Evolve the existing pinned-gallery pipeline, provenance, checks and documentation together; its current form is not a permanent restriction.
+- Business rules, auth, data fetching and app state belong to consumers. Interaction behavior stays in shadcn-svelte/Bits UI or the consumer; brand adapters style documented markup/states. Data-driven images belong to `packages/rendering`; shared automation belongs to `unset-sh/tooling`.
+- Public imports use package exports. The archive excludes website/tooling files and has no runtime dependencies or install hooks.
+- Pin fonts/icons; retain local assets without runtime CDNs or icon fonts/packages. Preserve AGPL-3.0-only project licensing, OFL-1.1 fonts, reserved Unset marks/app icons, MIT Tabler data and upstream notices. No outside code contributions for now.
+- Inspect both themes and affected interactions, including keyboard access and focus. Keep the package's checks even where root format/lint excludes it.
+
+## Publication
+
+The package moved from `unset-sh/brand` with history; that repository still publishes package and guide
+until the owner-approved release move is verified. Web uses the workspace package; other consumers use
+exact releases. Verify consumer changes before claiming migration.
+
+Add a changeset for package changes. Preserve protected publication, version validation, attestation and
+main-only Pages deployment; source changes here do not publish a release.
+
+## Completion checks
+
+After any authorized root dependency installation, run here:
 
 ```sh
 bun run build
@@ -32,4 +48,5 @@ bun run check
 bun run site:build
 ```
 
-`check` verifies generated files, syntax examples and tests. `site:build` needs Hugo 0.168.0. Inspect changed assets and gallery interactions; report any unavailable build prerequisite instead of claiming success.
+`check` verifies generated files, syntax examples and tests; `site:build` needs Hugo 0.168.0.
+Inspect changed assets and gallery interactions. Report unavailable prerequisites and unperformed checks.

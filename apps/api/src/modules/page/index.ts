@@ -24,6 +24,23 @@ export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
   return new Elysia({ name: "page" })
     .get(
       "/me/page",
+      {
+        response: {
+          200: PageBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          502: ReadFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Who sees the caller's profile",
+          description:
+            "Read from the caller's main page, their `sh.unset.actor.page/self` record. No page, or no " +
+            "`visibility` on it, is `public`; a level this version does not know is `owner-only`.",
+          tags: ["page"],
+        },
+      },
       async ({ request, status }) => {
         const session = await sessions.current(request.headers);
         if (session === null) return status(401, problem(401, "no_session"));
@@ -46,26 +63,34 @@ export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
             return unreachable(reason);
         }
       },
+    )
+    .patch(
+      "/me/page",
       {
+        parse: "json",
+        body: PageEditBody,
         response: {
           200: PageBody,
+          400: BadBody,
           401: PageRefused[401],
           403: PageRefused[403],
-          502: ReadFailed,
+          409: WriteConflict,
+          502: WriteFailed,
           503: PageRefused[503],
           ...ALWAYS,
         },
         detail: {
-          summary: "Who sees the caller's profile",
+          summary: "Choose who sees the caller's profile",
           description:
-            "Read from the caller's main page, their `sh.unset.actor.page/self` record. No page, or no " +
-            "`visibility` on it, is `public`; a level this version does not know is `owner-only`.",
+            "Sets `visibility` on the caller's main page, keeping its cards and every other field, with a " +
+            "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
+            "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
+            "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
+            "means trying again. The record is public on the network: the level is what Unset shows, not access " +
+            "control over the record.",
           tags: ["page"],
         },
       },
-    )
-    .patch(
-      "/me/page",
       async ({ request, body, status }) => {
         const session = await sessions.current(request.headers);
         if (session === null) return status(401, problem(401, "no_session"));
@@ -91,31 +116,6 @@ export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
           default:
             return unreachable(reason);
         }
-      },
-      {
-        parse: "json",
-        body: PageEditBody,
-        response: {
-          200: PageBody,
-          400: BadBody,
-          401: PageRefused[401],
-          403: PageRefused[403],
-          409: WriteConflict,
-          502: WriteFailed,
-          503: PageRefused[503],
-          ...ALWAYS,
-        },
-        detail: {
-          summary: "Choose who sees the caller's profile",
-          description:
-            "Sets `visibility` on the caller's main page, keeping its cards and every other field, with a " +
-            "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
-            "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
-            "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
-            "means trying again. The record is public on the network: the level is what Unset shows, not access " +
-            "control over the record.",
-          tags: ["page"],
-        },
       },
     );
 }

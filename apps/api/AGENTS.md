@@ -4,9 +4,33 @@ Apply the root [AGENTS.md](../../AGENTS.md). This app owns authoritative product
 adapters, contracts, AT Protocol integration, migrations and its image. Web owns screens/device integrations;
 `deploy/` owns topology/rollout. PDS image customization is outside this repository.
 
+## Skills and tools by task
+
+Read matching skills before editing. An API change can touch several rows; authorization is part of the
+operation's design even when its model lives in another package.
+
+Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
+
+| Task                                                                        | Required guidance                                                                                                                                                                                                                                                                                                                                | Tools when needed                                                                                                                 |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Routes, hooks, schemas, lifecycle or Eden inference                         | Read the official [Elysia v2 skill](../../.agents/skills/elysiajs/SKILL.md) and the matching pages in [v2 `llms.txt`](https://next.elysiajs.com/llms.txt), plus [API conventions](docs/api-conventions.md). Verify examples against installed types/source; the complete pinned skill and its references live in this repository.                | Context7 for version-specific lookup; Serena research for routes/callers; Bun contract tests.                                     |
+| Routes, resource access, ownership, membership, visibility or `may()` calls | [openfga](../../.agents/skills/openfga/SKILL.md) and [access instructions](../../packages/access/AGENTS.md). Trace the operation's required permission; update model/tuple tests when the authorization contract changes.                                                                                                                        | `fga` CLI for local model validation and existing OpenFGA tests; `openfga-docs` in the openfga profile for reference only.        |
+| Strict TypeScript errors or strictness migration                            | [typescript-strict](../../.agents/skills/typescript-strict/SKILL.md) for strictness remediation; preserve runtime behaviour and verification strength.                                                                                                                                                                                           | Workspace TypeScript checker and lint; Serena research for type references.                                                       |
+| Exported Eden declarations or type-only package resolution                  | [typescript-publish-types](../../.agents/skills/typescript-publish-types/SKILL.md); [typescript-build-references](../../.agents/skills/typescript-build-references/SKILL.md) only if changing declaration emission or project references.                                                                                                        | `bun run app-types` and typecheck; inspect the generated public contract and web consumer.                                        |
+| Drizzle schemas, queries, relations or migration generation                 | [drizzle](../../.agents/skills/drizzle/SKILL.md) and [database instructions](../../packages/db/AGENTS.md). For SQL, plans, indexes, transactions or pooling, also read [postgresql-best-practices](../../.agents/skills/postgresql-best-practices/SKILL.md).                                                                                     | `drizzle` MCP check/export (drizzle profile); `postgres-mcp` with the local read-only database profile for authorized inspection. |
+| Better Auth, sessions, passkeys or OAuth                                    | Root security guidance and the official Better Auth documentation MCP/index from [the stack guide](../../docs/stack.md#documentation-indexes), matched to the installed version. Include OpenFGA when authentication changes affect resource access.                                                                                             | `better-auth-docs` in the docs profile; existing auth generation/check commands and synthetic auth tests.                         |
+| AT Protocol validation, identifiers or XRPC                                 | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) for validation; [lex-data](../../.agents/skills/lex-data/SKILL.md) for DID/URI/CID/encoding; [lex-client](../../.agents/skills/lex-client/SKILL.md) for client guidance. Follow [Lexicon instructions](../../packages/lexicons/AGENTS.md); the current client is not implicitly migrated. | Package Bun generation/checks; Context7 or official protocol references; Serena research for consumers.                           |
+| Runtime OpenAPI/Scalar reference                                            | [scalar-api-reference](../../.agents/skills/scalar-api-reference/SKILL.md) plus the Elysia index above; preserve the live schema and internal-listener boundary.                                                                                                                                                                                 | Bun live OpenAPI tests; Playwright or Chrome DevTools only for documentation-UI changes.                                          |
+| Security review of an API change                                            | [api-security-review](../../.agents/skills/api-security-review/SKILL.md), including object-level authorization and provider-failure paths.                                                                                                                                                                                                       | Semgrep CE/ast-grep in the security profile, selected rules only; `fga` and API denial tests for authorization.                   |
+| API image or container build                                                | [docker-build-strategies](../../.agents/skills/docker-build-strategies/SKILL.md); topology and rollout follow [deploy instructions](../../deploy/AGENTS.md).                                                                                                                                                                                     | Docker build/inspection; Trivy for the selected image. Deployment remains separate.                                               |
+
+Use Drizzle MCP check/export and the local read-only PostgreSQL profile for relevant inspection; they do
+not authorize migrations or writes. Serena/Graphify can trace callers and impact, but verify their results
+against source. Select profiles from [tool setup](../../.agents/tools/README.md), not every available server.
+
 ## Elysia, Eden and contracts
 
-- Follow installed Elysia 1.x/Eden versions. Do not apply Elysia 2 release-candidate guidance or upgrade to match it.
+- Elysia v2 is explicitly approved. Use the exact Elysia/Eden/OpenAPI versions in the manifests. Route options precede the handler in three-argument calls; verify hook scope, class-based error mapping and schema composition against the installed release. Further upgrades remain deliberate changes.
 - Features live in `src/modules/<feature>/`: `index.ts` the controller, `model.ts` validation schemas and
   `service.ts` the framework-free port. Product rules belong in `src/domains/`; SDKs in `src/adapters/`.
   `src/main.ts` wires dependencies.
@@ -33,6 +57,10 @@ adapters, contracts, AT Protocol integration, migrations and its image. Web owns
   Do not mount its HTTP handler wholesale or leak types/errors to domains.
 - Route authentication does not replace object authorization. Use `may()` and refuse deny/unavailable.
   Test anonymous, wrong-member, revoked/expired-session and provider-failure paths.
+- For every new or changed route, record whether it is intentionally public or which resource/permission
+  it requires. Check `ROUTE_ACCESS` and the handler/service's object-level enforcement. Keep the model and
+  SDK in `packages/access`; test cross-user and cross-organisation denial where applicable. If the operation
+  changes projected relationships, define tuple creation/removal and recovery from stale or failed writes.
 - Preserve separate runtime/auth/migrator roles, mTLS boundaries, OAuth state/session binding and key custody.
   Never weaken cookie, origin, CSRF, redirect or SSRF controls for local convenience.
 - AT Protocol OAuth/PDS access stays in its adapter. Respect DID/URI/CID and Lexicon semantics; separate public
@@ -78,3 +106,8 @@ Use disposable Postgres, OpenFGA and RustFS from root test Compose when needed. 
 than skip without services. Cover validation, permissions, transactions/concurrency and contracts with
 synthetic fixtures. Build from the root with `docker build -f apps/api/Dockerfile .` when image verification
 is in scope. Keep human guides in this app's `docs/`; report checks and gaps accurately.
+
+Complete a route change only when its access classification, object authorization, failure cases, live
+contract tests and generated Eden consumer agree. Complete a data change only when the reviewed migration,
+drift checks and affected disposable integration tests agree. Generation and a green check do not imply
+that a migration was applied or a service deployed.

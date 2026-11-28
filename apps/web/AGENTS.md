@@ -4,6 +4,29 @@ Apply the root [AGENTS.md](../../AGENTS.md). This app owns SvelteKit pages, SSR,
 browser/device integrations and its image. API owns product operations, brand owns the visual contract,
 and `deploy/` owns topology and selected releases.
 
+## Skills and tools by task
+
+Read matching skills before editing; root guidance also applies. Select by the behaviour being changed,
+including server code in this app, rather than loading the entire frontend inventory.
+
+Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
+
+| Task                                                                  | Required guidance                                                                                                                                                                                                                                                                    | Tools when needed                                                                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create, edit or analyze `.svelte`, `.svelte.ts` or `.svelte.js`       | [svelte-code-writer](../../.agents/skills/svelte-code-writer/SKILL.md) and [svelte-core-bestpractices](../../.agents/skills/svelte-core-bestpractices/SKILL.md). Use the `svelte-file-editor` specialist when available and the pinned Svelte analyser; report unavailable tooling.  | `svelte` MCP analysis/docs in the web profile; `eslint` MCP for relevant diagnostics. Serena currently covers TypeScript, not Svelte files. |
+| UI primitives, styling, component composition or registry changes     | [shadcn-svelte](../../.agents/skills/shadcn-svelte/SKILL.md) and [brand instructions](../../packages/brand/AGENTS.md). For SvelteKit/Tailwind/Bits UI behaviour, follow the official indexes in [the stack guide](../../docs/stack.md#documentation-indexes) for installed versions. | Pinned `shadcn-svelte` CLI; Svelte analyser; one browser tool for changed interactions.                                                     |
+| UI SDK integration or agent-accessible UI                             | [ui-sdk](../../.agents/skills/ui-sdk/SKILL.md), including Svelte and keyboard/focus/ARIA references. The beta direction is approved; runtime/component migration remains separate work.                                                                                              | Svelte analyser plus Playwright or Chrome DevTools; no UI SDK MCP server is configured.                                                     |
+| Session caching, rate limits or other Valkey-backed behaviour         | [valkey](../../.agents/skills/valkey/SKILL.md); preserve the server-only credential and connection boundary.                                                                                                                                                                         | Bun/Vitest and an authorized disposable Valkey fixture; no Valkey MCP is configured.                                                        |
+| Permission-dependent screens or requests                              | [openfga](../../.agents/skills/openfga/SKILL.md) and [access instructions](../../packages/access/AGENTS.md) to understand the permission contract. Enforce it through API; browser code never calls OpenFGA directly.                                                                | `openfga-docs` for permission semantics; API/access tests enforce the boundary, never browser-to-OpenFGA calls.                             |
+| Strict TypeScript diagnostics or contract type resolution             | [typescript-strict](../../.agents/skills/typescript-strict/SKILL.md) for strictness errors; [typescript-publish-types](../../.agents/skills/typescript-publish-types/SKILL.md) for exported declaration resolution. Preserve the existing compiler/checker split.                    | `svelte-check --tsgo` via the package check; Serena research for TypeScript symbols.                                                        |
+| Browser reproduction, interaction or accessibility verification       | [playwright-cli](../../.agents/skills/playwright-cli/SKILL.md) for browser automation; use the `web` profile for Playwright or `browser-debug` for Chrome DevTools. Tool availability does not install a Playwright app test suite.                                                  | Playwright MCP/CLI (web profile) or Chrome DevTools (browser-debug profile), one controller per browser session.                            |
+| Security review of SSR, sessions, redirects, headers or browser input | [web-security-review](../../.agents/skills/web-security-review/SKILL.md), alongside the root security guidance.                                                                                                                                                                      | Semgrep CE/ast-grep for targeted source checks; browser tools for the affected flow.                                                        |
+| Web image or container build                                          | [docker-build-strategies](../../.agents/skills/docker-build-strategies/SKILL.md); topology and rollout follow [deploy instructions](../../deploy/AGENTS.md).                                                                                                                         | Docker build/inspection and Trivy for the selected image.                                                                                   |
+
+TanStack skills belong to the existing brand table/virtual-list work; use that folder's instructions when
+changing those components. Do not infer a new web dependency from an installed skill. For a change spanning
+web and API, follow both guides and verify the generated contract and its consumer together.
+
 ## Svelte and component ownership
 
 - Use installed Svelte 5/SvelteKit 3 APIs and version-matched documentation. Prefer framework routing, forms,
@@ -15,8 +38,7 @@ and `deploy/` owns topology and selected releases.
   or server credentials to the browser.
 - Consume `@unset-sh/api/app` as a type-only workspace contract. Map every declared problem code in the
   appropriate backend adapter and preserve exhaustive checks.
-- Use the official [shadcn-svelte skill](../../.agents/skills/shadcn-svelte/SKILL.md) for UI primitives,
-  composition, styling and registry work. Preserve documented keyboard, selection and filtering behaviour.
+- Preserve shadcn-svelte's documented keyboard, selection and filtering behaviour.
   The current copies in `src/lib/components/ui/` are recorded in `source.json` with import rewrites from
   `components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
   sources, provenance and checks together as that migration reaches web. The existing copy pipeline is
@@ -58,3 +80,8 @@ bun run start  # Bun runs server.ts over the adapter-node build
   unit/integration tests and is not assumed installed.
 - Build from the root with `docker build -f apps/web/Dockerfile .` when needed. Verify configuration, health,
   forwarded-header handling and graceful shutdown changes; update human running guides.
+
+Complete UI work only after the affected Svelte analysis, type/build checks and relevant tests pass, and
+the changed interaction has been checked in both themes with keyboard/focus and responsive states. State
+which browser/manual checks were performed and which remain unverified. For auth-sensitive work, include
+the denied/backend-unavailable behaviour; a successful screen render is insufficient.

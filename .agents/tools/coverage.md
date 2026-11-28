@@ -1,8 +1,10 @@
 # Stack coverage
 
 This reference maps the existing product stack to installed agent guidance and
-available tools. Reviewed on 2026-11-27. There are **55 discoverable skills**:
-52 official upstream skills and two previously authorized community skills.
+available tools. Skill coverage reviewed on 2026-11-28. There are **57 discoverable skills**:
+53 official upstream skills, three authorized community skills and one custom skill.
+The latest integrity check passed 885 file hashes, 201 links and 115 Git blob checks;
+native Codex discovery reported zero errors.
 The [skill inventory](../README.md) lists their names and routing;
 [installed-skills.json](../installed-skills.json) records sources, licences,
 versions, hashes and discovery checks.
@@ -22,7 +24,7 @@ suitable official consumer skill or MCP, rather than proof that none exists.
 | TypeScript / JavaScript                         | Five [Microsoft TypeScript skills](https://github.com/microsoft/typescript-skills/tree/23092049dbed25b1db0905b9ee4762ac7877e652/plugins/typescript/skills); local compiler and checker                                                                                                                    | Preserve the intentional TypeScript 6.0.3 / 7.0.2 split. Setup, upgrade and project-reference guidance applies to those tasks; installation does not change compiler configuration. No general official TypeScript MCP was verified.                                                             |
 | Bun / workspaces / Bun tests                    | Project scripts and [Bun documentation](https://bun.com/docs/); no official generic consumer skill verified                                                                                                                                                                                               | Repository pin is 1.4.5. Community Bun guidance is listed below. Do not assume a Node-only tool runs under Bun without checking.                                                                                                                                                                 |
 | Svelte / SvelteKit                              | `svelte-code-writer`, `svelte-core-bestpractices`, Svelte editor specialist and installed [Svelte MCP](https://github.com/sveltejs/mcp)                                                                                                                                                                   | Match Svelte 5.57.3 and SvelteKit 3.2.0. Use existing checks and the official analyser for relevant Svelte edits.                                                                                                                                                                                |
-| Elysia / Eden / route contracts                 | Official [Elysia documentation](https://elysiajs.com/llms.txt) and project API instructions                                                                                                                                                                                                               | Elysia 1.4.32 / Eden 1.4.10 remain installed. The current upstream skill targets Elysia 2; historical v1 guidance has unresolved licensing. No Elysia skill installed or dedicated official MCP verified.                                                                                        |
+| Elysia / Eden / route contracts                 | Installed official [elysiajs skill](../skills/elysiajs/SKILL.md), complete pinned references and [v2 llms.txt](https://next.elysiajs.com/llms.txt)                                                                                                                                                        | Elysia 2.0.0-rc.6 and Eden/OpenAPI 2.0.0-rc.1 are explicitly approved and validated. The skill source declares no licence; its manifest records that gap without assigning the framework licence. Verify examples against installed types/source. No dedicated official MCP verified.            |
 | Better Auth / Passkey / OAuth                   | Project authentication instructions, AT Protocol guidance and official [Better Auth documentation MCP](https://better-auth.com/docs/ai-resources/mcp)                                                                                                                                                     | Match 1.7.25 and the current generation/check commands. Official skill-pack licensing remains unresolved; the documentation MCP is a separate interface.                                                                                                                                         |
 | AT Protocol / Lexicon / PDS                     | `lex-setup`, `lex-schema`, `lex-data`, `lex-client` from [Bluesky's source](https://github.com/bluesky-social/atproto/tree/main/.agents/skills)                                                                                                                                                           | Preserve the Bun generator, committed generated output and imports from `@unset-sh/lexicons`. Existing lex-json/schema/builder packages already support the new Lexicon ecosystem. Upstream monorepo examples and client guidance do not imply a migration. No general official AT MCP verified. |
 | shadcn-svelte / Bits UI                         | Official [shadcn-svelte skill](https://github.com/huntabyte/shadcn-svelte/tree/main/skills/shadcn-svelte) and installed component CLI                                                                                                                                                                     | Selected guidance for the brand rework. Follow brand ownership and provenance checks; retain upstream tool declarations without changing host permissions. React shadcn guidance is not a Svelte adapter.                                                                                        |
@@ -85,7 +87,7 @@ licensed official documentation servers or CLIs.
 
 ## Community candidates and external prerequisites
 
-These are candidates only. They are not part of the 55 installed skills.
+The candidates in this table are not part of the 57 installed skills.
 
 | Candidate                                                                                                                                                   | Prerequisites and review needed                                                                                                                                                                                                                                      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -103,14 +105,17 @@ The custom [Unset architecture skill](../custom/unset-architecture-review/SKILL.
 
 ### AI Hero references reviewed on 2026-11-28
 
-The user selected Matt Pocock's [writing-for-agents](https://www.aihero.dev/skills-writing-for-agents),
-[codebase-design](https://www.aihero.dev/skills-codebase-design),
-[improve-codebase-architecture](https://www.aihero.dev/skills-improve-codebase-architecture) and
-[domain-modeling](https://www.aihero.dev/skills-domain-modeling). The author's
-[repository license](https://github.com/mattpocock/skills/blob/main/LICENSE) is MIT. These remain reviewed
-community candidates, not newly installed skills or an automatic-update plugin.
+Matt Pocock's [writing-for-agents](../skills/writing-for-agents/SKILL.md) is installed unchanged for
+Codex and Claude Code, with its supporting reference, client metadata and
+[MIT licence](https://github.com/mattpocock/skills/blob/abeeaf95660ba9e8b7c753eb38f441ca707a8823/LICENSE).
+The pinned [source](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823/skills/productivity/writing-for-agents)
+is dated 2026-11-19; all five installed files match current upstream content at the review date.
+It has no scripts, hooks, runtime dependencies or automatic-update plugin. Its guidance covers task triggers,
+linked references and checkable completion criteria while preserving necessary guardrails.
 
-Writing guidance complements the existing custom skill's triggers, linked references and completion criteria.
+The reviewed [codebase-design](https://www.aihero.dev/skills-codebase-design),
+[improve-codebase-architecture](https://www.aihero.dev/skills-improve-codebase-architecture) and
+[domain-modeling](https://www.aihero.dev/skills-domain-modeling) remain proposed community skills, not installed.
 The design reference helps evaluate whether an interface hides useful complexity. The architecture survey
 uses that reference plus `grilling` and `domain-modeling`; a selected installation must include those companion
 skills and supporting files. Its report is a temporary HTML artifact; its follow-up can edit a glossary or ADR.
@@ -118,7 +123,7 @@ Domain modeling distinguishes agreed domain vocabulary from implementation detai
 The documented workflows introduce no required MCP server or external service. A browser is useful for viewing
 the report; repository/file access and optional subagents supply the remaining capabilities.
 
-Before installation, pin the full source revision and review its instructions and companion references.
+Before installing any remaining candidate, pin its full source revision and review its instructions and companion references.
 Preserve Unset's established domain names and architecture: the design skill's blanket vocabulary substitutions
 must not override repository terminology. Glossary and ADR writes still need a concrete task and the owning
 documentation scope. Do not add an empty glossary or start a broad refactor merely because these skills exist.

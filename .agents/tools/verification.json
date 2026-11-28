@@ -204,7 +204,7 @@
     }
   ],
   "native_codex": {
-    "skills_discovered": 55,
+    "skills_discovered": 57,
     "skill_errors": 0,
     "trusted_path": "@ROOT@",
     "project_mcp_loaded": true,
@@ -226,7 +226,8 @@
       "tools_discovered": 11,
       "authenticated": true,
       "project_config_loaded": true
-    }
+    },
+    "skills_verified_on": "2026-11-28"
   },
   "claude": "Static configuration/export validation only; no live model or specialist dispatch",
   "scope": "Approved agent setup, read-only MCP checks and synthetic local/homelab fixtures. The separately approved Drizzle v1 RC6 and Better Auth adapter upgrade passed isolated application validation. No production/application data reads or live database migration.",
@@ -244,15 +245,50 @@
     ]
   },
   "installation_integrity": {
-    "files": 855,
-    "links": 140,
-    "skills": 55,
+    "files": 885,
+    "links": 201,
+    "skills": 57,
     "native_specialists_per_client": 7,
     "mismatches": 0,
     "custom_architecture_review": "Targeted evidence-based behavioral review passed; automatic selection and specialist dispatch unverified.",
     "canonical_root": ".agents",
     "runtime_text_paths_relocated": 122,
-    "staging_shadcn_reconciliation": "All 19 files from staging match the pinned canonical tree byte for byte; skills-lock and license alias preserved."
+    "staging_shadcn_reconciliation": "All 19 files from staging match the pinned canonical tree byte for byte; skills-lock and license alias preserved.",
+    "git_blobs": 115,
+    "verified_on": "2026-11-28",
+    "post_relocation_verification": {
+      "status": "historical check before writing-for-agents installation",
+      "skills": 55,
+      "skill_errors": 0,
+      "files": 855,
+      "links": 140,
+      "git_blobs": 85
+    },
+    "writing_for_agents": {
+      "source": "https://github.com/mattpocock/skills",
+      "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
+      "files": 5,
+      "links": 2,
+      "git_blobs": 5,
+      "upstream_bytes_preserved": true,
+      "codex_discovery": "enabled; zero discovery errors",
+      "claude_discovery": "static link and source validation only"
+    },
+    "elysiajs": {
+      "source": "https://github.com/elysiajs/skills",
+      "commit": "1466d85aa4f2a0fec91f71311e65bbfa91aa7dc5",
+      "files": 25,
+      "reference_files": 23,
+      "metadata_files": 1,
+      "links": 3,
+      "git_blobs": 25,
+      "upstream_bytes_preserved": true,
+      "license": "unverified; no license declared in pinned skill repository",
+      "direct_installation_authorized": true,
+      "codex_discovery": "enabled; zero repository errors; no model turn",
+      "claude_discovery": "static link/source validation only",
+      "cursor_discovery": "57 native links verified; fresh session and deduplication unverified"
+    }
   },
   "application_manifest_baseline": {
     "files": 9,
@@ -267,7 +303,9 @@
     "Managed organisation-kit integrity",
     "Git diff whitespace",
     "Ignored local runtime/index paths",
-    "Post-relocation skill discovery: 55 skills, zero errors; 855 file hashes and 85 Git blobs preserved"
+    "Historical post-relocation verification before writing-for-agents: 55 skills, zero errors; 855 file hashes, 140 links and 85 Git blobs verified",
+    "Historical verification after writing-for-agents installation: 56 skills, zero native Codex discovery errors; 860 file hashes, 142 links and 90 Git blobs verified",
+    "Current Elysia/Cursor verification: 57 native Codex skills, zero repository errors; 885 source hashes, 115 Git blobs and 201 links verified. Claude/Cursor paths are statically verified; no model invocation."
   ],
   "private_credential_loader_tests": {
     "passed": 8
@@ -364,5 +402,144 @@
     },
     "serena_refactor_tools": 16,
     "staging_merge_validation": "Full Linux API check 865 passed, zero failed; production image read-only/no-network smoke verified runtime OpenAPI3.1.2 and nine original migration SQL hashes."
+  },
+  "instruction_routing": {
+    "verified_on": "2026-11-28",
+    "first_party_scopes": 13,
+    "claude_imports": 13,
+    "relative_links_checked": 164,
+    "missing_links": 0,
+    "method": "Static links/import checks plus independent task walkthroughs; no claim of live client specialist dispatch",
+    "walkthroughs": [
+      "API resource route selects OpenFGA, may(), deny/unavailable and contract checks",
+      "Svelte dialog selects Svelte/shadcn and interaction checks",
+      "Strict diagnostics select TypeScript remediation in every workspace",
+      "Drizzle changes retain migration history and separate generation/application",
+      "Human README typo selects documentation without activating MCP servers",
+      "MCP installation selects source/permission review and isolated tooling",
+      "Cross-web/API ownership change selects architecture and both scoped guides"
+    ],
+    "release_age_policy": "Removed by Alex for this repository; exact pins/frozen installs/lifecycle restrictions preserved; root override supersedes managed organisation copy",
+    "tool_routing": "All13 scopes map task to skill and installed tool/profile; profile/server names independently checked against launchers.json"
+  },
+  "serena_live": {
+    "symbol": "Authorizer",
+    "tested_file": "packages/access/src/index.ts",
+    "limitation": "TypeScript LSP does not expose the may member inside the Authorizer type alias as a standalone Authorizer/may symbol; that query returned no match.",
+    "checked_at": "2026-11-28T01:38:16.804Z",
+    "launcher": ".agents/tools/run.py serena-research",
+    "node_executable": "/opt/homebrew/Cellar/node/25.9.0_2/bin/node",
+    "node_version": "v25.9.0",
+    "capability": "local TypeScript language-server symbol intelligence; not vector embeddings",
+    "source_writes": false,
+    "external_model_requests": 0,
+    "checks": [
+      {
+        "tool": "get_symbols_overview",
+        "elapsed_ms": 107,
+        "is_error": false,
+        "text_blocks": 1,
+        "response_characters": 130,
+        "json_result": true,
+        "top_level_types": ["object"],
+        "top_level_counts": [1],
+        "top_level_keys": [["Variable"]],
+        "symbol_names": [],
+        "relative_paths": [],
+        "objects": 1,
+        "arrays": 1
+      },
+      {
+        "tool": "find_symbol",
+        "elapsed_ms": 106,
+        "is_error": false,
+        "text_blocks": 1,
+        "response_characters": 151,
+        "json_result": true,
+        "top_level_types": ["array"],
+        "top_level_counts": [1],
+        "top_level_keys": [[]],
+        "symbol_names": ["Authorizer"],
+        "relative_paths": ["packages/access/src/index.ts"],
+        "objects": 2,
+        "arrays": 1
+      },
+      {
+        "tool": "find_referencing_symbols",
+        "elapsed_ms": 1080,
+        "is_error": false,
+        "text_blocks": 1,
+        "response_characters": 1262,
+        "json_result": true,
+        "top_level_types": ["object"],
+        "top_level_counts": [2],
+        "top_level_keys": [["packages/access/src/openfga/index.ts", "packages/access/src/openfga/openfga.test.ts"]],
+        "symbol_names": ["index", "openFgaAuthorizer", "openfga.test", "access"],
+        "relative_paths": [],
+        "objects": 11,
+        "arrays": 4
+      }
+    ],
+    "discovered_tools": 10,
+    "status": "passed_with_type_alias_member_granularity_limit",
+    "reference_result_files": ["packages/access/src/openfga/index.ts", "packages/access/src/openfga/openfga.test.ts"],
+    "refactor_profile_used": false
+  },
+  "elysia_v2": {
+    "versions": {
+      "bun": "1.4.5",
+      "elysia": "2.0.0-rc.6",
+      "@elysia/eden": "2.0.0-rc.1",
+      "@elysia/openapi": "2.0.0-rc.1",
+      "drizzle-orm": "1.0.0-rc.6",
+      "drizzle-kit": "1.0.0-rc.6"
+    },
+    "full_api_check": {
+      "exit_code": 0,
+      "tests_pass": 865,
+      "tests_fail": 0,
+      "expectations": 27690,
+      "files": 72,
+      "platform": "Linux arm64 Docker",
+      "checks": [
+        "typecheck",
+        "dependency boundaries",
+        "auth schema drift",
+        "Drizzle drift",
+        "all API tests",
+        "Eden declaration drift"
+      ]
+    },
+    "focused_api_contracts": {
+      "tests_pass": 53,
+      "tests_fail": 0,
+      "expectations": 375
+    },
+    "web": {
+      "bun": "1.4.5",
+      "web_check": "passed: Svelte types, boundaries, production build",
+      "web_typecheck_after_final_public_subpath_mapping": "passed: 0 errors, 0 warnings",
+      "vitest": {
+        "tests_passed": 369,
+        "tests_failed": 0,
+        "files_passed": 38,
+        "valkey_tests_passed": 5
+      },
+      "harness_note": "Initial test launcher exited127 before tests because bunx was absent from isolated PATH; external alias to exact Bun1.4.5 resolved it. No repository changes.",
+      "fixture_cleanup": {
+        "id": "209816f322d818a60f9d31350a73e2cd8978089bca0a41749d5d972a17944e98",
+        "label": "unset-elysia2-web-d26e499b8c",
+        "removed": true,
+        "verification": "Docker inspect exit1: error: no such object; zero exact owner-label matches",
+        "remaining_label_matches": 0,
+        "persistent_volumes": false,
+        "network_removed": false,
+        "image_removed": false,
+        "other_containers_targeted": false
+      },
+      "source_edits": false
+    },
+    "production_image": "sha256:152e3f5551f16781ca852a590f4e045d0a3c20fb27257ac1322743c21fb48235",
+    "production_smoke": "Network disabled, read-only filesystem;17 OpenAPI routes and9 unchanged migration SQL hashes"
   }
 }

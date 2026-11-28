@@ -1,18 +1,32 @@
-# AGENTS.md: packages/lexicons
+# Lexicon package
 
-Read the [root instructions](../../AGENTS.md). This package owns the `sh.unset.*` schemas and their generated code.
+Apply the [root instructions](../../AGENTS.md). This package owns `sh.unset.*` schemas and generated code.
 
-## Rules
+## Task routing
 
-- Read the official [lex-schema](../../.agents/skills/lex-schema/SKILL.md) and [lex-data](../../.agents/skills/lex-data/SKILL.md) skills for schemas, validation and data encoding. Use [lex-setup](../../.agents/skills/lex-setup/SKILL.md) for generation/setup guidance and [lex-client](../../.agents/skills/lex-client/SKILL.md) for client-library guidance. Their Bluesky repository paths and package scripts are upstream examples: map them to this package and its Bun commands. Apps import through `@unset-sh/lexicons`; the existing dependency boundary keeps `@atproto/lex-*` imports here.
-- The current workflow commits `src/generated/` and `types/` and checks them for drift. Use `bun run generate` and `bun run check` here. The API currently uses `@atproto/api`; adopting `@atproto/lex-client` is a client migration, not a consequence of installing its skill. Missing upstream style-guide/sibling-skill links should be looked up in the pinned upstream repository, not treated as local paths.
-- AT Protocol contracts use Lexicon and XRPC. Do not replace them with a parallel REST schema or expose provider details through unrelated product interfaces.
-- Use the installed `@atproto/lex-builder` and schema packages, following the matching official documentation. Preserve the current generator and drift checks; never hand-edit generated output.
-- A breaking schema change needs a new NSID. Check actual PDS and client consumers, record compatibility implications and keep user data portable.
-- Preserve each schema's licence and upstream notices; organisation rules identify lexicon schemas as MIT. Do not relicense existing work.
-- Keep public records separate from private application state. Include realistic bounds and validation, and avoid copying sensitive records into fixtures.
-- Local generation does not authorize network publication. Preserve the organisation's publication gate and document any pending mirror/publication step rather than claiming it completed.
+Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-## Verification
+| When                                                            | Read                                                   | Tools when needed                                                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` detects drift.              |
+| Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                        |
+| Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured.        |
+| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | Existing API adapter tests and Context7/official XRPC references; no client migration is automatic. |
 
-From this folder, `bun run generate` intentionally regenerates code after a schema edit. `bun run check` checks types and generated-file drift. Run affected API consumers and contract tests from the repository root before completing a contract change.
+Map upstream repository paths/scripts to this package's installed versions and Bun commands.
+Resolve missing upstream style-guide/sibling references in the pinned upstream repository.
+The API currently uses `@atproto/api`; installing client guidance does not authorize a client migration.
+
+## Local rules
+
+- AT Protocol contracts use Lexicon and XRPC. Apps consume `@unset-sh/lexicons`; the dependency boundary keeps `@atproto/lex-*` imports here.
+- Change source schemas and regenerate `src/generated/` and `types/` through the existing generator. Keep generated output committed and drift-checked, never hand-edited.
+- A breaking schema change needs a new NSID. Check PDS/client consumers and record compatibility and data-portability implications.
+- Preserve schema licences and upstream notices; organisation policy identifies Lexicon schemas as MIT.
+- Keep public records separate from private app state. Specify realistic bounds and validation; fixtures contain synthetic data.
+- Generation is local. Network publication/mirroring retains its separate approval gate; report pending publication accurately.
+
+## Completion checks
+
+Run `bun run generate` here after schema edits, then `bun run check` for types and generated-file drift.
+Run affected API consumers and contract tests before completing a contract change.

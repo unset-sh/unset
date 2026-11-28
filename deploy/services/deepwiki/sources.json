@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_on": "2026-11-27",
-  "status": "DeepWiki and Ollama healthy/idle; Ollama CPU18 quota1 GPUoff; local single-thread alias preserved but unselected and inference untested after user chose Grok; prior wiki incomplete",
+  "status": "DeepWiki and CPU18/quota1/GPU-off Ollama healthy; bounded public OpenAI run completed six cached pages with one missing-context page; external generation disabled afterward.",
   "upstream": {
     "repository": "https://github.com/AsyncFuncAI/deepwiki-open",
     "commit": "9c28366cf43345e570a2440e008942b29dba9a20",
@@ -97,9 +97,8 @@
   },
   "image_verification": {
     "method": "Registry index bytes SHA-256 equals Docker-Content-Digest; linux/amd64 and linux/arm64 manifests/config metadata reviewed. DeepWiki revision matches selected commit. Pinned linux/amd64 images pulled and running on approved CT631.",
-    "minimum_age_days": 7,
     "not_verified": ["Publisher signatures/attestations", "Vulnerability scans"],
-    "rejected_image": "Ollama0.40.17 has Nov21 image creation despite Nov10 release; selected0.40.16 Nov9 builds"
+    "unselected_image": "Ollama0.40.17 image creation was Nov21; deployed0.40.16 builds are Nov9."
   },
   "reviewed_source_files": [
     {
@@ -160,7 +159,7 @@
   ],
   "runtime_choices": {
     "ollama": "Dedicated local Ollama on CT631, CPU-only after thermal stop; existing model and index volumes preserved",
-    "cloud_models": "OLLAMA_NO_CLOUD=1 on dedicated daemon; provider catalog contains only Ollama",
+    "cloud_models": "OLLAMA_NO_CLOUD=1 on dedicated daemon; deployed bounded OpenAI overlay is disabled after the single approved public run; default provider remains Ollama.",
     "private_repos": "Token support exists upstream but is out of scope because clone URLs carry credentials",
     "access": "No published host ports; authenticated SSH relay to private container IP; UI auth code is not API authentication",
     "default_gpu": "GPU disabled; host-specific compose.cpu-homelab.yaml restricts only Ollama to CPU18 E-core with quota1",

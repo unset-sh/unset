@@ -14,8 +14,6 @@ export const HEALTH_ACCESS = { "GET /health": "public" } as const;
 export function healthRoutes({ ready }: HealthDeps) {
   return new Elysia({ name: "health" }).get(
     "/health",
-    async ({ status }) =>
-      (await ready()) ? { status: "ok" as const } : status(503, { status: "unavailable" as const }),
     {
       // The origin gate (internal-api.ts) refuses a cookie without web's Origin on every route, this one too.
       response: { 200: HealthOk, 403: UNTRUSTED_ORIGIN, 503: HealthUnavailable },
@@ -25,5 +23,7 @@ export function healthRoutes({ ready }: HealthDeps) {
         tags: ["operations"],
       },
     },
+    async ({ status }) =>
+      (await ready()) ? { status: "ok" as const } : status(503, { status: "unavailable" as const }),
   );
 }

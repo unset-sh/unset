@@ -69,8 +69,8 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 - JSON only (`content-type: application/json`). Field names are camelCase, matching the lexicons (`displayName`).
 - Every field has a limit in its schema: a length for strings and a count for arrays. Where a lexicon defines the
   field, its limits apply (graphemes and bytes).
-- A field the schema does not name is dropped before the handler runs, not refused (Elysia 1.4.32 normalises
-  bodies). A handler never reads anything the schema does not declare.
+- A field the schema does not name is dropped before the handler runs, not refused (verified with the
+  installed Elysia 2 normalization and contract tests). A handler never reads anything the schema does not declare.
 - A success answers the resource itself, with no envelope (`{"did": ..., "handle": ...}`). An answer with
   nothing to say is `204` with no body.
 - A list answers `{"data": [...], "cursor": "..."}`, with `cursor` present only when there is a next page, and

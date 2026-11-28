@@ -38,8 +38,7 @@ reserves/locks the configuration during creation. Do not use `--force`,
 ## Verify the OS before importing it
 
 The immutable release URL, image SHA256, Ubuntu signing fingerprint, Docker
-package pins and sources are in [vm-sources.json](vm-sources.json). The image is
-41 days old at preparation, satisfying the seven-day wait.
+package pins and publication metadata are in [vm-sources.json](vm-sources.json).
 
 [verify-os-image.sh](verify-os-image.sh) requires `curl`, GnuPG and `sha256sum`.
 It downloads only public files into a **new** directory, uses a separate GnuPG

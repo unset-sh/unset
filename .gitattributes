@@ -3,3 +3,8 @@
 deploy/services/deepwiki/LICENSE.deepwiki -text -whitespace
 deploy/services/deepwiki/LICENSE.ollama -text -whitespace
 deploy/services/langfuse/LICENSE.langfuse -text -whitespace
+# Keep provider verification hashes portable while preserving exact upstream references and patch context.
+deploy/services/deepwiki/openai/** text eol=lf
+deploy/services/deepwiki/openai/upstream/** -text -whitespace
+deploy/services/deepwiki/openai/upstream.patch -text -whitespace
+deploy/services/deepwiki/openai/LICENSE.deepwiki -text -whitespace

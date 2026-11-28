@@ -1,0 +1,161 @@
+"""Run in the pinned image. Mock only HTTP; keep its installed SDK and source real."""
+import asyncio
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import httpx
+from openai import AsyncOpenAI
+import bounded_openai as bounded
+
+BASE=Path(__file__).parent
+
+def load_patched(name, relative):
+    spec=importlib.util.spec_from_file_location(name, BASE/'patched'/relative)
+    module=importlib.util.module_from_spec(spec)
+    sys.modules[name]=module
+    spec.loader.exec_module(module)
+    return module
+
+import api.clients
+sys.modules['api.clients.bounded_openai']=bounded
+import api.chat
+streaming=load_patched('api.chat._stream','api/chat/_stream.py')
+api.chat.ChatStreamer=streaming.ChatStreamer
+research=load_patched('api.services.research','api/services/research.py')
+import api.services.wiki
+tasks=load_patched('api.services.wiki.tasks','api/services/wiki/tasks.py')
+
+class SDKTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name);self.root.chmod(0o700)
+        self.ledger=self.root/'run.sqlite3';bounded.initialize(self.ledger)
+        self.key=self.root/'key';self.key.write_text('public-synthetic-key-not-real');self.key.chmod(0o600)
+        self.requests=[];self.behavior='complete';self.count=100
+        self.response_text='<wiki_structure><title>Test</title><description>Public synthetic</description><pages><page id="p1"><title>Overview</title><description>Overview</description><importance>high</importance><file_paths><file_path>README.md</file_path></file_paths><related_pages/></page></pages></wiki_structure>'
+        self.client=AsyncOpenAI(api_key='public-synthetic-key-not-real',base_url=bounded.ORIGIN,max_retries=0,http_client=httpx.AsyncClient(transport=httpx.MockTransport(self.http),trust_env=False))
+        self.factory=patch.object(bounded,'make_client',return_value=self.client);self.factory.start()
+        self.env=patch.dict(os.environ,{'DEEPWIKI_EMBEDDER_TYPE':'ollama'},clear=False);self.env.start()
+    async def asyncTearDown(self):
+        self.factory.stop();self.env.stop();await self.client.close();self.temp.cleanup()
+    def http(self, request):
+        body=json.loads(request.content);self.requests.append((request.url.path,body))
+        self.assertEqual(request.url.host,'api.openai.com')
+        self.assertEqual(body['model'],'gpt-6.2-sol')
+        self.assertEqual(body['reasoning'],{'effort':'low'})
+        self.assertNotIn('temperature',body);self.assertNotIn('top_p',body)
+        if request.url.path=='/v1/responses/input_tokens':
+            if self.behavior=='count401': return httpx.Response(401,headers={'x-request-id':'req_synthetic_safe'},json={'error':{'message':'SENSITIVE_ERROR_MARKER','type':'invalid_request_error','code':'invalid_api_key'}})
+            return httpx.Response(200,json={'object':'response.input_tokens','input_tokens':self.count})
+        self.assertEqual(request.url.path,'/v1/responses')
+        self.assertEqual(body['max_output_tokens'],16384);self.assertEqual(body['service_tier'],'default');self.assertIs(body['store'],False)
+        self.assertEqual(body['input'],self.requests[0][1]['input'])
+        if self.behavior=='500': return httpx.Response(500,json={'error':{'message':'SENSITIVE_ERROR_MARKER','type':'server_error'}})
+        if self.behavior=='redirect': return httpx.Response(307,headers={'location':'https://example.invalid/secret-collector'})
+        delta={'type':'response.output_text.delta','delta':self.response_text,'item_id':'msg_test','output_index':0,'content_index':0,'sequence_number':1,'logprobs':[]}
+        response={'id':'resp_synthetic','object':'response','created_at':1795820000,'status':self.behavior if self.behavior in ('failed','incomplete') else 'completed','model':'gpt-6.2-sol','service_tier':'default','output':[],'usage':{'input_tokens':100,'output_tokens':50,'total_tokens':150,'input_tokens_details':{'cached_tokens':0},'output_tokens_details':{'reasoning_tokens':0}}}
+        if self.behavior=='wrong-model':response['model']='other-model'
+        if self.behavior=='bad-usage':response['usage']['output_tokens']=20000
+        if self.behavior=='wrong-tier':response['service_tier']='priority'
+        events=[delta]
+        if self.behavior!='cutoff':events.append({'type':'response.'+response['status'],'response':response,'sequence_number':2})
+        return httpx.Response(200,headers={'content-type':'text/event-stream'},content=''.join('event: '+e['type']+'\ndata: '+json.dumps(e)+'\n\n' for e in events))
+    async def run_generation(self):
+        with bounded.wiki_scope(bounded.PUBLIC_REPO):
+            return await bounded.generate('Public synthetic prompt',enabled=True,ledger_path=self.ledger,key_path=self.key)
+    async def test_sdk_count_and_complete_responses_preserve_structured_xml(self):
+        result=await self.run_generation()
+        parsed=tasks.parse_wiki_structure(result,comprehensive=False)
+        self.assertEqual(bounded.validate_structure(parsed).pages[0].id,'p1')
+        with bounded.Ledger(self.ledger) as ledger:
+            self.assertEqual(ledger.summary(),{'attempts':1,'reserved_microusd':327680,'blocked':False})
+        self.assertEqual(len(self.requests),2)
+    async def test_authentication_diagnostic_preserves_status_without_body_or_charge(self):
+        self.behavior='count401'
+        with self.assertRaises(bounded.Blocked) as caught:await self.run_generation()
+        message=str(caught.exception)
+        self.assertIn('authentication',message);self.assertIn('HTTP 401',message)
+        self.assertIn('req_synthetic_safe',message);self.assertNotIn('SENSITIVE_ERROR_MARKER',message)
+        with bounded.Ledger(self.ledger) as ledger:self.assertEqual(ledger.summary()['attempts'],0)
+        self.assertEqual(len(self.requests),1)
+    async def test_oversized_input_sends_no_generation(self):
+        self.count=32769
+        with self.assertRaises(bounded.Blocked):await self.run_generation()
+        self.assertEqual([p for p,_ in self.requests],['/v1/responses/input_tokens'])
+        with bounded.Ledger(self.ledger) as ledger:self.assertEqual(ledger.summary()['attempts'],0)
+    async def test_failed_incomplete_cutoff_and_invalid_usage_block_without_output(self):
+        for behavior in ['failed','incomplete','cutoff','wrong-model','bad-usage','wrong-tier','500','redirect']:
+            with self.subTest(behavior=behavior):
+                self.behavior=behavior;self.requests=[]
+                self.ledger=self.root/(behavior+'.sqlite3');bounded.initialize(self.ledger)
+                # Each SDK instance owns and closes its real HTTP client.
+                self.client=AsyncOpenAI(api_key='public-synthetic-key-not-real',base_url=bounded.ORIGIN,max_retries=0,http_client=httpx.AsyncClient(transport=httpx.MockTransport(self.http),trust_env=False))
+                self.factory.stop();self.factory=patch.object(bounded,'make_client',return_value=self.client);self.factory.start()
+                with self.assertRaises(bounded.Blocked) as caught:await self.run_generation()
+                self.assertNotIn('SENSITIVE_ERROR_MARKER',str(caught.exception))
+                with bounded.Ledger(self.ledger) as ledger:
+                    self.assertTrue(ledger.summary()['blocked'])
+                    self.assertEqual(ledger.summary()['reserved_microusd'],327680)
+                self.assertEqual(len(self.requests),2)
+    async def test_cloud_ask_and_wrong_repo_never_contact_provider(self):
+        with self.assertRaises(bounded.Blocked):
+            await research.research_chat(SimpleNamespace(provider='openai',repo_url=bounded.PUBLIC_REPO,model=bounded.MODEL))
+        self.assertEqual(self.requests,[])
+        task=SimpleNamespace(request=SimpleNamespace(provider='openai',repo_url='https://github.com/other/private',token=None),status=None,error=None)
+        await tasks.generate_repo_wiki(task)
+        self.assertEqual(task.status,tasks.TaskStatus.FAILED)
+        self.assertEqual(self.requests,[])
+    async def test_page_failure_stops_queue_without_retry_or_error_placeholder(self):
+        task=SimpleNamespace(request=SimpleNamespace(provider='openai'),current_page_ids=[],pages_done=0)
+        structure=SimpleNamespace(pages=[SimpleNamespace(id='a'),SimpleNamespace(id='b')])
+        called=[]
+        async def fail(task,page):
+            called.append(page.id);raise bounded.Blocked('safe')
+        with patch.object(tasks,'_generate_page',side_effect=fail):
+            with self.assertRaises(bounded.Blocked):await tasks._generate_pages(task,structure)
+        self.assertEqual(called,['a'])
+    async def test_full_research_path_uses_local_retrieval_and_bounded_streamer(self):
+        from api.schemas import ChatCompletionRequest, ChatMessage
+        from api.config import OpenAIClient
+        document=SimpleNamespace(meta_data={"file_path":"README.md","start_line":1,"end_line":2},text="Synthetic local source context")
+        class Retriever:
+            async def acall(self, *args, **kwargs):
+                return [SimpleNamespace(documents=[document])]
+        async def prepared(*args, **kwargs):return Retriever()
+        original_generate=bounded.generate
+        async def configured(prompt):
+            return await original_generate(prompt,enabled=True,ledger_path=self.ledger,key_path=self.key)
+        request=ChatCompletionRequest(repo_url=bounded.PUBLIC_REPO,type='github',provider='openai',model=bounded.MODEL,language='en',messages=[ChatMessage(role='user',content='Write a public overview')])
+        with patch.object(research,'prepare_repo_index',side_effect=prepared), patch.object(research,'repo_index_exist',return_value=True), patch.dict(research.configs['providers'],{'openai':{'model_client':OpenAIClient,'default_model':bounded.MODEL,'models':{bounded.MODEL:{}}}}), patch.object(bounded,'generate',side_effect=configured):
+            with bounded.wiki_scope(bounded.PUBLIC_REPO):
+                output=[part async for part in await research.research_chat(request)]
+        self.assertEqual(output,[self.response_text])
+        self.assertIn('Synthetic local source context',self.requests[0][1]['input'])
+    async def test_failed_local_retrieval_sends_no_cloud_request(self):
+        from api.schemas import ChatCompletionRequest, ChatMessage
+        class Retriever:
+            async def acall(self,*args,**kwargs):raise RuntimeError('synthetic missing embedding model')
+        async def prepared(*args,**kwargs):return Retriever()
+        request=ChatCompletionRequest(repo_url=bounded.PUBLIC_REPO,type='github',provider='openai',model=bounded.MODEL,language='en',messages=[ChatMessage(role='user',content='Write an overview')])
+        with patch.object(research,'prepare_repo_index',side_effect=prepared),patch.object(research,'repo_index_exist',return_value=True):
+            with bounded.wiki_scope(bounded.PUBLIC_REPO):
+                with self.assertRaises(bounded.Blocked):await research.research_chat(request)
+        self.assertEqual(self.requests,[])
+    async def test_real_rag_constructor_does_not_require_an_openai_environment_key(self):
+        from api.rag.rag import RAG
+        from adalflow.components.model_client.openai_client import OpenAIClient
+        with patch.dict(os.environ,{'DEEPWIKI_EMBEDDER_TYPE':'ollama'},clear=False),patch('api.rag.rag.check_ollama_model_exists',return_value=True),patch.object(OpenAIClient,'__init__',side_effect=AssertionError('OpenAI client instantiated before bounded adapter')):
+            os.environ.pop('OPENAI_API_KEY',None)
+            rag=RAG(provider='openai',model=bounded.MODEL)
+            self.assertEqual(rag.embedder_type,'ollama')
+    async def test_empty_oversized_duplicate_structures_refused(self):
+        for pages in [[],[SimpleNamespace(id=str(i)) for i in range(14)],[SimpleNamespace(id='a'),SimpleNamespace(id='a')]]:
+            with self.assertRaises(bounded.Blocked):bounded.validate_structure(SimpleNamespace(pages=pages))
+
+if __name__=='__main__':unittest.main()

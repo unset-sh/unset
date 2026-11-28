@@ -31,7 +31,7 @@
     "@atproto/oauth-types": "0.7.7",
     "@better-auth/drizzle-adapter": "1.7.25",
     "@better-auth/passkey": "1.7.25",
-    "@elysia/openapi": "1.4.17",
+    "@elysia/openapi": "2.0.0-rc.1",
     "@unset-sh/access": "workspace:*",
     "@unset-sh/db": "workspace:*",
     "@unset-sh/lexicons": "workspace:*",

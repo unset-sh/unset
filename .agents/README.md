@@ -1,8 +1,8 @@
 # Repository agents
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
-There are 52 official upstream skills, two explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and seven specialist definitions for each client.
+There are 53 official upstream skills, three explicitly requested GitHub-hosted
+community skills, one custom Unset architecture skill, and seven specialist definitions each for Codex and Claude.
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -27,12 +27,13 @@ verified as described there. Account connections, hooks, Dependabot/workflow cha
 and security scans are separate actions. The custom
 [architecture review skill](custom/unset-architecture-review/SKILL.md) applies the recorded
 review decisions and service-neutral AWS Well-Architected methods to Unset. It requires
-no AWS account or operational MCP. Further app-specific instruction refinement remains separate work.
+no AWS account or operational MCP. Folder-specific task routing lives in each first-party `AGENTS.md`; matching `CLAUDE.md` files import that shared guidance.
 
 ## Inventory
 
 | Source                             | Discoverable skills                                                                                                                                                                                                                                                |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Elysia                             | `elysiajs` (official v2 guidance; skill license unverified)                                                                                                                                                                                                        |
 | Svelte                             | `svelte-code-writer`, `svelte-core-bestpractices`                                                                                                                                                                                                                  |
 | Docker                             | `docker-project-foundations`, `docker-build-strategies`, `docker-compose-patterns`, `docker-destructive-guardrails`                                                                                                                                                |
 | Valkey                             | `valkey`                                                                                                                                                                                                                                                           |
@@ -51,6 +52,7 @@ no AWS account or operational MCP. Further app-specific instruction refinement r
 | Official MCP development           | `build-mcp-server`, `build-mcp-app`, `build-mcpb`                                                                                                                                                                                                                  |
 | Official UI SDK                    | `ui-sdk`                                                                                                                                                                                                                                                           |
 | GitHub-hosted community collection | `github-actions-hardening`, `dependabot`                                                                                                                                                                                                                           |
+| Matt Pocock writing guidance       | `writing-for-agents` (explicitly requested community skill)                                                                                                                                                                                                        |
 
 The official `shadcn-svelte` skill is installed unchanged and is the selected
 guidance for the brand rework. AT Protocol provides `lex-setup`, `lex-schema`,
@@ -80,9 +82,12 @@ with package metadata, MIT notices and lockfile integrity recorded; no independe
 Git revision or fresh registry integrity check is claimed.
 
 Paths in this paragraph are relative to the repository root. Codex discovers
-the canonical entries under `.agents/skills/`, also supported by Cursor. Claude discovers the same
-entries through `.claude/skills/` links. Each entry resolves to its pinned vendor or custom source folder.
-The former `agents/` directory and redundant discovery indirection have been removed.
+the canonical entries under `.agents/skills/`. Claude's `.claude/skills/` and
+Cursor's native `.cursor/skills/` each contain 57 relative links to those same
+entries; every entry resolves to its pinned vendor or custom source folder.
+[Cursor documents both project roots](https://cursor.com/docs/skills), as well
+as Claude/Codex compatibility paths. No skill body was copied or changed to add
+Cursor's native path. The former `agents/` directory has been removed.
 
 Specialists are maintained in `.agents/specialists/`. Native files under
 `.codex/agents/*.toml` and `.claude/agents/*.md` are byte-identical exports,
@@ -93,11 +98,20 @@ Update the central definition and its native export together; the installation
 manifest records hashes for comparison. Release-managed organisation files keep their existing
 locations under `.claude/`.
 
-Codex discovery verified all 55 skills with zero repository errors. It exposes
+Codex discovery verified all 57 skills with zero repository errors. It exposes
 OWASP names as `code-security-skills:<name>` or `ai-security-skills:<name>`,
 Valkey as `valkey:valkey`, and MCP authoring as `mcp-server-dev:<name>`; exact discovered names are in the manifest.
 Claude paths and native specialist formats were checked statically; live
-Claude discovery and specialist dispatch have not been exercised.
+Claude discovery and specialist dispatch have not been exercised. Cursor's
+57 native links, canonical targets and `SKILL.md` files were verified statically;
+a fresh Cursor session has not been checked. An earlier 55-skill session list
+does not verify this 57-skill catalogue. Verify discovery and duplicate-name
+handling after starting a fresh Cursor session; the files alone do not prove
+runtime selection. No Cursor specialist exports were installed.
+
+The current integrity check covers 885 recorded source hashes, 115 Git blobs and
+201 discovery/resource links, including the 57 Cursor links. Existing source pins,
+upstream bodies, licences and managed organisation copies are unchanged; the Elysia source is added at its recorded pin.
 
 Specialist adapters preserve upstream prompt bodies. Claude's comma-separated
 skill metadata is converted to a YAML list. Codex receives native metadata and
@@ -146,13 +160,32 @@ in the client. Installation alone does not prove either.
   was performed. Its router includes fallback references for sibling workflows
   that are not separately installed. Upstream tool declarations do not change
   host permission settings.
-- Better Auth, historical Elysia and Vercel guidance remain deferred for unresolved
+- Standalone Better Auth and Vercel guidance remain deferred for unresolved
   skill licensing. The Ansible collection has no verified distributable official
   skill artifact. Community Bun/OpenTofu skills remain deferred; the original Unset architecture skill is installed.
 
 Source examples mentioning auto-update, package installs, migration commands,
 CDNs, publishing, auto-merge or remote analysis do not change repository rules.
 Use applicable installed versions and the current task's authorization.
+
+## Elysia v2 guidance
+
+The official [`elysiajs` skill](skills/elysiajs/SKILL.md) is installed directly from
+[`elysiajs/skills@1466d85`](https://github.com/elysiajs/skills/tree/1466d85aa4f2a0fec91f71311e65bbfa91aa7dc5/elysia).
+Its entrypoint, metadata and all 23 references are local, unchanged upstream files;
+this is not a loader or rewritten guide. The pinned skill repository declares no
+license, so its license remains unverified. Alex explicitly requested this direct
+installation into the private repository. The separate framework's MIT license
+is not assigned to these files.
+
+The skill targets v2 release candidates, but its metadata and version reference
+retain an older beta.32 source baseline. Keep the installed Elysia `2.0.0-rc.6`,
+Eden `2.0.0-rc.1` and OpenAPI `2.0.0-rc.1` versions and existing authentication,
+authorization and API contracts. Consult the relevant local references and
+[official v2 documentation](https://next.elysiajs.com/llms.txt), as the skill
+requires; reading those external docs needs network access. Resolve differences
+against the installed types/source and focused tests. Installation adds no
+packages, hooks, service changes or permission for migrations/provider calls.
 
 ## MCP development guidance
 
@@ -214,8 +247,11 @@ point to shared AI/OpenCRE datasets and must not be retargeted to the code datas
 For bare `plays/`, `templates/`, and `data/` references, use the matching paths
 under `.agents/` (or the `.agents/` and `.claude/` discovery aliases), or the canonical upstream plugin
 root. The resource aliases also support lexically normalized `../../plays`
-links from either client's skill discovery path. Data aliases cover all eight
-dataset directories. Do not resolve a reference outside this repository.
+links from the Codex and Claude discovery paths. Data aliases cover all eight
+dataset directories. Cursor's new aliases expose skills only: resolve the
+canonical vendor/plugin directory before following these parent-relative
+resource paths. Cursor's runtime resource resolution has not been exercised.
+Do not resolve a reference outside this repository.
 
 Six links are broken in the pinned upstream
 `vendor/owasp/plugins/code-security-skills/plays/securability-engineering-review.md`.

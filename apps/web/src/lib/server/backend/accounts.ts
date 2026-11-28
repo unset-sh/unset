@@ -2,7 +2,7 @@
 // generates from its routes (apps/api/internal/app.d.ts, exported as `@unset-sh/api/app`; org-0017, org-0020). Server-side only: the session token travels as a bearer header, never a
 // cookie, so backend's Origin rule for cookies does not apply (org-0015). Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
-// Eden Treaty 1.4.10 (node_modules/@elysia/eden/dist/chunk-TTKI5TQ7.mjs, treaty2): every call answers `{ data, error }`,
+// Eden Treaty 2.0.0-rc.1 (node_modules/@elysia/eden/dist/treaty2): every call answers `{ data, error }`,
 // with `error.status` and `error.value` typed per status. A fetch that fails (backend down, the deadline) does not
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { treaty } from "@elysia/eden";

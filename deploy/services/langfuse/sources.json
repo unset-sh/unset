@@ -14,11 +14,10 @@
   "image_verification": {
     "method": "Anonymous publisher registry index/child/config metadata verification; SHA256 index digest matched registry header, both amd64/arm64 metadata checked and Langfuse revision labels matched selected commit. Subsequently all six pinned amd64 images pulled anonymously on new VM641 using fixed local Docker Unix socket and empty DOCKER_CONFIG.",
     "platforms": ["linux/amd64", "linux/arm64"],
-    "minimum_age_days": 7,
-    "age_evidence": "Image build timestamps below precede 2026-11-20; this is metadata evidence, not proof of first publication. Langfuse release date independently verified.",
     "signatures": "Not cryptographically verified; registry digest integrity is not publisher-signature verification.",
     "minio": "Immutable historical manifest from public Chainguard registry; October 9 build selected. Pinned arm64 image executed in an isolated synthetic Colima test: MinIO RELEASE.2026-09-22T19-25-18Z, commit df34868a88cc8c396807e04a7e220810b321bdaa, UID 65532, sh and mc present. Fresh /data is root-owned mode 0777. MinIO CE upstream is archived; Chainguard packaging is a separate maintenance source.",
-    "langfuse_registry": "Pinned official langfuse Docker Hub publisher images after docker.langfuse.com metadata endpoint failed; image revision labels verified."
+    "langfuse_registry": "Pinned official langfuse Docker Hub publisher images after docker.langfuse.com metadata endpoint failed; image revision labels verified.",
+    "timestamp_evidence": "Image build timestamps are recorded below; these are metadata evidence, not proof of first publication. Langfuse release date independently verified."
   },
   "images": {
     "web": {

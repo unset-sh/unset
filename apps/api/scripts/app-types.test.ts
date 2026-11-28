@@ -44,10 +44,10 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 describe("the declaration", () => {
   const text = readFileSync(TYPES_PATH, "utf8");
 
-  test("imports elysia and nothing else, so it names no backend module", () => {
-    expect([...text.matchAll(/import\("([^"]+)"\)|from\s+"([^"]+)"/g)].map((m) => m[1] ?? m[2])).toEqual(
-      Array(text.match(/import\("elysia"\)/g)?.length ?? 0).fill("elysia"),
-    );
+  test("imports only Elysia's public route types, so it names no backend module", () => {
+    const imports = [...text.matchAll(/import\("([^"]+)"\)|from\s+"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+    // V2's inferred error handlers use helpers from its explicitly exported ./types entry point.
+    expect([...new Set(imports)].sort()).toEqual(["elysia", "elysia/types"]);
   });
 
   test("names the exact elysia version it holds for", () => {

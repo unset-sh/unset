@@ -1,22 +1,29 @@
-# AGENTS.md: packages/rendering
+# Rendering package
 
-Read the [root instructions](../../AGENTS.md). This package owns templates and the single rendering path for preview images and embeds, using data supplied by its caller. It is not a running service.
+Apply the [root instructions](../../AGENTS.md). This package owns preview-image/embed templates and their
+single rendering path from caller-supplied data. It is not a running service.
 
-## Ownership
+## Task routing
 
-- Own templates, each with one owner, image/embed rendering and the gallery of hard cases.
-- The API decides data, visibility, caching and removal. Web owns image URLs, routes and link-card metadata. Brand owns colours, fonts and marks. A rendering server/queue belongs to its consumer.
-- The package moved from `unset-sh/rendering` with history. The old repository still publishes `@unset-sh/rendering` until its release moves here; preserve the owner-approved publication boundary.
-- Project licensing follows organisation rules. Preserve the font and mark licences supplied by `@unset-sh/brand` and Fontsource.
+Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
-## Rules
+| When                                                                  | Read                                                                               | Tools when needed                                                                                            |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Changing public exports, declaration output or package build behavior | [typescript-publish-types](../../.agents/skills/typescript-publish-types/SKILL.md) | Pinned Bun package build/typechecks; Serena research for public type consumers.                              |
+| Reviewing untrusted rendering inputs or boundary security             | [code-review-security](../../.agents/skills/code-review-security/SKILL.md)         | Bun boundary/input tests; targeted Semgrep CE/ast-grep. Inspect changed gallery images with an image viewer. |
 
-- A render never reaches out: no network, environment variable, clock, random value or file outside this package and `@unset-sh/brand`. It never throws; it returns a reason.
-- Keep `tests/boundaries.test.ts` green. Only `src/render.ts` imports the renderer, only `src/brand.ts` reads the brand package, and only `src/fonts.ts` reads a font package. Do not write colours into source.
-- Every input field has a hard limit in `src/contract/limits.ts` and is read only in `src/contract/parse.ts`. Treat supplied data as untrusted and preserve deterministic output.
-- A change in `gallery/expected/` is a reviewed drawing change. Inspect every affected image before `bun run gallery:update`; do not accept snapshot changes mechanically. Keep one template per pull request.
-- Follow the root Bun version, lock and installation policy, including the seven-day release age and disabled lifecycle scripts. A dated exception names its approver and expiry.
+## Local rules
 
-## Verification
+- The API owns data, visibility, caching and removal; web owns URLs/routes/link-card metadata; brand owns colours, fonts and marks. A server or queue belongs to its consumer.
+- Rendering is deterministic: no network, environment variable, clock, randomness or file outside this package and `@unset-sh/brand`. Return a reason rather than throw.
+- Preserve `tests/boundaries.test.ts`: only `src/render.ts` imports the renderer, `src/brand.ts` reads brand, and `src/fonts.ts` reads a font package. Source contains no hardcoded colours.
+- Every untrusted field has a hard limit in `src/contract/limits.ts` and is read only in `src/contract/parse.ts`.
+- Each template has one owner; keep one template per pull request. Changes to `gallery/expected/` are drawing changes requiring visual review.
+- Preserve project, Fontsource and brand font/mark licences. The old `unset-sh/rendering` repository still publishes the package until an owner-approved release move.
+- Follow root Bun/dependency policy and preserve exact renderer/font pins.
 
-From this folder, `bun run check` runs type checking, build and tests. Root formatting and linting also apply. Use `bun run gallery` to inspect generated examples; `bun run gallery:update` intentionally changes expected images and requires the visual review above.
+## Completion checks
+
+Run `bun run check` here for types, build and tests, plus applicable root format/lint checks.
+Use `bun run gallery` to inspect every affected image before `bun run gallery:update` changes expectations.
+Accept snapshots only after visual review; report what was inspected and what remains untested.

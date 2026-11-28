@@ -4,25 +4,6 @@
 exact = true
 ignoreScripts = true
 linker = "isolated"
-minimumReleaseAge = 604800 # seconds: the organisation's 7-day wait
-# Bun takes exact package names here, not scopes. @unset-sh packages in this workspace are not installed
-# from a registry, so the release-age wait never applies to them.
-minimumReleaseAgeExcludes = [
-  # One-off exception, approved by Alex on 2026-11-21 (moved here from unset-sh/rendering's bunfig.toml):
-  # @takumi-rs/core 2.22.1 (published 2026-11-20) is the first release line that reports text no font can draw.
-  # Only that exact version is exempt. Remove these lines on or after 2026-11-28.
-  "@takumi-rs/core@2.22.1",
-  "@takumi-rs/core-darwin-arm64@2.22.1",
-  "@takumi-rs/core-darwin-x64@2.22.1",
-  "@takumi-rs/core-linux-arm64-gnu@2.22.1",
-  "@takumi-rs/core-linux-arm64-musl@2.22.1",
-  "@takumi-rs/core-linux-x64-gnu@2.22.1",
-  "@takumi-rs/core-linux-x64-musl@2.22.1",
-  "@takumi-rs/core-win32-arm64-msvc@2.22.1",
-  "@takumi-rs/core-win32-x64-msvc@2.22.1",
-  "@takumi-rs/helpers@2.22.1",
-]
-
 # Every @unset-sh package lives in this workspace now. The scope stays pointed at GitHub Packages, so a stray
 # @unset-sh dependency can never resolve from the public registry; installing one would need a read token.
 [install.scopes]
@@ -40,6 +21,7 @@ pathIgnorePatterns = [
   # Upstream skill test fixtures are knowledge assets, including their discovery aliases.
   ".agents/vendor/**",
   ".agents/skills/**",
+  ".cursor/skills/**",
   # Standalone Node/Python tools use their isolated developer runtimes and explicit checks.
   ".agents/tools/**",
 ]
@@ -59,6 +41,7 @@ ignorePatterns = [
   ".codex/agents/",
   ".agents/vendor/",
   ".agents/skills/",
+  ".cursor/skills/",
   ".agents/specialists/",
   ".agents/plays/",
   ".agents/templates/",

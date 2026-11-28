@@ -2,7 +2,6 @@
   "date": "2026-11-27",
   "scope": "@ROOT@",
   "installer": "uv0.11.8 / npm11.12.1",
-  "releaseAgeCutoff": "2026-11-20T00:00:00Z",
   "globalConfigurationChanged": false,
   "applicationDependenciesChanged": false,
   "scansOrIndexesRun": true,
@@ -48,8 +47,6 @@
         ".agents/tools/.runtime/serena/bin/python",
         "--cache-dir",
         ".agents/tools/.state/uv-code-cache",
-        "--exclude-newer",
-        "2026-11-20T00:00:00Z",
         "serena-agent==2.1.0"
       ],
       "dependencySnapshot": ".agents/tools/serena/requirements.lock",
@@ -324,8 +321,6 @@
         ".agents/tools/.runtime/graphify/bin/python",
         "--cache-dir",
         ".agents/tools/.state/uv-code-cache",
-        "--exclude-newer",
-        "2026-11-20T00:00:00Z",
         "graphifyy[mcp,sql]==0.9.113"
       ],
       "dependencySnapshot": ".agents/tools/graphify/requirements.lock",
@@ -702,8 +697,6 @@
         ".agents/tools/.runtime/semgrep/bin/python",
         "--cache-dir",
         ".agents/tools/.state/uv-code-cache",
-        "--exclude-newer",
-        "2026-11-20T00:00:00Z",
         "semgrep==1.186.0"
       ],
       "dependencySnapshot": ".agents/tools/semgrep/requirements.lock",
@@ -774,8 +767,6 @@
         ".agents/tools/.runtime/ast-grep-mcp/bin/python",
         "--cache-dir",
         ".agents/tools/.state/uv-code-cache",
-        "--exclude-newer",
-        "2026-11-20T00:00:00Z",
         "git+https://github.com/ast-grep/ast-grep-mcp.git@51d5a23f025c73c02032a98748dc06942548c5e1"
       ],
       "dependencySnapshot": ".agents/tools/ast-grep-mcp/requirements.lock",
@@ -860,7 +851,7 @@
       "output": "Using Python 3.14.6 environment at: .agents/tools/.runtime/ast-grep-mcp\nChecked 38 packages in 0.44ms\nAll installed packages are compatible\n"
     }
   ],
-  "dependencySnapshotPlatform": "macOS arm64; Python requirements.lock files are exact installed-environment snapshots, not cross-platform lockfiles. Re-resolve requirements.in with the release-age cutoff for another OS/Python.",
+  "dependencySnapshotPlatform": "macOS arm64; Python requirements.lock files are exact installed-environment snapshots, not cross-platform lockfiles. Re-resolve requirements.in for another OS/Python and review compatibility before updating the exact snapshot.",
   "localCodeIndexGenerated": true,
   "securityScansRun": false,
   "refactorsRun": false
