@@ -136,7 +136,10 @@ and the application sealing keyring in restricted backups; do not recreate them 
 ## Initialize and start
 
 The Postgres init scripts run only on an empty data volume. They create separate `openfga` and `unset`
-databases; `migrator` owns the latter. Reusing an old volume does not run newly added init scripts.
+databases; `migrator` owns the latter. Each script reads its role password from the secret file and sends
+PostgreSQL a SCRAM-SHA-256 verifier in the form `scramVerifier()` builds
+(`apps/api/src/adapters/postgres/roles.ts`), so the cleartext is not in the statement. Reusing an old
+volume does not run newly added init scripts.
 Inspect an existing deployment and use an explicit reviewed migration procedure; never erase its volume
 to make first-boot instructions apply.
 
