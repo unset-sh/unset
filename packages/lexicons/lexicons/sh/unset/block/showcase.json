@@ -61,8 +61,8 @@
         },
         "image": {
           "type": "ref",
-          "ref": "sh.unset.block.defs#image",
-          "description": "An image shown with the item, in its own proportions."
+          "ref": "sh.unset.embed.defs#imageRef",
+          "description": "A library image for this item, with alt text and an optional crop. Not a blob."
         }
       }
     }

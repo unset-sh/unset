@@ -10,7 +10,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** What an app needs to write an account's unset.sh profile, pages and cards (sh.unset.actor). Other features get their own permission set in their own group, so this set never grows beyond sh.unset.actor. */
+/** What an app needs to write an account's unset.sh profile and pages, and the records a page writes: its cards (sh.unset.card) and the library images and galleries they show (sh.unset.embed.image, sh.unset.gallery). Other features get their own permission set. */
 const main = /*#__PURE__*/ l.permissionSet(
   $nsid,
   [
@@ -18,7 +18,9 @@ const main = /*#__PURE__*/ l.permissionSet(
       collection: [
         'sh.unset.actor.profile',
         'sh.unset.actor.page',
-        'sh.unset.actor.card',
+        'sh.unset.card',
+        'sh.unset.embed.image',
+        'sh.unset.gallery',
       ],
     }),
   ],
@@ -26,9 +28,9 @@ const main = /*#__PURE__*/ l.permissionSet(
     title: 'unset.sh profile page',
     'title:lang': { en: 'unset.sh profile page' },
     detail:
-      'Create and edit your unset.sh profile, its pages and their cards. Nothing else in your account.',
+      'Create and edit your unset.sh profile, its pages, their cards and the images and galleries they show. Nothing else in your account.',
     'detail:lang': {
-      en: 'Create and edit your unset.sh profile, its pages and their cards. Nothing else in your account.',
+      en: 'Create and edit your unset.sh profile, its pages, their cards and the images and galleries they show. Nothing else in your account.',
     },
   },
 )

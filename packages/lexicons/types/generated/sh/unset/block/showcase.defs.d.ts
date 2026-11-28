@@ -1,5 +1,5 @@
 import { l } from '@atproto/lex-schema';
-import * as BlockDefs from './defs.defs.ts';
+import * as EmbedDefs from '../embed/defs.defs.ts';
 declare const $nsid = "sh.unset.block.showcase";
 type $nsid = typeof $nsid;
 export { $nsid };
@@ -182,9 +182,9 @@ type Item = {
      */
     uri?: l.UriString;
     /**
-     * An image shown with the item, in its own proportions.
+     * A library image for this item, with alt text and an optional crop. Not a blob.
      */
-    image?: BlockDefs.Image;
+    image?: EmbedDefs.ImageRef;
 };
 export type { Item };
 /** One item. */

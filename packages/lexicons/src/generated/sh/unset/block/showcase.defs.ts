@@ -3,7 +3,7 @@
  */
 
 import { l } from '@atproto/lex-schema'
-import * as BlockDefs from './defs.defs.ts'
+import * as EmbedDefs from '../embed/defs.defs.ts'
 
 const $nsid = 'sh.unset.block.showcase'
 
@@ -99,9 +99,9 @@ type Item = {
   uri?: l.UriString
 
   /**
-   * An image shown with the item, in its own proportions.
+   * A library image for this item, with alt text and an optional crop. Not a blob.
    */
-  image?: BlockDefs.Image
+  image?: EmbedDefs.ImageRef
 }
 
 export type { Item }
@@ -122,7 +122,9 @@ const item = /*#__PURE__*/ l.typedObject<Item>(
       /*#__PURE__*/ l.string({ format: 'uri', maxLength: 2000 }),
     ),
     image: /*#__PURE__*/ l.optional(
-      /*#__PURE__*/ l.ref<BlockDefs.Image>((() => BlockDefs.image) as any),
+      /*#__PURE__*/ l.ref<EmbedDefs.ImageRef>(
+        (() => EmbedDefs.imageRef) as any,
+      ),
     ),
   }),
 )
