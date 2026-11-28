@@ -140,13 +140,13 @@ const main = async (): Promise<number> => {
     );
   }
   if (problems.length > 0) {
-    console.error(problems.join("\n"));
-    console.error(
-      "A production package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.",
+    process.stderr.write(`${problems.join("\n")}\n`);
+    process.stderr.write(
+      "A production package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.\n",
     );
     return 1;
   }
-  console.log("Production dependencies are at least 72 hours old, or are an allowed exception.");
+  process.stdout.write("Production dependencies are at least 72 hours old, or are an allowed exception.\n");
   return 0;
 };
 
