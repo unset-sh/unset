@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
 import { internalApi, ROUTE_ACCESS } from "./internal-api.ts";
-import { createServer } from "./serve.ts";
+import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 import type { OAuthClientMetadata } from "../modules/session/service.ts";
 
@@ -549,6 +550,30 @@ describe("the caller's passkeys", () => {
   test("without a session, every route is 401 before the authorizer is asked", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     for (const route of routes) expect((await send(app, route)).status).toBe(401);
+  });
+
+  test("a WebAuthn answer above its maximum size is 422 and does not echo the input", async () => {
+    const padding = "a".repeat(WEBAUTHN_JSON_BYTES);
+    const oversized = await post(
+      internalApi(testDeps()),
+      "/me/passkeys",
+      JSON.stringify({ ceremony: "c", response: { blob: padding } }),
+    );
+    expect(oversized.status).toBe(422);
+    expect(JSON.stringify(await problemOf(oversized))).toBe(
+      JSON.stringify({ type: "about:blank", title: "Unprocessable Content", status: 422, code: "invalid_request" }),
+    );
+    const fitting = "a".repeat(WEBAUTHN_JSON_BYTES - Buffer.byteLength('{"blob":""}'));
+    expect(Buffer.byteLength(JSON.stringify({ blob: fitting }))).toBeLessThanOrEqual(WEBAUTHN_JSON_BYTES);
+    expect(Buffer.byteLength(JSON.stringify({ ceremony: "c", response: { blob: fitting } }))).toBeLessThan(
+      MAX_REQUEST_BODY_BYTES,
+    );
+    const allowed = await post(
+      internalApi(testDeps({ sessions: { current: async () => null } })),
+      "/me/passkeys",
+      JSON.stringify({ ceremony: "c", response: { blob: fitting } }),
+    );
+    expect(allowed.status).toBe(401);
   });
 
   test("a ceremony that could change the Cookie header is 422 and reaches no passkey", async () => {
