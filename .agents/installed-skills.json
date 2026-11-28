@@ -1030,10 +1030,10 @@
       "upstream_body_sha256": "c69d470f1be8aa2e8f67f2eefc1eeba4516d86c2ddb5e94b9f4f80c77d985fdd",
       "skills": ["code-review-security", "secrets-scan", "web-security-review"],
       "claude_path": ".claude/agents/code-security-reviewer.md",
-      "claude_sha256": "82843dbb626d9aef96b402c423fa6c6c976de1fd081044d70d02d646cc588381",
+      "claude_sha256": "34271be8078c89f6018b16d89cc35d425709ba3209734a1cf0d9d409986cd185",
       "codex_path": ".codex/agents/code-security-reviewer.toml",
       "codex_sha256": "ddc236d5d9119b0dfe0037fcdc13dc82244cb7cd8ffc305e0cae8a5d5134eb9c",
-      "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited.",
+      "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Claude shell access is limited to semgrep and python3 .agents/tools/run.py. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited.",
       "claude_source_path": ".agents/specialists/claude/code-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/code-security-reviewer.toml"
     },
@@ -1058,10 +1058,10 @@
       "upstream_body_sha256": "d83530b238f7b784651287bd45ab5ffe0bde69799efc6f2cbed0d23049140cd6",
       "skills": ["sca-audit"],
       "claude_path": ".claude/agents/dependency-auditor.md",
-      "claude_sha256": "9beb0bdf949b19a52e699d27f2d8ca443791b36fa94eb88d6c1bded5922258d6",
+      "claude_sha256": "42536d166ebf2cb8a8304b441ad90533af8bcdec6d1b54449a85e041fc8c737d",
       "codex_path": ".codex/agents/dependency-auditor.toml",
       "codex_sha256": "f934f5f269603e9ed088ad3c6ccbb22b10ce4ba7e2a89cca1535b72120109f15",
-      "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Claude shell access is limited to osv-scanner and trivy fs. Codex shell execution is disabled; model and MCPs are inherited.",
+      "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Claude shell access is limited to trivy fs and python3 .agents/tools/run.py. Codex shell execution is disabled; model and MCPs are inherited.",
       "claude_source_path": ".agents/specialists/claude/dependency-auditor.md",
       "codex_source_path": ".agents/specialists/codex/dependency-auditor.toml"
     },
@@ -9422,7 +9422,7 @@
       "cursor_specialist_exports": 0,
       "model_overrides_added": false,
       "permission_overrides_added": true,
-      "security_reviewer_tools": "Claude grants Read, Grep, and Glob. dependency-auditor also grants Bash(osv-scanner:*) and Bash(trivy fs:*). Unscoped Bash and WebFetch are omitted. Codex roles disable shell_tool.",
+      "security_reviewer_tools": "Claude grants Read, Grep, and Glob. code-security-reviewer also grants Bash(semgrep:*) and Bash(python3 .agents/tools/run.py:*). dependency-auditor also grants Bash(trivy fs:*) and Bash(python3 .agents/tools/run.py:*). Unscoped Bash and WebFetch are omitted. Codex roles disable shell_tool.",
       "conditional_skill_loading": true,
       "tool_routing": "Preferences only; client enforcement and native specialist dispatch remain unverified."
     }
