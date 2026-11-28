@@ -18,9 +18,9 @@ describes these fields. If the challenge name has a CNAME, first confirm its des
 to the effective challenge record instead.
 
 Mount the token read-only as `/run/secrets/desec_token`, readable by UID 65534. The environment variable
-`DESEC_TOKEN_FILE` points to that file. Traefik 3.7.19 includes lego 5.6.0; its
-[deSEC provider](https://github.com/go-acme/lego/blob/v5.6.0/providers/dns/desec/desec.go) reads `DESEC_TOKEN`
-through lego's [file-aware environment reader](https://github.com/go-acme/lego/blob/v5.6.0/platform/env/env.go).
+`DESEC_TOKEN_FILE` points to that file. Traefik 3.7.20 includes lego 5.7.0; its
+[deSEC provider](https://github.com/go-acme/lego/blob/v5.7.0/providers/dns/desec/desec.go) reads `DESEC_TOKEN`
+through lego's [file-aware environment reader](https://github.com/go-acme/lego/blob/v5.7.0/platform/env/env.go).
 Do not set `DESEC_TOKEN` to a value or enable DNS client debug logging.
 
 Set `ACME_EMAIL` to the owner's real registration contact and `ACME_STORAGE_DIR` to an absolute host path outside
