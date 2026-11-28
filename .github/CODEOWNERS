@@ -1,0 +1,22 @@
+# This file names the reviewer; it does not enforce review until branch protection or a ruleset requires code owner review.
+
+.mcp.json                        @Undefined6799
+.claude/**                       @Undefined6799
+.codex/**                        @Undefined6799
+.cursor/**                       @Undefined6799
+.agents/tools/**                 @Undefined6799
+.agents/specialists/**           @Undefined6799
+.agents/vendor/**                @Undefined6799
+.agents/installed-skills.json    @Undefined6799
+.agents/**                       @Undefined6799
+AGENTS.md                        @Undefined6799
+**/AGENTS.md                     @Undefined6799
+.github/**                       @Undefined6799
+bunfig.toml                      @Undefined6799
+bun.lock                         @Undefined6799
+skills-lock.json                 @Undefined6799
+**/*.lock                        @Undefined6799
+**/*-lock.json                   @Undefined6799
+**/*.lock.json                   @Undefined6799
+**/lock.json                     @Undefined6799
+**/package-lock.json             @Undefined6799
