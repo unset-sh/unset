@@ -21,7 +21,7 @@ Read matching skills before changing their branch:
 - XRPC calls and client behavior: `.agents/skills/lex-client/SKILL.md`.
 - Untrusted identity input, OAuth or sensitive record handling: `.agents/skills/security-guidance/SKILL.md`; use the version-matched protocol references linked by `docs/stack.md`.
 
-Use the installed package generator and Bun checks for schema work, existing API adapter tests for behavior, and Serena research for callers. Context7 or official protocol references supply version-specific evidence; Graphify helps when a protocol change crosses package boundaries. No AT Protocol MCP is configured. Read upstream monorepo references in their recorded source when local paths differ, then map commands to this workspace. These tool choices do not configure client permissions.
+Use the installed package generator and Bun checks for schema work, existing API adapter tests for behavior, and Serena research for callers. Official protocol references supply version-specific evidence. Call Context7 only when they leave a version question unanswered, sending the library name and a short question; Graphify helps when a protocol change crosses package boundaries. No AT Protocol MCP is configured. Read upstream monorepo references in their recorded source when local paths differ, then map commands to this workspace. These tool choices do not configure client permissions.
 
 ## Work
 

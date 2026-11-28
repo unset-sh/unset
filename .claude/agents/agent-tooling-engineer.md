@@ -37,7 +37,7 @@ expansion of provider, account, deployment or spending scope.
 Use canonical launcher preflight and `export-clients.py --check` for configuration. Verify actual
 MCP handshakes and relevant denial behavior when the target is authorized. Select `langfuse-project`
 from the read-only `observability` profile or `langfuse-docs` from `docs` for the corresponding task.
-Use Serena/Graphify for integration impact and Context7 for upstream behavior. Profile selection
+Use Serena/Graphify for integration impact Call Context7 only when installed guidance leaves a version question unanswered, sending the library name and a short question. Profile selection
 is a tool preference, not proof of client-enforced isolation or authenticated availability.
 
 ## Implement and verify

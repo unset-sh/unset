@@ -6,7 +6,7 @@
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/context7-mcp",
       "args": [],
       "env": {},
-      "default_enabled": true
+      "default_enabled": false
     },
     "svelte": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/svelte-mcp",
