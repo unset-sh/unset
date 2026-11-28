@@ -99,4 +99,28 @@ Before adding a candidate, verify its current licence, exact source version,
 resource completeness and relevant command/runtime dependencies. Preserve the
 project's existing package versions and permission boundaries.
 
-The custom [Unset architecture skill](../custom/unset-architecture-review/SKILL.md) applies the recorded review decisions and AWS methodology without cloud operations. See [Drizzle MCP compatibility](drizzle/README.md) before considering an ORM/Kit release-candidate upgrade.
+The custom [Unset architecture skill](../custom/unset-architecture-review/SKILL.md) applies the recorded review decisions and AWS methodology without cloud operations. The approved ORM/Kit RC6 upgrade and its checks are recorded in [Drizzle MCP compatibility](drizzle/README.md).
+
+### AI Hero references reviewed on 2026-11-28
+
+The user selected Matt Pocock's [writing-for-agents](https://www.aihero.dev/skills-writing-for-agents),
+[codebase-design](https://www.aihero.dev/skills-codebase-design),
+[improve-codebase-architecture](https://www.aihero.dev/skills-improve-codebase-architecture) and
+[domain-modeling](https://www.aihero.dev/skills-domain-modeling). The author's
+[repository license](https://github.com/mattpocock/skills/blob/main/LICENSE) is MIT. These remain reviewed
+community candidates, not newly installed skills or an automatic-update plugin.
+
+Writing guidance complements the existing custom skill's triggers, linked references and completion criteria.
+The design reference helps evaluate whether an interface hides useful complexity. The architecture survey
+uses that reference plus `grilling` and `domain-modeling`; a selected installation must include those companion
+skills and supporting files. Its report is a temporary HTML artifact; its follow-up can edit a glossary or ADR.
+Domain modeling distinguishes agreed domain vocabulary from implementation details and speculative decisions.
+The documented workflows introduce no required MCP server or external service. A browser is useful for viewing
+the report; repository/file access and optional subagents supply the remaining capabilities.
+
+Before installation, pin the full source revision and review its instructions and companion references.
+Preserve Unset's established domain names and architecture: the design skill's blanket vocabulary substitutions
+must not override repository terminology. Glossary and ADR writes still need a concrete task and the owning
+documentation scope. Do not add an empty glossary or start a broad refactor merely because these skills exist.
+The remaining behavioral-validation gap is native specialist routing/dispatch; discovery and source hashes do
+not prove that a client chooses the right specialist or follows a review procedure.

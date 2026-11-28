@@ -1,5 +1,5 @@
 // Signing in, the profile and signing out, on the built server (`bun server.ts`, as production starts it) against a
-// stand-in for backend that answers its documented shapes (apps/api/internal/openapi.yaml). The
+// stand-in for backend that answers its route schemas (documented at backend's /openapi/json). The
 // browser is played by hand: each request sends exactly the cookies
 // a browser would, so every cookie the server sets or clears is checked. With no build this file fails, never skips.
 import { type ChildProcess, spawn } from "node:child_process";

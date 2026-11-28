@@ -245,13 +245,14 @@
   },
   "installation_integrity": {
     "files": 855,
-    "links": 139,
+    "links": 140,
     "skills": 55,
     "native_specialists_per_client": 7,
     "mismatches": 0,
     "custom_architecture_review": "Targeted evidence-based behavioral review passed; automatic selection and specialist dispatch unverified.",
     "canonical_root": ".agents",
-    "runtime_text_paths_relocated": 122
+    "runtime_text_paths_relocated": 122,
+    "staging_shadcn_reconciliation": "All 19 files from staging match the pinned canonical tree byte for byte; skills-lock and license alias preserved."
   },
   "application_manifest_baseline": {
     "files": 9,
@@ -328,14 +329,16 @@
     "database_operations_performed_by_mcp": false,
     "application_validation": {
       "linux_api_check": "passed",
-      "tests_passed": 863,
+      "tests_passed": 865,
       "tests_failed": 0,
-      "assertions": 27981,
+      "assertions": 27784,
       "test_files": 72,
       "focused_postgres_auth_tests": 87,
       "api_image_build": "passed",
       "packaged_migrations_verified": 9,
-      "live_migration_performed": false
+      "live_migration_performed": false,
+      "runtime_openapi": "passed after merging staging runtime documentation changes",
+      "api_image_digest": "sha256:9c9231e7d431a1c662a22c6c0ea5d19315dc1a88aaf007925b42c71b6f5f0ada"
     },
     "read_operations": {
       "check": "ok",
@@ -359,6 +362,7 @@
       "graphify": 8,
       "serena-research": 10
     },
-    "serena_refactor_tools": 16
+    "serena_refactor_tools": 16,
+    "staging_merge_validation": "Full Linux API check 865 passed, zero failed; production image read-only/no-network smoke verified runtime OpenAPI3.1.2 and nine original migration SQL hashes."
   }
 }

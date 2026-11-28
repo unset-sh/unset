@@ -40,16 +40,16 @@ pathIgnorePatterns = [
   # Upstream skill test fixtures are knowledge assets, including their discovery aliases.
   ".agents/vendor/**",
   ".agents/skills/**",
-  ".agents/tools/.runtime/**",
-  ".agents/tools/.state/**",
+  # Standalone Node/Python tools use their isolated developer runtimes and explicit checks.
+  ".agents/tools/**",
 ]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
 [fmt]
 printWidth = 120
 # Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
-# files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the two generated API
-# declarations and the OpenAPI document, which their generators write and `--check` compares byte for byte
+# files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the generated API
+# declaration, which its generator writes and `--check` compares byte for byte
 # (the lexicon code: packages/lexicons/scripts/generate.ts); and Better Auth's Drizzle schema, which `auth generate`
 # writes (`bun run auth:generate` in apps/api); and Drizzle Kit's generated snapshots, which
 # `drizzle-kit generate` writes (`bun run db:generate` in apps/api).

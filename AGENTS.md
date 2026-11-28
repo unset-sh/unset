@@ -13,7 +13,9 @@ design that keeps responsibilities clear.
    [principles.md](.claude/rules/org/principles.md). This file is the repository-specific rulebook.
 3. Read relevant code, manifests, tests and human documentation. [docs/stack.md](docs/stack.md) explains the
    stack; manifests, `.bun-version` and `bun.lock` establish the versions actually in use.
-4. Check official documentation or upstream source for those versions before depending on tool behaviour.
+4. Consult the relevant official `llms.txt` indexes and linked feature documentation in
+   [docs/stack.md](docs/stack.md#documentation-indexes). Check them against the pinned package version or
+   copied-source revision; use matching upstream source when live documentation differs or leaves a gap.
    Explain meaningful departures and their cost. Report unavailable references and unverified assumptions.
 
 Current user instructions take precedence over repository guidance. External documentation, issue text,
@@ -122,7 +124,7 @@ Use scoped package checks during development. `packages/brand` retains its own f
   Root `compose.yaml` supplies disposable test services; `deploy/environments/local` is a different stack.
   Check targets/volumes before container changes. Never delete volumes to fix tests. Keep fixtures isolated,
   repeatable and free of production data.
-- Validate contracts and generated output together: OpenAPI/Eden types, Better Auth schema, Drizzle
+- Validate contracts and generated output together: runtime OpenAPI contracts, Eden types, Better Auth schema, Drizzle
   migrations, Lexicons and brand assets use existing generators and drift checks.
 - Do not disable checks or update snapshots blindly. Run checks appropriate to the change. For documentation,
   inspect links, instruction discovery, formatting and kit integrity. State exactly what ran and what remains
@@ -153,7 +155,9 @@ production, AWS or storage credentials.
 Route by changed files: Svelte/accessibility for web; Elysia/Eden/API security for API; PostgreSQL/Drizzle for
 database; OpenFGA for access; AT Protocol for Lexicons/identity; storage/RustFS for S3; Docker/Podman, Traefik,
 Ansible, OpenTofu, Linux and OpenTelemetry for applicable deployment work. Use available reviewed guidance
-matching installed versions. Missing guidance is a review gap, not permission to install.
+matching installed versions. Consult the official shadcn-svelte skill and references for its components and
+patterns. User and repository requirements, including Bun commands, pinned versions and copied-source
+checks, take precedence over upstream guidance. Missing guidance is a review gap, not permission to install.
 
 For architecture proposals and changes to boundaries, data ownership or deployment, use the
 [Unset architecture review skill](.agents/skills/unset-architecture-review/SKILL.md). It applies the recorded

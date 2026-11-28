@@ -43,11 +43,13 @@ files remain executable project code; annotations alone are not access controls.
 ## Verification and limits
 
 All nine SQL hashes match their pre-upgrade values. The drift command reports `no_changes` on a copy.
-The complete API check passes under Linux with Bun `1.4.5`: **863 tests, zero failures**, plus type,
-dependency-boundary, auth/schema drift and OpenAPI/Eden contract checks. The PostgreSQL/auth subset
+The complete API check passes under Linux with Bun `1.4.5`: **865 tests, zero failures** after merging
+the runtime OpenAPI changes, plus type, dependency-boundary, auth/schema drift and live OpenAPI/Eden
+contract checks. This is a fresh merged-state run, separate from the original 863-test upgrade check. The PostgreSQL/auth subset
 covers old-ledger identity, checksum refusal, rollback, concurrency, role isolation and
-UUID/date/boolean/affected-row behavior. The production API image also builds and reads all nine packaged
-migrations with networking disabled. Tests used dedicated disposable PostgreSQL, OpenFGA and RustFS
+UUID/date/boolean/affected-row behavior. The merged production API image also builds, reads all nine packaged
+migrations and serves the OpenAPI 3.1.2 document with networking disabled and a read-only filesystem.
+Tests used dedicated disposable PostgreSQL, OpenFGA and RustFS
 fixtures; existing local/homelab databases were not targets.
 
 The macOS run passed 860 tests; three egress fixtures require Linux-style `127/8` loopback aliases.

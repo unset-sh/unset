@@ -71,7 +71,8 @@ role passwords; never point it at a shared or live database. Serialize suites sh
 For the complete API check, select OpenSSL 3 on `PATH` for its disposable TLS fixtures; the macOS
 LibreSSL binary produced EC decoding errors in the verified Bun 1.4.5 test environment.
 Run the complete API suite on Linux: its egress fixtures bind multiple `127/8` addresses, which are not
-all available by default on macOS. The v1 upgrade passed the complete Linux check with Bun 1.4.5.
+all available by default on macOS. The v1 upgrade and merged runtime OpenAPI contracts passed a fresh
+complete Linux check with Bun 1.4.5: 865 tests, zero failures, including migration and auth regressions.
 Verify deployment backup/recovery separately before a live ledger upgrade.
 
 Implementation: [runner](../src/adapters/postgres/migrate.ts), [regression tests](../src/adapters/postgres/migrate.test.ts),

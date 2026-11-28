@@ -62,6 +62,12 @@ python3 .agents/tools/run.py ast-grep --version
 python3 .agents/tools/export-clients.py --check
 ```
 
+Standalone developer-tool tests run explicitly with their pinned runtimes; they are excluded from the
+application's root `bun test` because `.runtime/` is intentionally absent from fresh application/CI installs.
+For the authored Langfuse adapter, run `node --test .agents/tools/langfuse/project-mcp.test.mjs` after installing
+its recorded SDK runtime. ESLint still checks authored JavaScript tools. The adapter's three tests and actual
+read-only MCP probe passed during setup.
+
 `--check` validates executable presence and required environment names; it does not connect, start a model, prove authentication or test tool behavior. Runtime state lives in ignored `.state/`; binaries and dependencies live in ignored `.runtime/`. The launcher does not load `.env` files or a login shell, and forwards only its explicit environment allowlist. Do not put keys in the catalog, command arguments or tracked files.
 
 [launchers.json](launchers.json) is the canonical configuration catalog. Regenerate native exports with `python3 .agents/tools/export-clients.py`, then run its `--check` mode. Codex receives all server entries with optional entries disabled. Claude's root `.mcp.json` contains only the three defaults; optional files live under `.agents/tools/profiles/`. For example, start Claude from this repository with `claude --mcp-config .agents/tools/profiles/web.mcp.json` to add the web tools; normal client approval remains in effect. Refactoring requires replacing the research mode, not adding a second Serena session: start with `claude --strict-mcp-config --mcp-config .agents/tools/profiles/refactor.mcp.json`. That profile retains Context7 and Graphify alongside Serena refactor and ast-grep. Generation owns the MCP exports and tool-denial settings; the client must run from the trusted product checkout and reload configuration. Only the exact product path was added to Codex's trusted projects; approval and sandbox policies were preserved. PostgreSQL and RustFS are configured in their optional profiles with the access restrictions described below.

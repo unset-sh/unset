@@ -1,8 +1,8 @@
 // The internal API: the operations only web's server calls, over the private network (agent-kit org-0015, proposed).
 // Each feature's routes and schemas live in src/modules/<feature>/ (Elysia's feature layout,
 // https://elysiajs.com/essential/best-practice.html); this file adds what every route shares, the problem documents
-// and the origin gate, and mounts them. Its route schemas are the contract; scripts/openapi.ts writes them to
-// api/internal/openapi.yaml. A public API, when there is one, is a separate group with its own contract, never
+// and the origin gate, and mounts them. Its route schemas are the contract; serve.ts adds the official OpenAPI
+// documentation routes. A public API, when there is one, is a separate group with its own contract, never
 // added here.
 import { Elysia, ElysiaCustomStatusResponse } from "elysia";
 import type { Authorizer } from "../domains/access/index.ts";

@@ -8548,6 +8548,11 @@
       "path": ".claude/skills/unset-architecture-review",
       "target": "../../.agents/skills/unset-architecture-review",
       "purpose": "Claude skill discovery"
+    },
+    {
+      "path": ".agents/skills/shadcn-svelte.LICENSE",
+      "target": "../vendor/huntabyte--shadcn-svelte/LICENSE.md",
+      "purpose": "Preserve the official Svelte guidance license path from staging; canonical source remains pinned."
     }
   ],
   "deferred": [

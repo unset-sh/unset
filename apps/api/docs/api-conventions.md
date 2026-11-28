@@ -8,7 +8,8 @@ params:
 
 Every route backend serves follows these conventions. A route that breaks one says why in its pull request. The
 contract itself is the route schemas in each feature module's `src/modules/<feature>/model.ts`, and
-`internal/openapi.yaml` is generated from them (`bun run openapi`). This page covers what the schemas cannot show: how a route gets its name and its answers.
+the official Elysia OpenAPI plugin generates `/openapi/json` from them at runtime. `/openapi` displays the
+interactive reference on the same internal listener. This page covers what the schemas cannot show: how a route gets its name and its answers.
 
 Status: agreed with Alex on 2026-11-23 (problem+json errors, `/me`, `/users/:did`, the member id and the Better
 Auth wrappers below). The routes follow it; nothing checks the naming rules automatically yet.
@@ -17,7 +18,7 @@ Auth wrappers below). The routes follow it; nothing checks the naming rules auto
 
 | Group          | Caller                                            | Where                                                     | Contract                                              |
 | -------------- | ------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
-| Internal       | Unset's web server only, over the private network | no public address                                         | `internal/openapi.yaml`, unversioned                  |
+| Internal       | Unset's web server only, over the private network | no public address                                         | route schemas, served at `/openapi/json`, unversioned |
 | Public (later) | other clients, with scoped tokens                 | `api.unset.sh`, routed at the edge to its own route group | its own contract and decision record, not written yet |
 
 The browser never calls backend. A route never moves from internal to public by being exposed. A public route is
@@ -140,7 +141,7 @@ removing the API field. Existing tokens remain valid; this change needs no datab
 ## Routes that wrap Better Auth
 
 Better Auth's own HTTP routes are not mounted, so web cannot reach them. Every route web calls is backend's own,
-with a contract in `internal/openapi.yaml`, and calls Better Auth inside through `auth.api.*`. The wrapper
+with route schemas documented at `/openapi/json`, and calls Better Auth inside through `auth.api.*`. The wrapper
 exists so that:
 
 - the contract web codes against is ours, and does not change when Better Auth's routes do;
@@ -197,7 +198,8 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 
 The internal contract has one caller, so it is not versioned. Change it in an order that keeps the running pair
 working: add the new field or route in backend, move web to it, then remove the old one in a later release
-(expand, then contract). Commit the regenerated `internal/openapi.yaml` in the same pull request as the
-route. CI fails when they differ.
+(expand, then contract). Live OpenAPI documentation follows the running routes; no YAML snapshot is committed.
+Commit the regenerated `internal/app.d.ts` in the same pull request as the route (`bun run app-types`). CI checks
+Eden type drift and tests the generated OpenAPI document's route coverage, schemas and response content types.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.

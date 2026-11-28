@@ -1,6 +1,6 @@
 // backend/accounts.ts: what each backend answer becomes for a route. A refusal backend documents is its catalog code;
 // a session that is gone says so; anything outside the contract, or a backend that does not answer, is unavailable.
-// The answers below are the server's own shapes (apps/api/internal/openapi.yaml).
+// The answers below are the server's own route schemas (documented at backend's /openapi/json).
 import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
