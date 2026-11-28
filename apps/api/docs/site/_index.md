@@ -35,6 +35,27 @@ Product queries use Bun's SQL client, with the connection given in code. Better 
 Postgres role and a `pg` pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/access`,
 and a check that does not answer is refused.
 
+## AT Protocol adapter
+
+AT Protocol OAuth, and reads and writes on the member's personal data server, go through
+`src/adapters/atproto/`. Outbound response bodies on that fetch are size-capped. The composition root passes
+the egress guard's `libraryFetch` into `createOAuthClient`, which wraps it with
+[`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/aa4199e203e10a05b25023df91df2c89128c415a/apps/api/src/adapters/atproto/bounded-fetch.ts).
+The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atproto` parses it, and
+`libraryFetch` asks the guard for the same limit. DID documents and well-known handle documents use the
+identity network, which stops at 64 KiB. This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
+which contains the change from pull request 186.
+
+`@atproto` still depends on Zod 3. `apps/api/package.json` pins `@atproto/api` 0.30.3 and
+`@atproto/oauth-client` 0.9.3. Those packages and `@atproto/lexicon` declare `zod` at `^3.23.8`. The lockfile
+resolves that range to `zod` 3.25.76 under each `@atproto` package. Better Auth resolves a separate `zod`
+4.6.7. [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) covers every Zod release below
+4.6.6, so the Better Auth copy sits outside the advisory and the `@atproto` copy sits inside it. On 28
+November 2026 the npm registry's current releases were `@atproto/api` 0.32.9, `@atproto/oauth-client` 0.9.8
+and `@atproto/lexicon` 0.7.22. Each of those releases, and the `next` and `alpha` tags published for the same
+packages, depends on `zod` `^3.23.8`. None depends on Zod 4.6.6 or later. The advisory stays open until
+upstream ships a release line that does not pull vulnerable Zod 3. These package versions are unchanged.
+
 ## Expired sign-in state
 
 The API deletes expired OAuth state at startup and hourly in UTC through
