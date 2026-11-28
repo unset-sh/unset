@@ -74,8 +74,9 @@ Traefik's DNS-01 challenge.
 
 `STAGING_SECRETS_DIR` defaults in the example to `/etc/unset/staging/secrets`. Keep that host directory
 restricted to the operator; mount only the files a service needs. Compose file-backed secrets retain host
-file permissions, so provision files readable by each container's UID. API/web/migration run as 65532;
-Traefik runs as 65534. Check the pinned infrastructure images' runtime UIDs when provisioning their files.
+file permissions, so provision files readable by each container's UID. API, web, migration and OpenFGA run
+as 65532; Traefik runs as 65534. Check the pinned infrastructure images' runtime UIDs when provisioning
+their files.
 Do not put secrets in `staging.env`, shell arguments, Compose values or captured logs.
 
 | File in the secret directory                      | Consumer and content                                                                                    |
