@@ -157,8 +157,9 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 ## Complete and verify the change
 
 Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries,
-dependency advisories, workspace checks, tests, organisation-kit integrity and recorded agent-asset hashes. Format with `bun run format`; a script named `fmt`
-would shadow Bun's command. Brand retains its own formatting/check ownership.
+dependency advisories, workspace checks, tests, organisation-kit integrity, recorded agent-asset hashes and MCP client export drift. Format with
+`bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
+ownership.
 
 Use disposable integration services from root `compose.yaml`; `deploy/environments/local` is a different
 stack. Verify targets and volume ownership, isolate fixtures and never delete volumes to fix tests.
@@ -190,8 +191,9 @@ review does not authorize merging, approving or enabling auto-merge. Package pub
 existing release owner until an approved migration moves it here.
 
 Keep commit subjects short and imperative in the existing style. Preserve the repository's author identity.
-No AI/Codex attribution, co-author/session trailers or "Generated with" lines. Name the owner only as Alex
-or `Undefined6799`; preserve licence notices.
+Alex remains the author. An agent commit includes the trailer line `Agent-Session: cursor`. That trailer
+supersedes the managed organisation ban on a session trailer. No AI/Codex attribution, `Co-authored-by`,
+or "Generated with" lines. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
 
 The copies in `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/`
 are release-managed. Use [org-kit-update](.claude/skills/org-kit-update/SKILL.md) for an authorized update;
