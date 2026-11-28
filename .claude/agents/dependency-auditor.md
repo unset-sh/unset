@@ -1,7 +1,7 @@
 ---
 name: dependency-auditor
 description: Audits project dependencies for known CVEs, supply chain risks, and dependency health issues. Use when you need to assess third-party library risk across all ecosystems in a project.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash(trivy fs:*)
 model: sonnet
 skills:
 - sca-audit

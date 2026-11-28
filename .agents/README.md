@@ -122,10 +122,13 @@ and managed organisation copies are unchanged; the Elysia source is added at its
 Six upstream specialist adapters preserve upstream prompt bodies. `svelte-file-editor` replaces the
 unpinned `npx` fallback with launcher id `svelte` (`python3 .agents/tools/run.py svelte`) and allow-lists
 Read, Grep, Glob, Edit, Write, the `svelte` MCP tools, and Bash for that launcher only. Claude's comma-separated
-skill metadata is converted to a YAML list. Codex receives
-native metadata and explicit paths to required skills. Both receive resource locations. Codex
-inherits its parent model, permissions and MCP connections; other Claude specialists retain
-upstream tools/model/worktree metadata. A declared tool is not task authorization.
+skill metadata is converted to a YAML list. Codex receives native metadata and
+explicit paths to required skills. Both receive resource locations. Codex
+inherits its parent model and MCP connections. The six security reviewers disable
+Codex `shell_tool`. Claude retains upstream model and worktree metadata, and those
+reviewers grant Read, Grep and Glob. The dependency auditor also grants
+`Bash(trivy fs:*)`. Unscoped Bash and WebFetch are not granted. A declared tool
+is not task authorization.
 The portable Svelte definition is used without `permissionMode: acceptEdits`.
 The nine original roles inherit the parent model/tools/permissions and read selected skills through
 explicit paths; their prompts specify task preferences rather than enforced tool restrictions. Their
