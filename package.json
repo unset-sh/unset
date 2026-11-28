@@ -17,7 +17,7 @@
     }
   },
   "scripts": {
-    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check",
+    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts",
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",
     "lint": "bun --bun eslint . --max-warnings 0"

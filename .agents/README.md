@@ -109,9 +109,14 @@ does not verify this 57-skill catalogue. Verify discovery and duplicate-name
 handling after starting a fresh Cursor session; the files alone do not prove
 runtime selection. No Cursor specialist exports were installed.
 
-The current integrity check covers 885 recorded source hashes, 115 Git blobs and
-201 discovery/resource links, including the 57 Cursor links. Existing source pins,
-upstream bodies, licences and managed organisation copies are unchanged; the Elysia source is added at its recorded pin.
+`scripts/verify-agent-assets.ts` rechecks every recorded source hash, byte length,
+Git blob identity, discovery link and specialist export hash during the root CI
+command. It also runs `python3 .agents/tools/export-clients.py --check`. Three
+OWASP `references` symlinks are recorded in `files[]` and documented under
+[OWASP resource paths](#owasp-resource-paths); they are not discovery links, so
+they are absent from `links[]`. The verifier names those three paths and still
+checks their targets and hashes. Existing source pins, upstream bodies, licences
+and managed organisation copies are unchanged; the Elysia source is added at its recorded pin.
 
 Six upstream specialist adapters preserve upstream prompt bodies. `svelte-file-editor` replaces the
 unpinned `npx` fallback with launcher id `svelte` (`python3 .agents/tools/run.py svelte`) and allow-lists
@@ -281,7 +286,8 @@ manifest together; then recheck discovery and adapters. Do not run blanket
 skill updates against these pinned copies. Formatting and linting exclude
 vendored content and resource links so routine app checks preserve source bytes.
 Vendored skill fixtures and their aliases are excluded from application test
-discovery in `bunfig.toml`. No automatic skill update or new CI enforcement was installed.
+discovery in `bunfig.toml`. Root CI rechecks the recorded hashes and links. It
+does not update skills on its own.
 
 ## UI SDK guidance
 

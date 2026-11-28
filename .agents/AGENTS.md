@@ -52,7 +52,9 @@ Tool names and profiles refer to [the installed catalog](tools/README.md) and [p
 
 ## Completion checks
 
-Verify every changed source hash, licence/resource path, discovery link and native export. Run the affected
+Verify every changed source hash, licence/resource path, discovery link and native export. Run
+`bun scripts/verify-agent-assets.ts` after changing a recorded hash, discovery link, specialist export
+or MCP client export. Run the affected
 launcher/adapter isolation tests for executable changes and a handshake for changed MCP configuration when
 its target is authorized and available. Exercise instruction routing on representative tasks, including a
 case that should not select the skill. Report discovery separately from actual client invocation.
