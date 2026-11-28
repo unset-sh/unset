@@ -254,6 +254,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("\n    name: ci\n");
     expect(jobBlock(yml, "ci")).toContain("bun scripts/affected-workspaces.ts --gate");
     expect(jobBlock(yml, "root")).toContain("bun fmt --check");
+    expect(jobBlock(yml, "root")).toContain("bun scripts/audit-advisories.ts");
     expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
     expect(jobBlock(yml, "root")).toContain("bun scripts/verify-agent-assets.ts");
     for (const workspace of loadWorkspaces(repo)) {

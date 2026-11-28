@@ -134,7 +134,7 @@ rules. Review compatibility and pin versions; do not restore an age delay or exc
 ## Complete and verify the change
 
 Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries,
-workspace checks, tests, organisation-kit integrity and recorded agent-asset hashes. Format with `bun run format`; a script named `fmt`
+dependency advisories, workspace checks, tests, organisation-kit integrity and recorded agent-asset hashes. Format with `bun run format`; a script named `fmt`
 would shadow Bun's command. Brand retains its own formatting/check ownership.
 
 Use disposable integration services from root `compose.yaml`; `deploy/environments/local` is a different

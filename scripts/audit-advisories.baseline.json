@@ -1,0 +1,48 @@
+{
+  "reviewed": "2026-11-27",
+  "bun": "1.4.5",
+  "command": "bun audit --json",
+  "note": "Reviewed exceptions for the lockfile advisory check. An advisory id that is not listed here fails the check. An id that stays listed after the registry stops reporting it does not. Revisit dates are the next human review; they do not fail the check. @unset-sh packages come from GitHub Packages, which has no advisory endpoint, so Bun skips that scope. A failed audit request is not a clean result for that scope.",
+  "observed": {
+    "on": "2026-11-27",
+    "bun": "1.4.5",
+    "git": "f7c2ed4",
+    "summary": "3 vulnerabilities (1 high, 2 moderate)",
+    "reported": ["ajv GHSA-2g4f-4pwh-qvx6", "minimatch GHSA-g3hv-75wg-m249", "zod GHSA-mrhx-c7xc-m3w5"],
+    "notReported": ["esbuild GHSA-67mh-4wv8-2f99"]
+  },
+  "exceptions": [
+    {
+      "advisory": "GHSA-2g4f-4pwh-qvx6",
+      "package": "ajv",
+      "version": "8.17.1",
+      "dependencyPath": "workspace:@unset-sh/brand > ajv@8.17.1",
+      "reason": "Direct brand development dependency, pinned at ajv 8.17.1. The advisory is a ReDoS when the $data option is enabled, and production exposure is not established. Resolved ajv 8.20.0 and 6.15.0 are outside >=7.0.0-alpha.0 <8.18.0. This change records that triage instead of bumping the brand pin.",
+      "revisit": "2027-02-27"
+    },
+    {
+      "advisory": "GHSA-67mh-4wv8-2f99",
+      "package": "esbuild",
+      "version": "0.18.20",
+      "dependencyPath": "drizzle-kit > esm-loader > core-utils > esbuild@0.18.20",
+      "reason": "Triaged for esbuild 0.18.20 reached through Drizzle Kit, esm-loader and core-utils. The advisory concerns esbuild's HTTP development server; ordinary build and transform use is a different path. bun audit on 2026-11-27 (Bun 1.4.5, lockfile at f7c2ed4) did not report it, and bun.lock has no resolved esbuild package. Kept until the next review.",
+      "revisit": "2027-02-27"
+    },
+    {
+      "advisory": "GHSA-g3hv-75wg-m249",
+      "package": "minimatch",
+      "version": "10.2.6",
+      "dependencyPath": "typescript-eslint > @typescript-eslint/utils > @typescript-eslint/typescript-estree > minimatch@10.2.6; workspace:@unset-sh/lexicons > @atproto/lex-builder > ts-morph > @ts-morph/common > minimatch@10.2.6",
+      "reason": "The vulnerable copy is minimatch 10.2.6. typescript-estree depends on ^10.2.2 and @ts-morph/common depends on ^10.0.1, so 11.0.1 is outside those ranges. The advisory needs attacker-controlled patterns and the affected optimization mode, and production exposure is not established. minimatch 11.0.9 from ESLint is outside >=7.0.0 <11.0.1.",
+      "revisit": "when the parent releases a fix"
+    },
+    {
+      "advisory": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod",
+      "version": "3.25.76",
+      "dependencyPath": "workspace:@unset-sh/api > @atproto/api > zod@3.25.76; workspace:@unset-sh/api > @atproto/oauth-client > @atproto/jwk > zod@3.25.76; workspace:@unset-sh/api > @atproto/oauth-types > @atproto/jwk > zod@3.25.76; workspace:@unset-sh/api > @atproto/oauth-scopes > @atproto/did > zod@3.25.76; workspace:@unset-sh/api > @atproto/jwk-jose > @atproto/jwk > zod@3.25.76",
+      "reason": "The vulnerable copy is zod 3.25.76, required by @atproto packages at ^3.23.8. The advisory covers every release below 4.6.6, so there is no patched zod 3. Better Auth resolves zod 4.6.7, which is outside that range. Zod 4 is not forced onto the v3 consumers. Reachability of the v3 copy is unverified.",
+      "revisit": "when the parent releases a fix"
+    }
+  ]
+}
