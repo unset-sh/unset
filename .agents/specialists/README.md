@@ -15,7 +15,9 @@ The main agent coordinates the task and integrates the results.
    Optional profiles need client activation and their stated target/access; report unavailable capabilities.
 4. Preserve the current model and permission settings. These new definitions inherit the parent settings;
    they do not activate services, provision access, spend provider budgets or authorize a deployment.
-5. Complete the owning guide's affected checks. Return changed paths or findings, evidence, unresolved
+5. Write a generated report or survey to `.agents/artifacts/`. Do not put that file in the
+   application tree or the repository root.
+6. Complete the owning guide's affected checks. Return changed paths or findings, evidence, unresolved
    assumptions and the next handoff. Distinguish source review, automated checks and observed runtime behavior.
    The coordinator selects an independent reviewer where the change needs one.
 

@@ -10,16 +10,17 @@ which runtimes are ready, or use the skill inventory below.
 
 ## Folder layout
 
-| Path                            | Contents                                                   |
-| ------------------------------- | ---------------------------------------------------------- |
-| `skills/`                       | Named skill entries pointing to the pinned source          |
-| `specialists/claude/`           | Canonical Claude specialist definitions                    |
-| `specialists/codex/`            | Canonical Codex specialist definitions                     |
-| `tools/`                        | Tool runtimes, configuration, launchers and profiles       |
-| `vendor/`                       | Unmodified upstream sources, resources and licence notices |
-| `custom/`                       | Original Unset skills maintained in this repository        |
-| `plays/`, `templates/`, `data/` | OWASP resource aliases                                     |
-| `installed-skills.json`         | Source pins, checksums, discovery links and native exports |
+| Path                            | Contents                                                         |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `skills/`                       | Named skill entries pointing to the pinned source                |
+| `specialists/claude/`           | Canonical Claude specialist definitions                          |
+| `specialists/codex/`            | Canonical Codex specialist definitions                           |
+| `tools/`                        | Tool runtimes, configuration, launchers and profiles             |
+| `vendor/`                       | Unmodified upstream sources, resources and licence notices       |
+| `custom/`                       | Original Unset skills maintained in this repository              |
+| `artifacts/`                    | Agent-written reports and surveys; gitignored except this readme |
+| `plays/`, `templates/`, `data/` | OWASP resource aliases                                           |
+| `installed-skills.json`         | Source pins, checksums, discovery links and native exports       |
 
 Skills contain knowledge and specialist prompts; their tool runtimes and MCP profiles
 are maintained separately under `tools/`. The selected runtimes are installed and
