@@ -29,7 +29,9 @@ const user = (p: Principal): string => (p.kind === "member" ? `member:${encodeDi
 
 export const openFgaClient = (s: OpenFgaSettings): OpenFgaClient =>
   new OpenFgaClient({
-    apiUrl: s.url,
+    // The SDK joins this to a path that already begins with `/`. A normalised URL ends in `/`,
+    // and `http://openfga:8080//stores/...` is not found.
+    apiUrl: s.url.endsWith("/") ? s.url.slice(0, -1) : s.url,
     storeId: s.storeId,
     authorizationModelId: s.modelId,
     credentials: { method: CredentialsMethod.ApiToken, config: { token: s.key } },

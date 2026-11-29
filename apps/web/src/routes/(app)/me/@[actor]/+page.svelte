@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance } from "$app/forms";
   import { untrack } from "svelte";
+  import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
   import type { PageProps } from "./$types";
@@ -52,36 +53,7 @@
 {#if data.profile === null}
   <p>{data.error}</p>
 {:else}
-  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
-    <header class="flex flex-col gap-4">
-      <div class="flex items-center gap-4">
-        <span
-          aria-hidden="true"
-          class="bg-muted text-muted-foreground flex size-16 items-center justify-center rounded-xl text-xl font-medium"
-          >{letter}</span
-        >
-        <div class="flex min-w-0 flex-col gap-1">
-          <h1 class="text-2xl font-medium break-all">{data.name}</h1>
-          {#if typeof data.profile.handle === "string" && data.profile.handle !== ""}
-            <p class="text-muted-foreground text-sm break-all">{data.profile.handle}</p>
-          {/if}
-        </div>
-      </div>
-      {#if data.profile.description}
-        <p class="max-w-prose text-sm leading-relaxed whitespace-pre-line break-words">{data.profile.description}</p>
-      {/if}
-      <dl>
-        <dt class="text-muted-foreground text-sm">DID</dt>
-        <dd><code class="break-all">{data.profile.did}</code></dd>
-      </dl>
-    </header>
-    {#if data.error}<p>{data.error}</p>{/if}
-    {#if form?.error}<p>{form.error}</p>{/if}
-    {#if tooLarge}<p>That save is too large to send.</p>{/if}
-    {#if form?.save?.stopped === "session_ended"}
-      <p>That sign-in ended. <a href="/login">Sign in</a> again. Your words are still on this page.</p>
-    {/if}
-    <form
+  <form
       method="POST"
       action="?/save"
       class="flex flex-col gap-6"
@@ -99,6 +71,27 @@
         };
       }}
     >
+      {#if changed.length > 0 || form?.error || tooLarge || form?.save?.stopped === "session_ended"}
+        <div class="bg-background sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b py-3">
+          {#if changed.length > 0}<span class="text-sm">{changed.length} unsaved</span>{/if}
+          {#if form?.error}<p class="text-sm">{form.error}</p>{/if}
+          {#if tooLarge}<p class="text-sm">That save is too large to send.</p>{/if}
+          {#if form?.save?.stopped === "session_ended"}
+            <p class="text-sm">That sign-in ended. <a href="/login">Sign in</a> again. Your words are still here.</p>
+          {/if}
+          <Button type="submit" class="ms-auto" disabled={changed.length === 0}>Save</Button>
+        </div>
+      {/if}
+      {#if data.error}<p>{data.error}</p>{/if}
+      <ProfileHeader
+        name={data.name}
+        {letter}
+        handle={data.profile.handle}
+        did={data.profile.did}
+        description={data.profile.description}
+        editHref="/settings/profile"
+        publicHref={`/@${data.profile.did}`}
+      />
       {#each documents as _, index (documents[index]?.rkey || index)}
         {@const draft = documents[index]}
         {#if draft !== undefined && draft.rkey !== "" && draft.text !== draft.opened}
@@ -107,10 +100,8 @@
           <input type="hidden" name="text" value={draft.text} />
         {/if}
         {#if draft !== undefined}
-          <TextCard bind:value={() => draft.text, (next) => (draft.text = next)} title="Text" placeholder="Write…" />
+          <TextCard bind:value={() => draft.text, (next) => (draft.text = next)} placeholder="Write…" />
         {/if}
       {/each}
-      <Button type="submit">Save</Button>
     </form>
-  </div>
 {/if}

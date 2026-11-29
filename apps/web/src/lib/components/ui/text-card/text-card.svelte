@@ -5,7 +5,7 @@
 	let {
 		value = $bindable(""),
 		images,
-		title = "Text",
+		title,
 		placeholder = "Write…",
 		readonly = false,
 	}: {
@@ -20,9 +20,11 @@
 </script>
 
 <Card.Root>
-	<Card.Header>
-		<Card.Title id={titleId}>{title}</Card.Title>
-	</Card.Header>
+	{#if title !== undefined}
+		<Card.Header>
+			<Card.Title id={titleId}>{title}</Card.Title>
+		</Card.Header>
+	{/if}
 	<Card.Content>
 		<MarkdownBody
 			bind:value
