@@ -1,0 +1,47 @@
+name: Deploy to Staging
+
+# One-button deploy of the staging branch to the Coolify app unset-staging (project unset.sh, staging
+# environment, staging server). Image publication stays in image-staging-{api,web}.yml; this workflow only
+# picks already-pushed digests, writes them into Coolify and asks Coolify to deploy.
+#
+# Repository settings it needs:
+#   - secret COOLIFY_TOKEN: a Coolify API token with the deploy permission (and write, to update env vars)
+#   - secret COOLIFY_URL (optional): defaults to https://coolify.v2e.sh
+#   - variable COOLIFY_APP_UUID (optional): defaults to the unset-staging app
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit on staging to deploy (full or short SHA). Empty = newest commit with both staging images built.
+        type: string
+        required: false
+        default: ""
+      api_digest:
+        description: Override the API image digest (sha256:<64 hex>). Needs web_digest and ref too.
+        type: string
+        required: false
+        default: ""
+      web_digest:
+        description: Override the web image digest (sha256:<64 hex>). Needs api_digest and ref too.
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy staging to Coolify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: staging
+      url: https://staging.unset.sh
