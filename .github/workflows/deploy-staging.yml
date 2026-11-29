@@ -119,3 +119,4 @@ jobs:
 
           # The images should carry this repository's build attestation (warning only: attestations need a public repo on this plan).
           for d in "$api" "$web"; do
+            n="$(gh api "repos/$REPO/attestations/$d" --jq '.attestations | length' || true)"
