@@ -47,3 +47,27 @@ else
   web_runs="$(runs image-staging-web.yml)"
   sha=""
   api_run=""
+  web_run=""
+  for a in $api_runs; do
+    candidate="${a%%:*}"
+    if [ -n "$want" ] && [ "$candidate" != "$want" ]; then
+      continue
+    fi
+    for w in $web_runs; do
+      if [ "${w%%:*}" = "$candidate" ]; then
+        sha="$candidate"
+        api_run="${a##*:}"
+        web_run="${w##*:}"
+        break 2
+      fi
+    done
+  done
+  if [ -z "$sha" ]; then
+    die "No commit ${want:-on staging} has successful API and web staging image builds."
+  fi
+  api="$(digest_of "$api_run" api)"
+  web="$(digest_of "$web_run" web)"
+fi
+
+if ! [[ "$api" =~ $hex ]]; then
+  die "The API digest '$api' is not sha256:<64 hex>."
