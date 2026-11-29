@@ -71,3 +71,9 @@ fi
 
 if ! [[ "$api" =~ $hex ]]; then
   die "The API digest '$api' is not sha256:<64 hex>."
+fi
+if ! [[ "$web" =~ $hex ]]; then
+  die "The web digest '$web' is not sha256:<64 hex>."
+fi
+
+# Warn (only) when an image has no build attestation from this repository.
