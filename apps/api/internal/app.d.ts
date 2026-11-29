@@ -775,9 +775,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     response: {
                         200: {
                             did: string;
-                            handle?: string;
+                            handle: string;
                             displayName?: string;
                             description?: string;
+                            documents: {
+                                text: string;
+                            }[];
                         };
                         400: {
                             type: "about:blank";
@@ -845,6 +848,160 @@ declare function routes(): import("elysia").Elysia<"", "local", {
 } & {
     me: {
         page: {
+            documents: {
+                get: {
+                    body: unknown;
+                    params: {};
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        200: {
+                            documents: {
+                                rkey: string;
+                                cid: string;
+                                text: string;
+                            }[];
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session" | "session_ended";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "scope_missing" | "untrusted_origin";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        502: {
+                            type: "about:blank";
+                            title: "Bad Gateway";
+                            status: 502;
+                            code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable" | "pds_unreachable";
+                        };
+                    };
+                    error: never;
+                };
+                patch: {
+                    body: {
+                        documents: {
+                            rkey: string;
+                            cid: string;
+                            text: string;
+                        }[];
+                    };
+                    params: {};
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        200: {
+                            saved: {
+                                rkey: string;
+                                cid: string;
+                            }[];
+                            conflicts: string[];
+                            refused: {
+                                rkey: string;
+                                code: "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "not_listed";
+                            }[];
+                            unsaved: string[];
+                            stopped?: "pds_unreachable" | "scope_missing" | "session_ended";
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session" | "session_ended";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "scope_missing" | "untrusted_origin";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable" | "pds_unreachable";
+                        };
+                    };
+                    error: never;
+                };
+            };
             get: {
                 body: unknown;
                 params: {};

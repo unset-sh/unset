@@ -19,7 +19,7 @@
     </Card.Header>
     <Card.Footer class="gap-2">
       {#if data.shell.signedIn}
-        <Button href="/settings/profile">Your profile</Button>
+        <Button href={data.ownPage ?? "/settings/profile"}>Your profile</Button>
       {:else}
         <Button href="/login">Sign in</Button>
       {/if}

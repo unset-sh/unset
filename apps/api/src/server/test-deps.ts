@@ -1,6 +1,7 @@
 // Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
 // it uses.
 import type { Authorizer } from "../domains/access/index.ts";
+import type { CardRepo } from "../domains/profile/card-repo.ts";
 import type { PagesPort } from "../modules/page/service.ts";
 import type { PasskeysPort } from "../modules/passkey/service.ts";
 import type { ProfilesPort, PublicProfilesPort } from "../modules/profile/service.ts";
@@ -21,6 +22,7 @@ export function testDeps(
     profiles?: Partial<ProfilesPort>;
     publicProfiles?: Partial<PublicProfilesPort>;
     pages?: Partial<PagesPort>;
+    cards?: Partial<CardRepo>;
     passkeys?: Partial<PasskeysPort>;
     authorizer?: Partial<Authorizer>;
   } = {},
@@ -48,6 +50,12 @@ export function testDeps(
     set: unused("pages.set"),
     ...overrides.pages,
   };
+  const cards: CardRepo = {
+    loadPage: unused("cards.loadPage"),
+    loadCard: unused("cards.loadCard"),
+    replaceCard: unused("cards.replaceCard"),
+    ...overrides.cards,
+  };
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
     startRegistration: unused("passkeys.startRegistration"),
@@ -70,6 +78,7 @@ export function testDeps(
     profiles,
     publicProfiles,
     pages,
+    cards,
     passkeys,
     authorizer,
   } satisfies InternalApiDeps;

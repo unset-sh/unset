@@ -6,6 +6,7 @@ import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-cl
 import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
+import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
@@ -182,6 +183,7 @@ serve(
       dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
     }),
     pages,
+    cards: createCardRepo(pdsCall),
     authorizer,
     webOrigin: config.WEB_ORIGIN,
   },

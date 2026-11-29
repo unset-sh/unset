@@ -16,6 +16,20 @@ export type Profile = {
   readonly description?: string;
 };
 
+/** One markdown card on a public page. The text is the document source. */
+export type PublicDocument = { readonly text: string };
+
+/** One markdown card the owner can save, with the CID the editor opened. */
+export type OwnedDocument = { readonly rkey: string; readonly cid: string; readonly text: string };
+
+export type DocumentSave = {
+  readonly saved: readonly { readonly rkey: string; readonly cid: string }[];
+  readonly conflicts: readonly string[];
+  readonly refused: readonly { readonly rkey: string; readonly code: string }[];
+  readonly unsaved: readonly string[];
+  readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
+};
+
 /** Who sees a member's profile: everyone, signed-in members, or only them. */
 export type Visibility = "public" | "signed-in" | "owner-only";
 
@@ -86,13 +100,27 @@ export type Accounts = {
    * cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** A public profile for a DID or handle. No session. `handle` may be `handle.invalid`. */
-  publicProfile(actor: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** A public profile for a DID or handle, and the markdown cards on its public page. No session. */
+  publicProfile(
+    actor: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; profile: Profile; documents: readonly PublicDocument[] } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** The member's markdown cards, including ones a public page would hide. */
+  ownDocuments(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; documents: readonly OwnedDocument[] } | Refusal>;
+  /** Writes the cards whose text changed, each swapped on the CID the editor opened. */
+  saveDocuments(
+    token: string,
+    documents: readonly OwnedDocument[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
   setVisibility(

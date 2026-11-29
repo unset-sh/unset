@@ -8,6 +8,7 @@ import type { SessionsPort } from "../session/service.ts";
 import {
   EditRefused,
   ProfileBody,
+  PublicProfileBody,
   ProfileEditBody,
   ProfileRefused,
   PublicMissing,
@@ -138,7 +139,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
       "/users/:actor/profile",
       {
         response: {
-          200: ProfileBody,
+          200: PublicProfileBody,
           403: UNTRUSTED_ORIGIN,
           404: PublicMissing,
           502: ReadFailed,
@@ -150,13 +151,23 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
             "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
-            "An unknown actor and a missing record are both not_found. A lookup that could not finish is pds_unreachable.",
+            "`documents` are the markdown cards on sh.unset.actor.page/self when that page is public; other card " +
+            "kinds are omitted. An unknown actor and a missing profile record are both not_found. A lookup that " +
+            "could not finish is pds_unreachable.",
           tags: ["profile"],
         },
       },
       async ({ params, status }) => {
         const result = await publicProfiles.read(params.actor);
-        if (result.ok) return result.profile;
+        if (result.ok) {
+          return {
+            did: result.profile.did,
+            handle: result.profile.handle,
+            ...(result.profile.displayName === undefined ? {} : { displayName: result.profile.displayName }),
+            ...(result.profile.description === undefined ? {} : { description: result.profile.description }),
+            documents: result.documents.map((document) => ({ text: document.text })),
+          };
+        }
         const { reason } = result;
         switch (reason) {
           case "not_found":

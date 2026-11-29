@@ -3,4 +3,7 @@
 import { shellFor } from "#lib/shell/nav.ts";
 import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutServerLoad = ({ locals }) => ({ shell: shellFor(locals.member !== undefined) });
+export const load: LayoutServerLoad = ({ locals }) => ({
+  shell: shellFor(locals.member !== undefined),
+  ownPage: locals.member === undefined ? null : `/me/@${locals.member.did}`,
+});

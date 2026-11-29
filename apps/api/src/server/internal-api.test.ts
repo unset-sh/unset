@@ -668,6 +668,7 @@ describe("route access", () => {
     "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
+    "PATCH /me/page/documents": { documents: [] },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
   };
@@ -755,6 +756,7 @@ describe("route access", () => {
       "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
       "PATCH /me/profile": { displayName: "Alice" },
       "PATCH /me/page": { visibility: "public" },
+      "PATCH /me/page/documents": { documents: [] },
       "POST /me/passkeys": { ceremony: "c", response: {} },
       "PATCH /me/passkeys/:id": { name: "Key" },
     };
