@@ -111,3 +111,7 @@ jobs:
               done
             done
             [ -n "$sha" ] || { echo "::error::No commit${want:+ $want} has successful API and web staging image builds."; exit 1; }
+            api="$(digest_of "$api_run" api || true)"
+            web="$(digest_of "$web_run" web || true)"
+            [[ "$api" =~ $hex ]] || { echo "::error::Could not read the API digest from run $api_run."; exit 1; }
+            [[ "$web" =~ $hex ]] || { echo "::error::Could not read the web digest from run $web_run."; exit 1; }
