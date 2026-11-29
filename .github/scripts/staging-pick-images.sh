@@ -77,3 +77,4 @@ if ! [[ "$web" =~ $hex ]]; then
 fi
 
 # Warn (only) when an image has no build attestation from this repository.
+for d in "$api" "$web"; do
