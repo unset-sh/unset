@@ -76,5 +76,13 @@ if ! [[ "$web" =~ $hex ]]; then
   die "The web digest '$web' is not sha256:<64 hex>."
 fi
 
-# Warn (only) when an image has no build attestation from this repository.
-for d in "$api" "$web"; do
+{
+  echo "sha=$sha"
+  echo "api=${api#sha256:}"
+  echo "web=${web#sha256:}"
+} >> "$GITHUB_OUTPUT"
+{
+  echo "## Deploying \`$sha\` to staging"
+  echo "- API: \`ghcr.io/unset-sh/staging/api@$api\`"
+  echo "- web: \`ghcr.io/unset-sh/staging/web@$web\`"
+} >> "$GITHUB_STEP_SUMMARY"
