@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the default agent tools (Serena research and Graphify) on Linux, for cloud sessions.
+# Install the default agent tools (Serena research and Graphify) and the Chrome DevTools tools on Linux, for cloud sessions.
 # Uses the exact pins in serena/requirements.lock, graphify/requirements.lock and
 # serena-node/package-lock.json. Those locks were resolved on macOS arm64, so the macOS-only
 # pyobjc packages are left out. Safe to run again. Needs uv, npm and git on PATH.
@@ -24,6 +24,20 @@ if [ ! -x "$TOOLS/.runtime/serena-node/node_modules/.bin/typescript-language-ser
   (cd "$TOOLS/.runtime/serena-node" && npm ci --ignore-scripts --no-audit --no-fund --silent)
 fi
 
+# Browser tools (chrome-devtools, playwright): the pinned Node packages, and the browser the launchers
+# name. launchers.json points at the macOS Chrome for Testing path, so on Linux link that path to the
+# cloud image's Chromium (/opt/pw-browsers/chromium) instead of changing the launchers.
+if [ ! -x "$TOOLS/.runtime/node/node_modules/.bin/chrome-devtools-mcp" ]; then
+  mkdir -p "$TOOLS/.runtime/node"
+  cp "$TOOLS/node/package.json" "$TOOLS/node/package-lock.json" "$TOOLS/.runtime/node/"
+  (cd "$TOOLS/.runtime/node" && npm ci --ignore-scripts --no-audit --no-fund --silent)
+fi
+CHROME_LINK="$TOOLS/.runtime/browsers/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+if [ -x /opt/pw-browsers/chromium ] && [ ! -e "$CHROME_LINK" ]; then
+  mkdir -p "$(dirname "$CHROME_LINK")"
+  ln -s /opt/pw-browsers/chromium "$CHROME_LINK"
+fi
+
 # Build the code-only graph from the recipe in graphify/index.json, as on macOS.
 GRAPH="$TOOLS/.state/graphify/graphify-out/graph.json"
 if [ ! -f "$GRAPH" ]; then
@@ -39,3 +53,4 @@ fi
 
 python3 "$TOOLS/run.py" --check serena-research
 python3 "$TOOLS/run.py" --check graphify
+python3 "$TOOLS/run.py" --check chrome-devtools
