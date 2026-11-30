@@ -1,10 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { layoutField } from "#lib/page-grid.ts";
 import {
   type Draft,
+  draftsAfterMove,
   draftsAfterReload,
   draftsAfterSave,
-  layoutsAfterMove,
   newDraft,
   openedDraft,
   type SavedCard,
@@ -187,72 +186,80 @@ describe("toSend", () => {
     ]);
   });
 
-  test("once a card moves, every card goes in the order the page shows them, with the layouts that changed", () => {
-    const drafts = [openedDraft(first), openedDraft(second)];
-    for (const draft of drafts) draft.layout = layoutsAfterMove(drafts, second.rkey, "up")?.get(draft.id) ?? null;
-    const sent = toSend(drafts);
-    expect(sent.map((entry) => entry.rkey)).toEqual([second.rkey, first.rkey]);
-    expect(sent).toEqual([
-      { id: second.rkey, rkey: second.rkey, cid: second.cid, text: second.text, layout: full(0) },
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, layout: full(1) },
+  test("once a card moves, every other saved card goes as a place, without its words, in reading order", () => {
+    const moved = draftsAfterMove([openedDraft(first), { ...openedDraft(second), text: "Edited" }], second.rkey, "up");
+    expect(moved?.map((draft) => draft.id)).toEqual([second.rkey, first.rkey]);
+    expect(toSend(moved ?? [])).toEqual([
+      { id: second.rkey, rkey: second.rkey, cid: second.cid, text: "Edited", layout: full(0) },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(1) },
     ]);
   });
 
-  test("a removed layout goes as null, which the form carries as none", () => {
-    const draft = { ...openedDraft({ ...first, layout: full(0) }), layout: null };
-    expect(toSend([draft])).toEqual([
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, layout: null },
+  test("an emptied saved card is still placed when cards move, and keeps its stored words for a new surface", () => {
+    const moved = draftsAfterMove([{ ...openedDraft(first), text: "  " }, openedDraft(second)], second.rkey, "up");
+    expect(toSend(moved ?? [])).toEqual([
+      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0) },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(1) },
     ]);
-    expect(layoutField(null)).toBe("none");
-  });
-
-  test("an empty card is not sent, even when cards moved", () => {
-    const drafts = [{ ...openedDraft(first), text: "  " }, openedDraft(second)];
-    for (const draft of drafts) draft.layout = layoutsAfterMove(drafts, second.rkey, "up")?.get(draft.id) ?? null;
-    expect(toSend(drafts).map((entry) => entry.rkey)).toEqual([second.rkey]);
+    expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }])).toEqual([
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, surface: "plain" },
+    ]);
   });
 });
 
-describe("layoutsAfterMove", () => {
-  test("gives every card the place it is drawn at, and null for a move that changes nothing", () => {
+describe("draftsAfterMove", () => {
+  test("gives every card the place it is drawn at in the grid's order, and null for a move that changes nothing", () => {
     const drafts = [openedDraft(first), openedDraft(second)];
-    expect(layoutsAfterMove(drafts, first.rkey, "up")).toBeNull();
-    expect(layoutsAfterMove(drafts, "missing", "down")).toBeNull();
-    expect(layoutsAfterMove(drafts, first.rkey, "narrower")).toEqual(
-      new Map([
-        [first.rkey, { x: 0, y: 0, w: 4, h: 1 }],
-        [second.rkey, full(1)],
-      ]),
-    );
+    expect(draftsAfterMove(drafts, first.rkey, "up")).toBeNull();
+    expect(draftsAfterMove(drafts, "missing", "down")).toBeNull();
+    expect(draftsAfterMove(drafts, first.rkey, "narrower")?.map((draft) => [draft.id, draft.layout])).toEqual([
+      [first.rkey, { x: 0, y: 0, w: 4, h: 1 }],
+      [second.rkey, full(1)],
+    ]);
+    expect(draftsAfterMove(drafts, first.rkey, "down")?.map((draft) => [draft.id, draft.layout])).toEqual([
+      [second.rkey, full(0)],
+      [first.rkey, full(1)],
+    ]);
   });
 });
 
 describe("draftsAfterSave with deletes, layouts and surfaces", () => {
+  const deletes = (local: readonly Draft[]) =>
+    new Map<string, Sent>(
+      local.map((draft) => [draft.id, { id: draft.id, rkey: draft.rkey, cid: draft.cid, delete: true }]),
+    );
+
   test("a delete the answer names leaves the page; one it does not name stays marked", () => {
     const local = [
       { ...openedDraft(first), deleted: true },
       { ...openedDraft(second), deleted: true },
     ];
-    const sent = new Map<string, Sent>(
-      local.map((draft) => [draft.id, { id: draft.id, rkey: draft.rkey, cid: draft.cid, delete: true }]),
-    );
-    expect(draftsAfterSave([second], local, sent, new Set([first.rkey]))).toEqual([local[1]]);
+    expect(draftsAfterSave([second], local, deletes(local), new Set([first.rkey]))).toEqual([local[1]]);
   });
 
-  test("a layout the page now holds is taken as opened, though the card's CID did not change", () => {
-    const local = [{ ...openedDraft(first), layout: full(1) }];
-    const sent = new Map<string, Sent>([
-      [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, layout: full(1) }],
+  test("a delete undone while it was out keeps the card's words as a card not saved yet", () => {
+    const local = [{ ...openedDraft({ ...first, layout: full(0) }), text: "Kept" }];
+    expect(draftsAfterSave([], local, deletes(local), new Set([first.rkey]))).toEqual([
+      { ...newDraft(first.rkey), text: "Kept", layout: full(0) },
     ]);
-    expect(draftsAfterSave([{ ...first, layout: full(1) }], local, sent, new Set())).toEqual([
-      { ...openedDraft({ ...first, layout: full(1) }) },
-    ]);
+  });
+
+  test("a layout the page now holds is taken as opened, from an edit or a place, with the CID unchanged", () => {
+    for (const sent of [
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, layout: full(1) },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true as const, layout: full(1) },
+    ]) {
+      const local = [{ ...openedDraft(first), layout: full(1) }];
+      expect(draftsAfterSave([{ ...first, layout: full(1) }], local, new Map([[first.rkey, sent]]), new Set())).toEqual(
+        [openedDraft({ ...first, layout: full(1) })],
+      );
+    }
   });
 
   test("a layout the page does not hold stays unsaved", () => {
     const local = [{ ...openedDraft(first), layout: full(1) }];
     const sent = new Map<string, Sent>([
-      [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, layout: full(1) }],
+      [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(1) }],
     ]);
     expect(draftsAfterSave([first], local, sent, new Set())).toEqual(local);
   });

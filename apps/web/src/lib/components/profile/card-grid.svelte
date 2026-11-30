@@ -1,6 +1,7 @@
 <!--
-  A page's grid (#lib/page-grid.ts): five columns on a wide screen, one below that. Its children are CardCells, in the
-  order `arrange` returns, top-left first, which is also the order the one narrow column reads in.
+  A page's grid (#lib/page-grid.ts): five columns on a wide screen, one below that. Its children are CardCells in the
+  page's reading order (the order `arrange` returns), which the one narrow column shows them in; on a wide screen each
+  sits at its own cell.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";

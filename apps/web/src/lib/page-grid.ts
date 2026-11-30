@@ -2,7 +2,8 @@
 // (packages/lexicons/lexicons/sh/unset/actor/page.json): five columns; a card that runs past the last column is
 // clamped; a card with no layout, or one that overlaps a card placed before it, takes the next free full-width row in
 // reading order. Rows are as tall as their cards. Both the owner's editor and the public page draw what `arrange`
-// returns, and the editor's move actions are `moved`.
+// returns, and the editor's move actions are `moved`. The cards stay in reading order (the page's `cards` order),
+// which is the order a narrow screen shows them in; a wide screen places each one at its cell (cellClass).
 
 /** A card's cell on the page's grid: first column and row from 0, and how many of each it covers. */
 export type CardLayout = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
@@ -48,10 +49,7 @@ function compacted(places: readonly CardLayout[]): CardLayout[] {
 
 const byPlace = (a: CardLayout, b: CardLayout) => a.y - b.y || a.x - b.x;
 
-/**
- * Every item's place on the grid, in display order (top row first, then left to right). `items` are in the page's
- * reading order; `index` is each item's place in it.
- */
+/** Every item's place on the grid, in the page's reading order, which `items` are in; `index` is each item's place. */
 export function arrange<T>(items: readonly T[], layoutOf: (item: T) => CardLayout | null): Placed<T>[] {
   const cells = new Cells();
   const places: CardLayout[] = [];
@@ -69,9 +67,12 @@ export function arrange<T>(items: readonly T[], layoutOf: (item: T) => CardLayou
     cursor = place.y;
   }
   const shown = compacted(places);
-  return items
-    .map((item, index) => ({ item, index, place: shown[index] as CardLayout }))
-    .sort((a, b) => byPlace(a.place, b.place) || a.index - b.index);
+  return items.map((item, index) => ({ item, index, place: shown[index] as CardLayout }));
+}
+
+/** The placed items top row first, then left to right: the order a wide screen shows them in. */
+export function inDisplayOrder<T>(placed: readonly Placed<T>[]): Placed<T>[] {
+  return [...placed].sort((a, b) => byPlace(a.place, b.place) || a.index - b.index);
 }
 
 /** The rows a cell can start on by class; a card further down (a page of many tall cards) flows into the next free row. */
@@ -136,9 +137,9 @@ export function moved(places: readonly CardLayout[], at: number, move: Move): Ca
   return shown.every((place, index) => sameLayout(place, places[index] ?? null)) ? null : shown;
 }
 
-/** A layout as a form field carries it: "x,y,w,h", each a whole number in the grid's bounds, or "none" for no layout. */
-export function layoutField(layout: CardLayout | null): string {
-  return layout === null ? "none" : `${layout.x},${layout.y},${layout.w},${layout.h}`;
+/** A layout as a form field carries it: "x,y,w,h", each a whole number in the grid's bounds. */
+export function layoutField(layout: CardLayout): string {
+  return `${layout.x},${layout.y},${layout.w},${layout.h}`;
 }
 
 /** The layout a form field names, or null when it is not one (see layoutField). */

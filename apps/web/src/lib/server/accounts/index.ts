@@ -31,17 +31,19 @@ export type OwnedDocument = {
 };
 
 /**
- * One card in a save, in the order the editor shows them. An edit with an empty rkey and CID creates the card; `layout`
- * null removes its layout, and an absent layout or surface keeps the stored one. A delete names the CID it opened.
+ * One card in a save, in the page's reading order. An edit with an empty rkey and CID creates the card; an absent
+ * layout or surface keeps the stored one. A place only orders and lays out a saved card, without its words. A delete
+ * names the CID it opened.
  */
 export type DocumentDraft =
   | {
       readonly rkey: string;
       readonly cid: string;
       readonly text: string;
-      readonly layout?: CardLayout | null;
+      readonly layout?: CardLayout;
       readonly surface?: Surface;
     }
+  | { readonly rkey: string; readonly cid: string; readonly place: true; readonly layout?: CardLayout }
   | { readonly rkey: string; readonly cid: string; readonly delete: true };
 
 export type DocumentSave = {

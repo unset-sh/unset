@@ -22,8 +22,8 @@
     type Sent,
     draftsAfterReload,
     draftsAfterSave,
+    draftsAfterMove,
     edited,
-    layoutsAfterMove,
     newDraft,
     openedDraft,
     saveBytes,
@@ -56,6 +56,8 @@
   let focusAfterMenu: string | null = null;
   /** What the last card action did, read out by assistive technology. */
   let announcement = $state("");
+  /** The last save went through. */
+  let justSaved = $state(false);
 
   // A reload that is not a save's (a theme change runs invalidateAll, and so does the way back from the public view)
   // merges in the reloaded cards for drafts with no edits. A save's own reload is reconciled once update() returns,
@@ -75,10 +77,18 @@
   // answer that never reached the action sets them, until the next answer does.
   let sessionEnded = $derived(form?.save?.stopped === "session_ended");
   let failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
-  const showNotice = $derived(!data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty));
-  /** The cards on the grid, each with its place. */
+  const saved = $derived(justSaved && !dirty);
+  const showNotice = $derived(!data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty || saved));
+  /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
   const placed = $derived(shown(documents));
   const publicPlaced = $derived(arrange(data.publicDocuments, (document) => document.layout ?? null));
+
+  /** Says `message`, again when it repeats the last one: a live region reads a change, and the same text is none. */
+  async function announce(message: string) {
+    announcement = "";
+    await tick();
+    announcement = message;
+  }
 
   // Leaving the page loses unsaved words, so it asks first. The public preview is the same page, and its drafts stay.
   // The view toggle names the page by DID while the address may hold the handle, so the route id is what matches.
@@ -123,6 +133,7 @@
     // What this save sends, as the action will read it. The drafts can change while it is out.
     const sent = new Map(changed.map((entry) => [entry.id, entry]));
     saving = sent;
+    justSaved = false;
     return async ({ result, update }) => {
       try {
         // An error (the gate's plain-text 429 or 503, a crash, no network) would swap in the error page and lose
@@ -136,9 +147,14 @@
         if (result.type === "success") {
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
           documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent, deleted);
+          justSaved = true;
         }
       } finally {
         saving = null;
+        // The Save button that had focus goes with its notice, which would leave focus on the body; the notice that
+        // answers takes it instead.
+        await tick();
+        document.getElementById("save-notice")?.focus();
       }
     };
   };
@@ -161,13 +177,16 @@
   };
 
   function move(draft: Draft, how: Move, name: string) {
-    const next = layoutsAfterMove(documents, draft.id, how);
+    const next = draftsAfterMove(documents, draft.id, how);
     if (next === null) return;
-    for (const each of documents) each.layout = next.get(each.id) ?? each.layout;
+    documents = next;
     // The card's node moves in the page, which drops focus, so its More button takes it back.
     focusAfterMenu = moreId(draft);
-    const place = next.get(draft.id);
-    announcement = `${name} ${MOVED[how]}${place ? `: column ${place.x + 1}, row ${place.y + 1}, ${place.w} wide` : ""}. Not saved yet.`;
+    // The cards are numbered in the order they show, so a move can rename the card.
+    const at = shown(next).findIndex((each) => each.item.id === draft.id);
+    const place = next.find((each) => each.id === draft.id)?.layout;
+    const where = place ? `: column ${place.x + 1}, row ${place.y + 1}, ${place.w} wide` : "";
+    void announce(`${name} ${MOVED[how]}, now card ${at + 1}${where}. Not saved yet.`);
   }
 
   function remove(draft: Draft, name: string) {
@@ -175,17 +194,17 @@
       // A card never saved has nothing to delete: it just goes.
       documents = documents.filter((each) => each.id !== draft.id);
       focusAfterMenu = "add-card";
-      announcement = `${name} removed.`;
+      void announce(`${name} removed.`);
       return;
     }
     draft.deleted = true;
     focusAfterMenu = undoId(draft);
-    announcement = `${name} will be deleted when you save.`;
+    void announce(`${name} will be deleted when you save.`);
   }
 
   async function undo(draft: Draft, name: string) {
     draft.deleted = false;
-    announcement = `${name} kept.`;
+    void announce(`${name} kept.`);
     await tick();
     document.getElementById(moreId(draft))?.focus();
   }
@@ -217,7 +236,7 @@
       ownPage={data.profile.did}
     >
       {#if tooLarge || sessionEnded || failure !== ""}
-        <Alert.Root data-tone="danger">
+        <Alert.Root id="save-notice" tabindex={-1} data-tone="danger">
           <Alert.Title>Not saved</Alert.Title>
           <Alert.Description>
             {#if tooLarge}
@@ -234,7 +253,7 @@
           </Alert.Action>
         </Alert.Root>
       {:else if changed.length > 0}
-        <Alert.Root role="status" data-tone="warning">
+        <Alert.Root id="save-notice" tabindex={-1} role="status" data-tone="warning">
           <Alert.Title>Unsaved changes</Alert.Title>
           <Alert.Description>This page has changes to save.</Alert.Description>
           <Alert.Action>
@@ -243,12 +262,17 @@
           </Alert.Action>
         </Alert.Root>
       {:else if dirty}
-        <Alert.Root role="status" data-tone="info">
+        <Alert.Root id="save-notice" tabindex={-1} role="status" data-tone="info">
           <Alert.Title>Nothing to save</Alert.Title>
           <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
           <Alert.Action>
             <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
           </Alert.Action>
+        </Alert.Root>
+      {:else if saved}
+        <Alert.Root id="save-notice" tabindex={-1} role="status" data-tone="success">
+          <Alert.Title>Saved</Alert.Title>
+          <Alert.Description>Your page is up to date.</Alert.Description>
         </Alert.Root>
       {/if}
     </ProfileHeader>
@@ -270,16 +294,12 @@
       {/if}
     {:else}
       {#each changed as entry (entry.id)}
+        <input type="hidden" name="op" value={"delete" in entry ? "delete" : "place" in entry ? "place" : "edit"} />
         <input type="hidden" name="rkey" value={entry.rkey} />
         <input type="hidden" name="cid" value={entry.cid} />
         <input type="hidden" name="text" value={"text" in entry ? entry.text : ""} />
-        <input
-          type="hidden"
-          name="layout"
-          value={"layout" in entry && entry.layout !== undefined ? layoutField(entry.layout) : ""}
-        />
+        <input type="hidden" name="layout" value={"layout" in entry && entry.layout ? layoutField(entry.layout) : ""} />
         <input type="hidden" name="surface" value={"surface" in entry ? (entry.surface ?? "") : ""} />
-        <input type="hidden" name="delete" value={"delete" in entry ? "1" : ""} />
       {/each}
       <p class="sr-only" role="status">{announcement}</p>
       <CardGrid>
@@ -307,8 +327,9 @@
               <CardMenu
                 label={name}
                 bind:surface={draft.surface}
-                canMove={(how: Move) => layoutsAfterMove(documents, draft.id, how) !== null}
+                canMove={(how: Move) => draftsAfterMove(documents, draft.id, how) !== null}
                 onmove={(how: Move) => move(draft, how, name)}
+                onsurface={(style: string) => void announce(`${name} style ${style}. Not saved yet.`)}
                 ondelete={() => remove(draft, name)}
                 onclosefocus={takeFocusAfterMenu}
                 moreId={moreId(draft)}

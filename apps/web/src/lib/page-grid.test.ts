@@ -5,6 +5,7 @@ import {
   arrange,
   type CardLayout,
   cellClass,
+  inDisplayOrder,
   layoutField,
   MAX_SPAN,
   moved,
@@ -24,8 +25,10 @@ describe("arrange", () => {
     ]);
   });
 
-  test("laid-out cards come back in display order, top row first and then left to right", () => {
-    expect(placesOf([at(3, 0, 2), at(0, 1, 5), at(0, 0, 3)])).toEqual([
+  test("cards stay in reading order, and display order is top row first and then left to right", () => {
+    const placed = arrange([at(3, 0, 2), at(0, 1, 5), at(0, 0, 3)], (layout) => layout);
+    expect(placed.map(({ index }) => index)).toEqual([0, 1, 2]);
+    expect(inDisplayOrder(placed).map(({ index, place }) => [index, place])).toEqual([
       [2, at(0, 0, 3)],
       [0, at(3, 0, 2)],
       [1, at(0, 1, 5)],

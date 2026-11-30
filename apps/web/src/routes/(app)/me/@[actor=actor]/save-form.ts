@@ -3,50 +3,49 @@ import { isSurface } from "#lib/card-surface.ts";
 import { parseLayoutField } from "#lib/page-grid.ts";
 import type { DocumentDraft } from "#lib/server/accounts/index.ts";
 
+/** What an entry does: edit (or create) a card, only place a saved one, or delete it. */
+const OPS = ["edit", "place", "delete"] as const;
+
 /**
- * One entry of the save form, read from its parallel fields: `rkey`, `cid`, `text`, `layout` ("" keeps the stored one,
- * "none" removes it, else "x,y,w,h"), `surface` ("" keeps it) and `delete` ("1" deletes the card; its text, layout and
- * surface are then empty). Null when the fields do not make one.
+ * One entry of the save form, read from its parallel fields: `op`, `rkey`, `cid`, `text`, `layout` ("" keeps the
+ * stored one, else "x,y,w,h") and `surface` ("" keeps it). A place has no text or surface, and a delete has none of
+ * the three. Null when the fields do not make one.
  */
-function draftOf(
-  rkey: FormDataEntryValue | undefined,
-  cid: FormDataEntryValue | undefined,
-  text: FormDataEntryValue | undefined,
-  layout: FormDataEntryValue | undefined,
-  surface: FormDataEntryValue | undefined,
-  remove: FormDataEntryValue | undefined,
-): DocumentDraft | null {
-  if (typeof rkey !== "string" || typeof cid !== "string" || typeof text !== "string") return null;
-  if (typeof layout !== "string" || typeof surface !== "string" || typeof remove !== "string") return null;
+function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentDraft | null {
+  const [op, rkey, cid, text, layout, surface] = fields;
+  if (typeof op !== "string" || typeof rkey !== "string" || typeof cid !== "string") return null;
+  if (typeof text !== "string" || typeof layout !== "string" || typeof surface !== "string") return null;
+  if (!OPS.some((known) => known === op)) return null;
   // A new card has no rkey and no CID yet; a known card names the CID the editor opened.
   if ((rkey === "") !== (cid === "")) return null;
-  if (remove === "1") {
+  const place = layout === "" ? undefined : parseLayoutField(layout);
+  if (place === null) return null;
+  const placed = place === undefined ? {} : { layout: place };
+  if (op === "delete") {
     return rkey !== "" && text === "" && layout === "" && surface === "" ? { rkey, cid, delete: true } : null;
   }
-  if (remove !== "" || text.trim() === "") return null;
-  const place = layout === "" ? undefined : layout === "none" ? null : parseLayoutField(layout);
-  if (place === null && layout !== "none") return null;
-  if (surface !== "" && !isSurface(surface)) return null;
+  if (op === "place")
+    return rkey !== "" && text === "" && surface === "" ? { rkey, cid, place: true, ...placed } : null;
+  if (text.trim() === "" || (surface !== "" && !isSurface(surface))) return null;
   return {
     rkey,
     cid,
     text: text.replaceAll("\r\n", "\n").replaceAll("\r", "\n"),
-    ...(place === undefined ? {} : { layout: place }),
+    ...placed,
     ...(isSurface(surface) ? { surface } : {}),
   };
 }
 
-const FIELDS = ["rkey", "cid", "text", "layout", "surface", "delete"] as const;
+const FIELDS = ["op", "rkey", "cid", "text", "layout", "surface"] as const;
 
 /** Every entry of the form, in order, or null when any field is missing, repeated unevenly or not valid. */
 export function draftsOfForm(data: FormData): DocumentDraft[] | null {
-  const [rkeys = [], cids = [], texts = [], layouts = [], surfaces = [], deletes = []] = FIELDS.map((field) =>
-    data.getAll(field),
-  );
-  if (![cids, texts, layouts, surfaces, deletes].every((values) => values.length === rkeys.length)) return null;
+  const columns = FIELDS.map((field) => data.getAll(field));
+  const count = columns[0]?.length ?? 0;
+  if (!columns.every((values) => values.length === count)) return null;
   const documents: DocumentDraft[] = [];
-  for (let index = 0; index < rkeys.length; index += 1) {
-    const draft = draftOf(rkeys[index], cids[index], texts[index], layouts[index], surfaces[index], deletes[index]);
+  for (let index = 0; index < count; index += 1) {
+    const draft = draftOf(columns.map((values) => values[index]));
     if (draft === null) return null;
     documents.push(draft);
   }
