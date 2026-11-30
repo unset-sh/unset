@@ -898,9 +898,9 @@
       "claude_source_path": ".agents/specialists/claude/agent-tooling-engineer.md",
       "codex_source_path": ".agents/specialists/codex/agent-tooling-engineer.toml",
       "claude_path": ".claude/agents/agent-tooling-engineer.md",
-      "claude_sha256": "67a69df2b0e8c8edf6f7a21a86c3ff64d1e2eddb302b9704e44891c0ed0d53fb",
+      "claude_sha256": "ba6a4a783c3bcb5150f890fd4b6d7591f5c0de02da198e2300ca7d6d51650232",
       "codex_path": ".codex/agents/agent-tooling-engineer.toml",
-      "codex_sha256": "eb72ed15a75262832bf80202dee27d91a42123c8099d14f535de92cfb2bbc9b1",
+      "codex_sha256": "38b4400aed94b02654bb3616790b62e0c4b4d84db64523c6dd16533b757a110a",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -934,9 +934,9 @@
       "claude_source_path": ".agents/specialists/claude/api-engineer.md",
       "codex_source_path": ".agents/specialists/codex/api-engineer.toml",
       "claude_path": ".claude/agents/api-engineer.md",
-      "claude_sha256": "04f553a81c0401fea0357c8075757f3143db0825810d808c04a7a947b1f2876f",
+      "claude_sha256": "469dfe66f0529ec813eb72d4cee6f2bd4661676f0bcadf7be1836275585f06e4",
       "codex_path": ".codex/agents/api-engineer.toml",
-      "codex_sha256": "c81dfcc8ad1a6618d338d507543ec3751e82ca74ca9f6e597f5486df67654926",
+      "codex_sha256": "c8283b3cb121edcedf272eaecacd82439edca73796daf1dc6ca27284bedfbca7",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -976,9 +976,9 @@
       "claude_source_path": ".agents/specialists/claude/atproto-engineer.md",
       "codex_source_path": ".agents/specialists/codex/atproto-engineer.toml",
       "claude_path": ".claude/agents/atproto-engineer.md",
-      "claude_sha256": "52f4ac0c2502f3c700445af78c45dbb16f8aebdf192bacfb5267eef1edb5680a",
+      "claude_sha256": "3975ec6d054051eca69207979176443bbc56fa00400c9f440ebc4b678345cfd2",
       "codex_path": ".codex/agents/atproto-engineer.toml",
-      "codex_sha256": "04f2f8f65bdf125bb066306b32c8098b6a2f02a3eb34f34e55293819bd1f51fe",
+      "codex_sha256": "17b3b0f555f004e551fbd44b4df2f9295664dcfb285498a8411a7333dddbcfc7",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -996,9 +996,9 @@
       "claude_source_path": ".agents/specialists/claude/authorization-engineer.md",
       "codex_source_path": ".agents/specialists/codex/authorization-engineer.toml",
       "claude_path": ".claude/agents/authorization-engineer.md",
-      "claude_sha256": "257d6ab136061b4cb8bf028c774eb1dedba6f5276ae9d3cc7404669cdced7790",
+      "claude_sha256": "6b791c34e15ee6dd3e0ec429fbacd094a679c222dfc77f68217e913969b80c3e",
       "codex_path": ".codex/agents/authorization-engineer.toml",
-      "codex_sha256": "ae4d2e771dcf9e63a3574b801b2e80a775a8e2f09fa5ef5fb14761c2a3fbc94d",
+      "codex_sha256": "d914536161ce6340f1e7a6475d5a8d3df8e8ab7334326882eb6feb2f1f564999",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1030,7 +1030,7 @@
       "upstream_body_sha256": "c69d470f1be8aa2e8f67f2eefc1eeba4516d86c2ddb5e94b9f4f80c77d985fdd",
       "skills": ["code-review-security", "secrets-scan", "web-security-review"],
       "claude_path": ".claude/agents/code-security-reviewer.md",
-      "claude_sha256": "024acecfb4f741aa5813f1f2a8bcca1dc6a1422faeefc6eedebbe9522677f693",
+      "claude_sha256": "433a01b18c34f70ae6052372535fe3b5c8454f6f9cb544e87bc7392f384d87d5",
       "codex_path": ".codex/agents/code-security-reviewer.toml",
       "codex_sha256": "ff8089e21793ecda0c69011203a4e20fc5d51f7c202d682a774c2785eca7f67a",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Claude shell access is limited to semgrep and python3 .agents/tools/run.py. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited.",
@@ -1046,9 +1046,9 @@
       "claude_source_path": ".agents/specialists/claude/data-engineer.md",
       "codex_source_path": ".agents/specialists/codex/data-engineer.toml",
       "claude_path": ".claude/agents/data-engineer.md",
-      "claude_sha256": "7174809d77c1d731269200f4153a62e92c0ee58bf86e6aa2f7c269d1e054bef7",
+      "claude_sha256": "09f5381a0680c2990da5081eb131146e41c17eb809a4e2926a58a3727978ab2a",
       "codex_path": ".codex/agents/data-engineer.toml",
-      "codex_sha256": "56e1bd2765d9fb3552998a19114a68a9463a668429b91df2d898f26a28316c14",
+      "codex_sha256": "4a0b91aa5ac2309b7416e6a39bd97d7f9202141bf22c3167128ed37541eb9dac",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1084,9 +1084,9 @@
       "claude_source_path": ".agents/specialists/claude/design-system-engineer.md",
       "codex_source_path": ".agents/specialists/codex/design-system-engineer.toml",
       "claude_path": ".claude/agents/design-system-engineer.md",
-      "claude_sha256": "52384270b839ae914086795eee6edb7cae688dd578a45a186d69a65ef8ea98be",
+      "claude_sha256": "d0da082783db2141251fe39eaf8e41fae61a89bdd2cf211a342cbf12d8e2ef46",
       "codex_path": ".codex/agents/design-system-engineer.toml",
-      "codex_sha256": "949e627f8719c1eef387f34d4aee757c1ba9208101fe03abe4ee48f6d8052c9f",
+      "codex_sha256": "8d324613a37f77448abefcfd04343f48b84acc56350c4c05f00671cab689f3cf",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1136,9 +1136,9 @@
       "claude_source_path": ".agents/specialists/claude/platform-engineer.md",
       "codex_source_path": ".agents/specialists/codex/platform-engineer.toml",
       "claude_path": ".claude/agents/platform-engineer.md",
-      "claude_sha256": "fc0fc373d5861048bfbf3120a34c56cbde199959196a982391158bb4634a13e2",
+      "claude_sha256": "2197a397f3ee7046aab8018195643fd2b8913dd0a0fcd0a90ac2b1909e80324b",
       "codex_path": ".codex/agents/platform-engineer.toml",
-      "codex_sha256": "5ec6dbd8a86287b3e899f97ea4bff6a8aa9005fcfd9206250e511ccec72025b2",
+      "codex_sha256": "6772f938c712cf1bd556bc6aa9d1c6681c34f73e0528f6645f992a406e412ae4",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {

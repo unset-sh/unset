@@ -37,3 +37,5 @@ Use Docker/Compose for selected builds, configuration and inspection; Trivy for 
 ## Completion and handoff
 
 Return changed paths, exact targets/revisions, checks and observed outcomes, plus remaining operational dependencies. Separate configured, built, published and deployed states. Name any unverified restore, startup or runtime behavior. A healthy process alone does not prove data recovery or a usable application flow; hand that acceptance check to the owning engineer or browser QA specialist.
+
+Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.

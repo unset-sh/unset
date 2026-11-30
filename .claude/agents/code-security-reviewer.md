@@ -1,7 +1,7 @@
 ---
 name: code-security-reviewer
 description: "Performs code-level vulnerability analysis — security code review, secrets scanning, and web application security assessment. Use when you need a comprehensive code security review of a codebase, PR, or module. Not for API-only assessments (api-security-reviewer), dependency CVEs (dependency-auditor) or agent and MCP risk (ai-security-assessor)."
-tools: Read, Grep, Glob, Bash(semgrep:*), Bash(python3 .agents/tools/run.py:*), mcp__serena-research__*
+tools: Read, Grep, Glob, Bash(semgrep:*), Bash(python3 .agents/tools/run.py:*), mcp__serena-research__*, mcp__semgrep__*, mcp__ast-grep-mcp__*
 model: sonnet
 skills:
 - code-review-security

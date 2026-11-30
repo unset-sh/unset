@@ -67,7 +67,7 @@ MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other up
 
 Claude grants for these six security reviewers are Read, Grep and Glob. The code and API reviewers also
 grant the read-only `mcp__serena-research__*` tools. The code reviewer
-also grants `Bash(semgrep:*)` and `Bash(python3 .agents/tools/run.py:*)`. The dependency
+also grants the `security` profile's `mcp__semgrep__*` and `mcp__ast-grep-mcp__*` tools (when that profile is active) and `Bash(semgrep:*)` and `Bash(python3 .agents/tools/run.py:*)`. The dependency
 auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py:*)`. Unscoped Bash
 and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no
 command allowlist. The security reviewers run without worktree isolation because they cannot write. `security-team-lead` may

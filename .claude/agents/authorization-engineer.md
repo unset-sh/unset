@@ -30,3 +30,5 @@ Read `AGENTS.md`, `packages/access/AGENTS.md`, affected API guidance and the sha
 ## Completion and handoff
 
 Return changed permissions and paths, a compact allowed/denied case matrix, model/adapter/API test evidence and remaining synchronization or rollout work. Completion requires each affected caller and tuple writer to be accounted for, including unavailable-service and stale/revoked relationship cases. Report unavailable fixtures explicitly. Surface compatibility and recovery requirements before an authorized model rollout, and hand independent security findings to the relevant reviewer.
+
+Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.
