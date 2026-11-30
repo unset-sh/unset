@@ -47,6 +47,7 @@ export const SHELL_TEXT = {
   search: "Search unset.sh",
   searchSoon: "Search is coming soon. You will search unset.sh here.",
   noMatch: "No page or command matches. Searching people and posts is coming soon.",
+  prefixHelp: "Start with > for actions or / for pages.",
   back: "Back",
   create: "Create",
   moreActions: "More actions",
