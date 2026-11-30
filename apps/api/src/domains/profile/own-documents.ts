@@ -8,7 +8,8 @@
 // per-record swap): the head is read first, then the page and cards, and the commit is refused if anything was written
 // to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor
 // opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
-// names the CID too, so a card changed since the editor opened it is a conflict and is not deleted.
+// names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so does a place-only
+// entry, which orders or lays out a card without its text.
 import { documentCommit, type CardWrite, type CommitRefusal } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
@@ -36,7 +37,17 @@ export type DocumentEdit = {
 };
 /** A card to delete, with the CID the editor opened. */
 export type DocumentDelete = { readonly rkey: string; readonly cid: string; readonly delete: true };
-export type DocumentDraft = DocumentEdit | DocumentDelete;
+/**
+ * A stored card to place without touching its record: it takes its place in the save's order, and `layout` replaces
+ * its layout on the page (null removes it, absent keeps it). Its CID must still be the one the editor opened.
+ */
+export type DocumentPlace = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly place: true;
+  readonly layout?: CardLayout | null;
+};
+export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
 export type OwnedRead =
@@ -163,7 +174,7 @@ export async function saveOwnedDocuments(
       named.add(draft.rkey);
     }
     const placed = "delete" in draft || draft.layout === undefined ? {} : { layout: draft.layout };
-    if (!("delete" in draft) && draft.rkey === "") {
+    if ("text" in draft && draft.rkey === "") {
       const created = createDocument(draft.text, now, draft.surface);
       if (!created.ok) {
         refused.push({ ...ref, code: created.code });
@@ -202,12 +213,16 @@ export async function saveOwnedDocuments(
       conflicts.push(ref);
       continue;
     }
+    // This route saves markdown cards; another kind is not the editor's to delete or place.
+    if (!("text" in draft) && !isDocument(card.value)) {
+      refused.push({ ...ref, code: "document_invalid" });
+      continue;
+    }
+    if ("place" in draft) {
+      steps.push({ index, rkey: draft.rkey, kind: "edit", cid: draft.cid, ...placed });
+      continue;
+    }
     if ("delete" in draft) {
-      // This route saves markdown cards; another kind is not the editor's to delete.
-      if (!isDocument(card.value)) {
-        refused.push({ ...ref, code: "document_invalid" });
-        continue;
-      }
       steps.push({
         index,
         rkey: draft.rkey,

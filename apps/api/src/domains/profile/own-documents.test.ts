@@ -686,4 +686,92 @@ describe("saveOwnedDocuments", () => {
     ]);
     expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: cidOf("3jzfcijpj2z2a"), index: 0 }]);
   });
+
+  test("a place-only entry moves and lays out a card without writing it, in the order the save names", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([{ uri: NOTE }, { uri: OTHER }]), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 0, w: 5, h: 1 } },
+        { rkey: "3jzfcijpj2z2a", cid: CID, place: true },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([
+      [
+        {
+          op: "update",
+          collection: "sh.unset.actor.page",
+          rkey: "self",
+          record: { ...page, cards: [{ uri: OTHER, layout: { x: 0, y: 0, w: 5, h: 1 } }, { uri: NOTE }] },
+        },
+      ],
+    ]);
+    expect(result.saved).toEqual([
+      { rkey: "3jzfcijpj2z2b", cid: CID, index: 0 },
+      { rkey: "3jzfcijpj2z2a", cid: CID, index: 1 },
+    ]);
+  });
+
+  test("a place-only entry with a removed layout drops it, and one that changes nothing writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const laid = pageOf([{ uri: NOTE, layout: { x: 1, y: 0, w: 2, h: 1 } }]);
+    await saveOwnedDocuments(
+      repo({ ...laid, ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, place: true }],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    await saveOwnedDocuments(
+      repo({ ...laid, ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: null }],
+      NOW,
+    );
+    expect(writes[0]?.[0]?.record?.cards).toEqual([{ uri: NOTE }]);
+  });
+
+  test("a place-only entry on a stale CID conflicts, and one on a card not listed or not markdown is refused", async () => {
+    const writes: DocumentWrite[][] = [];
+    const pictures = { ...card, content: { $type: "sh.unset.embed.defs#pictures", images: [] } };
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([{ uri: NOTE }, PICTURE]),
+        loadCard: async (_did, rkey) => ({ ok: true, value: rkey === "3jzfcijpj2z2p" ? pictures : card, cid: CID }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: NEXT, place: true, layout: { x: 0, y: 0, w: 1, h: 1 } },
+        { rkey: "3jzfcijpj2z2p", cid: CID, place: true },
+        { rkey: "not-on-the-page", cid: CID, place: true },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "document_invalid", index: 1 },
+      { rkey: "not-on-the-page", code: "not_listed", index: 2 },
+    ]);
+  });
+
+  test("a card both edited and placed is refused the second time as card_repeated", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo(recording(writes)),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { x: 0, y: 0, w: 1, h: 1 } },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2a", code: "card_repeated", index: 1 }]);
+    expect(writes.map((batch) => batch.map((write) => `${write.op} ${write.rkey}`))).toEqual([
+      ["update 3jzfcijpj2z2a"],
+    ]);
+  });
 });
