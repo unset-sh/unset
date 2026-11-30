@@ -14,18 +14,35 @@ def main():
         root = Path(raw)
         password_dir = root / "proxy-auth"
         password_dir.mkdir(mode=0o700)
-        password = password_dir / "password"
-        password.write_text("synthetic-proxy-password\n")
-        password.chmod(0o600)
+        password = password_dir / "users"
+        # A synthetic htpasswd line; the hash is of no real password.
+        password.write_text("proxy:$2y$05$synthetic.synthetic.synthetic.synthetic.synthetic.\n")
+        password.chmod(0o400)
         env = {
             "PATH": os.environ["PATH"],
             "DEEPWIKI_COMPOSE_PROJECT_NAME": "unset-deepwiki-validation",
             "DEEPWIKI_WEB_PORT": "13010",
             "DEEPWIKI_API_PORT": "18001",
             "DEEPWIKI_OLLAMA_URL": "http://ollama:11434",
-            "DEEPWIKI_PROXY_PASSWORD_FILE": str(password),
+            "DEEPWIKI_PROXY_USERS_FILE": str(password),
         }
         _validate(base, env, password)
+
+
+def _check_routes(base):
+    """Both routers match a loopback Host only; web needs the password; API needs the page's Origin."""
+    text = (base / "traefik.yaml").read_text()
+    block = text[text.index("  routers:\n") : text.index("  middlewares:\n")]
+    routes = re.findall(r"^    (web|api):\n((?:      .*\n)+)", block, re.M)
+    routers = dict(routes)
+    assert set(routers) == {"web", "api"}
+    for body in routers.values():
+        assert "Host(`127.0.0.1`) || Host(`localhost`)" in body
+    assert "operator-password" in routers["web"] and "no-upstream-cors" in routers["web"]
+    assert "Header(`Origin`, `http://127.0.0.1:13010`)" in routers["api"] and "tunnel-cors" in routers["api"]
+    assert 'accessControlAllowOriginList: ["http://127.0.0.1:13010"]' in text
+    assert "usersFile: /run/deepwiki-proxy/users" in text
+    assert "*" not in re.sub(r"#.*", "", text)
 
 
 def _validate(base, env, password):
@@ -44,7 +61,7 @@ def _validate(base, env, password):
     sources = json.loads((base / "sources.json").read_text())
     for name, service in services.items():
         assert re.search(r"@sha256:[a-f0-9]{64}$", service["image"])
-        pinned_name = "deepwiki" if name == "proxy" else name
+        pinned_name = "traefik" if name == "proxy" else name
         assert service["image"] == sources["images"][pinned_name]["pinned"]
         assert service["read_only"] and service["init"]
         assert set(service["cap_drop"]) == {"ALL"}
@@ -56,7 +73,7 @@ def _validate(base, env, password):
         for mount in service.get("volumes", []):
             if mount["type"] == "bind":
                 assert mount["read_only"]
-                if mount["target"] == "/run/deepwiki-proxy/password":
+                if mount["target"] == "/run/deepwiki-proxy/users":
                     assert Path(mount["source"]) == password
                     assert not password.is_relative_to(base)
                 else:
@@ -68,9 +85,10 @@ def _validate(base, env, password):
     assert not services["ollama"].get("deploy")
     ports = services["proxy"]["ports"]
     assert len(ports) == 2 and all(p["host_ip"] == "127.0.0.1" for p in ports)
-    assert services["deepwiki"]["environment"]["DEEPWIKI_CORS_ORIGIN"] == "http://127.0.0.1:13010"
-    assert services["proxy"]["environment"]["DEEPWIKI_CORS_ORIGIN"] == "http://127.0.0.1:13010"
-    assert "*" not in services["deepwiki"]["environment"]["DEEPWIKI_CORS_ORIGIN"]
+    assert services["proxy"]["user"] == "65534:65534"
+    assert "--providers.file.filename=/etc/traefik/dynamic.yaml" in services["proxy"]["command"]
+    assert {p["target"] for p in ports} == {3000, 8001}
+    _check_routes(base)
     assert services["ollama"]["environment"]["OLLAMA_NO_CLOUD"] == "1"
     generator = json.loads((base / "config/generator.json").read_text())
     assert set(generator["providers"]) == {"ollama"}

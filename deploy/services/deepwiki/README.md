@@ -10,8 +10,8 @@ The deployed selection is `compose.yaml` + `compose.no-publish.yaml` +
 `compose.cpu-homelab.yaml` + `openai/compose.yaml` + `openai/compose.private.yaml`,
 with the `dedicated-ollama`
 profile and `DEEPWIKI_OLLAMA_URL=http://ollama:11434`. **No host ports are
-published.** The base file also defines an authenticating proxy; the tunnel
-targets that proxy. Ollama uses CPU18 only, a one-core quota
+published.** The base file also runs Traefik as the tunnel proxy
+(`traefik.yaml`); the tunnel targets that proxy. Ollama uses CPU18 only, a one-core quota
 and no GPU attachment. Existing embeddings and retrieval stay local; the completed
 private wiki used explicit source context without preparing an embedding index.
 
@@ -91,11 +91,16 @@ cloud model whose calls are currently disabled. The dedicated fallback sets
 before sending source code.
 
 Use an SSH tunnel from a trusted browser and machine, and point it at the proxy.
-The proxy requires the operator password file before it forwards either port.
+The proxy is Traefik (`traefik.yaml`), not code of ours. Both ports answer only
+a loopback `Host`, so a rebound DNS name reaches nothing. The web port asks for
+the operator's password with the browser's Basic sign-in and drops the image's
+wildcard CORS header. The browser page calls the API port directly, so that port
+takes no password: it answers only requests whose `Origin` is
+`http://127.0.0.1:13010` and sends CORS for that origin alone. Another web page
+cannot set that `Origin`, so it cannot drive the API while a tunnel is open. A
+local program on the client machine can, so keep the tunnel on a trusted machine.
 DeepWiki's own authorization code remains a UI gate and is not the access
-control. At startup the API process replaces the image's wildcard CORS allow-list
-with `http://127.0.0.1:13010`, and the proxy drops any upstream CORS header and
-sets that same origin. Do not publish these ports, add a Pangolin route, or
+control. Do not publish these ports, add a Pangolin route, or
 treat the UI code as access control. Acceptance includes the historical
 public/synthetic runs and the one explicitly approved filtered Unset snapshot.
 Only that immutable snapshot is mounted read-only; no live checkout, Git
@@ -117,8 +122,9 @@ The normal loopback commands below apply only to a reviewed Docker 28+ target.
 ## Operate the deployed homelab instance
 
 The operator-owned `deployment.env` contains the project name, local Ollama
-origin, unused base port defaults, and the proxy password file path. It does
-not contain the password. The current
+origin, unused base port defaults, and the path of the proxy's htpasswd file
+(bcrypt, user `proxy`, owned by `65534:65534`, mode `0400`). It does not contain
+the password. The current
 `deployment.openai.private-f561ef3c740d.env` contains only reviewed key/ledger/snapshot
 path references and `DEEPWIKI_OPENAI_ENABLED=no`. The historical public
 `deployment.openai.env` is retained but is not selected. Commands
@@ -258,7 +264,7 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
   root@10.10.0.81
 ```
 
-Open <http://127.0.0.1:13010> and sign in with the operator proxy password. Close
+Open <http://127.0.0.1:13010> and sign in as `proxy` with the operator password. Close
 the tunnel when it is idle, including as soon as the browser session is finished.
 Closing it is a host action. This repository does not start, keep, or stop the
 SSH client:
@@ -334,15 +340,16 @@ hostname and that build-time default. A runtime variable cannot rebuild the
 browser code. If host ports differ, change the right-hand tunnel targets while
 retaining local API port 8001.
 
-An unauthenticated request is refused before it reaches DeepWiki. This check
-does not use the password:
+A request without the page's `Origin` is refused before it reaches DeepWiki.
+This check does not use the password:
 
 ```sh
 curl --silent --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:8001/health
+curl --silent --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:13010/
 ```
 
-The response is `401`. The browser sign-in form on port 13010 sets an HttpOnly
-cookie for `127.0.0.1`. Do not put the password in a shell command or a log.
+The responses are `404` (API, no `Origin`) and `401` (web, no password). Do not
+put the password in a shell command or a log.
 
 The base catalogue contains only `ollama`, defaulting to `qwen3:1.7b`. The deployed
 overlay also lists `openai` / `gpt-6.2-sol`, although external generation is now

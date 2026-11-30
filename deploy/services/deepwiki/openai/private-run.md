@@ -14,7 +14,7 @@ Structure generation receives the selected file inventory and root README. Each 
 
 No Git token, working tree, `.git` directory, environment file, agent runtime/state, dependency directory, compiled output or copied UI gallery is included. The snapshot is read-only data; its files, scripts and package hooks are never executed. The existing VM-only OpenAI key is read only by the broker's bounded adapter, never exported to the environment, browser, logs or command arguments.
 
-The SSH-only, no-published-port boundary remains required. The proxy authenticates the tunnel; DeepWiki's own HTTP API is still not an authenticated service. The optional GPU overlay stays inactive. Authoring builds no FAISS database and runs no Ollama embedding preparation. Existing public indexes and local model volumes remain intact. **Local Ask/search for this private snapshot is not prepared or verified**; that would require a separate local indexing step. Cloud Ask is denied.
+The SSH-only, no-published-port boundary remains required. Traefik guards the tunnel (`../traefik.yaml`); DeepWiki's own HTTP API is still not an authenticated service. The optional GPU overlay stays inactive. Authoring builds no FAISS database and runs no Ollama embedding preparation. Existing public indexes and local model volumes remain intact. **Local Ask/search for this private snapshot is not prepared or verified**; that would require a separate local indexing step. Cloud Ask is denied.
 
 ## Why explicit file context
 

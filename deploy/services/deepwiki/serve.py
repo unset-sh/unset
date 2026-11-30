@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start the pinned DeepWiki processes after the repository and CORS guards."""
+"""Start the pinned DeepWiki processes after the repository guard. CORS is Traefik's (traefik.yaml)."""
 
 import os
 import signal

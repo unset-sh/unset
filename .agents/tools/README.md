@@ -103,7 +103,7 @@ building an embedding index or executing source. External generation is disabled
 and the cache were preserved, and Ollama is unchanged. **Local Ask/search for the private snapshot is
 unprepared and untested**; the cached authoring provider remains selected initially and cloud Ask is denied.
 The service guide records the current five-file overlay and nonsecret private settings file. Its browser
-tunnel is <http://127.0.0.1:13010> and targets the authenticating proxy; no host container ports
+tunnel is <http://127.0.0.1:13010> and targets the Traefik tunnel proxy (`deploy/services/deepwiki/traefik.yaml`); no host container ports
 are published. Close that SSH tunnel when it is idle. Closing it stays on the host. No native MCP exists in the reviewed DeepWiki-Open source, and DeepWiki-to-Langfuse tracing has
 not been integrated. Model output quality requires a representative review, not just a successful health check.
 

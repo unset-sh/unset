@@ -4,23 +4,10 @@ import os
 import re
 
 _GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)\Z")
-_LOOPBACK_ORIGIN = re.compile(r"http://127\.0\.0\.1:([0-9]{1,5})\Z")
 
 
 class PolicyError(ValueError):
     """Fixed refusal text. It does not echo the rejected target."""
-
-
-def loopback_origin():
-    """Return the configured browser origin, or empty when it is not loopback."""
-    value = os.environ.get("DEEPWIKI_CORS_ORIGIN", "")
-    match = _LOOPBACK_ORIGIN.fullmatch(value)
-    if match is None:
-        return ""
-    port = int(match.group(1))
-    if not 1 <= port <= 65535:
-        return ""
-    return value
 
 
 def allow_target(value):
@@ -47,28 +34,7 @@ def allow_target(value):
 
 def install():
     """Patch the pinned process before it serves. Used inside the DeepWiki image."""
-    _install_cors_guard()
     _install_repository_guard()
-
-
-def _install_cors_guard():
-    from fastapi.middleware.cors import CORSMiddleware
-
-    if getattr(CORSMiddleware, "_unset_cors_guard", False):
-        return
-    original = CORSMiddleware.__init__
-
-    def guarded(self, app, allow_origins=(), **kwargs):
-        origins = list(allow_origins or ())
-        if "*" in origins:
-            origin = loopback_origin()
-            origins = [origin] if origin else []
-            kwargs["allow_credentials"] = bool(origin)
-            kwargs["allow_origin_regex"] = None
-        original(self, app, allow_origins=origins, **kwargs)
-
-    CORSMiddleware.__init__ = guarded
-    CORSMiddleware._unset_cors_guard = True
 
 
 def _install_repository_guard():
