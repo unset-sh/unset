@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 import sqlite3
 import stat
+import urllib.error
+import urllib.request
 
 MODEL = "gpt-6.2-sol"
 ORIGIN = "https://api.openai.com/v1"
@@ -189,11 +191,18 @@ class Ledger:
         self.db.commit()
 
 
+def _scope_parts():
+    current = _scope.get()
+    if isinstance(current, tuple) and len(current) == 2:
+        return current
+    return None, None
+
+
 @contextlib.contextmanager
 def wiki_scope(repo_url):
     if repo_url != APPROVED_REPO:
         raise Blocked("Only the approved repository snapshot may use this run")
-    token = _scope.set("wiki")
+    token = _scope.set(("wiki", repo_url))
     try:
         yield
     finally:
@@ -201,7 +210,8 @@ def wiki_scope(repo_url):
 
 
 def require_wiki_scope(repo_url, model):
-    if _scope.get() != "wiki" or repo_url != APPROVED_REPO or model != MODEL:
+    scope, current_repo = _scope_parts()
+    if scope != "wiki" or current_repo != repo_url or repo_url != APPROVED_REPO or model != MODEL:
         raise Blocked("Cloud Q&A is disabled; choose Ollama in Ask")
 
 
@@ -221,13 +231,62 @@ def make_client(key):
     return AsyncOpenAI(api_key=key, base_url=ORIGIN, max_retries=0, timeout=600.0, http_client=http)
 
 
-async def generate(prompt, *, enabled=None, ledger_path=LEDGER, key_path=KEY):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+async def _generate_via_broker(prompt, enabled):
+    """Ask the key-holding sidecar for the one fixed call. This process has no key."""
     enabled = os.environ.get("DEEPWIKI_OPENAI_ENABLED") == "yes" if enabled is None else enabled
     if enabled is not True:
         raise Blocked("OpenAI generation is disabled")
-    scope = _scope.get()
+    scope, repo_url = _scope_parts()
+    if scope not in ("wiki", "smoke") or repo_url != APPROVED_REPO or os.environ.get("DEEPWIKI_EMBEDDER_TYPE") != "ollama":
+        raise Blocked("Cloud request scope or local embedding configuration is invalid")
+    base = os.environ.get("DEEPWIKI_OPENAI_BROKER_URL", "")
+    if not re.fullmatch(r"http://openai-broker:[0-9]{1,5}", base):
+        raise Blocked("OpenAI broker is not configured")
+    if type(prompt) is not str or not prompt.strip() or len(prompt.encode("utf-8")) > 1_000_000:
+        raise Blocked("Prompt is empty or too large")
+    payload = json.dumps({"prompt": prompt, "scope": scope, "repo_url": repo_url, "model": MODEL}).encode()
+    request = urllib.request.Request(
+        base + "/generate", data=payload, method="POST",
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+    )
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(request, timeout=600) as response:
+            raw = response.read(1_100_000)
+            status = response.status
+    except urllib.error.HTTPError as error:
+        raw = error.read(4096)
+        status = error.code
+    except (OSError, urllib.error.URLError):
+        raise Blocked("OpenAI broker refused the request") from None
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
+        raise Blocked("OpenAI broker refused the request") from None
+    if status != 200 or type(parsed) is not dict or set(parsed) != {"text"} or type(parsed["text"]) is not str:
+        message = parsed.get("error") if type(parsed) is dict else None
+        if type(message) is str and message and len(message) <= 300 and "\n" not in message and "\x00" not in message:
+            raise Blocked(message)
+        raise Blocked("OpenAI broker refused the request")
+    return parsed["text"]
+
+
+async def generate(prompt, *, enabled=None, ledger_path=LEDGER, key_path=KEY):
+    if os.environ.get("DEEPWIKI_OPENAI_ROLE") == "indexer":
+        return await _generate_via_broker(prompt, enabled)
+    enabled = os.environ.get("DEEPWIKI_OPENAI_ENABLED") == "yes" if enabled is None else enabled
+    if enabled is not True:
+        raise Blocked("OpenAI generation is disabled")
+    scope, current_repo = _scope_parts()
     if scope not in ("wiki", "smoke") or os.environ.get("DEEPWIKI_EMBEDDER_TYPE") != "ollama":
         raise Blocked("Cloud request scope or local embedding configuration is invalid")
+    if scope == "wiki" and current_repo != APPROVED_REPO:
+        raise Blocked("Only the approved repository snapshot may use this run")
     if datetime.now(timezone.utc) >= PRICE_VALID_UNTIL:
         raise Blocked("The reviewed pricing window expired; review is required")
     if type(prompt) is not str or not prompt.strip() or len(prompt.encode("utf-8")) > 1_000_000:
@@ -285,7 +344,7 @@ async def generate(prompt, *, enabled=None, ledger_path=LEDGER, key_path=KEY):
 
 
 async def smoke():
-    token = _scope.set("smoke")
+    token = _scope.set(("smoke", APPROVED_REPO))
     try:
         text = await generate("Reply with the single word READY. This is a public synthetic connectivity test.")
         if text.strip() != "READY":

@@ -1,8 +1,8 @@
 # RustFS instructions
 
 Apply the [deployment instructions](../../AGENTS.md) and selected environment guide.
-RustFS is the current local/test storage fixture, not a finalized provider decision. Garage remains a
-candidate; recheck MinIO maintenance before adoption. Celld uses object storage and is not an S3-store replacement.
+RustFS is the current local/test storage fixture, not a finalized provider decision. Recheck MinIO
+maintenance before adopting it. Celld uses object storage and is not an S3-store replacement.
 
 ## Task routing
 

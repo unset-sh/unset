@@ -63,6 +63,13 @@
         }
       ]
     },
+    "traefik": {
+      "image": "docker.io/library/traefik:v3.7.20",
+      "digest": "sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28",
+      "pinned": "traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28",
+      "license": "MIT",
+      "note": "The tunnel proxy. Same pin as deploy/services/traefik/compose.yaml (pushed 2026-11-24)."
+    },
     "ollama": {
       "image": "docker.io/ollama/ollama:0.40.16",
       "digest": "sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592",
