@@ -13,6 +13,8 @@ const SDK_HOMES = [
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
   // Crepe and the rest of Milkdown. Replacing the editor replaces this folder.
   { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
+  // The code block's syntax highlighter. Replacing it replaces this folder.
+  { sdk: "shiki", home: "^src/lib/highlight/" },
 ];
 
 /**
