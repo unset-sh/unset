@@ -1078,9 +1078,9 @@
       "claude_source_path": ".agents/specialists/claude/architecture-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/architecture-reviewer.toml",
       "claude_path": ".claude/agents/architecture-reviewer.md",
-      "claude_sha256": "2cc4bf272e5d8e2dd8dc22c5b888b3e6fb164583c015fc22ddd573072915cbae",
+      "claude_sha256": "ea3891f61c236d35e7561ac4a56fc95cfcbbc22b5a565972bfb850eee6ac48f3",
       "codex_path": ".codex/agents/architecture-reviewer.toml",
-      "codex_sha256": "fcc3cc295d2026a9fe8be8d855e64701271ce7cf41b78bd5653e5019e427e65b",
+      "codex_sha256": "746e83fd31c665fd0adbfb227af2d88ecc9883a72b6f99632f045bccc1854122",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {

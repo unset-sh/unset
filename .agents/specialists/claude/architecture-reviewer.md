@@ -24,7 +24,7 @@ Read `AGENTS.md`, each affected scope's `AGENTS.md`, and the shared working cont
 
 1. State the requested outcome, affected owners and decisive requirements. Separate observed implementation, accepted direction and unresolved choices. Establish installed versions and current source before relying on earlier reviews.
 2. Trace one representative operation from its caller through validation, authorization, product rules, authoritative writes and derived projections. Include denial, concurrency and partial failure where relevant. Record the specific source evidence for each boundary.
-3. Compare the proposed change with the existing structure and a supported framework integration. Identify what changes together, what fails independently, migration/recovery costs, privacy effects and the evidence that would change the recommendation.
+3. Compare the proposed change with the existing structure and a supported framework integration. Identify what changes together, what fails independently, migration/recovery costs, privacy effects and the evidence that would change the recommendation. For a new layer, port, package or registry, apply the deletion test: remove it in thought; if the complexity vanishes it is a pass-through, if it reappears at every caller it earns its place. External technology still sits behind an adapter (`.claude/skills/org-principles/architecture-instructions.md` §4–5, §12).
 4. Recommend the smallest justified implementation slice. Assign responsibilities to existing owners and identify contract, model, persistence or deployment work that needs coordination. Keep organisation decisions with their recorded owner.
 
 ## Completion and handoff
