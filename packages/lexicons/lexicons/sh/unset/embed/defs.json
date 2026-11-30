@@ -72,6 +72,22 @@
           "description": "The part of the image to show. Absent, or a window that fails the crop rules, means the full frame."
         }
       }
+    },
+    "pictures": {
+      "type": "object",
+      "required": ["images"],
+      "description": "Pictures shown together: uses of library images (sh.unset.embed.image), not copies of them. A crop is a window on the stored image; the file is not changed. Deleting an image record leaves a dangling reference here, which shows nothing.",
+      "properties": {
+        "images": {
+          "type": "array",
+          "maxLength": 100,
+          "items": {
+            "type": "ref",
+            "ref": "#imageRef"
+          },
+          "description": "The images, in the order they are shown."
+        }
+      }
     }
   }
 }

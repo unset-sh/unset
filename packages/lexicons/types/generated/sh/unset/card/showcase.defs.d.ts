@@ -1,11 +1,11 @@
 import { l } from '@atproto/lex-schema';
-import * as BlockDefs from './defs.defs.ts';
-declare const $nsid = "sh.unset.block.showcase";
+import * as EmbedDefs from '../embed/defs.defs.ts';
+declare const $nsid = "sh.unset.card.showcase";
 type $nsid = typeof $nsid;
 export { $nsid };
-/** A showcase of titled items such as projects, writing or talks. */
+/** A card body: a showcase of titled items such as projects, writing or talks. */
 type Main = {
-    $type?: 'sh.unset.block.showcase';
+    $type?: 'sh.unset.card.showcase';
     /**
      * Heading shown above the items.
      */
@@ -20,16 +20,16 @@ type Main = {
     items: Item[];
 };
 export type { Main };
-/** A showcase of titled items such as projects, writing or talks. */
-declare const main: l.TypedObjectSchema<"sh.unset.block.showcase", l.Validator<Main, Main>>;
+/** A card body: a showcase of titled items such as projects, writing or talks. */
+declare const main: l.TypedObjectSchema<"sh.unset.card.showcase", l.Validator<Main, Main>>;
 export { main };
-declare const $type = "sh.unset.block.showcase";
+declare const $type = "sh.unset.card.showcase";
 type $type = typeof $type;
 export { $type };
-export declare const $isTypeOf: <TValue extends Record<string, unknown>>(value: TValue) => value is l.MaybeTypedObject<"sh.unset.block.showcase", TValue>;
+export declare const $isTypeOf: <TValue extends Record<string, unknown>>(value: TValue) => value is l.MaybeTypedObject<"sh.unset.card.showcase", TValue>;
 export declare const $build: {
     (input: Omit<Main, "$type">): {
-        $type: "sh.unset.block.showcase";
+        $type: "sh.unset.card.showcase";
         title?: string
         /**
          * How readers arrange the items. Absent or unknown means carousel.
@@ -39,7 +39,7 @@ export declare const $build: {
         items: Item[];
     };
     (input: Omit<Main, "$type">): {
-        $type: "sh.unset.block.showcase";
+        $type: "sh.unset.card.showcase";
         title?: string
         /**
          * How readers arrange the items. Absent or unknown means carousel.
@@ -50,7 +50,7 @@ export declare const $build: {
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -65,7 +65,7 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -79,7 +79,7 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     items: Item[];
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -93,7 +93,7 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     items: Item[];
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -107,7 +107,7 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     items: Item[];
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -121,7 +121,7 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     items: Item[];
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -135,7 +135,7 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     items: Item[];
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -149,7 +149,7 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     items: Item[];
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
-    $type?: "sh.unset.block.showcase"
+    $type?: "sh.unset.card.showcase"
     /**
      * Heading shown above the items.
      */
@@ -164,7 +164,7 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
 }>;
 /** One item. */
 type Item = {
-    $type?: 'sh.unset.block.showcase#item';
+    $type?: 'sh.unset.card.showcase#item';
     /**
      * The item's title.
      */
@@ -182,11 +182,11 @@ type Item = {
      */
     uri?: l.UriString;
     /**
-     * An image shown with the item, in its own proportions.
+     * A library image for this item, with alt text and an optional crop. Not a blob.
      */
-    image?: BlockDefs.Image;
+    image?: EmbedDefs.ImageRef;
 };
 export type { Item };
 /** One item. */
-declare const item: l.TypedObjectSchema<"sh.unset.block.showcase#item", l.Validator<Item, Item>>;
+declare const item: l.TypedObjectSchema<"sh.unset.card.showcase#item", l.Validator<Item, Item>>;
 export { item };
