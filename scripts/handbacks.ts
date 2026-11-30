@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export const LOG = ".agents/artifacts/handbacks.jsonl";
-const HANDBACK = /^HANDBACK:\s*([a-z][a-z0-9-]*)\s*[—-]\s*([^\n]*)/;
+const HANDBACK = /^HANDBACK:\s*([a-z][a-z0-9-]*)(?=\s|[—–])\s*(?:[—–-]\s*)?([^\n]*)/;
 
 export interface Entry {
   at: string;

@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { entryFrom, parseHandback, summarise, type Entry } from "./handbacks.ts";
 
 describe("parseHandback", () => {
+  test("keeps the whole hyphenated role when the reply names two", () => {
+    expect(parseHandback("HANDBACK: api-engineer or data-engineer — a migration")?.to).toBe("api-engineer");
+  });
   test("reads the role and reason from a handback line", () => {
     expect(parseHandback("HANDBACK: data-engineer — the task changes a table")).toEqual({
       to: "data-engineer",
