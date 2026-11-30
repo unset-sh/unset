@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, unset-ci]
     timeout-minutes: 10
     permissions:
       contents: read
@@ -67,11 +67,12 @@ jobs:
           fi
 
   root:
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       # Advisory check reads bun.lock via `bun audit` and scripts/audit-advisories.baseline.json.
       # A new advisory fails. A triaged advisory that the registry no longer reports does not.
@@ -80,11 +81,12 @@ jobs:
   api:
     needs: changes
     if: needs.changes.outputs.api == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       # check runs bun test. The OpenFGA adapter test fails, rather than skips, without a server,
       # so this job starts OpenFGA as well as Postgres. The object-store tests need RustFS.
@@ -100,11 +102,12 @@ jobs:
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       # check builds the app. Vitest then runs web's tests, which fail without that build.
       # The shared rate-limit tests fail, rather than skip, without Valkey. 9.0.8, tag digest read from Docker Hub
@@ -115,11 +118,12 @@ jobs:
   access:
     needs: changes
     if: needs.changes.outputs.access == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       # check is the type check. The OpenFGA tests are `bun test`, and they fail without a server.
       openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
@@ -128,44 +132,48 @@ jobs:
   brand:
     needs: changes
     if: needs.changes.outputs.brand == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       command: bun run --filter @unset-sh/brand check
 
   db:
     needs: changes
     if: needs.changes.outputs.db == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       command: bun run --filter @unset-sh/db check
 
   lexicons:
     needs: changes
     if: needs.changes.outputs.lexicons == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       command: bun run --filter @unset-sh/lexicons check && bun test packages/lexicons
 
   rendering:
     needs: changes
     if: needs.changes.outputs.rendering == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
+      runs-on: '["self-hosted", "unset-ci"]'
       install: true
       command: bun run --filter @unset-sh/rendering check
 
@@ -173,7 +181,7 @@ jobs:
     name: ci
     needs: [changes, root, api, web, access, brand, db, lexicons, rendering]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, unset-ci]
     timeout-minutes: 5
     permissions:
       contents: read

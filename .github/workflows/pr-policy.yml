@@ -12,8 +12,9 @@ concurrency:
 
 jobs:
   policy:
-    # tooling main after unset-sh/tooling#22.
-    uses: unset-sh/tooling/.github/workflows/ci-pr-policy.yml@7cd2e8c3d284cd9bb90c54f336adc0834b515d97
+    uses: unset-sh/tooling/.github/workflows/ci-pr-policy.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       pull-requests: read
+    with:
+      runs-on: '["self-hosted", "unset-ci"]'

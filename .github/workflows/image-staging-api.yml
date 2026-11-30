@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   image:
-    uses: unset-sh/tooling/.github/workflows/image-staging.yml@b779ee50512ff9d93559a664b9d755116171d85c
+    uses: unset-sh/tooling/.github/workflows/image-staging.yml@1b1271f33e7bc7d15f15db9a0313ef93c299a022
     permissions:
       contents: read
       packages: write
@@ -20,3 +20,4 @@ jobs:
       context: .
       dockerfile: apps/api/Dockerfile
       platform: linux/amd64
+      runs-on: '["self-hosted", "unset-ci"]'
