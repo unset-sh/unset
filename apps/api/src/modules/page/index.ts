@@ -96,8 +96,14 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         detail: {
           summary: "Save markdown the caller changed",
           description:
-            "Writes each named card only when its stored CID is still the one the editor opened. A different CID " +
-            "or a missing card is a conflict and is not created. Cards are written in order and never retried.",
+            "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
+            "before them, so a write in between refuses it. A text edit updates that card when its stored CID is " +
+            "still the one the editor opened, and does not rewrite the page. An empty rkey, with an empty CID, " +
+            "creates a card and appends it to the page in that same commit; a page that cannot list it refuses it " +
+            "(`page_full`, `page_invalid`). Empty text is refused and omitted. A missing card is a conflict and is " +
+            "not created. Every entry carries the draft's index, and a new card's rkey stays empty until saved. A " +
+            "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
+            "reloads rather than creating cards twice. The commit is not retried.",
           tags: ["page"],
         },
       },
@@ -108,16 +114,19 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         if (decision === "deny") return status(403, problem(403, "forbidden"));
         const seen = new Set<string>();
-        for (const document of body.documents) {
-          if (seen.has(document.rkey)) return status(400, problem(400, "invalid_request"));
-          seen.add(document.rkey);
+        // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once.
+        for (const { rkey, cid } of body.documents) {
+          if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
+            return status(400, problem(400, "invalid_request"));
+          }
+          seen.add(rkey);
         }
-        const result = await saveOwnedDocuments(cards, session.did, body.documents);
+        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString());
         return {
           saved: result.saved.map((document) => ({ ...document })),
-          conflicts: [...result.conflicts],
+          conflicts: result.conflicts.map((document) => ({ ...document })),
           refused: result.refused.map((document) => ({ ...document })),
-          unsaved: [...result.unsaved],
+          unsaved: result.unsaved.map((document) => ({ ...document })),
           ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
         };
       },

@@ -19,7 +19,7 @@ export function testDeps(
   overrides: Partial<
     Omit<
       InternalApiDeps,
-      "sessions" | "profiles" | "publicProfiles" | "pages" | "passkeys" | "notifications" | "authorizer"
+      "sessions" | "profiles" | "publicProfiles" | "pages" | "cards" | "passkeys" | "notifications" | "authorizer"
     >
   > & {
     sessions?: Partial<SessionsPort>;
@@ -56,9 +56,11 @@ export function testDeps(
     ...overrides.pages,
   };
   const cards: CardRepo = {
+    latestCommit: unused("cards.latestCommit"),
     loadPage: unused("cards.loadPage"),
     loadCard: unused("cards.loadCard"),
-    replaceCard: unused("cards.replaceCard"),
+    allocateRkey: unused("cards.allocateRkey"),
+    applyWrites: unused("cards.applyWrites"),
     ...overrides.cards,
   };
   const passkeys: PasskeysPort = {
