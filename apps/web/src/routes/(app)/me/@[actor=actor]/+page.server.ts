@@ -1,5 +1,6 @@
 // GET and POST /me/@<actor>: the signed-in member's page. Save sends changed cards, and new cards with an empty
-// rkey. The answer's rkey and CID are what the editor stores. A session that ended stays on the page.
+// rkey. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor stores next. A save that
+// fails, or a session that ended, stays on the page with the words unsaved. `?view=public` previews the public read.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import type { DocumentSave, OwnedDocument } from "#lib/server/accounts/index.ts";
@@ -8,26 +9,58 @@ import type { Member } from "#lib/server/sign-in/session.ts";
 import { profileName } from "../../../(public)/@[actor=actor]/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
-
-const MAX_BODY = 24_576;
+import { MAX_SAVE_BYTES } from "./limits.ts";
 
 function memberOf(locals: App.Locals): Member {
   if (locals.member === undefined) throw new Error("own page: reached without a session");
   return locals.member;
 }
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, url, locals }) => {
   const actor = params.actor;
   if (actor === undefined || actor === "") error(404, "http.not_found");
   const member = memberOf(locals);
   const read = await services().accounts.profile(member.token, locals.deadline);
-  if (!read.ok) return { profile: null, name: "", documents: [], error: messageOf(read.code) };
+  if (!read.ok)
+    return {
+      profile: null,
+      name: "",
+      documents: [],
+      publicDocuments: [],
+      asPublic: false,
+      error: messageOf(read.code),
+    };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
+  const asPublic = url.searchParams.get("view") === "public";
+  if (asPublic) {
+    // The preview shows only what the public read returns, the profile included: never the owner's own read.
+    const shown = await services().accounts.publicProfile(read.profile.did, locals.deadline);
+    if (!shown.ok) {
+      return {
+        profile: null,
+        name: "",
+        documents: [],
+        publicDocuments: [],
+        asPublic: true,
+        error: messageOf(shown.code),
+      };
+    }
+    return {
+      profile: shown.profile,
+      name: profileName(shown.profile),
+      documents: [],
+      publicDocuments: shown.documents.map((document) => document.text),
+      asPublic: true,
+      error: null,
+    };
+  }
   const page = await services().accounts.ownDocuments(member.token, locals.deadline);
   return {
     profile: read.profile,
     name: profileName(read.profile),
     documents: page.ok ? page.documents : [],
+    publicDocuments: [],
+    asPublic: false,
     error: page.ok ? null : messageOf(page.code),
   };
 };
@@ -60,7 +93,7 @@ export const actions = {
       body.append("cid", document.cid);
       body.append("text", document.text);
     }
-    if (new TextEncoder().encode(body.toString()).length > MAX_BODY) {
+    if (new TextEncoder().encode(body.toString()).length > MAX_SAVE_BYTES) {
       return fail(413, { error: messageOf("http.payload_too_large"), save: null });
     }
     const saved = await services().accounts.saveDocuments(member.token, documents, locals.deadline);

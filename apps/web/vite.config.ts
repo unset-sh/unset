@@ -48,9 +48,17 @@ export default defineConfig({
           "object-src": ["none"],
           "manifest-src": ["self"],
           "require-trusted-types-for": ["script"],
-          // `default` lets the editor accept a sanitized icon and nothing else (markdown-editor.svelte).
-          // ProseMirror creates `ProseMirrorClipboard` itself when a paste is read.
-          "trusted-types": ["svelte-trusted-html", "sveltekit-trusted-url", "default", "ProseMirrorClipboard"],
+          // `default` lets the editor accept a sanitized SVG icon and refuses any other HTML (markdown-editor.svelte).
+          // DOMPurify 3.5.0 creates `dompurify` for its own parsing (dist/purify.es.mjs, _createTrustedTypesPolicy).
+          // ProseMirror creates `ProseMirrorClipboard` itself when a paste is read. Vue's pass-through `vue` policy
+          // stays refused, so Crepe's Vue markup reaches the default policy.
+          "trusted-types": [
+            "svelte-trusted-html",
+            "sveltekit-trusted-url",
+            "default",
+            "dompurify",
+            "ProseMirrorClipboard",
+          ],
         },
       },
     }),

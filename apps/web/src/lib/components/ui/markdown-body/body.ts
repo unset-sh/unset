@@ -4,4 +4,8 @@ export type MarkdownBodyProps = {
   images?: readonly unknown[];
   placeholder?: string;
   readonly?: boolean;
+  /** The editable text's accessible name, or the id of the element that names it. */
+  label?: string;
+  labelledby?: string;
+  autofocus?: boolean;
 };
