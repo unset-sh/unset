@@ -1,6 +1,6 @@
-// Which cards on the main page an unsigned visitor sees: markdown documents only, and only when the page is public.
+// Which cards on the main page an unsigned visitor sees: markdown documents only, whatever the visibility setting.
 import { describe, expect, test } from "bun:test";
-import { CARD_COLLECTION, ownerCardRefs, publicDocuments } from "./public-page.ts";
+import { CARD_COLLECTION, cardRefs, publicDocuments } from "./public-page.ts";
 import { PAGE_COLLECTION } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -71,19 +71,20 @@ describe("publicDocuments", () => {
     expect(seen.filter((call) => call.startsWith(CARD_COLLECTION))).toEqual([`${CARD_COLLECTION}/3jzfcijpj2z2a`]);
   });
 
-  test("the owner still sees cards on a page that is not public", () => {
-    expect(ownerCardRefs(DID, page([NOTE, AGAIN, OTHER], "owner-only")).map((ref) => ref.uri)).toEqual([NOTE]);
+  test("the card list ignores the visibility setting", () => {
+    expect(cardRefs(DID, page([NOTE, AGAIN, OTHER], "owner-only")).map((ref) => ref.uri)).toEqual([NOTE]);
   });
 
-  test("a page that is not public shows no cards and does not read them", async () => {
-    for (const visibility of ["signed-in", "owner-only", "friends"]) {
+  test("the visibility setting is advisory: every level shows the markdown cards", async () => {
+    for (const visibility of ["public", "signed-in", "owner-only", "friends"]) {
       const records = new Map<string, unknown>([
         ["page", page([NOTE], visibility)],
-        [NOTE, note("Hidden.")],
+        [NOTE, note("Shown.")],
       ]);
-      const { read, seen } = readOf(records);
-      expect(await publicDocuments(DID, read)).toEqual({ ok: true, documents: [] });
-      expect(seen).toEqual([`${PAGE_COLLECTION}/self`]);
+      expect(await publicDocuments(DID, readOf(records).read)).toEqual({
+        ok: true,
+        documents: [{ text: "Shown." }],
+      });
     }
   });
 

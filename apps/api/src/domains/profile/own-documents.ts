@@ -2,7 +2,7 @@
 // Each write swaps on the CID the editor opened. A missing card is a conflict, not a create.
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { ownerCardRefs } from "./public-page.ts";
+import { cardRefs } from "./public-page.ts";
 import { saveDocument, type SaveDocumentCode } from "./save-document.ts";
 import type { StoreFailure } from "./store.ts";
 
@@ -29,7 +29,7 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
   const documents: OwnerDocument[] = [];
-  for (const ref of ownerCardRefs(did, page.value)) {
+  for (const ref of cardRefs(did, page.value)) {
     const card = await repo.loadCard(did, ref.rkey);
     if (!card.ok) {
       if (card.failure === "not_found") continue;
@@ -66,7 +66,7 @@ export async function saveOwnedDocuments(repo: CardRepo, did: Did, edits: readon
       stopped: stoppedOf(page.failure) ?? "pds_unreachable",
     };
   }
-  const listed = new Set(ownerCardRefs(did, page.value).map((ref) => ref.rkey));
+  const listed = new Set(cardRefs(did, page.value).map((ref) => ref.rkey));
   for (let index = 0; index < edits.length; index += 1) {
     const edit = edits[index];
     if (edit === undefined) continue;

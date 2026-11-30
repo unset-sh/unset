@@ -1,11 +1,10 @@
 // The markdown cards an unsigned visitor sees on an account's main page. The page record lists every card kind;
 // this slice keeps sh.unset.md.defs#document and skips the rest. Name and description stay on the profile record
-// and are not chosen here. A page that is not public shows no cards: signed-in, owner-only, and an unknown
-// visibility are owner-only to an unsigned reader. The records stay public on the network; this is presentation.
-// The visibility setting is otherwise advisory (Alex, 2026-11-30); this card listing is the one place that reads it.
+// and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
+// a signed-out visitor may see the full public profile page. This may change when AT Protocol spaces arrive.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { parseDocument } from "../image/document.ts";
-import { MAIN_PAGE, PAGE_COLLECTION, readVisibility } from "./visibility.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
 const card = sh.unset.card;
 const page = sh.unset.actor.page;
@@ -39,7 +38,7 @@ function parsedPage(stored: unknown) {
 }
 
 /** Card addresses on the main page, in order, each once, whatever its visibility. */
-export function ownerCardRefs(did: string, stored: unknown): readonly CardRef[] {
+export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
   const record = parsedPage(stored);
   if (record?.cards === undefined) return [];
   const seen = new Set<string>();
@@ -52,12 +51,6 @@ export function ownerCardRefs(did: string, stored: unknown): readonly CardRef[] 
     refs.push(ref);
   }
   return refs;
-}
-
-/** Card addresses the main page shows to everyone, in order, each once. A page that is not public names none. */
-export function publicCardRefs(did: string, stored: unknown): readonly CardRef[] {
-  if (readVisibility(stored) !== "public") return [];
-  return ownerCardRefs(did, stored);
 }
 
 function parsedCard(stored: unknown) {
@@ -112,7 +105,7 @@ export async function publicDocuments(
         return stored.reason satisfies never;
     }
   }
-  const refs = publicCardRefs(did, stored.value);
+  const refs = cardRefs(did, stored.value);
   const cards = new Map<string, unknown>();
   for (const ref of refs) {
     const record = await read(CARD_COLLECTION, ref.rkey);
