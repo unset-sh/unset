@@ -10,6 +10,38 @@ const Level = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("o
 export const PageBody = closed({ visibility: Level });
 export const PageEditBody = closed({ visibility: Level });
 
+const Rkey = t.String({ minLength: 1, maxLength: 512, pattern: "^[A-Za-z0-9._:~-]+$" });
+const Cid = t.String({ minLength: 1, maxLength: 256 });
+const RefusalCode = t.Union([
+  t.Literal("document_invalid"),
+  t.Literal("image_address"),
+  t.Literal("image_repeat"),
+  t.Literal("document_empty"),
+  t.Literal("not_listed"),
+]);
+
+/** The caller's markdown cards, each with the CID the editor must swap on. */
+export const OwnedDocumentsBody = closed({
+  documents: t.Array(closed({ rkey: Rkey, cid: Cid, text: t.String({ minLength: 1, maxLength: 80_000 }) }), {
+    maxItems: 100,
+  }),
+});
+
+/** One Save of the cards the editor changed. */
+export const DocumentEditBody = closed({
+  documents: t.Array(closed({ rkey: Rkey, cid: Cid, text: t.String({ minLength: 1, maxLength: 80_000 }) }), {
+    maxItems: 100,
+  }),
+});
+
+export const SavedDocumentsBody = closed({
+  saved: t.Array(closed({ rkey: Rkey, cid: Cid })),
+  conflicts: t.Array(Rkey),
+  refused: t.Array(closed({ rkey: Rkey, code: RefusalCode })),
+  unsaved: t.Array(Rkey),
+  stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
+});
+
 /** Refusals both routes share: no session, the grant gone, not allowed, or a server that did not answer. */
 export const PageRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
