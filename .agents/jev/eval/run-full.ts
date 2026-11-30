@@ -14,7 +14,7 @@ import type { Case } from "./score.ts";
 
 const split = process.argv.find((a) => a.startsWith("--split="))?.slice(8) ?? "all";
 const labelled = (cases.cases as Case[]).filter((c) => split === "all" || c.split === split);
-const roles = Object.entries(roleText).filter(([name]) => name !== "note") as [string, string][];
+const roles = Object.entries(roleText as Record<string, string>).filter(([name]) => name !== "note");
 const model = process.env.JEV_MODEL ?? "jev-1.14";
 const client = makeClient(model);
 
@@ -65,8 +65,9 @@ mkdirSync(dir, { recursive: true });
 const file = join(dir, `jev-full-${new Date().toISOString().slice(0, 10)}.json`);
 writeFileSync(
   file,
-  JSON.stringify({ requestedModel: model, reportedModel: reported, inputTokens: tokens, cases: out }, (_k, v) =>
-    typeof v === "number" ? Math.round(v * 1e5) / 1e5 : v,
+  JSON.stringify(
+    { requestedModel: model, reportedModel: reported, inputTokens: tokens, cases: out },
+    (_k, v: unknown) => (typeof v === "number" ? Math.round(v * 1e5) / 1e5 : v),
   ),
 );
 process.stdout.write(`Wrote ${file}: ${out.length} cases, model ${reported}, ${tokens} input tokens\n`);
