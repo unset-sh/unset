@@ -1,24 +1,33 @@
-// Router spike runner. `bun eval/run.ts --baseline` scores the static table offline.
-// `bun eval/run.ts` asks Jev the router questions for every labelled case and scores them against the same labels.
+// Router spike runner. Run it with Node, not Bun: @typesafe-ai/sdk 0.7.0 fails on Bun 1.4.4 with "Body already used"
+// (its bufferResponse reads a cloned body, which Bun counts as used). Node 22.18 or newer runs this file as it is.
+// `node eval/run.ts --baseline` scores the static table offline.
+// `node eval/run.ts` asks Jev the router questions for every labelled case and scores them against the same labels.
 // The key is read from OPENROUTER_API_KEY and is never printed.
 import { choice, noul, score, TypeSafeClient } from "@typesafe-ai/sdk";
-import { Glob } from "bun";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import cases from "./cases.json" with { type: "json" };
 import questions from "../questions/router.json" with { type: "json" };
-import { baselinePick, evaluate, THRESHOLDS, type Case, type Pick } from "./score";
+import { baselinePick, evaluate, THRESHOLDS, type Case, type Pick } from "./score.ts";
 
-const root = join(import.meta.dir, "../../..");
+const root = join(import.meta.dirname, "../../..");
 const labelled = cases.cases as Case[];
 
 /** Specialist name and description from each role's front matter, in file order, with `none` last. */
-async function roster(): Promise<Record<string, string>> {
+function roster(): Record<string, string> {
   const roles: Record<string, string> = {};
-  const files = [...new Glob("*.md").scanSync(join(root, ".agents/specialists/claude"))].sort();
-  for (const file of files) {
-    const text = await Bun.file(join(root, ".agents/specialists/claude", file)).text();
-    const front = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
-    const { name, description } = Bun.YAML.parse(front) as { name?: string; description?: string };
+  const dir = join(root, ".agents/specialists/claude");
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort()) {
+    const front = readFileSync(join(dir, file), "utf8").match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+    // A front-matter value is one line, bare or double-quoted.
+    const field = (key: string) => {
+      const raw = front.match(new RegExp(`^${key}: (.*)$`, "m"))?.[1]?.trim();
+      return raw?.startsWith('"') ? (JSON.parse(raw) as string) : raw;
+    };
+    const name = field("name");
+    const description = field("description");
     if (!name || !description) throw new Error(`${file}: front matter has no name and description`);
     roles[name] = description;
   }
@@ -60,7 +69,7 @@ async function askJev(roles: Record<string, string>, model: string): Promise<{ p
   return { picks, tokens };
 }
 
-const roles = await roster();
+const roles = roster();
 const unknown = labelled.filter((c) => !(c.specialist in roles)).map((c) => `${c.id}: ${c.specialist}`);
 if (unknown.length > 0) throw new Error(`Labels name roles that do not exist:\n${unknown.join("\n")}`);
 
@@ -70,7 +79,7 @@ const report: Record<string, unknown> = {
     labelled.map((c) => baselinePick(c.task)),
   ),
 };
-if (!Bun.argv.includes("--baseline")) {
+if (!process.argv.includes("--baseline")) {
   const model = process.env.JEV_MODEL ?? "jev-1.14";
   const { picks, tokens } = await askJev(roles, model);
   report.jev = evaluate(labelled, picks);
@@ -78,7 +87,8 @@ if (!Bun.argv.includes("--baseline")) {
   report.inputTokens = tokens;
   report.perCase = labelled.map((c, i) => ({ id: c.id, label: c.specialist, jev: picks[i]?.specialist ?? null }));
   const out = join(root, ".agents/artifacts", `jev-spike-${new Date().toISOString().slice(0, 10)}.json`);
-  await Bun.write(out, JSON.stringify(report, null, 2));
+  mkdirSync(join(root, ".agents/artifacts"), { recursive: true });
+  writeFileSync(out, JSON.stringify(report, null, 2));
   process.stdout.write(`Wrote ${out}\n`);
 }
 process.stdout.write(
