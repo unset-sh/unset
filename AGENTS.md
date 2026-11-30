@@ -115,7 +115,8 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 - Use pinned Bun, one workspace install and root lockfile. Preserve exact versions, shared catalog entries,
   isolated linking and disabled lifecycle scripts. Preserve the
   intentional TypeScript 6 compiler-API / TypeScript 7 checker split. Guidance installation does not authorize
-  application dependencies, a release candidate or another runtime/toolchain.
+  application dependencies, a release candidate or another runtime/toolchain. Alex chose
+  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` (2026-11-30); keep them. Any other release candidate needs his approval.
 - Keep TypeScript strict: preserve inference/narrowing, validate unknown values and expose precise contracts.
   Fix types rather than adding `any`, unchecked assertions or verification bypasses.
 - Fail closed on authentication/authorization errors. Preserve process/database roles, mTLS, browser/server
