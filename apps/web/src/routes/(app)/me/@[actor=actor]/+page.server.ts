@@ -1,5 +1,5 @@
-// GET and POST /me/@<actor>: the signed-in member's page. Save writes changed markdown, swapping on the CID the
-// editor opened. A session that ended stays on the page so the drafts are not dropped.
+// GET and POST /me/@<actor>: the signed-in member's page. Save sends changed cards, and new cards with an empty
+// rkey. The answer's rkey and CID are what the editor stores. A session that ended stays on the page.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import type { DocumentSave, OwnedDocument } from "#lib/server/accounts/index.ts";
@@ -50,6 +50,8 @@ export const actions = {
       if (typeof rkey !== "string" || typeof cid !== "string" || typeof text !== "string" || text.trim() === "") {
         return fail(400, { error: messageOf("profile.invalid"), save: null });
       }
+      // A new card has no rkey and no CID yet; a known card names the CID the editor opened.
+      if ((rkey === "") !== (cid === "")) return fail(400, { error: messageOf("profile.invalid"), save: null });
       documents.push({ rkey, cid, text: text.replaceAll("\r\n", "\n").replaceAll("\r", "\n") });
     }
     const body = new URLSearchParams();
@@ -68,7 +70,7 @@ export const actions = {
             saved: [],
             conflicts: [],
             refused: [],
-            unsaved: documents.map((document) => document.rkey),
+            unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
             stopped: "session_ended",
           }
         : null;

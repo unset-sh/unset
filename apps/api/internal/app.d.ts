@@ -938,13 +938,21 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             saved: {
                                 rkey: string;
                                 cid: string;
+                                index: number;
                             }[];
-                            conflicts: string[];
+                            conflicts: {
+                                rkey: string;
+                                index: number;
+                            }[];
                             refused: {
                                 rkey: string;
-                                code: "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "not_listed";
+                                code: "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "not_listed" | "page_full" | "page_invalid";
+                                index: number;
                             }[];
-                            unsaved: string[];
+                            unsaved: {
+                                rkey: string;
+                                index: number;
+                            }[];
                             stopped?: "pds_unreachable" | "scope_missing" | "session_ended";
                         };
                         400: {

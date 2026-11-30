@@ -523,6 +523,65 @@ describe("who sees the caller's profile", () => {
   });
 });
 
+describe("saving the caller's cards", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const allowed = { may: async () => "allow" as const };
+  const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+  const save = (app: ReturnType<typeof internalApi>, documents: unknown) =>
+    app.handle(
+      new Request("http://backend/me/page/documents", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ documents }),
+      }),
+    );
+
+  test("a known card without its CID, a new card with one, or one card twice never reaches the PDS", async () => {
+    // testDeps' cards fail the test if called, so reaching one fails here.
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    for (const documents of [
+      [{ rkey: "3jzfcijpj2z2a", cid: "", text: "Later" }],
+      [{ rkey: "", cid: CID, text: "A new shore" }],
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Again" },
+      ],
+    ]) {
+      const response = await save(app, documents);
+      expect(response.status).toBe(400);
+      expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
+    }
+  });
+
+  test("several new cards, each with an empty rkey and CID, are accepted", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }),
+        },
+      }),
+    );
+    const response = await save(app, [
+      { rkey: "", cid: "", text: "One" },
+      { rkey: "", cid: "", text: "Two" },
+    ]);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      saved: [],
+      conflicts: [],
+      refused: [],
+      unsaved: [
+        { rkey: "", index: 0 },
+        { rkey: "", index: 1 },
+      ],
+      stopped: "pds_unreachable",
+    });
+  });
+});
+
 describe("the caller's passkeys", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };

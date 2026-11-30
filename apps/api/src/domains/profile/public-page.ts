@@ -27,7 +27,8 @@ function cardRef(did: string, uri: string): CardRef | undefined {
   return { uri, rkey };
 }
 
-function parsedPage(stored: unknown) {
+/** The stored page as the lexicon reads it, or undefined when it breaks the lexicon. */
+export function parsedPage(stored: unknown) {
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
   try {
     const result = page.$safeParse(fromJson({ ...stored, $type: PAGE_COLLECTION }));

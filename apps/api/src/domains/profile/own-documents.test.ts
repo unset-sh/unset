@@ -1,32 +1,49 @@
 import { describe, expect, test } from "bun:test";
+import type { DocumentWrite } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { saveOwnedDocuments } from "./own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+const NEXT = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj";
 const NOTE = `at://${DID}/sh.unset.card/3jzfcijpj2z2a`;
+const NOW = "2026-11-28T12:00:00.000Z";
+const NEW = "3jzfcijpj2z2c";
+const HEAD = "bafyreihead5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlq";
 
-const page = { cards: [{ uri: NOTE }] };
-const card = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Shore" } };
+const page = {
+  $type: "sh.unset.actor.page",
+  cards: [{ uri: NOTE }],
+  visibility: "signed-in",
+  createdAt: "2026-10-01T00:00:00.000Z",
+  note: "kept",
+};
+const card = {
+  $type: "sh.unset.card",
+  content: { $type: "sh.unset.md.defs#document", text: "Shore" },
+  createdAt: "2026-11-25T15:00:00.000Z",
+};
 
 function repo(overrides: Partial<CardRepo> = {}): CardRepo {
   return {
+    latestCommit: async () => ({ ok: true, cid: HEAD }),
     loadPage: async () => ({ ok: true, value: page }),
     loadCard: async () => ({ ok: true, value: card, cid: CID }),
-    replaceCard: async () => ({ ok: true, cid: "bafyrei-next" }),
+    allocateRkey: () => NEW,
+    applyWrites: async () => ({ ok: true, records: [{ rkey: NEW, cid: NEXT }] }),
     ...overrides,
   };
 }
 
 describe("saveOwnedDocuments", () => {
   test("an unlisted card is refused and a stale CID conflicts, with no write", async () => {
-    const writes: string[] = [];
+    const writes: DocumentWrite[][] = [];
     const result = await saveOwnedDocuments(
       repo({
-        replaceCard: async (_did, rkey) => {
-          writes.push(rkey);
-          return { ok: true, cid: "bafyrei-next" };
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: [] };
         },
         loadCard: async (_did, rkey) =>
           rkey === "3jzfcijpj2z2a"
@@ -38,10 +55,97 @@ describe("saveOwnedDocuments", () => {
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
         { rkey: "not-on-the-page", cid: CID, text: "No" },
       ],
+      NOW,
     );
     expect(writes).toEqual([]);
-    expect(result.conflicts).toEqual(["3jzfcijpj2z2a"]);
-    expect(result.refused).toEqual([{ rkey: "not-on-the-page", code: "not_listed" }]);
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
+    expect(result.refused).toEqual([{ rkey: "not-on-the-page", code: "not_listed", index: 1 }]);
+  });
+
+  test("a missing card is a conflict and is not created", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        loadCard: async () => ({ ok: false, failure: "not_found" }),
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: [] };
+        },
+      }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" }],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
+    expect(result.saved).toEqual([]);
+  });
+
+  test("a text change updates that card and does not rewrite the page", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" }],
+      NOW,
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.map((write) => write.collection)).toEqual(["sh.unset.card"]);
+    expect(writes[0]?.[0]).toMatchObject({ op: "update", rkey: "3jzfcijpj2z2a" });
+    expect(writes[0]?.[0]?.record).toMatchObject({ content: { text: "Later" }, createdAt: card.createdAt });
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: NEXT, index: 0 }]);
+  });
+
+  test("a new card and the page that lists it are one commit", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [{ rkey: "", cid: "", text: "A new shore" }],
+      NOW,
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.map((write) => ({ op: write.op, collection: write.collection, rkey: write.rkey }))).toEqual([
+      { op: "create", collection: "sh.unset.card", rkey: NEW },
+      { op: "update", collection: "sh.unset.actor.page", rkey: "self" },
+    ]);
+    expect(writes[0]?.[0]?.record).not.toHaveProperty("width");
+    expect(writes[0]?.[0]?.record).not.toHaveProperty("surface");
+    expect(writes[0]?.[1]?.record).toMatchObject({
+      visibility: "signed-in",
+      createdAt: "2026-10-01T00:00:00.000Z",
+      note: "kept",
+      cards: [{ uri: NOTE }, { uri: `at://${DID}/sh.unset.card/${NEW}` }],
+    });
+    expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
+  });
+
+  test("empty text is refused and writes nothing", async () => {
+    const writes: string[] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async () => {
+          writes.push("called");
+          return { ok: true, records: [] };
+        },
+      }),
+      DID,
+      [{ rkey: "", cid: "", text: "  " }],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([{ rkey: "", code: "document_empty", index: 0 }]);
+    expect(result.saved).toEqual([]);
   });
 
   test("a PDS outage leaves that card and every later card unsaved", async () => {
@@ -52,9 +156,212 @@ describe("saveOwnedDocuments", () => {
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
         { rkey: "3jzfcijpj2z2b", cid: CID, text: "After" },
       ],
+      NOW,
     );
-    expect(result.unsaved).toEqual(["3jzfcijpj2z2a", "3jzfcijpj2z2b"]);
+    expect(result.unsaved).toEqual([
+      { rkey: "3jzfcijpj2z2a", index: 0 },
+      { rkey: "3jzfcijpj2z2b", index: 1 },
+    ]);
     expect(result.stopped).toBe("pds_unreachable");
     expect(result.saved).toEqual([]);
+  });
+
+  test("session_ended stops the rest and does not commit", async () => {
+    const writes: string[] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        loadPage: async () => ({
+          ok: true,
+          value: { ...page, cards: [{ uri: NOTE }, { uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2b` }] },
+        }),
+        loadCard: async (_did, rkey) =>
+          rkey === "3jzfcijpj2z2a" ? { ok: true, value: card, cid: CID } : { ok: false, failure: "session_ended" },
+        applyWrites: async () => {
+          writes.push("called");
+          return { ok: true, records: [] };
+        },
+      }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+        { rkey: "3jzfcijpj2z2b", cid: CID, text: "After" },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.saved).toEqual([]);
+    expect(result.unsaved).toEqual([
+      { rkey: "3jzfcijpj2z2a", index: 0 },
+      { rkey: "3jzfcijpj2z2b", index: 1 },
+    ]);
+    expect(result.stopped).toBe("session_ended");
+  });
+
+  test("the commit swaps on the head, which is read before the page and cards", async () => {
+    const order: string[] = [];
+    const swaps: string[] = [];
+    await saveOwnedDocuments(
+      repo({
+        latestCommit: async () => {
+          order.push("head");
+          return { ok: true, cid: HEAD };
+        },
+        loadPage: async () => {
+          order.push("page");
+          return { ok: true, value: page };
+        },
+        loadCard: async () => {
+          order.push("card");
+          return { ok: true, value: card, cid: CID };
+        },
+        applyWrites: async (_did, batch, swapCommit) => {
+          order.push("write");
+          swaps.push(swapCommit);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" }],
+      NOW,
+    );
+    expect(order).toEqual(["head", "page", "card", "write"]);
+    expect(swaps).toEqual([HEAD]);
+  });
+
+  test("a repo that moved past the head is a conflict for every draft in the commit, new ones by index", async () => {
+    const result = await saveOwnedDocuments(
+      repo({ applyWrites: async () => ({ ok: false, failure: "conflict" }) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+        { rkey: "", cid: "", text: "A new shore" },
+      ],
+      NOW,
+    );
+    expect(result.conflicts).toEqual([
+      { rkey: "3jzfcijpj2z2a", index: 0 },
+      { rkey: "", index: 1 },
+    ]);
+    expect(result.unsaved).toEqual([]);
+    expect(result.saved).toEqual([]);
+  });
+
+  test("a commit that may have landed is never unsaved, so a retry cannot create the card twice", async () => {
+    const result = await saveOwnedDocuments(
+      repo({ applyWrites: async () => ({ ok: false, failure: "unconfirmed" }) }),
+      DID,
+      [{ rkey: "", cid: "", text: "A new shore" }],
+      NOW,
+    );
+    expect(result.unsaved).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: "", index: 0 }]);
+  });
+
+  test("a commit the PDS refused or never took (401, 403, 429, lock) is unsaved", async () => {
+    for (const [failure, stopped] of [
+      ["session_ended", "session_ended"],
+      ["scope_missing", "scope_missing"],
+      ["pds_unreachable", "pds_unreachable"],
+      ["failed", undefined],
+    ] as const) {
+      const result = await saveOwnedDocuments(
+        repo({ applyWrites: async () => ({ ok: false, failure }) }),
+        DID,
+        [{ rkey: "", cid: "", text: "A new shore" }],
+        NOW,
+      );
+      expect(result.unsaved).toEqual([{ rkey: "", index: 0 }]);
+      expect(result.conflicts).toEqual([]);
+      expect(result.stopped).toBe(stopped);
+    }
+  });
+
+  test("a head that cannot be read leaves every draft unsaved and reads nothing else", async () => {
+    for (const failure of ["pds_unreachable", "session_ended"] as const) {
+      const result = await saveOwnedDocuments(
+        repo({
+          latestCommit: async () => ({ ok: false, failure }),
+          loadPage: async () => {
+            throw new Error("read after a failed head");
+          },
+        }),
+        DID,
+        [
+          { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+          { rkey: "", cid: "", text: "A new shore" },
+        ],
+        NOW,
+      );
+      expect(result.unsaved).toEqual([
+        { rkey: "3jzfcijpj2z2a", index: 0 },
+        { rkey: "", index: 1 },
+      ]);
+      expect(result.stopped).toBe(failure);
+      expect(result.saved).toEqual([]);
+    }
+  });
+
+  test("two new cards get their own rkeys, and a member with no page gets a first one listing both", async () => {
+    const keys = ["3jzfcijpj2z2c", "3jzfcijpj2z2d"];
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        loadPage: async () => ({ ok: true, value: null }),
+        allocateRkey: () => keys.shift() ?? "",
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [
+        { rkey: "", cid: "", text: "One" },
+        { rkey: "", cid: "", text: "Two" },
+      ],
+      NOW,
+    );
+    expect(writes[0]?.map((write) => ({ op: write.op, collection: write.collection, rkey: write.rkey }))).toEqual([
+      { op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2c" },
+      { op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2d" },
+      { op: "create", collection: "sh.unset.actor.page", rkey: "self" },
+    ]);
+    expect(writes[0]?.[2]?.record).toEqual({
+      $type: "sh.unset.actor.page",
+      cards: [{ uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2c` }, { uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2d` }],
+      createdAt: NOW,
+    });
+    expect(result.saved).toEqual([
+      { rkey: "3jzfcijpj2z2c", cid: NEXT, index: 0 },
+      { rkey: "3jzfcijpj2z2d", cid: NEXT, index: 1 },
+    ]);
+  });
+
+  test("a full page refuses the new cards as page_full and still saves the edit", async () => {
+    const listed = Array.from({ length: 99 }, (_, index) => ({
+      uri: `at://${DID}/sh.unset.card/3jzfcijpj2z${String(index).padStart(2, "2")}`,
+    }));
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        loadPage: async () => ({ ok: true, value: { ...page, cards: [{ uri: NOTE }, ...listed.slice(1)] } }),
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [
+        { rkey: "", cid: "", text: "One" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+        { rkey: "", cid: "", text: "Two" },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([
+      { rkey: "", index: 0, code: "page_full" },
+      { rkey: "", index: 2, code: "page_full" },
+    ]);
+    expect(writes.map((batch) => batch.map((write) => write.rkey))).toEqual([["3jzfcijpj2z2a"]]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: NEXT, index: 1 }]);
   });
 });

@@ -1,9 +1,17 @@
-// The signed-in member's markdown cards, and a save of the ones they changed. Visibility does not hide them here.
-// Each write swaps on the CID the editor opened. A missing card is a conflict, not a create.
+// The signed-in member's markdown cards, and one commit of the ones they changed. Visibility does not hide them here.
+// com.atproto.repo.applyWrites is that commit: each write is a whole record, and a card whose text did not change is
+// omitted. The page record is rewritten only when a new card is appended to its list. A missing card is a conflict,
+// not a create. The route has already required may(update) on the caller's own profile.
+//
+// The save is a compare-and-swap on the repo commit (@atproto/api 0.32.7 applyWrites `swapCommit`; it has no
+// per-record swap): the head is read first, then the page and cards, and the commit is refused if anything was written
+// to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor
+// opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included).
+import { documentCommit, type CardWrite, type PageRefusal } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { ownerCardRefs } from "./public-page.ts";
-import { saveDocument, type SaveDocumentCode } from "./save-document.ts";
+import { createDocument, saveDocument, type SaveDocumentCode } from "./save-document.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type OwnerDocument = { readonly rkey: string; readonly cid: string; readonly text: string };
@@ -14,11 +22,17 @@ export type OwnedRead =
   | { readonly ok: true; readonly documents: readonly OwnerDocument[] }
   | { readonly ok: false; readonly reason: StoreFailure };
 
+/** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
+export type DraftRef = { readonly rkey: string; readonly index: number };
+export type RefusalCode = SaveDocumentCode | PageRefusal | "not_listed";
+
 export type OwnedSave = {
-  readonly saved: readonly { readonly rkey: string; readonly cid: string }[];
-  readonly conflicts: readonly string[];
-  readonly refused: readonly { readonly rkey: string; readonly code: SaveDocumentCode | "not_listed" }[];
-  readonly unsaved: readonly string[];
+  readonly saved: readonly { readonly rkey: string; readonly cid: string; readonly index: number }[];
+  /** Changed on the PDS since the editor opened it, or a commit that may have landed: reload before saving again. */
+  readonly conflicts: readonly DraftRef[];
+  readonly refused: readonly (DraftRef & { readonly code: RefusalCode })[];
+  /** Not written: saving again is safe. */
+  readonly unsaved: readonly DraftRef[];
   readonly stopped?: Stopped;
 };
 
@@ -51,64 +65,100 @@ function textOf(value: unknown): string {
   return typeof content?.text === "string" ? content.text : "";
 }
 
-export async function saveOwnedDocuments(repo: CardRepo, did: Did, edits: readonly DocumentEdit[]): Promise<OwnedSave> {
-  const saved: { rkey: string; cid: string }[] = [];
-  const conflicts: string[] = [];
-  const refused: { rkey: string; code: SaveDocumentCode | "not_listed" }[] = [];
-  const unsaved: string[] = [];
+type Planned = CardWrite & { readonly index: number };
+
+/** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
+const refOf = (item: Planned): DraftRef => ({ rkey: item.op === "create" ? "" : item.rkey, index: item.index });
+
+export async function saveOwnedDocuments(
+  repo: CardRepo,
+  did: Did,
+  edits: readonly DocumentEdit[],
+  now: string,
+): Promise<OwnedSave> {
+  const saved: { rkey: string; cid: string; index: number }[] = [];
+  const conflicts: DraftRef[] = [];
+  const refused: (DraftRef & { code: RefusalCode })[] = [];
+  const unsaved: DraftRef[] = [];
+  const all = edits.map((edit, index) => ({ rkey: edit.rkey, index }));
+  // The head first: every read below is at or after it, so swapping on it covers them all.
+  const head = await repo.latestCommit(did);
+  if (!head.ok)
+    return { saved, conflicts, refused, unsaved: all, stopped: stoppedOf(head.failure) ?? "pds_unreachable" };
   const page = await repo.loadPage(did);
-  if (!page.ok) {
-    return {
-      saved,
-      conflicts,
-      refused,
-      unsaved: edits.map((edit) => edit.rkey),
-      stopped: stoppedOf(page.failure) ?? "pds_unreachable",
-    };
-  }
+  if (!page.ok)
+    return { saved, conflicts, refused, unsaved: all, stopped: stoppedOf(page.failure) ?? "pds_unreachable" };
   const listed = new Set(ownerCardRefs(did, page.value).map((ref) => ref.rkey));
+  let planned: Planned[] = [];
   for (let index = 0; index < edits.length; index += 1) {
     const edit = edits[index];
     if (edit === undefined) continue;
+    const ref = { rkey: edit.rkey, index };
+    if (edit.rkey === "") {
+      const created = createDocument(edit.text, now);
+      if (!created.ok) {
+        refused.push({ ...ref, code: created.code });
+        continue;
+      }
+      planned.push({ op: "create", rkey: repo.allocateRkey(), record: created.record, index });
+      continue;
+    }
     if (!listed.has(edit.rkey)) {
-      refused.push({ rkey: edit.rkey, code: "not_listed" });
+      refused.push({ ...ref, code: "not_listed" });
       continue;
     }
     const card = await repo.loadCard(did, edit.rkey);
     if (!card.ok) {
       if (card.failure === "not_found") {
-        conflicts.push(edit.rkey);
+        conflicts.push(ref);
         continue;
       }
       const stop = stoppedOf(card.failure);
       if (stop === undefined) {
-        unsaved.push(edit.rkey);
+        unsaved.push(ref);
         continue;
       }
-      unsaved.push(...edits.slice(index).map((item) => item.rkey));
+      unsaved.push(...planned.map(refOf), ...all.slice(index));
       return { saved, conflicts, refused, unsaved, stopped: stop };
     }
     if (card.cid !== edit.cid) {
-      conflicts.push(edit.rkey);
+      conflicts.push(ref);
       continue;
     }
     if (textOf(card.value) === edit.text) continue;
     const next = saveDocument(card.value, edit.text);
     if (!next.ok) {
-      refused.push({ rkey: edit.rkey, code: next.code });
+      refused.push({ ...ref, code: next.code });
       continue;
     }
-    const written = await repo.replaceCard(did, edit.rkey, edit.cid, next.record);
-    if (!written.ok) {
-      if (written.failure === "conflict") {
-        conflicts.push(edit.rkey);
-        continue;
-      }
-      const stop = stoppedOf(written.failure);
-      unsaved.push(...edits.slice(index).map((item) => item.rkey));
-      return { saved, conflicts, refused, unsaved, ...(stop === undefined ? {} : { stopped: stop }) };
-    }
-    saved.push({ rkey: edit.rkey, cid: written.cid });
+    planned.push({ op: "update", rkey: edit.rkey, record: next.record, index });
   }
+  let commit = documentCommit({ did, existingPage: page.value, cards: planned, now });
+  if (!commit.ok) {
+    // The page cannot list the new cards; the edits to cards already on it still save.
+    const code = commit.code;
+    for (const item of planned) if (item.op === "create") refused.push({ ...refOf(item), code });
+    planned = planned.filter((item) => item.op === "update");
+    commit = documentCommit({ did, existingPage: page.value, cards: planned, now });
+  }
+  if (!commit.ok || planned.length === 0) return { saved, conflicts, refused, unsaved };
+  const written = await repo.applyWrites(did, commit.writes, head.cid);
+  if (!written.ok) {
+    const { failure } = written;
+    // A refused swap wrote nothing, and an unconfirmed commit may have landed: either way the editor reloads rather
+    // than sending the drafts again, which would create the new cards twice.
+    if (failure === "conflict" || failure === "unconfirmed") {
+      conflicts.push(...planned.map(refOf));
+      return { saved, conflicts, refused, unsaved };
+    }
+    unsaved.push(...planned.map(refOf));
+    const stop = stoppedOf(failure);
+    return { saved, conflicts, refused, unsaved, ...(stop === undefined ? {} : { stopped: stop }) };
+  }
+  planned.forEach((item, index) => {
+    const record = written.records[index];
+    if (record === undefined) conflicts.push(refOf(item));
+    else saved.push({ rkey: record.rkey, cid: record.cid, index: item.index });
+  });
   return { saved, conflicts, refused, unsaved };
 }

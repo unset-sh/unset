@@ -904,4 +904,38 @@ describe("the owner's page", () => {
     expect(saved.body).toContain("Ada");
     expect(state.documentWrites).toEqual([[{ rkey: "3jzfcijpj2z2a", cid: CID, text: "The light goes." }]]);
   });
+
+  test("save posts a new card with an empty rkey", async () => {
+    state.documentWrites.length = 0;
+    const browser = await signedIn();
+    state.displayName = "Ada";
+    const saved = await browser.call(`/me/@${DID}?/save`, {
+      form: new URLSearchParams([
+        ["rkey", ""],
+        ["cid", ""],
+        ["text", "A new shore"],
+      ]),
+    });
+    expect(saved.status).toBe(200);
+    expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", text: "A new shore" }]]);
+  });
+
+  test("save refuses a known card without its CID, or a new card with one, and posts nothing", async () => {
+    state.documentWrites.length = 0;
+    const browser = await signedIn();
+    for (const [rkey, cid] of [
+      ["3jzfcijpj2z2a", ""],
+      ["", CID],
+    ] as const) {
+      const refused = await browser.call(`/me/@${DID}?/save`, {
+        form: new URLSearchParams([
+          ["rkey", rkey],
+          ["cid", cid],
+          ["text", "Later"],
+        ]),
+      });
+      expect(refused.status).toBe(400);
+    }
+    expect(state.documentWrites).toEqual([]);
+  });
 });

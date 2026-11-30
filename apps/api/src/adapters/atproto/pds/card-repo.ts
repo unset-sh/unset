@@ -1,11 +1,12 @@
-// The member's cards, over their OAuth session. A replace swaps on the CID the editor opened and never creates a card.
+// The member's cards, over their OAuth session. A save is one applyWrites of the records that changed, swapped on the
+// repo commit.
+import { TID } from "@atproto/common-web";
 import { MAIN_PAGE_ADDRESS } from "./page-store.ts";
 import type { CardLoad, CardRepo } from "../../../domains/profile/card-repo.ts";
-import type { Did } from "../../../domains/identity/index.ts";
 import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
-import { loadRecord, replaceRecord, type PdsCall } from "./repo-record.ts";
+import { applyRecordWrites, latestCommit, loadRecord, type PdsCall } from "./repo-record.ts";
 
 function context(): PdsContext {
   return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
@@ -26,6 +27,11 @@ function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
 
 export function createCardRepo(pdsCall: PdsCall): CardRepo {
   return {
+    async latestCommit(did) {
+      const result = await latestCommit(pdsCall, context(), did);
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      return { ok: true, cid: result.value };
+    },
     async loadPage(did) {
       const result = await loadRecord(pdsCall, context(), did, MAIN_PAGE_ADDRESS);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
@@ -37,18 +43,17 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
-    async replaceCard(did: Did, rkey, expected, record) {
-      const result = await replaceRecord(
-        pdsCall,
-        context(),
-        did,
-        { collection: CARD_COLLECTION, rkey },
-        expected,
-        record,
-      );
+    // The lexicon's card key is a TID. TID.nextStr is monotonic within a process, so two cards in one save never share
+    // one (@atproto/common-web 0.5.20 dist/tid.js keeps the last timestamp and a counter as module state).
+    allocateRkey: () => TID.nextStr(),
+    async applyWrites(did, writes, swapCommit) {
+      const result = await applyRecordWrites(pdsCall, context(), did, writes, swapCommit);
+      // A timeout or a server error may come after the commit landed. A 429 or the session lock timing out does not.
+      if (result.kind === "transient" && result.code === "pds_unavailable")
+        return { ok: false, failure: "unconfirmed" };
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      if (result.value.kind === "conflict") return { ok: false, failure: "conflict" };
-      return { ok: true, cid: result.value.cid };
+      if (result.value.kind !== "saved") return { ok: false, failure: result.value.kind };
+      return { ok: true, records: result.value.records };
     },
   };
 }
