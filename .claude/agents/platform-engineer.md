@@ -16,6 +16,7 @@ Own the assigned image, service/environment configuration or product CI caller. 
 Read matching guidance before its operation:
 
 - New container/service layouts: `.agents/skills/docker-project-foundations/SKILL.md`.
+- TypeScript workspace setup or compiler upgrade: `.agents/skills/typescript-project-setup/SKILL.md` or `.agents/skills/typescript-update/SKILL.md`, respectively. An installed skill does not authorize an upgrade.
 - Dockerfiles, image layers or build contexts: `.agents/skills/docker-build-strategies/SKILL.md`.
 - Compose services, networks, volumes or health checks: `.agents/skills/docker-compose-patterns/SKILL.md`.
 - Authorized Docker resource removal/reset: `.agents/skills/docker-destructive-guardrails/SKILL.md`.

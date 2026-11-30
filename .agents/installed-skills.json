@@ -1123,6 +1123,8 @@
       "classification": "original-project-specialist",
       "skills": [
         "docker-project-foundations",
+        "typescript-project-setup",
+        "typescript-update",
         "docker-build-strategies",
         "docker-compose-patterns",
         "docker-destructive-guardrails",
@@ -1136,9 +1138,9 @@
       "claude_source_path": ".agents/specialists/claude/platform-engineer.md",
       "codex_source_path": ".agents/specialists/codex/platform-engineer.toml",
       "claude_path": ".claude/agents/platform-engineer.md",
-      "claude_sha256": "09b3e60e3b3ccad109008fcaddc4412a2baa3e067ab9f6f50d606ad128c95b01",
+      "claude_sha256": "1fe44684a3a30f33d7f124c0f85b30f991f23d63e8bddf08391f4e1ba5e10177",
       "codex_path": ".codex/agents/platform-engineer.toml",
-      "codex_sha256": "6f19940601628f80b1fb7de267f8369251b4460f359d98a470f4436946f5a19d",
+      "codex_sha256": "0c3401e780ba7e2086cb13aa0918395894c198e1269984009473608632b41081",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
