@@ -25,6 +25,71 @@
       "sha256": "230594c9dedb06fb0759381a520b449c1b47b0f63b95fc88ef9d7e851e2540a9"
     },
     {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-action.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-action.svelte",
+      "sha256": "4adf37cad7ecb78ef5709cf54fb819dc8cb2a2f3cd3033324742a174b63d3d63"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-cancel.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-cancel.svelte",
+      "sha256": "92290a1807e03fe2749e4ae786f394d8af5054661c691569cee3b8e3260982c0"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-content.svelte",
+      "sha256": "7f5f2b14301f8f50b4b32ace390cb74c53e26359518d074d72b230631d17ff8d"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-description.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-description.svelte",
+      "sha256": "f7287e4b6f14fea7d9d9a770684933ef45eb8f441b460140bcfa2709878e54b0"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-footer.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-footer.svelte",
+      "sha256": "10ec72cdaaa9ba737e2087435be673c76377956f59e422dd267ca048e68e4e88"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-header.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-header.svelte",
+      "sha256": "7975bf9411e06323a3f42f139480b6cfbd1ecaf7d82df1b008fe1296b16708c5"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-media.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-media.svelte",
+      "sha256": "b4196f29d6edb306cf4a6c53d854c466b098d3b219c0901194b0e6dd8fb8b51c"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-overlay.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-overlay.svelte",
+      "sha256": "80a29f381ca26d211277000dc500dcd8cfefc14e2617bdf0e95a8a745260f46c"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-portal.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-portal.svelte",
+      "sha256": "0979d2c7fb096434b1339c047f2d0c6bb8b5894e23cb82f3d304644c3c855f46"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-title.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-title.svelte",
+      "sha256": "06841f1b7fc518447f3eea1ac2892c3540df11c82a7134d11b410cf99407ce5e"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog-trigger.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog-trigger.svelte",
+      "sha256": "e752721879d70621d40095eff1758f843fc35444554c85d91d55c1f6413e115d"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/alert-dialog.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/alert-dialog.svelte",
+      "sha256": "3c1fcf5e5ce4fe37c365f2bda61a9dd42c1f3aa5c97074908f661a5760f7191b"
+    },
+    {
+      "path": "src/lib/components/ui/alert-dialog/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/alert-dialog/index.ts",
+      "sha256": "94dc7681aa010d35916faa44b27eecba06cafe9a896e0904f129f2597dd61fe5"
+    },
+    {
       "path": "src/lib/components/ui/alert/alert-action.svelte",
       "from": "site/gallery/src/lib/registry/ui/alert/alert-action.svelte",
       "sha256": "bafb9d17cdb268bb9ffb5d7d575369ab20c375a802455e956f2f4b0d53003bb0"

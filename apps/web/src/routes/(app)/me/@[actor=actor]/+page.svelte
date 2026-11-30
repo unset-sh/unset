@@ -10,6 +10,7 @@
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
+  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
@@ -116,6 +117,9 @@
     // On an unload the browser asks itself (SvelteKit 3.2.0 beforeNavigate, `willUnload`).
     if (willUnload || !confirm("Leave this page? Your unsaved changes will be lost.")) cancel();
   });
+
+  // Discarding unsaved words asks first; the "Nothing to save" notice has no words to lose and discards at once.
+  let confirmingDiscard = $state(false);
 
   function discard() {
     for (const draft of documents) {
@@ -346,7 +350,9 @@
             </Alert.Description>
             <Alert.Action>
               <Button type="submit" size="xs" disabled={changed.length === 0 || saving !== null}>Save</Button>
-              <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
+              <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
+                >Discard</Button
+              >
             </Alert.Action>
           </Alert.Root>
         {:else if changed.length > 0}
@@ -355,7 +361,9 @@
             <Alert.Description>This page has changes to save.</Alert.Description>
             <Alert.Action>
               <Button type="submit" size="xs" disabled={saving !== null}>Save</Button>
-              <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
+              <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
+                >Discard</Button
+              >
             </Alert.Action>
           </Alert.Root>
         {:else if dirty}
@@ -376,3 +384,16 @@
     {/if}
   </form>
 {/if}
+
+<AlertDialog.Root bind:open={confirmingDiscard}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Discard your changes?</AlertDialog.Title>
+      <AlertDialog.Description>Your page goes back to how it was when you opened it.</AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" onclick={discard}>Discard</AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
