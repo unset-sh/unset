@@ -47,12 +47,21 @@ describe("expand lint", () => {
 
   test("expand_lint_refuses_what_the_previous_release_still_uses", () => {
     expect(expand("ALTER TABLE x ADD COLUMN y text NOT NULL;")).toEqual([{ line: 2, rule: "add_not_null" }]);
+    expect(expand("ALTER TABLE x ADD COLUMN y text DEFAULT NULL NOT NULL;")).toEqual([
+      { line: 2, rule: "add_not_null" },
+    ]);
     expect(expand("ALTER TABLE x ADD y text NOT NULL;")).toEqual([{ line: 2, rule: "add_not_null" }]);
     expect(
       expand("ALTER TABLE x ADD COLUMN a int DEFAULT 0 NOT NULL,\n  ADD COLUMN b numeric(10, 2) NOT NULL;"),
     ).toEqual([{ line: 3, rule: "add_not_null" }]);
     expect(expand("REVOKE INSERT ON x FROM backend;")).toEqual([{ line: 2, rule: "revoke" }]);
     expect(expand("REVOKE ALL ON x FROM backend, PUBLIC;")).toEqual([{ line: 2, rule: "revoke" }]);
+    expect(expand("REVOKE SELECT ON app.notification FROM PUBLIC, backend;")).toEqual([{ line: 2, rule: "revoke" }]);
+    expect(expand("REVOKE SELECT ON x FROM backend, PUBLIC CASCADE;")).toEqual([{ line: 2, rule: "revoke" }]);
+    expect(expand("DO $$ BEGIN EXECUTE 'REVOKE ALL ON x FROM PUBLIC, backend'; END $$;")).toEqual([
+      { line: 2, rule: "revoke" },
+    ]);
+    expect(expand("REVOKE ALL ON x;")).toEqual([{ line: 2, rule: "revoke" }]);
     for (const kind of ["TYPE", "DOMAIN", "FUNCTION", "VIEW", "TRIGGER", "SEQUENCE", "MATERIALIZED VIEW", "ROLE"]) {
       expect(expand(`DROP ${kind} IF EXISTS s.n;`)).toEqual([{ line: 2, rule: "drop" }]);
     }
@@ -67,6 +76,24 @@ describe("expand lint", () => {
     expect(expand("ALTER TABLE x ADD CONSTRAINT x_u UNIQUE (y);")).toEqual([{ line: 2, rule: "add_constraint" }]);
     expect(expand("ALTER TABLE x ADD PRIMARY KEY (y);")).toEqual([{ line: 2, rule: "add_constraint" }]);
     expect(expand("ALTER TABLE x SET SCHEMA other;")).toEqual([{ line: 2, rule: "set_schema" }]);
+  });
+
+  test("constraints_on_a_table_this_file_creates_are_allowed", () => {
+    // What Drizzle Kit writes for a new table with a foreign key: the table, then a separate ALTER TABLE.
+    const created =
+      'CREATE TABLE "app"."child" ("id" uuid PRIMARY KEY, "parent" uuid NOT NULL);\n--> statement-breakpoint\n';
+    expect(
+      expand(
+        `${created}ALTER TABLE "app"."child" ADD CONSTRAINT "child_parent_fkey" FOREIGN KEY ("parent") REFERENCES "app"."p"("id");`,
+      ),
+    ).toEqual([]);
+    expect(expand(`${created}ALTER TABLE app.child ADD CONSTRAINT c_u UNIQUE (parent);`)).toEqual([]);
+    expect(expand(`${created}ALTER TABLE app.child ADD COLUMN extra text NOT NULL;`)).toEqual([]);
+    // Another table, or a constraint on the new table that follows an ALTER of a different one, is still refused.
+    expect(expand(`${created}ALTER TABLE app.other ADD CHECK (x > 0);`)).toEqual([{ line: 4, rule: "add_constraint" }]);
+    expect(expand(`${created}ALTER TABLE app.other ADD COLUMN extra text NOT NULL;`)).toEqual([
+      { line: 4, rule: "add_not_null" },
+    ]);
   });
 
   test("concurrently_is_refused_in_both_phases_because_the_runner_uses_one_transaction", () => {

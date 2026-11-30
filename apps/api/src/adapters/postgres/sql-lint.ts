@@ -37,10 +37,14 @@ const EXPAND_FORBIDDEN: readonly { rule: string; pattern: RegExp }[] = [
   { rule: "truncate", pattern: /\bTRUNCATE\b/gi },
   // Moving an object to another schema breaks every name the previous release qualifies it with.
   { rule: "set_schema", pattern: /\bSET\s+SCHEMA\b/gi },
-  // A revoke can take a privilege the previous release uses. Only a revoke from PUBLIC is allowed: it is how the
-  // roster closes what PostgreSQL grants everyone by default (migration 0002).
-  { rule: "revoke", pattern: /\bREVOKE\b(?![^;]*?\bFROM\s+PUBLIC\b)/gi },
 ];
+
+/**
+ * A revoke can take a privilege the previous release uses. Only a revoke from PUBLIC alone is allowed: it is how the
+ * roster closes what PostgreSQL grants everyone by default (migration 0002). The grantee list is read from `FROM` to
+ * the next quote, semicolon, parenthesis or CASCADE/RESTRICT, so it also works inside a `format()` string.
+ */
+const REVOKE = /\bREVOKE\b([^;]*?\bFROM\s+([^;'")]*?)(?=\s+(?:CASCADE|RESTRICT|GRANTED)\b|['";)]|$))?/gi;
 
 /** Every file, either phase: `CONCURRENTLY` cannot run in the runner's one transaction (SQLSTATE 25001). */
 const CONCURRENTLY = /\bCONCURRENTLY\b/gi;
@@ -48,7 +52,17 @@ const CONCURRENTLY = /\bCONCURRENTLY\b/gi;
 /** A new column the previous release's inserts do not know: refused when it is NOT NULL with nothing to fill it. */
 const ADD_COLUMN = /\bADD\s+(?!CONSTRAINT\b|PRIMARY\b|FOREIGN\b|CHECK\b|UNIQUE\b|EXCLUDE\b)(?:COLUMN\s+)?/gi;
 const FILLS_COLUMN = /\b(?:DEFAULT|GENERATED|SERIAL|BIGSERIAL|SMALLSERIAL)\b/i;
-/** A constraint added to a table that may hold rows: it scans them under a lock unless it is NOT VALID. */
+const DEFAULT_NULL = /\bDEFAULT\s+NULL\b/gi;
+/** `CREATE TABLE` and `ALTER TABLE` targets, to tell a table this file creates (empty, so nothing to scan) from another. */
+const CREATE_TABLE =
+  /\bCREATE\s+(?:(?:GLOBAL\s+|LOCAL\s+)?(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+))?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w".]+)/gi;
+const ALTER_TABLE = /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([\w".]+)/gi;
+const tableName = (raw: string): string => raw.replaceAll('"', "").toLowerCase();
+/**
+ * A constraint added to a table that may hold rows. `NOT VALID` or `USING INDEX` only avoids the scan of existing rows
+ * under a lock; it does not make a new rule compatible with the previous release. A table this same file creates is
+ * exempt: it is empty, and Drizzle Kit writes a new table's foreign keys as separate `ALTER TABLE ... ADD CONSTRAINT`.
+ */
 const ADD_CONSTRAINT =
   /\bADD\s+(?:CONSTRAINT\s+(?:\w+|"[^"]+")\s+)?(?:FOREIGN\s+KEY|CHECK|UNIQUE|PRIMARY\s+KEY|EXCLUDE)\b/gi;
 const NOT_SCANNED = /\bNOT\s+VALID\b|\bUSING\s+INDEX\b/i;
@@ -108,18 +122,28 @@ function clauseFrom(code: string, start: number): string {
 
 function expandProblems(code: string): LintProblem[] {
   const checked = withoutTriggerEvents(code);
+  const created = new Set([...code.matchAll(CREATE_TABLE)].map((m) => tableName(m[1] ?? "")));
+  /** Whether the ALTER TABLE statement that holds `offset` targets a table this file creates. */
+  const onNewTable = (offset: number): boolean => {
+    const target = [...code.matchAll(ALTER_TABLE)].filter((m) => m.index < offset).at(-1);
+    return target !== undefined && created.has(tableName(target[1] ?? ""));
+  };
   const problems = EXPAND_FORBIDDEN.flatMap(({ rule, pattern }) =>
     [...checked.matchAll(pattern)].map((m) => ({ line: lineAt(checked, m.index), rule })),
   );
+  for (const m of code.matchAll(REVOKE)) {
+    if ((m[2] ?? "").trim().toUpperCase() !== "PUBLIC") problems.push({ line: lineAt(code, m.index), rule: "revoke" });
+  }
   for (const m of code.matchAll(ADD_COLUMN)) {
-    const clause = clauseFrom(code, m.index);
-    if (/\bNOT\s+NULL\b/i.test(clause) && !FILLS_COLUMN.test(clause)) {
+    const clause = clauseFrom(code, m.index).replace(DEFAULT_NULL, "");
+    if (/\bNOT\s+NULL\b/i.test(clause) && !FILLS_COLUMN.test(clause) && !onNewTable(m.index)) {
       problems.push({ line: lineAt(code, m.index), rule: "add_not_null" });
     }
   }
   for (const m of code.matchAll(ADD_CONSTRAINT)) {
-    if (!NOT_SCANNED.test(clauseFrom(code, m.index)))
+    if (!NOT_SCANNED.test(clauseFrom(code, m.index)) && !onNewTable(m.index)) {
       problems.push({ line: lineAt(code, m.index), rule: "add_constraint" });
+    }
   }
   return problems;
 }
