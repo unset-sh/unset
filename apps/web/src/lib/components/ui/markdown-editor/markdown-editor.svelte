@@ -77,6 +77,19 @@
 	// before CodeMirror's, on the way down to the code block, and only stops the event: the browser's own Tab then
 	// moves focus. Crepe's code-mirror feature takes extensions, but they are CodeMirror imports, and this app has no
 	// direct dependency on CodeMirror to import them from.
+	// A code block's editable area is a CodeMirror `.cm-content` with no accessible name (axe `aria-input-field-name`).
+	// CodeMirror names it through `EditorView.contentAttributes`, which needs `@codemirror/view` as a direct dependency
+	// of this app; that choice is Alex's, so until then each one that appears is named here.
+	function nameCodeBlocks(root: HTMLElement): MutationObserver {
+		const name = () => {
+			for (const content of root.querySelectorAll(".cm-content:not([aria-label])")) content.setAttribute("aria-label", "Code");
+		};
+		name();
+		const observer = new MutationObserver(name);
+		observer.observe(root, { childList: true, subtree: true });
+		return observer;
+	}
+
 	function leaveCodeBlockOnTab(event: KeyboardEvent): void {
 		if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
 		if (event.target instanceof Element && event.target.closest(".cm-editor") !== null) event.stopPropagation();
@@ -86,6 +99,7 @@
 		let destroyed = false;
 		let created = false;
 		let instance: Crepe | undefined;
+		let naming: MutationObserver | undefined;
 		allowEditorIcons();
 
 		void (async () => {
@@ -179,12 +193,14 @@
 				return;
 			}
 			instance = crepe;
+			naming = nameCodeBlocks(root);
 			live = { crepe, replaceAll };
 			if (autofocus) crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 		})();
 
 		return () => {
 			destroyed = true;
+			naming?.disconnect();
 			live = null;
 			const current = instance;
 			instance = undefined;
