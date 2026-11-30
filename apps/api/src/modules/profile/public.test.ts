@@ -57,6 +57,16 @@ describe("GET /users/:actor/profile", () => {
     expect(((await response.json()) as { code: string }).code).toBe("pds_unreachable");
   });
 
+  test("an actor longer than a DID can be is refused before any lookup", async () => {
+    let reads = 0;
+    const response = await get("a".repeat(2049), async () => {
+      reads += 1;
+      return { ok: false, reason: "not_found" };
+    });
+    expect(response.status).toBe(422);
+    expect(reads).toBe(0);
+  });
+
   test("a page or card the PDS refused is 502 failed", async () => {
     const response = await get(DID, async () => ({ ok: false, reason: "failed" }));
     expect(response.status).toBe(502);
