@@ -100,11 +100,13 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-  <Dialog.Header class="sr-only">
-    <Dialog.Title>{T.search}</Dialog.Title>
-    <Dialog.Description>{T.searchSoon}</Dialog.Description>
-  </Dialog.Header>
   <Dialog.Content class="cn-command-dialog top-1/3 translate-y-0 overflow-hidden p-0" showCloseButton={false}>
+    <!-- Inside Content: Bits UI renders Title and Description unconditionally, so outside it a closed dialog would
+         leave a level-2 heading in every page's reading order. -->
+    <Dialog.Header class="sr-only">
+      <Dialog.Title>{T.search}</Dialog.Title>
+      <Dialog.Description>{T.searchSoon}</Dialog.Description>
+    </Dialog.Header>
     <Command label={T.search}>
       <CommandInput placeholder={T.search} />
       <CommandList>

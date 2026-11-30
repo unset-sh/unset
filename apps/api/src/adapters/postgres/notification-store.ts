@@ -72,7 +72,7 @@ export function createNotificationStore(pool: Pool) {
       `;
     },
 
-    async list(viewer: NotificationViewer, limit: number): Promise<Entry[]> {
+    async list(viewer: NotificationViewer, limit: number, after?: NotificationId): Promise<Entry[]> {
       const rows = await pool<Row[]>`
         SELECT n.id, n.reason, n.topic, n.created_at,
                coalesce(n.created_at <= ss.seen_at, false)
@@ -85,6 +85,11 @@ export function createNotificationStore(pool: Pool) {
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
            -- The keep window holds even while the sweep is paused (server/notification-cleanup.ts).
            AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
+           -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
+           AND (${after ?? null}::uuid IS NULL OR EXISTS (
+             SELECT 1 FROM app.notification c
+              WHERE c.id = ${after ?? null}::uuid AND c.user_id = n.user_id
+                AND (n.created_at < c.created_at OR (n.created_at = c.created_at AND n.id > c.id))))
          ORDER BY n.created_at DESC, n.id
          LIMIT ${limit}::int
       `;

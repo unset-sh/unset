@@ -20,7 +20,12 @@ export type InboxList = {
 };
 
 export type NotificationsPort = {
-  list(headers: Headers, limit: number): Promise<{ ok: true; list: InboxList } | { ok: false; reason: "no_session" }>;
+  /** `after` is the previous page's cursor: an entry id, or absent for the newest page. */
+  list(
+    headers: Headers,
+    limit: number,
+    after?: string,
+  ): Promise<{ ok: true; list: InboxList } | { ok: false; reason: "no_session" }>;
   markSeen(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
   dismiss(headers: Headers, ids: readonly string[]): Promise<{ ok: true } | { ok: false; reason: "no_session" }>;
   dismissUpTo(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
@@ -33,10 +38,13 @@ export function createNotifications(
   viewerOf: (headers: Headers) => Promise<InboxViewer | null>,
 ): NotificationsPort {
   return {
-    async list(headers, limit) {
+    async list(headers, limit, after) {
       const viewer = await viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
-      return { ok: true, list: listOf(await store.list(viewer, readSize(limit)), limit) };
+      return {
+        ok: true,
+        list: listOf(await store.list(viewer, readSize(limit), parseNotificationId(after ?? null) ?? undefined), limit),
+      };
     },
     async markSeen(headers, upTo) {
       const viewer = await viewerOf(headers);

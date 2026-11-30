@@ -1,8 +1,10 @@
 // The OAuth client's state and session stores (P2.04; plan section 5.3 "OAuth client"), in the get/set/del shape
 // @atproto/oauth-client 0.9.3 takes (`SimpleStore`, @atproto-labs/simple-store). Each value is sealed with the
 // context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved to another row does
-// not open. A row that does not open is deleted and reads as missing: an expired login for state, a new sign-in for a
-// token set. Database errors are thrown; the library surfaces them as a failed sign-in.
+// not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing: an expired login for
+// state, a new sign-in for a token set. A row sealed under a key id this process does not hold is kept and the read
+// fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the library surfaces
+// them as a failed sign-in.
 import { and, eq, sql } from "drizzle-orm";
 import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -51,12 +53,20 @@ async function untilAbort<T>(query: PromiseLike<T> & { cancel(): unknown }, sign
 /** How long an authorization may take, from the redirect to the callback. */
 const STATE_TTL_S = 600;
 
-/** The value, or undefined when its seal does not open (a wrong row, an unknown key id); any other error is thrown. */
+/**
+ * The value, or undefined when its seal is damaged or belongs to another row (`seal.format`, `seal.auth_failed`,
+ * `seal.too_large`): the caller deletes that row. An unknown key id is a key ring that lacks a key, not a bad row, so
+ * it throws `service.unavailable` and the row survives. Any other error is thrown as it is.
+ */
 function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown): V | undefined {
   try {
     return open() as V;
   } catch (error) {
     if (!(error instanceof SealError)) throw error;
+    if (error.code === "seal.unknown_kid") {
+      log.warn("oauth.unseal_key_missing", { kind });
+      throw new AppError("service.unavailable", { cause: error });
+    }
     log.warn("oauth.unseal_failed", { kind });
     return undefined;
   }

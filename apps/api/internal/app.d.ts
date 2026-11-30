@@ -769,7 +769,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     body: unknown;
                     params: {
                         actor: string;
-                    } & {};
+                    };
                     query: unknown;
                     headers: unknown;
                     response: {
@@ -1584,6 +1584,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                 params: {};
                 query: {
                     limit?: string | number;
+                    cursor?: string;
                 };
                 headers: unknown;
                 response: {

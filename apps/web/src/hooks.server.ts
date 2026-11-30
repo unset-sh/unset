@@ -292,8 +292,8 @@ const kitPolicy = (kit: string): string => (dev ? kit : narrowed(kit, config.PUB
 
 /**
  * An error a route did not answer itself. SvelteKit's own (a 404, a bad request) is shown by its code with nothing
- * logged; anything else is logged by code and class only, and the page shows a code and the request id, never the
- * message (kit 3.2.0 types: CaughtError's `kind`).
+ * logged; anything else is logged by code and class only, and routes/+error.svelte shows its text and the request id, never
+ * the message (kit 3.2.0 types: CaughtError's `kind`).
  */
 export const handleError: HandleServerError = (caught) => {
   if (caught.kind === "framework" || caught.kind === "validation")

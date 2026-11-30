@@ -15,7 +15,7 @@ export const NotificationEntry = closed({
   seen: t.Boolean(),
 });
 
-/** The newest page. `cursor` is present when older entries exist; this route does not read a later page. */
+/** One page, newest first. `cursor` is present when older entries exist; send it back as `?cursor=` for the next page. */
 export const NotificationList = closed({
   data: t.Array(NotificationEntry),
   count: t.Integer({ minimum: 0, maximum: 10 }),
@@ -24,6 +24,7 @@ export const NotificationList = closed({
 
 export const NotificationQuery = t.Object({
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: PAGE_LIMIT })),
+  cursor: t.Optional(t.String({ format: "uuid" })),
 });
 
 const uuid = t.String({ format: "uuid" });

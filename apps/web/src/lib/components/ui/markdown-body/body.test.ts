@@ -53,7 +53,7 @@ describe("markdown body", () => {
       expect(text, file).not.toContain("markdown-editor");
       expect(text, file).not.toContain("markdown-body");
       expect(text, file).not.toContain("@milkdown");
-      const ownerPage = file.includes("(app)/me/@[actor]/");
+      const ownerPage = file.includes("(app)/me/@[actor=actor]/");
       if (!ownerPage) expect(text, file).not.toContain("text-card");
     }
   });
