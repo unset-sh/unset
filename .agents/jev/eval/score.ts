@@ -129,8 +129,9 @@ export function evaluate(cases: readonly Case[], picks: readonly Pick[], at: Thr
   return {
     cases: rows.length,
     leadHit: ratio(
-      rows.filter(({ c, p }) => (c.specialists[0] ? p.specialists.includes(c.specialists[0]) : p.specialists.length === 0))
-        .length,
+      rows.filter(({ c, p }) =>
+        c.specialists[0] ? p.specialists.includes(c.specialists[0]) : p.specialists.length === 0,
+      ).length,
       rows.length,
     ),
     exactSet: ratio(rows.filter(({ c, p }) => same(c.specialists, p.specialists)).length, rows.length),

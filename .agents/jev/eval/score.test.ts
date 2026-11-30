@@ -27,18 +27,27 @@ describe("evaluate", () => {
   });
 
   test("suggesting nothing misses every labelled lead but is right about tasks needing no role", () => {
-    const m = evaluate(labelled, labelled.map((c) => ({ ...labelPick(c), specialists: [] })));
+    const m = evaluate(
+      labelled,
+      labelled.map((c) => ({ ...labelPick(c), specialists: [] })),
+    );
     expect(m.suggested).toBe(0);
     expect(m.setRecall).toBe(0);
     expect(m.leadHit).toBeCloseTo(labelled.filter((c) => c.specialists.length === 0).length / labelled.length, 2);
   });
 
   test("a supporting role that is missed lowers recall but not the lead hit", () => {
-    const [one, two] = [{ ...(labelled[0] as Case), specialists: ["a", "b"] }, { ...(labelled[1] as Case), specialists: ["c"] }];
-    const m = evaluate([one, two], [
-      { ...labelPick(one), specialists: ["a"] },
-      { ...labelPick(two), specialists: ["c", "x"] },
-    ]);
+    const [one, two] = [
+      { ...(labelled[0] as Case), specialists: ["a", "b"] },
+      { ...(labelled[1] as Case), specialists: ["c"] },
+    ];
+    const m = evaluate(
+      [one, two],
+      [
+        { ...labelPick(one), specialists: ["a"] },
+        { ...labelPick(two), specialists: ["c", "x"] },
+      ],
+    );
     expect(m.leadHit).toBe(1);
     expect(m.setRecall).toBeCloseTo(2 / 3, 2);
     expect(m.setPrecision).toBeCloseTo(2 / 3, 2);

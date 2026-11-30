@@ -130,7 +130,11 @@ if (!process.argv.includes("--baseline")) {
   report.inputTokens = tokens;
   // The raw probabilities let `node eval/sweep.ts` try other thresholds without calling Jev again.
   report.readings = labelled.map((c, i) => ({ id: c.id, label: c.specialists, ...readings[i] }));
-  const out = join(root, ".agents/artifacts", `jev-spike-${variant}-${splitArg}-${new Date().toISOString().slice(0, 10)}.json`);
+  const out = join(
+    root,
+    ".agents/artifacts",
+    `jev-spike-${variant}-${splitArg}-${new Date().toISOString().slice(0, 10)}.json`,
+  );
   mkdirSync(join(root, ".agents/artifacts"), { recursive: true });
   writeFileSync(out, JSON.stringify(report, null, 2));
   process.stdout.write(`Wrote ${out}\n`);
