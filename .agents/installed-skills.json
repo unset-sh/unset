@@ -946,7 +946,7 @@
       "upstream_body_sha256": "1f8aa992ca84637d546ceea28ed1e382a7b0b315ad3b2802db547455debe9f99",
       "skills": ["api-security-review"],
       "claude_path": ".claude/agents/api-security-reviewer.md",
-      "claude_sha256": "26ae9acfce73d07bf3b98c3f6a21786f54213d5eb05ecc49da09c41334f07523",
+      "claude_sha256": "0d26b96c37a62505121806e1987cf2d975b698635a5b1f7d1640c9726412dae9",
       "codex_path": ".codex/agents/api-security-reviewer.toml",
       "codex_sha256": "279d86c3b32ea8786a4013d4ffcb113f31275f31e17448ba752c89b7e090bbb6",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body unchanged. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited.",

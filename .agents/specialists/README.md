@@ -66,7 +66,11 @@ MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other up
 | [mobile-security-reviewer](claude/mobile-security-reviewer.md) | Native Android/iOS source review when such code exists              | `mobile-code-review`                                                                    | Source review and authorized platform checks                                  |
 
 Claude grants for these six security reviewers are Read, Grep and Glob. The code and API reviewers also
-grant the read-only `mcp__serena-research__*` tools. The code reviewer
+grant the read-only `mcp__serena-research__*` tools. The API reviewer also grants
+`Bash(python3 .agents/tools/fga/read-only.py:*)`: [that wrapper](../tools/fga/read-only.py) runs only
+`fga model validate`, `transform` and `test` on files inside the repository, with no server, store, token or
+config file (tests: `bun test scripts/fga-read-only.test.ts`). Note that the code reviewer and dependency auditor
+also grant `python3 .agents/tools/run.py:*`, which can start any catalog CLI, `fga` included. The code reviewer
 also grants the `security` profile's `mcp__semgrep__*` and `mcp__ast-grep-mcp__*` tools (when that profile is active) and `Bash(semgrep:*)` and `Bash(python3 .agents/tools/run.py:*)`. The dependency
 auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py:*)`. Unscoped Bash
 and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no

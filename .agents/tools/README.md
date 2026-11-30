@@ -127,3 +127,7 @@ dedicated disposable `unset-agent-rustfs` fixture was started. See its [policy](
 and [provisioner](rustfs/provision.py). The current account allows list/read on `check`; no global bucket
 permission was needed. Upstream credential-fragment logging is suppressed with `RUST_LOG=warn`. Later homelab endpoints and
 permissions require an explicit configuration change.
+
+## Read-only `fga`
+
+`python3 .agents/tools/fga/read-only.py` runs the pinned `fga` CLI for `model validate`, `model transform` and `model test` only. It refuses every other command, any server, store, token or config flag, paths outside the repository and standard input, and it clears `FGA_*` variables. Use it where a role needs `fga` without write access to a store; `run.py fga` stays unrestricted. The flag list follows the CLI's `main` README; the installed version has not been checked.
