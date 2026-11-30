@@ -750,6 +750,25 @@ describe("the caller's notification inbox", () => {
     }
   });
 
+  test("the cursor is passed back to the inbox, and one that is not a UUID never reaches it", async () => {
+    const afters: (string | undefined)[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        notifications: {
+          list: async (_headers, _limit, after) => {
+            afters.push(after);
+            return { ok: true, list: { entries: [], count: 0, more: false } };
+          },
+        },
+      }),
+    );
+    expect((await send(app, "GET", `/me/notifications?cursor=${SECOND}`)).status).toBe(200);
+    expect((await send(app, "GET", "/me/notifications?cursor=nope")).status).toBe(422);
+    expect(afters).toEqual([SECOND]);
+  });
+
   test("a limit outside 1 to the page size never reaches the inbox", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
     for (const limit of [0, PAGE_LIMIT + 1, "x"]) {

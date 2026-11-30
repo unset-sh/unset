@@ -62,7 +62,8 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
           description:
             "Private server state for this browser's session. A sign-in alert is omitted from the browser that " +
             "signed in. `count` is how many of the read are not yet seen, capped at 10. `cursor` is present when " +
-            "older entries exist beyond `limit`; this route returns one page. GET changes nothing.",
+            "older entries exist beyond `limit`; pass it back as `?cursor=` for the next page. `count` describes the " +
+            "entries read, so it is the badge only on the newest page. GET changes nothing.",
           tags: ["notifications"],
         },
       },
@@ -71,7 +72,7 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
         if (session === "no_session") return status(401, problem(401, "no_session"));
         if (session === "authorization_unavailable") return status(503, problem(503, "authorization_unavailable"));
         if (session === "forbidden") return status(403, problem(403, "forbidden"));
-        const result = await notifications.list(request.headers, query.limit ?? PAGE_LIMIT);
+        const result = await notifications.list(request.headers, query.limit ?? PAGE_LIMIT, query.cursor);
         if (!result.ok) return status(401, problem(401, "no_session"));
         const { entries, count, more } = result.list;
         const last = entries.at(-1);

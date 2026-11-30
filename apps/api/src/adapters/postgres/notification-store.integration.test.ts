@@ -53,6 +53,20 @@ describe("notification store", () => {
     expect((await store.list(alice, 1)).map((entry) => entry.id)).toEqual([newer]);
   });
 
+  test("a cursor pages to older entries, and another member's or a missing entry yields none", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const bob = member(at(0));
+    const [a, b, c] = await sent(alice, [1, 2, 3]);
+    const [bobs] = await sent(bob, [4]);
+    if (a === undefined || b === undefined || c === undefined || bobs === undefined) throw new Error("not stored");
+    expect((await store.list(alice, 10, c)).map((entry) => entry.id)).toEqual([b, a]);
+    expect((await store.list(alice, 1, b)).map((entry) => entry.id)).toEqual([a]);
+    expect(await store.list(alice, 10, a)).toEqual([]);
+    expect(await store.list(alice, 10, bobs)).toEqual([]);
+    expect(await store.list(alice, 10, crypto.randomUUID() as NotificationId)).toEqual([]);
+  });
+
   test("a sign-in alert is hidden from the browser that signed in and shown to older ones", async () => {
     const store = createNotificationStore(backend);
     const old = member(at(0));
