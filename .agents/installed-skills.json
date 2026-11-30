@@ -962,7 +962,7 @@
       "runtime_dependencies": ["python3 for ui-ux-pro-max scripts"],
       "caveats": [
         "Partial installation: SKILL.md, references, data CSVs and the six runtime Python scripts are vendored; the upstream tests and fixtures are not. The scripts import only the standard library and open no network connection (checked by reading imports); they were not executed here.",
-        "Use `scripts/search.py` only for read-only queries. Never pass --persist, --output-dir or --preview: they write a design-system/ folder or a preview file, which would create a second source of visual truth beside brand. Palettes, fonts and styles it returns are reference material; brand tokens decide.",
+        "Use `scripts/search.py` for read-only queries. --persist, --output-dir and --preview write files: only design-system-engineer may use them, with --output-dir packages/brand, so the draft lands in the brand package and brand stays the single visual source. Never --force. Palettes, fonts and styles it returns are reference material; brand tokens decide.",
         "Pinned at the newest upstream commit older than the 72-hour tool-install cutoff; the data files were scanned for instruction-like text, not reviewed row by row."
       ],
       "codex_discovered_name": "ui-ux-pro-max"
@@ -1168,15 +1168,16 @@
         "table-state",
         "with-tanstack-virtual",
         "typescript-strict",
-        "unset-architecture-review"
+        "unset-architecture-review",
+        "ui-ux-pro-max"
       ],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/design-system-engineer.md",
       "codex_source_path": ".agents/specialists/codex/design-system-engineer.toml",
       "claude_path": ".claude/agents/design-system-engineer.md",
-      "claude_sha256": "d0da082783db2141251fe39eaf8e41fae61a89bdd2cf211a342cbf12d8e2ef46",
+      "claude_sha256": "6c7510a518a1ac2626d6d331c51da489cd1ce9ac378af76c7b4a2585b40e9e1a",
       "codex_path": ".codex/agents/design-system-engineer.toml",
-      "codex_sha256": "8d324613a37f77448abefcfd04343f48b84acc56350c4c05f00671cab689f3cf",
+      "codex_sha256": "0a2012d48dda2f9ae806a7eb0fa3df51e7fd733858e74853266b6ba1c80b93ea",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1354,9 +1355,9 @@
       "claude_source_path": ".agents/specialists/claude/web-designer.md",
       "codex_source_path": ".agents/specialists/codex/web-designer.toml",
       "claude_path": ".claude/agents/web-designer.md",
-      "claude_sha256": "cc0bf2642a9bb99ec7b665194359bddf3ede309e02431f0d2a34902eba604e94",
+      "claude_sha256": "69ab0b1ace11121472c86ffae0cb663e7c7eebfdafbfe7f8f09e4aab4988bc49",
       "codex_path": ".codex/agents/web-designer.toml",
-      "codex_sha256": "079b52d5bd9bd9159e66ad9a66af0c503c4a66fd85204df6af69e1262d7c89a3",
+      "codex_sha256": "83e09aae5279b01b019ce78441ae924a399b4cf1a5662ee0267cbc2ba43aee90",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
