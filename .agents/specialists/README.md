@@ -1,6 +1,6 @@
 # Specialist routing
 
-Seventeen specialist definitions are available for Codex and Claude: ten original Unset engineering roles
+Twenty-one specialist definitions are available for Codex and Claude: fourteen original Unset engineering roles
 and seven preserved upstream roles. Select the role whose trigger matches the assigned responsibility.
 The main agent coordinates the task and integrates the results.
 
@@ -13,8 +13,8 @@ The main agent coordinates the task and integrates the results.
 3. Use the smallest relevant tool set from the [launcher catalog](../tools/launchers.json) and
    [profiles](../tools/profiles/). Tool preferences in a prompt are routing guidance, not enforced isolation.
    Optional profiles need client activation and their stated target/access; report unavailable capabilities.
-4. Models are set in each Claude definition: Haiku for `git-engineer`; Sonnet for `atproto-engineer`,
-   `design-system-engineer`, `platform-engineer`, `browser-qa`, `agent-tooling-engineer` and the security
+4. Models are set in each Claude definition: Haiku for `git-engineer` and `pr-shepherd`; Sonnet for `atproto-engineer`,
+   `design-system-engineer`, `platform-engineer`, `browser-qa`, `agent-tooling-engineer`, `code-reviewer`, `test-engineer`, `e2e-engineer` and the security
    reviewers; Opus for `api-engineer`, `data-engineer`, `authorization-engineer` and `architecture-reviewer`.
    Codex roles inherit the parent model. No definition activates services, provisions access, spends
    provider budgets or authorizes a deployment.
@@ -44,6 +44,10 @@ Read the role body for conditional skill paths and completion checks.
 | [platform-engineer](claude/platform-engineer.md)           | Images, Compose, service topology, health and repository CI callers                       | Docker skills, `iac-security-review`, `github-actions-hardening`; relevant GitHub/Dependabot guidance | Docker/Compose, Trivy, current GitHub app, scoped storage inspection                 |
 | [browser-qa](claude/browser-qa.md)                         | Reproduction and acceptance of user flows, responsive states, keyboard/focus and failures | `playwright-cli`; applicable Svelte/security guidance                                                 | Playwright or Chrome DevTools, existing checks; one controller per session           |
 | [agent-tooling-engineer](claude/agent-tooling-engineer.md) | First-party instructions, specialists, MCP adapters, discovery and evaluation plumbing    | `writing-for-agents`, applicable MCP build/review skills; `langfuse` for its integration              | Export/integrity checks, scoped handshakes, Langfuse read tools                      |
+| [pr-shepherd](claude/pr-shepherd.md)                       | Keep open PRs current with staging, fix housekeeping failures, order and enqueue ready PRs | None; AGENTS.md and `working.md` branch rules                                                         | `git`, GitHub tools. Merges only through the merge queue, never into `main`           |
+| [code-reviewer](claude/code-reviewer.md)                   | Read-only review of a PR or diff; loads the framework skill for each touched area         | Svelte, shadcn-svelte, `elysiajs`, `drizzle`, `openfga`, `lex-*`, `typescript-*`, OWASP skills       | Serena research, `git diff`. Edit, Write and NotebookEdit are disallowed              |
+| [test-engineer](claude/test-engineer.md)                   | Unit and integration tests on the disposable Postgres, OpenFGA, Valkey and RustFS stack   | `openfga`, `drizzle`, `postgresql-best-practices`, `valkey`, `elysiajs`, `typescript-strict`         | Bun and Vitest, `fga` read-only wrapper, root `compose.yaml`                          |
+| [e2e-engineer](claude/e2e-engineer.md)                     | Repeatable Playwright tests of web flows; asks before adding the dependency               | `playwright-cli`, Svelte, `shadcn-svelte`, `web-security-review`                                      | Playwright MCP or CLI, local stack. One controller per session                        |
 
 API owns the operation; authorization owns permission semantics; data owns persistence mechanics.
 Each changed API route still follows OpenFGA guidance. Design-system engineering owns shared contracts;

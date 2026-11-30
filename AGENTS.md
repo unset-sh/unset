@@ -46,36 +46,40 @@ The coordinator passes each bounded job to one specialist and keeps one writer p
 whose job matches the table; the description in `.claude/agents/` names its neighbours, so a job that touches
 two owners goes to the owner of the files that change, with the other as a handoff. Routine edits, one-line
 fixes and anything needing a back-and-forth stay with the coordinator. Roles, skills, tools and completion checks:
-[specialist guide](.agents/specialists/README.md). Models are set per role there (Haiku for git, Sonnet for
-routine work, Opus for API, data, authorization and architecture). Bring in an independent reviewer when the
+[specialist guide](.agents/specialists/README.md). Models are set per role there (Haiku for git and the PR shepherd, Sonnet for
+routine work, tests and review, Opus for API, data, authorization and architecture). Bring in an independent reviewer when the
 change needs one.
 
-| Specialist               | Job to pass                                                                   |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| architecture-reviewer    | A decision on boundaries, data ownership, contracts, or deployment trade-offs |
-| api-engineer             | An API route, operation, adapter, or Eden/OpenAPI contract change             |
-| authorization-engineer   | A permission, visibility, ownership, or tuple change, including its deny path |
-| data-engineer            | A schema, query, migration, transaction, or cache change                      |
-| git-engineer             | A commit, pull request, merge into staging, or cleanup of a merged branch     |
-| atproto-engineer         | A lexicon, XRPC, identifier, or PDS record change                             |
-| design-system-engineer   | A shared token, theme, brand asset, or UI SDK contract                        |
-| platform-engineer        | An image, Compose service, health check, or repository CI caller              |
-| browser-qa               | A browser check of a flow, responsive state, keyboard path, or failure        |
-| agent-tooling-engineer   | A first-party instruction, specialist, skill discovery, or MCP adapter change |
-| svelte-file-editor       | A Svelte component or module to create, edit, or review                       |
-| code-security-reviewer   | A review of code and web trust boundaries                                     |
-| api-security-reviewer    | An independent review of API authentication, authorization, and exposure      |
-| dependency-auditor       | An advisory, lockfile, or supply-chain assessment                             |
-| ai-security-assessor     | A review of agent permissions, MCP servers, or an LLM integration             |
-| security-team-lead       | A broad security assessment that needs several reviewers consolidated         |
-| mobile-security-reviewer | A review of native Android or iOS source, when that code exists               |
-| svelte-file-editor       | A Svelte component or module to create, edit, or review                       |
-| code-security-reviewer   | A review of code and web trust boundaries                                     |
-| api-security-reviewer    | An independent review of API authentication, authorization, and exposure      |
-| dependency-auditor       | An advisory, lockfile, or supply-chain assessment                             |
-| ai-security-assessor     | A review of agent permissions, MCP servers, or an LLM integration             |
-| security-team-lead       | A broad security assessment that needs several reviewers consolidated         |
-| mobile-security-reviewer | A review of native Android or iOS source, when that code exists               |
+| Specialist               | Job to pass                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------- |
+| architecture-reviewer    | A decision on boundaries, data ownership, contracts, or deployment trade-offs                 |
+| api-engineer             | An API route, operation, adapter, or Eden/OpenAPI contract change                             |
+| authorization-engineer   | A permission, visibility, ownership, or tuple change, including its deny path                 |
+| data-engineer            | A schema, query, migration, transaction, or cache change                                      |
+| git-engineer             | A commit, pull request, merge into staging, or cleanup of a merged branch                     |
+| atproto-engineer         | A lexicon, XRPC, identifier, or PDS record change                                             |
+| design-system-engineer   | A shared token, theme, brand asset, or UI SDK contract                                        |
+| platform-engineer        | An image, Compose service, health check, or repository CI caller                              |
+| browser-qa               | A browser check of a flow, responsive state, keyboard path, or failure                        |
+| agent-tooling-engineer   | A first-party instruction, specialist, skill discovery, or MCP adapter change                 |
+| pr-shepherd              | Open pull requests that are behind staging, red on housekeeping, or ready for the merge queue |
+| code-reviewer            | A review of a pull request or diff against the repository rules and framework skills          |
+| test-engineer            | Unit, integration, Postgres, OpenFGA, Valkey or RustFS tests, or flaky tests                  |
+| e2e-engineer             | A repeatable Playwright test of a web flow                                                    |
+| svelte-file-editor       | A Svelte component or module to create, edit, or review                                       |
+| code-security-reviewer   | A review of code and web trust boundaries                                                     |
+| api-security-reviewer    | An independent review of API authentication, authorization, and exposure                      |
+| dependency-auditor       | An advisory, lockfile, or supply-chain assessment                                             |
+| ai-security-assessor     | A review of agent permissions, MCP servers, or an LLM integration                             |
+| security-team-lead       | A broad security assessment that needs several reviewers consolidated                         |
+| mobile-security-reviewer | A review of native Android or iOS source, when that code exists                               |
+| svelte-file-editor       | A Svelte component or module to create, edit, or review                                       |
+| code-security-reviewer   | A review of code and web trust boundaries                                                     |
+| api-security-reviewer    | An independent review of API authentication, authorization, and exposure                      |
+| dependency-auditor       | An advisory, lockfile, or supply-chain assessment                                             |
+| ai-security-assessor     | A review of agent permissions, MCP servers, or an LLM integration                             |
+| security-team-lead       | A broad security assessment that needs several reviewers consolidated                         |
+| mobile-security-reviewer | A review of native Android or iOS source, when that code exists                               |
 
 ## Shared skill routing
 
