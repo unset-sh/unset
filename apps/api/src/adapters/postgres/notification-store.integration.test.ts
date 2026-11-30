@@ -20,7 +20,9 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 
 const admin = (text: string) => postgres.sql(database, text);
-const at = (minutes: number) => new Date(Date.UTC(2026, 10, 28, 6, minutes));
+// Minutes after an hour ago, so every entry stays inside the 30-day keep window whenever the suite runs.
+const base = Date.now() - 3_600_000;
+const at = (minutes: number) => new Date(base + minutes * 60_000);
 const member = (sessionCreatedAt: Date, userId: string = crypto.randomUUID()): NotificationViewer => ({
   userId,
   sessionId: crypto.randomUUID(),
@@ -128,5 +130,14 @@ describe("notification store", () => {
     expect(await store.sweep()).toBeGreaterThanOrEqual(1);
     expect(await store.list(alice, 10)).toHaveLength(1);
     expect(await store.sweep()).toBe(0);
+  });
+
+  test("an entry past the retention is not listed before the sweep runs", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(new Date(0));
+    const now = Date.now();
+    await store.insert(alice.userId, { reason: "sign_in" }, new Date(now - 31 * 86_400_000));
+    await store.insert(alice.userId, { reason: "sign_in" }, new Date(now - 86_400_000));
+    expect(await store.list(alice, 10)).toHaveLength(1);
   });
 });
