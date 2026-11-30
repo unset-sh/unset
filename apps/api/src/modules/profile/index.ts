@@ -154,8 +154,8 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
             "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
-            "`documents` are the markdown cards on sh.unset.actor.page/self when that page is public; other card " +
-            "kinds are omitted. An unknown actor and a missing profile record are both not_found. A lookup that " +
+            "`documents` are the markdown cards on sh.unset.actor.page/self, whatever the page's saved visibility; " +
+            "other card kinds are omitted. An unknown actor and a missing profile record are both not_found. A lookup that " +
             "could not finish is pds_unreachable.",
           tags: ["profile"],
         },
