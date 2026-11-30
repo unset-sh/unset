@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ageDecision, findProblems, lockedPackages } from "./release-age.ts";
+import { ageDecision, findProblems, lockedPackages, nonRegistryProblems } from "./release-age.ts";
 
 const hour = 60 * 60 * 1000;
 const now = Date.parse("2026-11-28T12:00:00Z");
@@ -60,7 +60,7 @@ describe("lockedPackages", () => {
   }`;
 
   test("lists every registry package once, including transitive and aliased ones", () => {
-    expect(lockedPackages(lock)).toEqual([
+    expect(lockedPackages(lock).registry).toEqual([
       { name: "esrap", version: "2.1.0" },
       { name: "svelte", version: "5.0.0" },
       { name: "undici", version: "6.29.1" },
@@ -68,8 +68,29 @@ describe("lockedPackages", () => {
   });
 
   test("skips workspace members", () => {
-    expect(lockedPackages(lock).some((entry) => entry.name.startsWith("@unset-sh/"))).toBe(false);
+    const { registry, nonRegistry } = lockedPackages(lock);
+    expect([...registry, ...nonRegistry].some((entry) => entry.name.startsWith("@unset-sh/"))).toBe(false);
   });
+
+  // Each source form Bun writes for a dependency that is not on the npm registry.
+  const sources: Record<string, string> = {
+    git: "git+ssh://git@github.com/example/pkg.git#abc123",
+    github: "github:example/pkg#abc123",
+    tarball: "https://example.com/pkg-1.0.0.tgz",
+    http: "http://example.com/pkg-1.0.0.tgz",
+    file: "file:../vendored/pkg",
+    link: "link:pkg",
+    npm: "npm:other@1.0.0",
+  };
+
+  for (const [kind, source] of Object.entries(sources)) {
+    test(`returns a ${kind} source as non-registry, not as a registry package`, () => {
+      const text = `{ "packages": { "svelte": ["svelte@5.0.0", "", {}, "sha512-x"], "pkg": ["pkg@${source}"] } }`;
+      const locked = lockedPackages(text);
+      expect(locked.registry).toEqual([{ name: "svelte", version: "5.0.0" }]);
+      expect(locked.nonRegistry).toEqual([{ name: "pkg", version: source }]);
+    });
+  }
 
   test("fails on a lockfile it cannot read", () => {
     expect(() => lockedPackages("{}")).toThrow();
@@ -78,7 +99,7 @@ describe("lockedPackages", () => {
 });
 
 describe("findProblems", () => {
-  const none = { adoptedBeforeRule: [], vulnerabilityFixes: [] };
+  const none = { adoptedBeforeRule: [], vulnerabilityFixes: [], nonRegistry: [] };
   const times = (table: Record<string, Record<string, string>>) => (name: string) => Promise.resolve(table[name] ?? {});
   const old = new Date(now - 100 * hour).toISOString();
   const fresh = new Date(now - hour).toISOString();
@@ -106,6 +127,7 @@ describe("findProblems", () => {
     const exceptions = {
       adoptedBeforeRule: [],
       vulnerabilityFixes: [{ name: "esrap", version: "2.1.0", advisory: "GHSA-example" }],
+      nonRegistry: [],
     };
     const problems = await findProblems(
       [{ name: "esrap", version: "2.1.0" }],
@@ -120,5 +142,38 @@ describe("findProblems", () => {
     const broken = (): Promise<Record<string, unknown>> => Promise.reject(new Error("npm returned 503"));
     const outcome = await findProblems([{ name: "a", version: "1.0.0" }], none, now, broken).catch((e: unknown) => e);
     expect(outcome).toBeInstanceOf(Error);
+  });
+});
+
+describe("nonRegistryProblems", () => {
+  const exceptions = (nonRegistry: { name: string; source: string; reason: string }[]) => ({
+    adoptedBeforeRule: [],
+    vulnerabilityFixes: [],
+    nonRegistry,
+  });
+  const git = { name: "pkg", version: "github:example/pkg#abc123" };
+
+  test("fails a git, tarball or file dependency with no entry", () => {
+    const problems = nonRegistryProblems(
+      [git, { name: "tar", version: "https://example.com/tar-1.0.0.tgz" }, { name: "loc", version: "file:../loc" }],
+      exceptions([]),
+    );
+    expect(problems).toHaveLength(3);
+    expect(problems[0]).toContain("does not come from the npm registry");
+  });
+
+  test("passes a non-registry dependency listed with its exact source and a reason", () => {
+    const listed = exceptions([{ name: "pkg", source: git.version, reason: "Patched fork, reviewed 2026-11-30." }]);
+    expect(nonRegistryProblems([git], listed)).toEqual([]);
+  });
+
+  test("an entry for another commit of the same package does not cover it", () => {
+    const other = exceptions([{ name: "pkg", source: "github:example/pkg#def456", reason: "Older pin." }]);
+    expect(nonRegistryProblems([git], other)).toHaveLength(1);
+  });
+
+  test("a workspace member is not reported", () => {
+    const text = `{ "packages": { "svelte": ["svelte@5.0.0"], "@unset-sh/api": ["@unset-sh/api@workspace:apps/api"] } }`;
+    expect(nonRegistryProblems(lockedPackages(text).nonRegistry, exceptions([]))).toEqual([]);
   });
 });
