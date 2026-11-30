@@ -19,7 +19,9 @@ bun run db:check
 ```
 
 Edit the app schema in `packages/db/src/schema.ts`. For Better Auth changes, update its configuration and
-run `bun run auth:generate`; do not hand-edit its generated schema. Use `--custom` only for SQL that the
+run `bun run auth:generate`, then re-apply what the committed `src/adapters/auth/schema.ts` adds to the generated
+output (its header lists it: `timestamptz` columns, defaults, constraint and index names, the foreign keys and the
+checks). `bun run auth:check` does not see these; the catalog test below does. Use `--custom` only for SQL that the
 Drizzle schema cannot express.
 
 Kit writes `<timestamp>_<name>/migration.sql` and `snapshot.json` under
@@ -30,7 +32,15 @@ requirements and truncation. Each created index needs adjacent `-- query:` and `
 Review generated SQL and test failure paths; generation does not apply it.
 
 `db:check` generates against a temporary copy and accepts only structured `no_changes` output with
-unchanged files. It never writes committed history. This checks schema drift, not a database's applied history.
+unchanged files. It never writes committed history. This compares the schemas with the latest snapshot, not with a
+database or its applied history.
+
+`schema-catalog.integration.test.ts` does compare them with a database: it migrates a disposable one and checks each
+table's columns (type, `NOT NULL`, whether a default exists), primary key, unique constraints, indexes, foreign keys
+and check names against the Drizzle schemas, in both directions. The hand-written migrations (0003 to 0008) are the
+source of truth for the auth tables and the `types.did`/`types.sealed` domains. The migration `align_schema_snapshot`
+changes no table; it only moves the snapshot baseline to the corrected schemas, so its SQL is `SELECT 1`. Do not
+copy that pattern for a real change.
 
 ## Apply through the existing runner
 

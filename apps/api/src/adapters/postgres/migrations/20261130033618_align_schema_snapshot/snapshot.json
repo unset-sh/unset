@@ -1,0 +1,1359 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9853f133-9928-4ee2-b24e-272efff6708c",
+  "prevIds": [
+    "bd2da9d3-de50-43af-807c-5a67fedc6357"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|fk|auth.account.account_userId_user_id_fk",
+        "n|fk|auth.account.account_userId_user_id_fk",
+        "e|fk|auth.account.account_userId_user_id_fk",
+        "n|con|auth.account.account_userId_user_id_fk"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "e|col|auth.account.userId"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "passkey"
+      ],
+      "writes": [
+        "s|fk|auth.passkey.passkey_userId_user_id_fk",
+        "n|fk|auth.passkey.passkey_userId_user_id_fk",
+        "e|fk|auth.passkey.passkey_userId_user_id_fk",
+        "n|con|auth.passkey.passkey_userId_user_id_fk"
+      ],
+      "reads": [
+        "n|tbl|auth.passkey",
+        "n|sch|auth",
+        "e|col|auth.passkey.userId"
+      ]
+    },
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|fk|auth.session.session_userId_user_id_fk",
+        "n|fk|auth.session.session_userId_user_id_fk",
+        "e|fk|auth.session.session_userId_user_id_fk",
+        "n|con|auth.session.session_userId_user_id_fk"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "e|col|auth.session.userId"
+      ]
+    },
+    {
+      "statementType": "drop_unique",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|uq|auth.session.session_token_unique",
+        "n|uq|auth.session.session_token_unique",
+        "e|uq|auth.session.session_token_unique",
+        "n|con|auth.session.session_token_unique",
+        "n|rel|auth.session_token_unique"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "e|col|auth.session.token"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|auth.session.token"
+      ]
+    },
+    {
+      "statementType": "drop_unique",
+      "statementTarget": [
+        "table",
+        "auth",
+        "user"
+      ],
+      "writes": [
+        "s|uq|auth.user.user_email_unique",
+        "n|uq|auth.user.user_email_unique",
+        "e|uq|auth.user.user_email_unique",
+        "n|con|auth.user.user_email_unique",
+        "n|rel|auth.user_email_unique"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "e|col|auth.user.email"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|auth.user.email"
+      ]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "account",
+        "account_userId_idx"
+      ],
+      "writes": [
+        "s|idx|auth.account_userId_idx",
+        "n|idx|auth.account_userId_idx",
+        "e|idx|auth.account_userId_idx",
+        "n|rel|auth.account_userId_idx"
+      ],
+      "reads": [
+        "e|tbl|auth.account",
+        "n|sch|auth",
+        "e|col|auth.account.userId"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "session",
+        "session_userId_idx"
+      ],
+      "writes": [
+        "s|idx|auth.session_userId_idx",
+        "n|idx|auth.session_userId_idx",
+        "e|idx|auth.session_userId_idx",
+        "n|rel|auth.session_userId_idx"
+      ],
+      "reads": [
+        "e|tbl|auth.session",
+        "n|sch|auth",
+        "e|col|auth.session.userId"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "passkey",
+        "passkey_credentialID_idx"
+      ],
+      "writes": [
+        "s|idx|auth.passkey_credentialID_idx",
+        "n|idx|auth.passkey_credentialID_idx",
+        "e|idx|auth.passkey_credentialID_idx",
+        "n|rel|auth.passkey_credentialID_idx"
+      ],
+      "reads": [
+        "e|tbl|auth.passkey",
+        "n|sch|auth",
+        "e|col|auth.passkey.credentialID"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "oauth_session",
+        "did"
+      ],
+      "writes": [
+        "s|colprop|app.oauth_session.did.type",
+        "s|colprop|app.oauth_session.did.default"
+      ],
+      "reads": [
+        "n|tbl|app.oauth_session",
+        "n|sch|app",
+        "n|col|app.oauth_session.did"
+      ],
+      "sqlHash": "ede104d41741702f"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "oauth_session",
+        "sealed"
+      ],
+      "writes": [
+        "s|colprop|app.oauth_session.sealed.type",
+        "s|colprop|app.oauth_session.sealed.default"
+      ],
+      "reads": [
+        "n|tbl|app.oauth_session",
+        "n|sch|app",
+        "n|col|app.oauth_session.sealed"
+      ],
+      "sqlHash": "a7c396aa434fe2a3"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "oauth_state",
+        "sealed"
+      ],
+      "writes": [
+        "s|colprop|app.oauth_state.sealed.type",
+        "s|colprop|app.oauth_state.sealed.default"
+      ],
+      "reads": [
+        "n|tbl|app.oauth_state",
+        "n|sch|app",
+        "n|col|app.oauth_state.sealed"
+      ],
+      "sqlHash": "f696b27ac4304e02"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "account",
+        "accessTokenExpiresAt"
+      ],
+      "writes": [
+        "s|colprop|auth.account.accessTokenExpiresAt.type",
+        "s|colprop|auth.account.accessTokenExpiresAt.default"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.accessTokenExpiresAt"
+      ],
+      "sqlHash": "67dc225aa4183bf8"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "account",
+        "refreshTokenExpiresAt"
+      ],
+      "writes": [
+        "s|colprop|auth.account.refreshTokenExpiresAt.type",
+        "s|colprop|auth.account.refreshTokenExpiresAt.default"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.refreshTokenExpiresAt"
+      ],
+      "sqlHash": "d11897b12c6becd0"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "account",
+        "createdAt"
+      ],
+      "writes": [
+        "s|colprop|auth.account.createdAt.default",
+        "s|colprop|auth.account.createdAt.type"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.createdAt"
+      ],
+      "sqlHash": "a04439eb683d8b66"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "account",
+        "updatedAt"
+      ],
+      "writes": [
+        "s|colprop|auth.account.updatedAt.type",
+        "s|colprop|auth.account.updatedAt.default"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.updatedAt"
+      ],
+      "sqlHash": "3dc94be69df94431"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "session",
+        "expiresAt"
+      ],
+      "writes": [
+        "s|colprop|auth.session.expiresAt.type",
+        "s|colprop|auth.session.expiresAt.default"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.expiresAt"
+      ],
+      "sqlHash": "91f3f8d14b14ac5e"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "session",
+        "createdAt"
+      ],
+      "writes": [
+        "s|colprop|auth.session.createdAt.default",
+        "s|colprop|auth.session.createdAt.type"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.createdAt"
+      ],
+      "sqlHash": "d6c9ba9a50149097"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "session",
+        "updatedAt"
+      ],
+      "writes": [
+        "s|colprop|auth.session.updatedAt.type",
+        "s|colprop|auth.session.updatedAt.default"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.updatedAt"
+      ],
+      "sqlHash": "94ceb54833ae71a5"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "user",
+        "emailVerified"
+      ],
+      "writes": [
+        "s|colprop|auth.user.emailVerified.default"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.user.emailVerified"
+      ],
+      "sqlHash": "193b7f85dec4c93a"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "user",
+        "createdAt"
+      ],
+      "writes": [
+        "s|colprop|auth.user.createdAt.default",
+        "s|colprop|auth.user.createdAt.type"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.user.createdAt"
+      ],
+      "sqlHash": "2ee2e5fb75a41dda"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "user",
+        "updatedAt"
+      ],
+      "writes": [
+        "s|colprop|auth.user.updatedAt.default",
+        "s|colprop|auth.user.updatedAt.type"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.user.updatedAt"
+      ],
+      "sqlHash": "f2efaba1fb1a5b22"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "verification",
+        "expiresAt"
+      ],
+      "writes": [
+        "s|colprop|auth.verification.expiresAt.type",
+        "s|colprop|auth.verification.expiresAt.default"
+      ],
+      "reads": [
+        "n|tbl|auth.verification",
+        "n|sch|auth",
+        "n|col|auth.verification.expiresAt"
+      ],
+      "sqlHash": "cd912ea0d9fa0809"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "verification",
+        "createdAt"
+      ],
+      "writes": [
+        "s|colprop|auth.verification.createdAt.default",
+        "s|colprop|auth.verification.createdAt.type"
+      ],
+      "reads": [
+        "n|tbl|auth.verification",
+        "n|sch|auth",
+        "n|col|auth.verification.createdAt"
+      ],
+      "sqlHash": "ec700c83cc902bd4"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "verification",
+        "updatedAt"
+      ],
+      "writes": [
+        "s|colprop|auth.verification.updatedAt.default",
+        "s|colprop|auth.verification.updatedAt.type"
+      ],
+      "reads": [
+        "n|tbl|auth.verification",
+        "n|sch|auth",
+        "n|col|auth.verification.updatedAt"
+      ],
+      "sqlHash": "5b8996c82dc98160"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "passkey",
+        "createdAt"
+      ],
+      "writes": [
+        "s|colprop|auth.passkey.createdAt.default",
+        "s|colprop|auth.passkey.createdAt.type"
+      ],
+      "reads": [
+        "n|tbl|auth.passkey",
+        "n|sch|auth",
+        "n|col|auth.passkey.createdAt"
+      ],
+      "sqlHash": "56c81b91381f296f"
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|uq|auth.account.account_providerId_accountId_key",
+        "n|uq|auth.account.account_providerId_accountId_key",
+        "e|uq|auth.account.account_providerId_accountId_key",
+        "n|con|auth.account.account_providerId_accountId_key",
+        "n|rel|auth.account_providerId_accountId_key"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.providerId",
+        "n|col|auth.account.accountId"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "auth",
+        "passkey"
+      ],
+      "writes": [
+        "s|uq|auth.passkey.passkey_credentialID_key",
+        "n|uq|auth.passkey.passkey_credentialID_key",
+        "e|uq|auth.passkey.passkey_credentialID_key",
+        "n|con|auth.passkey.passkey_credentialID_key",
+        "n|rel|auth.passkey_credentialID_key"
+      ],
+      "reads": [
+        "n|tbl|auth.passkey",
+        "n|sch|auth",
+        "n|col|auth.passkey.credentialID"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|uq|auth.session.session_token_key",
+        "n|uq|auth.session.session_token_key",
+        "e|uq|auth.session.session_token_key",
+        "n|con|auth.session.session_token_key",
+        "n|rel|auth.session_token_key"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.token"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "auth",
+        "user"
+      ],
+      "writes": [
+        "s|uq|auth.user.user_email_key",
+        "n|uq|auth.user.user_email_key",
+        "e|uq|auth.user.user_email_key",
+        "n|con|auth.user.user_email_key",
+        "n|rel|auth.user_email_key"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.user.email"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "account",
+        "account_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|auth.account_user_id_idx",
+        "n|idx|auth.account_user_id_idx",
+        "e|idx|auth.account_user_id_idx",
+        "n|rel|auth.account_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "session",
+        "session_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|auth.session_user_id_idx",
+        "n|idx|auth.session_user_id_idx",
+        "e|idx|auth.session_user_id_idx",
+        "n|rel|auth.session_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "session",
+        "session_did_idx"
+      ],
+      "writes": [
+        "s|idx|auth.session_did_idx",
+        "n|idx|auth.session_did_idx",
+        "e|idx|auth.session_did_idx",
+        "n|rel|auth.session_did_idx"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.did"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|fk|auth.account.account_userId_fkey",
+        "n|fk|auth.account.account_userId_fkey",
+        "e|fk|auth.account.account_userId_fkey",
+        "n|con|auth.account.account_userId_fkey"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.account.userId",
+        "n|col|auth.user.id",
+        "e|uniqueness|auth.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "passkey"
+      ],
+      "writes": [
+        "s|fk|auth.passkey.passkey_userId_fkey",
+        "n|fk|auth.passkey.passkey_userId_fkey",
+        "e|fk|auth.passkey.passkey_userId_fkey",
+        "n|con|auth.passkey.passkey_userId_fkey"
+      ],
+      "reads": [
+        "n|tbl|auth.passkey",
+        "n|sch|auth",
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.passkey.userId",
+        "n|col|auth.user.id",
+        "e|uniqueness|auth.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|fk|auth.session.session_userId_fkey",
+        "n|fk|auth.session.session_userId_fkey",
+        "e|fk|auth.session.session_userId_fkey",
+        "n|con|auth.session.session_userId_fkey"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.session.userId",
+        "n|col|auth.user.id",
+        "e|uniqueness|auth.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|fk|auth.session.session_did_fkey",
+        "n|fk|auth.session.session_did_fkey",
+        "e|fk|auth.session.session_did_fkey",
+        "n|con|auth.session.session_did_fkey"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|tbl|app.oauth_session",
+        "n|sch|app",
+        "n|col|auth.session.did",
+        "n|col|app.oauth_session.did",
+        "e|uniqueness|app.oauth_session.did"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|ck|auth.account.account_providerId_check",
+        "n|ck|auth.account.account_providerId_check",
+        "e|ck|auth.account.account_providerId_check",
+        "n|con|auth.account.account_providerId_check"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.providerId"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|ck|auth.account.account_accessToken_check",
+        "n|ck|auth.account.account_accessToken_check",
+        "e|ck|auth.account.account_accessToken_check",
+        "n|con|auth.account.account_accessToken_check"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.accessToken"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|ck|auth.account.account_refreshToken_check",
+        "n|ck|auth.account.account_refreshToken_check",
+        "e|ck|auth.account.account_refreshToken_check",
+        "n|con|auth.account.account_refreshToken_check"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.refreshToken"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|ck|auth.account.account_idToken_check",
+        "n|ck|auth.account.account_idToken_check",
+        "e|ck|auth.account.account_idToken_check",
+        "n|con|auth.account.account_idToken_check"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.idToken"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "account"
+      ],
+      "writes": [
+        "s|ck|auth.account.account_password_check",
+        "n|ck|auth.account.account_password_check",
+        "e|ck|auth.account.account_password_check",
+        "n|con|auth.account.account_password_check"
+      ],
+      "reads": [
+        "n|tbl|auth.account",
+        "n|sch|auth",
+        "n|col|auth.account.password"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "passkey"
+      ],
+      "writes": [
+        "s|ck|auth.passkey.passkey_counter_check",
+        "n|ck|auth.passkey.passkey_counter_check",
+        "e|ck|auth.passkey.passkey_counter_check",
+        "n|con|auth.passkey.passkey_counter_check"
+      ],
+      "reads": [
+        "n|tbl|auth.passkey",
+        "n|sch|auth",
+        "n|col|auth.passkey.counter"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "passkey"
+      ],
+      "writes": [
+        "s|ck|auth.passkey.passkey_deviceType_check",
+        "n|ck|auth.passkey.passkey_deviceType_check",
+        "e|ck|auth.passkey.passkey_deviceType_check",
+        "n|con|auth.passkey.passkey_deviceType_check"
+      ],
+      "reads": [
+        "n|tbl|auth.passkey",
+        "n|sch|auth",
+        "n|col|auth.passkey.deviceType"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|ck|auth.session.session_ipAddress_check",
+        "n|ck|auth.session.session_ipAddress_check",
+        "e|ck|auth.session.session_ipAddress_check",
+        "n|con|auth.session.session_ipAddress_check"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.ipAddress"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "user"
+      ],
+      "writes": [
+        "s|ck|auth.user.user_email_check",
+        "n|ck|auth.user.user_email_check",
+        "e|ck|auth.user.user_email_check",
+        "n|con|auth.user.user_email_check"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|auth.user.email"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "session_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "session_did_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "did",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_userId_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "userId"
+        ],
+        "schemaTo": "auth",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "passkey",
+        "name": "passkey_userId_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "userId"
+        ],
+        "schemaTo": "auth",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "session_userId_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "userId"
+        ],
+        "schemaTo": "auth",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "session_did_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "did"
+        ],
+        "schemaTo": "app",
+        "tableTo": "oauth_session",
+        "columnsTo": [
+          "did"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_providerId_accountId_key",
+        "nameExplicit": true,
+        "columns": [
+          "providerId",
+          "accountId"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "passkey",
+        "name": "passkey_credentialID_key",
+        "nameExplicit": true,
+        "columns": [
+          "credentialID"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "session_token_key",
+        "nameExplicit": true,
+        "columns": [
+          "token"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "user",
+        "name": "user_email_key",
+        "nameExplicit": true,
+        "columns": [
+          "email"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_providerId_check",
+        "value": "\"providerId\" = 'atproto'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_accessToken_check",
+        "value": "\"accessToken\" IS NULL",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_refreshToken_check",
+        "value": "\"refreshToken\" IS NULL",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_idToken_check",
+        "value": "\"idToken\" IS NULL",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "account",
+        "name": "account_password_check",
+        "value": "\"password\" IS NULL",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "passkey",
+        "name": "passkey_counter_check",
+        "value": "\"counter\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "passkey",
+        "name": "passkey_deviceType_check",
+        "value": "\"deviceType\" IN ('singleDevice', 'multiDevice')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "session_ipAddress_check",
+        "value": "\"ipAddress\" IS NULL OR \"ipAddress\" = ''",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "user",
+        "name": "user_email_check",
+        "value": "\"email\" ~ '^[0-9a-f]{64}@did\\.invalid$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"auth\",\"account_userId_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"auth\",\"session_userId_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"auth\",\"passkey_credentialID_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"auth\",\"account\",\"account_userId_user_id_fk\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"auth\",\"session\",\"session_userId_user_id_fk\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"auth\",\"passkey\",\"passkey_userId_user_id_fk\"]"
+    },
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"auth\",\"session\",\"session_token_unique\"]"
+    },
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"auth\",\"user\",\"user_email_unique\"]"
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"app\",\"oauth_session\",\"did\"]",
+      "set": {
+        "type": "types.did"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"app\",\"oauth_session\",\"sealed\"]",
+      "set": {
+        "type": "types.sealed"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"app\",\"oauth_state\",\"sealed\"]",
+      "set": {
+        "type": "types.sealed"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"account\",\"accessTokenExpiresAt\"]",
+      "set": {
+        "type": "timestamp with time zone"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"account\",\"refreshTokenExpiresAt\"]",
+      "set": {
+        "type": "timestamp with time zone"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"account\",\"createdAt\"]",
+      "set": {
+        "type": "timestamp with time zone",
+        "default": "CURRENT_TIMESTAMP"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"account\",\"updatedAt\"]",
+      "set": {
+        "type": "timestamp with time zone"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"session\",\"expiresAt\"]",
+      "set": {
+        "type": "timestamp with time zone"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"session\",\"createdAt\"]",
+      "set": {
+        "type": "timestamp with time zone",
+        "default": "CURRENT_TIMESTAMP"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"session\",\"updatedAt\"]",
+      "set": {
+        "type": "timestamp with time zone"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"user\",\"emailVerified\"]",
+      "set": {
+        "default": null
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"user\",\"createdAt\"]",
+      "set": {
+        "type": "timestamp with time zone",
+        "default": "CURRENT_TIMESTAMP"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"user\",\"updatedAt\"]",
+      "set": {
+        "type": "timestamp with time zone",
+        "default": "CURRENT_TIMESTAMP"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"verification\",\"expiresAt\"]",
+      "set": {
+        "type": "timestamp with time zone"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"verification\",\"createdAt\"]",
+      "set": {
+        "type": "timestamp with time zone",
+        "default": "CURRENT_TIMESTAMP"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"verification\",\"updatedAt\"]",
+      "set": {
+        "type": "timestamp with time zone",
+        "default": "CURRENT_TIMESTAMP"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"auth\",\"passkey\",\"createdAt\"]",
+      "set": {
+        "type": "timestamp with time zone",
+        "default": "CURRENT_TIMESTAMP"
+      }
+    }
+  ]
+}

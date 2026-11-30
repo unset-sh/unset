@@ -2,4 +2,5 @@
 // "product schema/queries in packages/db", shared by the api, the worker and later apps). Better Auth's tables stay in
 // apps/api, which owns sign-in. Each app keeps its own pool, roles and settings.
 export { compile, createDb, type Db, type Pool, ping } from "./db.ts";
+export * as schema from "./schema.ts";
 export { notification, notificationAccountSeen, notificationSessionSeen, oauthSession, oauthState } from "./schema.ts";
