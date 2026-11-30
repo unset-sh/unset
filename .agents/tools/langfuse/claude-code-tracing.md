@@ -19,7 +19,9 @@ tool inputs and outputs, skills (tag `skill:<name>`), and subagent transcripts n
 under the turn that started them. It is not OTLP and uses no proxy.
 
 **What leaves your Mac:** prompts, replies and tool output, in full and cut at
-`CC_LANGFUSE_MAX_CHARS` (20000). The plugin has no masking. The only destination is
+`CC_LANGFUSE_MAX_CHARS` (20000). This includes every `claude -p` call that another
+hook starts, and the prompt it sends: in the first test, a repository hook sent its
+whole git diff to a Haiku call and that call was traced too. The plugin has no masking. The only destination is
 `LANGFUSE_BASE_URL`, which must be our homelab VM. Never point it at Langfuse Cloud:
 the default base URL is the EU cloud, so an unset value would send sessions there.
 Do not trace a session that handles secrets, users' personal data or private messages.
@@ -27,12 +29,14 @@ Do not trace a session that handles secrets, users' personal data or private mes
 ## Setup (once, on your Mac)
 
 1. Create a new API key pair in Langfuse (project `unset-homelab`, Settings, API
-   Keys) over the private tunnel. Alex does this by hand: it is a write-capable
-   token, and the read-only MCP key on the VM is not reused. The key never enters
-   the repository, a prompt or a chat.
+   Keys) over the private tunnel, with the "Application" role, which can send
+   traces, not the default "Developer" role. The read-only MCP key on the VM is not
+   reused. The key never enters the repository, a prompt or a chat.
 2. Keep the tunnel to the VM up while you work, using the web tunnel in
    [the deployment record](../../../deploy/services/langfuse/deployment.md)
-   (`http://127.0.0.1:13000`). With it down the hook logs the failure and exits
+   (`http://127.0.0.1:13000`). Run its commands from the repository root: they read
+   `$PWD/.agents/tools/langfuse/known_hosts`, and elsewhere SSH reports no known
+   host key. With it down the hook logs the failure and exits
    without slowing Claude Code.
 3. Run `claude plugin list`. If an older copy such as `langfuse-observability@synced`
    (synced from a claude.ai account) is installed, it defaults to Langfuse Cloud and
@@ -48,10 +52,16 @@ Do not trace a session that handles secrets, users' personal data or private mes
    claude plugin install langfuse-observability@langfuse-observability --scope user
    ```
 
-6. In a session run `/plugin configure langfuse-observability@langfuse-observability`
+   Claude Code's auto-mode safety check refuses to let an agent run these two
+   commands, so a person runs them.
+
+6. Configure the plugin. In a session run `/plugin configure langfuse-observability@langfuse-observability`
    and enter the public key, the secret key (kept in the OS keychain) and
    `LANGFUSE_BASE_URL=http://127.0.0.1:13000`. Also set `CC_LANGFUSE_CAPTURE_IMAGES`
-   to `false`: image upload needs the separate media tunnel on port 19090.
+   to `false`: image upload needs the separate media tunnel on port 19090. From a
+   terminal, `claude plugin configure langfuse-observability@langfuse-observability --values-stdin`
+   takes a JSON object of strings. Set the base URL before the keys, and pipe the
+   secret from its source, never as an argument.
 7. Restart Claude Code. Check `~/.claude/state/langfuse_hook.log` (set
    `CC_LANGFUSE_DEBUG=true` for detail) and look for the trace in the Langfuse UI.
 
@@ -70,11 +80,11 @@ in the same pull request that records the new commit.
 
 ## Naming the specialist
 
-A trace records which subagent transcript ran but not which specialist definition
-from `.claude/agents/` it was. Read it from the subagent's first prompt, or set
-`LANGFUSE_USER_ID` to separate Alex's sessions from other machines. Check a real
-trace before relying on per-specialist grouping; if the name is missing, ask
-Langfuse's plugin repository rather than patching a copy.
+A trace records the specialist. The "Tool: Agent" span has `subagent_type` in its
+metadata and the nested "Subagent: ..." span has `agent_type`, for example
+`dependency-auditor`. Filter or group on those. Each turn also records the model,
+tokens, cost, `git_branch`, `project`, `cwd` and `session_id`, with the tag
+`claude-code`. No user id is set unless `LANGFUSE_USER_ID` is.
 
 ## Turn it off
 
@@ -82,7 +92,9 @@ Langfuse's plugin repository rather than patching a copy.
 claude plugin disable langfuse-observability@langfuse-observability --scope user
 ```
 
-## Not verified
+## Verified
 
-No trace has been sent from a real session yet, so the tunnel path, the key
-configuration and the specialist naming above are untested.
+On 2026-11-30 a real `claude -p` session that called the `dependency-auditor`
+specialist sent a trace to the homelab Langfuse about ten seconds later, from
+plugin v1.2.2 at the pinned commit, with the secret key kept in the keychain.
+Cloud sessions are not traced, because the VM is private.
