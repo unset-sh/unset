@@ -24,6 +24,11 @@ The main agent coordinates the task and integrates the results.
    assumptions and the next handoff. Distinguish source review, automated checks and observed runtime behavior.
    The coordinator selects an independent reviewer where the change needs one.
 
+7. Check fit first. A role's definition ends its opening with a "Not for" line. If the task mainly belongs to another
+   role, stop and reply `HANDBACK: <role> — <reason>` and nothing else, so a wrong choice costs one short turn.
+   The coordinator then re-dispatches. When passing a job to a role whose definition has no such line (the
+   upstream security and Svelte roles), include the same instruction in the job.
+
 Use a specialist for a useful bounded assignment. Routine edits can stay with the main agent. Reading a
 skill remains required when its condition matches, whether or not a specialist is dispatched.
 

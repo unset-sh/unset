@@ -53,7 +53,8 @@ two owners goes to the owner of the files that change, with the other as a hando
 fixes and anything needing a back-and-forth stay with the coordinator. Roles, skills, tools and completion checks:
 [specialist guide](.agents/specialists/README.md). Models are set per role there (Haiku for git and the PR shepherd, Sonnet for
 routine work, tests and review, Opus for API, data, authorization and architecture). Bring in an independent reviewer when the
-change needs one.
+change needs one. A specialist that is not the right fit stops and replies
+`HANDBACK: <role> — <reason>`; the coordinator re-dispatches.
 
 | Specialist               | Job to pass                                                                                   |
 | ------------------------ | --------------------------------------------------------------------------------------------- |
