@@ -30,7 +30,7 @@ class CatalogTests(unittest.TestCase):
     def test_every_cli_states_a_policy(self):
         for name, entry in CLI.items():
             self.assertIn("allow", entry, name + " has no argument policy")
-            self.assertTrue(entry["allow"] == "any" or isinstance(entry["allow"], list), name)
+            self.assertTrue(entry["allow"] == "any" or isinstance(entry["allow"], (list, dict)), name)
 
     def test_no_extra_arguments_is_always_fine(self):
         for name in CLI:
@@ -77,8 +77,41 @@ class RefusalTests(unittest.TestCase):
         self.assertIn("looks like a flag", verdict("trivy", "fs", "--severity", "--quiet"))
         self.assertIn("unexpected argument", verdict("trivy", "--version", "extra"))
 
-    def test_a_policy_of_any_passes_everything(self):
-        self.assertIsNone(verdict("playwright-cli", "open", "--anything"))
+    def test_playwright_keeps_its_scripts_but_not_the_users_browser(self):
+        self.assertIsNone(verdict("playwright-cli", "open", "http://localhost:3000"))
+        self.assertIsNone(verdict("playwright-cli", "run-code", "async page => { await page.click('button') }"))
+        self.assertIsNone(verdict("playwright-cli", "eval", "document.title"))
+        self.assertIn("attach", verdict("playwright-cli", "attach", "--cdp=chrome"))
+        self.assertIn("--cdp", verdict("playwright-cli", "open", "--cdp=http://localhost:9222"))
+        self.assertIn("--extension", verdict("playwright-cli", "open", "--extension=chrome"))
+        self.assertIn("only localhost", verdict("playwright-cli", "goto", "https://example.com"))
+        self.assertIn("only localhost", verdict("playwright-cli", "run-code", "p => p.goto('https://example.com/x')"))
+        self.assertIsNone(verdict("playwright-cli", "goto", "http://127.0.0.1:5173/a"))
+        self.assertIsNone(verdict("playwright-cli", "goto", "http://app.localhost:3000"))
+        self.assertIn("only localhost", verdict("playwright-cli", "goto", "http://localhost.evil.example"))
+
+    def test_chrome_devtools_cannot_connect_to_an_existing_browser(self):
+        self.assertIsNone(verdict("chrome-devtools-cli", "navigate_page", "--url", "http://localhost:3000"))
+        for flag in ("--browser-url=http://localhost:9222", "--autoConnect", "--ws-endpoint=ws://localhost:1/x"):
+            self.assertIn("flag not allowed", verdict("chrome-devtools-cli", flag), flag)
+
+    def test_shadcn_svelte_adds_local_and_pinned_components_only(self):
+        self.assertIsNone(verdict("shadcn-svelte", "add", "button", "--cwd", "apps/web"))
+        self.assertIn("only localhost", verdict("shadcn-svelte", "add", "https://example.com/r/x.json"))
+
+    def test_openspec_cannot_send_feedback(self):
+        self.assertIsNone(verdict("openspec", "list", "--json"))
+        self.assertIn("feedback", verdict("openspec", "feedback", "hello"))
+
+    def test_repomix_stays_on_this_checkout(self):
+        self.assertIsNone(verdict("repomix-cli", "--include", "apps/api/**", "--style", "xml"))
+        for flag in ("--remote=https://github.com/a/b", "--remote", "--mcp", "--remote-branch=main"):
+            self.assertIn("flag not allowed", verdict("repomix-cli", flag), flag)
+        self.assertIn("only localhost", verdict("repomix-cli", "https://github.com/a/b"))
+
+    def test_graphify_takes_no_remote_urls(self):
+        self.assertIsNone(verdict("graphify-cli", "query", "may"))
+        self.assertIn("only localhost", verdict("graphify-cli", "add", "https://example.com/x"))
 
 
 class CommandLineTests(unittest.TestCase):

@@ -547,25 +547,29 @@
     },
     "playwright-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/playwright-cli",
-      "allow": "any",
+      "allow": { "except": { "commands": ["attach"], "flags": ["--extension", "--cdp"] } },
       "args": [],
       "env": {}
     },
     "chrome-devtools-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/chrome-devtools",
-      "allow": "any",
+      "allow": {
+        "except": {
+          "flags": ["--browserUrl", "--browser-url", "--wsEndpoint", "--ws-endpoint", "--autoConnect", "--auto-connect"]
+        }
+      },
       "args": [],
       "env": {}
     },
     "shadcn-svelte": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/shadcn-svelte",
-      "allow": "any",
+      "allow": { "except": {} },
       "args": [],
       "env": {}
     },
     "openspec": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/openspec",
-      "allow": "any",
+      "allow": { "except": { "commands": ["feedback"] } },
       "args": [],
       "env": {}
     },
@@ -579,7 +583,7 @@
     },
     "repomix-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/repomix",
-      "allow": "any",
+      "allow": { "except": { "flags": ["--remote", "--remote-branch", "--mcp"] } },
       "args": [],
       "env": {}
     },
@@ -631,7 +635,7 @@
     },
     "graphify-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify",
-      "allow": "any",
+      "allow": { "except": {} },
       "args": [],
       "env": {
         "DO_NOT_TRACK": "1",
