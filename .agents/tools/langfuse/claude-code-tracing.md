@@ -35,9 +35,10 @@ Do not trace a session that handles secrets, users' personal data or private mes
    (`http://127.0.0.1:13000`). With it down the hook logs the failure and exits
    without slowing Claude Code.
 3. Run `claude plugin list`. If an older copy such as `langfuse-observability@synced`
-   (synced from a claude.ai account) is installed, disable it first: both copies
-   would run on every turn, and its default base URL is Langfuse Cloud. Options set
-   for one plugin identity do not reach a copy loaded under another.
+   (synced from a claude.ai account) is installed, it defaults to Langfuse Cloud and
+   its options do not reach a copy loaded under another identity. Claude Code did not
+   load it once the local copy was installed ("the copy on this machine takes
+   precedence"); still disable it, so it can never run on its own.
 4. Have [`uv`](https://docs.astral.sh/uv/) on `PATH`. The plugin installs the
    Langfuse SDK from PyPI on first run.
 5. Add the marketplace pinned to the reviewed tag, then install at user scope:
