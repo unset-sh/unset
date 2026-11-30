@@ -103,6 +103,60 @@ describe("applyRecordWrites", () => {
     expect(JSON.stringify(calls)).not.toContain("swapRecord");
   });
 
+  test("a delete is sent with its collection and rkey and answers no record", async () => {
+    const calls: unknown[] = [];
+    const agent = {
+      com: {
+        atproto: {
+          repo: {
+            applyWrites: async (params: unknown) => {
+              calls.push(params);
+              return {
+                data: {
+                  results: [
+                    { $type: "com.atproto.repo.applyWrites#deleteResult" },
+                    {
+                      $type: "com.atproto.repo.applyWrites#updateResult",
+                      uri: `at://${DID}/sh.unset.actor.page/self`,
+                      cid: NEXT,
+                    },
+                  ],
+                },
+              };
+            },
+          },
+        },
+      },
+    };
+    const pdsCall: PdsCall = async (_ctx, _did, op) => ({ kind: "ok", value: await op(agent as never) });
+    const deleted = await applyRecordWrites(
+      pdsCall,
+      null,
+      DID,
+      [
+        { op: "delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" },
+        { op: "update", collection: "sh.unset.actor.page", rkey: "self", record: PAGE },
+      ],
+      HEAD,
+    );
+    expect(deleted).toEqual({ kind: "ok", value: { kind: "saved", records: [{ rkey: "self", cid: NEXT }] } });
+    expect(calls).toEqual([
+      {
+        repo: DID,
+        writes: [
+          { $type: "com.atproto.repo.applyWrites#delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" },
+          {
+            $type: "com.atproto.repo.applyWrites#update",
+            collection: "sh.unset.actor.page",
+            rkey: "self",
+            value: PAGE,
+          },
+        ],
+        swapCommit: HEAD,
+      },
+    ]);
+  });
+
   test("a stale head is InvalidSwap, a conflict, and writes nothing further", async () => {
     let calls = 0;
     const agent = {

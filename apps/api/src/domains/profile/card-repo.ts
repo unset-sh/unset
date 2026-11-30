@@ -22,8 +22,8 @@ export type CardRepo = {
   /** The next sh.unset.card record key, a TID. */
   allocateRkey(): string;
   /**
-   * One commit, refused unless the repo is still at `swapCommit`. `records` lines up with `writes`: each create and
-   * update answers its new CID. `conflict` is the repo having moved on; nothing was written. `unconfirmed` is a commit
+   * One commit, refused unless the repo is still at `swapCommit`. `records` holds each create's and update's new
+   * CID, in write order; a delete answers none. `conflict` is the repo having moved on; nothing was written. `unconfirmed` is a commit
    * that may have landed: a timeout, a server error, or results that could not be read. Any other failure wrote nothing.
    */
   applyWrites(

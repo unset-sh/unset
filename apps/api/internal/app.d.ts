@@ -872,6 +872,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     w: number;
                                     h: number;
                                 };
+                                surface?: "filled" | "outlined" | "plain";
                             }[];
                         };
                         400: {
@@ -936,11 +937,22 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                 };
                 patch: {
                     body: {
-                        documents: {
+                        documents: ({
                             rkey: string;
                             cid: string;
                             text: string;
-                        }[];
+                            layout?: {
+                                x: number;
+                                y: number;
+                                w: number;
+                                h: number;
+                            } | null;
+                            surface?: "filled" | "outlined" | "plain";
+                        } | {
+                            rkey: string;
+                            cid: string;
+                            delete: true;
+                        })[];
                     };
                     params: {};
                     query: unknown;
@@ -950,6 +962,10 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             saved: {
                                 rkey: string;
                                 cid: string;
+                                index: number;
+                            }[];
+                            deleted: {
+                                rkey: string;
                                 index: number;
                             }[];
                             conflicts: {

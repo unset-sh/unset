@@ -16,7 +16,7 @@ export const DOCUMENT_TYPE = "sh.unset.md.defs#document";
  * A card's cell on the page's grid (sh.unset.actor.page#gridPlace), as the lexicon validated it. Clamping to the
  * grid's columns, overlaps and a card with no layout are the reader's to lay out.
  */
-export type CardLayout = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
 
 export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
 export type PublicRecordRead =
@@ -26,7 +26,7 @@ export type PublicRecordRead =
 type CardRef = { readonly uri: string; readonly rkey: string; readonly layout?: CardLayout };
 
 /** at://<did>/sh.unset.card/<rkey>, with no query or fragment. Anything else is not this account's card. */
-function cardRef(did: string, uri: string): CardRef | undefined {
+export function cardRef(did: string, uri: string): CardRef | undefined {
   if (!uri.startsWith("at://") || /[?#]/.test(uri)) return undefined;
   const [authority, collection, rkey, ...rest] = uri.slice("at://".length).split("/");
   if (authority !== did || collection !== CARD_COLLECTION || !rkey || rest.length !== 0) return undefined;

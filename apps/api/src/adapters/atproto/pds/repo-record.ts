@@ -151,7 +151,12 @@ export function applyRecordWrites(
   );
 }
 
-function applyWrite(write: DocumentWrite): ComAtprotoRepoApplyWrites.Create | ComAtprotoRepoApplyWrites.Update {
+function applyWrite(
+  write: DocumentWrite,
+): ComAtprotoRepoApplyWrites.Create | ComAtprotoRepoApplyWrites.Update | ComAtprotoRepoApplyWrites.Delete {
+  if (write.op === "delete") {
+    return { $type: "com.atproto.repo.applyWrites#delete", collection: write.collection, rkey: write.rkey };
+  }
   const value = { ...write.record };
   if (write.op === "create") {
     return { $type: "com.atproto.repo.applyWrites#create", collection: write.collection, rkey: write.rkey, value };
@@ -159,6 +164,7 @@ function applyWrite(write: DocumentWrite): ComAtprotoRepoApplyWrites.Create | Co
   return { $type: "com.atproto.repo.applyWrites#update", collection: write.collection, rkey: write.rkey, value };
 }
 
+/** Each create's and update's record, in write order. A delete's result (#deleteResult) carries no CID. */
 function recordsOf(
   results: ComAtprotoRepoApplyWrites.OutputSchema["results"],
   writes: readonly DocumentWrite[],
@@ -169,6 +175,7 @@ function recordsOf(
     const write = writes[index];
     const result = results[index];
     if (write === undefined || result === undefined) return undefined;
+    if (write.op === "delete") continue;
     if (!("cid" in result) || typeof result.cid !== "string" || result.cid === "") return undefined;
     if (!("uri" in result) || typeof result.uri !== "string" || !result.uri.endsWith(`/${write.rkey}`))
       return undefined;

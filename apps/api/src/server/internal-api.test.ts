@@ -547,11 +547,62 @@ describe("saving the caller's cards", () => {
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Again" },
       ],
+      // A card both edited and deleted, or deleted twice.
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, delete: true },
+      ],
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, delete: true },
+        { rkey: "3jzfcijpj2z2a", cid: CID, delete: true },
+      ],
     ]) {
       const response = await save(app, documents);
       expect(response.status).toBe(400);
       expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
     }
+  });
+
+  test("a delete without its card or CID, a layout below the lexicon's minimums or an unknown surface is 422", async () => {
+    // testDeps' cards fail the test if called, so reaching one fails here.
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    for (const documents of [
+      // A delete names a card and its CID.
+      [{ rkey: "", cid: "", delete: true }],
+      [{ rkey: "3jzfcijpj2z2a", cid: "", delete: true }],
+      // Layouts below the lexicon's minimums, or not whole numbers.
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: -1, y: 0, w: 1, h: 1 } }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 0, h: 1 } }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 1, h: 0 } }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0.5, y: 0, w: 1, h: 1 } }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 1 } }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", surface: "glass" }],
+    ]) {
+      const response = await save(app, documents);
+      expect(response.status).toBe(422);
+      expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
+    }
+  });
+
+  test("a delete, a layout, a removed layout and a surface are accepted", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: { latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }) },
+      }),
+    );
+    const response = await save(app, [
+      { rkey: "3jzfcijpj2z2a", cid: CID, delete: true },
+      { rkey: "3jzfcijpj2z2b", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 5, h: 1 }, surface: "plain" },
+      { rkey: "3jzfcijpj2z2d", cid: CID, text: "After", layout: null },
+    ]);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { unsaved: unknown }).unsaved).toEqual([
+      { rkey: "3jzfcijpj2z2a", index: 0 },
+      { rkey: "3jzfcijpj2z2b", index: 1 },
+      { rkey: "3jzfcijpj2z2d", index: 2 },
+    ]);
   });
 
   test("several new cards, each with an empty rkey and CID, are accepted", async () => {
@@ -571,6 +622,7 @@ describe("saving the caller's cards", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       saved: [],
+      deleted: [],
       conflicts: [],
       refused: [],
       unsaved: [
