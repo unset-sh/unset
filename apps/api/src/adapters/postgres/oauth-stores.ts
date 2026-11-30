@@ -3,7 +3,8 @@
 // context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved to another row does
 // not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing: an expired login for
 // state, a new sign-in for a token set. A row sealed under a key id this process does not hold is kept and the read
-// fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the library surfaces them as a failed sign-in.
+// fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the library surfaces
+// them as a failed sign-in.
 import { and, eq, sql } from "drizzle-orm";
 import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
