@@ -3,9 +3,10 @@
 // snapshots only, so without this a schema can drift from the real tables unseen: a column type, a time zone, an
 // index or constraint name. The migrations are the source of truth; a mismatch here means fix the schema (or add
 // the migration). Compared: columns (type, NOT NULL, whether a default exists), primary key, unique constraints and
-// indexes, foreign keys (name, columns, target, delete action) and check constraint names.
+// indexes (name, uniqueness, column list), foreign keys (name, columns, target, delete action) and check names. The
+// text of a check is not compared: Postgres rewrites it (`IN (...)` becomes `= ANY (ARRAY[...])`), so only its name is.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { schema as appSchema } from "@unset-sh/db";
+import * as appSchema from "../../../../../packages/db/src/schema.ts";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import * as authSchema from "../auth/schema.ts";
@@ -55,7 +56,7 @@ function expected(table: PgTable) {
     indexes: Object.fromEntries(
       config.indexes.map((i) => [
         i.config.name,
-        `${i.config.unique ? "unique " : ""}${i.config.columns.length} columns`,
+        `${i.config.unique ? "unique " : ""}(${i.config.columns.map((c) => ("name" in c ? c.name : "?")).join(",")})`,
       ]),
     ),
     foreignKeys: Object.fromEntries(
@@ -88,7 +89,9 @@ async function catalog(schema: string, name: string): Promise<ReturnType<typeof 
       (SELECT string_agg(a.attname, ',' ORDER BY k.ord) FROM unnest(c.confkey) WITH ORDINALITY AS k(num, ord)
          JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.num)
     FROM pg_constraint c WHERE c.conrelid = ${rel} ORDER BY c.conname COLLATE "C"`);
-  const indexes = await rows(`SELECT i.relname, x.indisunique, x.indnkeyatts
+  const indexes = await rows(`SELECT i.relname, x.indisunique,
+      (SELECT string_agg(a.attname, ',' ORDER BY k.ord) FROM unnest(x.indkey::int2[]) WITH ORDINALITY AS k(num, ord)
+         JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.num WHERE k.ord <= x.indnkeyatts)
     FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid
     WHERE x.indrelid = ${rel}
       AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid) ORDER BY i.relname COLLATE "C"`);
@@ -105,7 +108,7 @@ async function catalog(schema: string, name: string): Promise<ReturnType<typeof 
       .sort(),
     uniques: Object.fromEntries(of("u").map((c) => [c[0], c[2]])),
     indexes: Object.fromEntries(
-      indexes.map(([relname, unique, keys]) => [relname, `${unique === "t" ? "unique " : ""}${keys} columns`]),
+      indexes.map(([relname, unique, keys]) => [relname, `${unique === "t" ? "unique " : ""}(${keys})`]),
     ),
     foreignKeys: Object.fromEntries(
       of("f").map((c) => [
