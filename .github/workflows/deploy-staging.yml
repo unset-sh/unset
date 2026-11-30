@@ -48,6 +48,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: read # read the staging images to check their attestations
+      attestations: read
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -81,6 +83,26 @@ jobs:
           IN_API: ${{ inputs.api_digest }}
           IN_WEB: ${{ inputs.web_digest }}
         run: bash .github/scripts/staging-pick-images.sh
+
+      # Both digests, picked or typed in, must carry the build provenance that tooling's image-staging workflow
+      # attested for this repository's staging branch at the chosen commit. Nothing is deployed otherwise.
+      # https://cli.github.com/manual/gh_attestation_verify
+      - name: Verify the images' attestations
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+          API: ${{ steps.pick.outputs.api }}
+          WEB: ${{ steps.pick.outputs.web }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          for image in "api@sha256:$API" "web@sha256:$WEB"; do
+            gh attestation verify "oci://ghcr.io/unset-sh/staging/$image" \
+              --repo "$REPO" \
+              --signer-workflow unset-sh/tooling/.github/workflows/image-staging.yml \
+              --source-ref refs/heads/staging \
+              --source-digest "$SHA"
+          done
+          docker logout ghcr.io
 
       - name: Update Coolify, deploy and wait
         env:
