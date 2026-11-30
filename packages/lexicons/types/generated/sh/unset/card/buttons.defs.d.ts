@@ -1,10 +1,10 @@
 import { l } from '@atproto/lex-schema';
-declare const $nsid = "sh.unset.block.buttons";
+declare const $nsid = "sh.unset.card.buttons";
 type $nsid = typeof $nsid;
 export { $nsid };
-/** A short pitch with buttons. The first button is the main one. */
+/** A card body: a short pitch with buttons. The first button is the main one. */
 type Main = {
-    $type?: 'sh.unset.block.buttons';
+    $type?: 'sh.unset.card.buttons';
     /**
      * The pitch's heading.
      */
@@ -19,16 +19,16 @@ type Main = {
     buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
 };
 export type { Main };
-/** A short pitch with buttons. The first button is the main one. */
-declare const main: l.TypedObjectSchema<"sh.unset.block.buttons", l.Validator<Main, Main>>;
+/** A card body: a short pitch with buttons. The first button is the main one. */
+declare const main: l.TypedObjectSchema<"sh.unset.card.buttons", l.Validator<Main, Main>>;
 export { main };
-declare const $type = "sh.unset.block.buttons";
+declare const $type = "sh.unset.card.buttons";
 type $type = typeof $type;
 export { $type };
-export declare const $isTypeOf: <TValue extends Record<string, unknown>>(value: TValue) => value is l.MaybeTypedObject<"sh.unset.block.buttons", TValue>;
+export declare const $isTypeOf: <TValue extends Record<string, unknown>>(value: TValue) => value is l.MaybeTypedObject<"sh.unset.card.buttons", TValue>;
 export declare const $build: {
     (input: Omit<Main, "$type">): {
-        $type: "sh.unset.block.buttons";
+        $type: "sh.unset.card.buttons";
         heading?: string
         /**
          * A few lines under the heading.
@@ -42,7 +42,7 @@ export declare const $build: {
         buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
     };
     (input: Omit<Main, "$type">): {
-        $type: "sh.unset.block.buttons";
+        $type: "sh.unset.card.buttons";
         heading?: string
         /**
          * A few lines under the heading.
@@ -57,7 +57,7 @@ export declare const $build: {
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -76,7 +76,7 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -94,7 +94,7 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -112,7 +112,7 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -130,7 +130,7 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -148,7 +148,7 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -166,7 +166,7 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -184,7 +184,7 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     buttons: (l.$Typed<Email> | l.$Typed<Link> | l.Unknown$TypedObject)[];
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
-    $type?: "sh.unset.block.buttons"
+    $type?: "sh.unset.card.buttons"
     /**
      * The pitch's heading.
      */
@@ -203,7 +203,7 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
 }>;
 /** Opens an email to a published address. */
 type Email = {
-    $type?: 'sh.unset.block.buttons#email';
+    $type?: 'sh.unset.card.buttons#email';
     /**
      * An email address. Readers check that it is a single plain address before building a mailto link from it.
      */
@@ -211,11 +211,11 @@ type Email = {
 };
 export type { Email };
 /** Opens an email to a published address. */
-declare const email: l.TypedObjectSchema<"sh.unset.block.buttons#email", l.Validator<Email, Email>>;
+declare const email: l.TypedObjectSchema<"sh.unset.card.buttons#email", l.Validator<Email, Email>>;
 export { email };
 /** Opens a link. */
 type Link = {
-    $type?: 'sh.unset.block.buttons#link';
+    $type?: 'sh.unset.card.buttons#link';
     /**
      * An http or https URL. Readers ignore any other scheme.
      */
@@ -231,5 +231,5 @@ type Link = {
 };
 export type { Link };
 /** Opens a link. */
-declare const link: l.TypedObjectSchema<"sh.unset.block.buttons#link", l.Validator<Link, Link>>;
+declare const link: l.TypedObjectSchema<"sh.unset.card.buttons#link", l.Validator<Link, Link>>;
 export { link };

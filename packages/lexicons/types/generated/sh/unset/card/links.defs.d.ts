@@ -1,10 +1,10 @@
 import { l } from '@atproto/lex-schema';
-declare const $nsid = "sh.unset.block.links";
+declare const $nsid = "sh.unset.card.links";
 type $nsid = typeof $nsid;
 export { $nsid };
-/** A set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
 type Main = {
-    $type?: 'sh.unset.block.links';
+    $type?: 'sh.unset.card.links';
     /**
      * Heading shown above the links.
      */
@@ -19,16 +19,16 @@ type Main = {
     items: Link[];
 };
 export type { Main };
-/** A set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
-declare const main: l.TypedObjectSchema<"sh.unset.block.links", l.Validator<Main, Main>>;
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+declare const main: l.TypedObjectSchema<"sh.unset.card.links", l.Validator<Main, Main>>;
 export { main };
-declare const $type = "sh.unset.block.links";
+declare const $type = "sh.unset.card.links";
 type $type = typeof $type;
 export { $type };
-export declare const $isTypeOf: <TValue extends Record<string, unknown>>(value: TValue) => value is l.MaybeTypedObject<"sh.unset.block.links", TValue>;
+export declare const $isTypeOf: <TValue extends Record<string, unknown>>(value: TValue) => value is l.MaybeTypedObject<"sh.unset.card.links", TValue>;
 export declare const $build: {
     (input: Omit<Main, "$type">): {
-        $type: "sh.unset.block.links";
+        $type: "sh.unset.card.links";
         title?: string
         /**
          * How readers arrange the links. Absent or unknown means list.
@@ -38,7 +38,7 @@ export declare const $build: {
         items: Link[];
     };
     (input: Omit<Main, "$type">): {
-        $type: "sh.unset.block.links";
+        $type: "sh.unset.card.links";
         title?: string
         /**
          * How readers arrange the links. Absent or unknown means list.
@@ -49,7 +49,7 @@ export declare const $build: {
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -64,7 +64,7 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -78,7 +78,7 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     items: Link[];
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -92,7 +92,7 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     items: Link[];
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -106,7 +106,7 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     items: Link[];
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -120,7 +120,7 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     items: Link[];
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -134,7 +134,7 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     items: Link[];
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -148,7 +148,7 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     items: Link[];
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
-    $type?: "sh.unset.block.links"
+    $type?: "sh.unset.card.links"
     /**
      * Heading shown above the links.
      */
@@ -163,7 +163,7 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
 }>;
 /** One link. */
 type Link = {
-    $type?: 'sh.unset.block.links#link';
+    $type?: 'sh.unset.card.links#link';
     /**
      * An http or https URL. Readers ignore any other scheme.
      */
@@ -183,5 +183,5 @@ type Link = {
 };
 export type { Link };
 /** One link. */
-declare const link: l.TypedObjectSchema<"sh.unset.block.links#link", l.Validator<Link, Link>>;
+declare const link: l.TypedObjectSchema<"sh.unset.card.links#link", l.Validator<Link, Link>>;
 export { link };

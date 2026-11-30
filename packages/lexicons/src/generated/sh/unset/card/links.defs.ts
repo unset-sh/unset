@@ -4,15 +4,15 @@
 
 import { l } from '@atproto/lex-schema'
 
-const $nsid = 'sh.unset.block.links'
+const $nsid = 'sh.unset.card.links'
 
 type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** A set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
 type Main = {
-  $type?: 'sh.unset.block.links'
+  $type?: 'sh.unset.card.links'
 
   /**
    * Heading shown above the links.
@@ -32,7 +32,7 @@ type Main = {
 
 export type { Main }
 
-/** A set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
 const main = /*#__PURE__*/ l.typedObject<Main>(
   $nsid,
   'main',
@@ -75,7 +75,7 @@ export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
 
 /** One link. */
 type Link = {
-  $type?: 'sh.unset.block.links#link'
+  $type?: 'sh.unset.card.links#link'
 
   /**
    * An http or https URL. Readers ignore any other scheme.
