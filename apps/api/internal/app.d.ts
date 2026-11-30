@@ -780,6 +780,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             description?: string;
                             documents: {
                                 text: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
                             }[];
                         };
                         400: {
@@ -860,6 +866,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                 rkey: string;
                                 cid: string;
                                 text: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
                             }[];
                         };
                         400: {

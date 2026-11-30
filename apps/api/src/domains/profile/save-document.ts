@@ -32,7 +32,7 @@ export function saveDocument(
   return { ok: true, record: { ...stored, content: { ...content, text } } };
 }
 
-/** A new markdown card. Width and surface stay absent; the page lists the card, it does not style it. */
+/** A new markdown card. Surface stays absent (filled); the page lists the card and lays it out, it does not style it. */
 export function createDocument(
   text: string,
   now: string,

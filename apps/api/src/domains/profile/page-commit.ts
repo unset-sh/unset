@@ -1,6 +1,7 @@
 // The com.atproto.repo.applyWrites list for one save of the caller's page. applyWrites is the diff: each entry is a
-// whole record, and a record that did not change is left out. The page record is only the ordered card URIs plus the
-// fields already stored, so it is rewritten only when that list grows.
+// whole record, and a record that did not change is left out. The page record is the ordered card entries plus the
+// fields already stored, so it is rewritten only when that list grows. Stored entries are kept as they are, their
+// layout included; a new card is appended with no layout, which readers place in the next free full-width row.
 import { CARD_COLLECTION, parsedPage } from "./public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 

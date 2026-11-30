@@ -30,12 +30,7 @@ type Main = {
     | l.$Typed<CardShowcase.Main>
 
   /**
-   * Width on wide screens. Absent or unknown means full.
-   */
-  width?: 'full' | 'half' | l.UnknownString
-
-  /**
-   * How the card's outer surface is drawn. Absent or unknown means filled.
+   * How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled.
    */
   surface?: 'filled' | 'outlined' | 'plain' | l.UnknownString
 
@@ -69,11 +64,6 @@ const main = /*#__PURE__*/ l.record<'tid', Main>(
         ),
       ],
       true,
-    ),
-    width: /*#__PURE__*/ l.optional(
-      /*#__PURE__*/ l.string<{ maxLength: 32; knownValues: ['full', 'half'] }>({
-        maxLength: 32,
-      }),
     ),
     surface: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{

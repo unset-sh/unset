@@ -71,6 +71,40 @@ describe("publicDocuments", () => {
     expect(seen.filter((call) => call.startsWith(CARD_COLLECTION))).toEqual([`${CARD_COLLECTION}/3jzfcijpj2z2a`]);
   });
 
+  test("each card carries its first entry's layout, and a card without one carries none", async () => {
+    const MORE = `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2d`;
+    const LAST = `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2e`;
+    const records = new Map<string, unknown>([
+      [
+        "page",
+        {
+          $type: PAGE_COLLECTION,
+          cards: [
+            { uri: NOTE, layout: { x: 0, y: 0, w: 3, h: 2 } },
+            { uri: PICTURES, layout: { x: 3, y: 0, w: 2, h: 1 } },
+            { uri: AGAIN, layout: { x: 0, y: 4, w: 1, h: 1 } },
+            { uri: MORE, layout: { x: 9, y: 0, w: 8, h: 1 } },
+            { uri: LAST },
+          ],
+        },
+      ],
+      [NOTE, note("First.")],
+      [PICTURES, pictures],
+      [MORE, note("Under.")],
+      [LAST, note("Last.")],
+    ]);
+    const { read } = readOf(records);
+    expect(await publicDocuments(DID, read)).toEqual({
+      ok: true,
+      documents: [
+        { text: "First.", layout: { x: 0, y: 0, w: 3, h: 2 } },
+        // Past the grid's 5 columns: kept as stored, for the reader to clamp.
+        { text: "Under.", layout: { x: 9, y: 0, w: 8, h: 1 } },
+        { text: "Last." },
+      ],
+    });
+  });
+
   test("the card list ignores the visibility setting", () => {
     expect(cardRefs(DID, page([NOTE, AGAIN, OTHER], "owner-only")).map((ref) => ref.uri)).toEqual([NOTE]);
   });
