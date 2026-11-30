@@ -1,0 +1,23 @@
+{
+  "note": "Questions for choosing a specialist and a model tier. One judgment per question. The specialist options are read from .agents/specialists/claude at run time, with 'none' last.",
+  "specialist": {
+    "instructions": "Which role should own this task? Pick the role whose responsibility matches the main change the task asks for. Pick `none` for a routine edit, a question, or a task that fits no role.",
+    "none": "A routine edit or a question that fits no role."
+  },
+  "difficulty": {
+    "instructions": "How hard is this task for the agent doing it?",
+    "levels": [
+      "A lookup or question, or a one-line mechanical edit.",
+      "A small routine edit in one place that follows an existing pattern.",
+      "A change across a few files in one area, following existing patterns.",
+      "A change that spans areas or alters a contract, a stored data shape, or a permission rule.",
+      "A new capability or a design decision across several areas, or an unclear task."
+    ]
+  },
+  "sensitive": {
+    "instructions": "Does the task change authentication, authorization, secrets, rate limits, security checks, merge or release gates, or the handling of user data?"
+  },
+  "review": {
+    "instructions": "Should someone other than the author review this change before it merges, because it alters a public contract, stored data, a permission rule, or an architectural boundary?"
+  }
+}

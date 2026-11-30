@@ -6,8 +6,10 @@ import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/pr
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
+  ActorParam,
   EditRefused,
   ProfileBody,
+  PublicProfileBody,
   ProfileEditBody,
   ProfileRefused,
   PublicMissing,
@@ -29,7 +31,8 @@ export type ProfileDeps = {
 export const PROFILE_ACCESS = {
   "GET /me/profile": { resource: "profile", action: "read" },
   "PATCH /me/profile": { resource: "profile", action: "update" },
-  // The record is public on the network. Unsigned callers read it; visibility tuples are not this route.
+  // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now
+  // (Alex, 2026-11-30), so this route intentionally does not check it.
   "GET /users/:actor/profile": "public",
 } as const;
 
@@ -137,8 +140,9 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .get(
       "/users/:actor/profile",
       {
+        params: ActorParam,
         response: {
-          200: ProfileBody,
+          200: PublicProfileBody,
           403: UNTRUSTED_ORIGIN,
           404: PublicMissing,
           502: ReadFailed,
@@ -150,13 +154,27 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
             "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
-            "An unknown actor and a missing record are both not_found. A lookup that could not finish is pds_unreachable.",
+            "`documents` are the markdown cards on sh.unset.actor.page/self, whatever the page's saved visibility; " +
+            "other card kinds are omitted. Each carries its grid `layout` when the page gives one; the reader places a " +
+            "card without one, or one that overlaps another, in the next free full-width row. An unknown actor and a missing profile record are " +
+            "both not_found. A lookup that could not finish is pds_unreachable.",
           tags: ["profile"],
         },
       },
       async ({ params, status }) => {
         const result = await publicProfiles.read(params.actor);
-        if (result.ok) return result.profile;
+        if (result.ok) {
+          return {
+            did: result.profile.did,
+            handle: result.profile.handle,
+            ...(result.profile.displayName === undefined ? {} : { displayName: result.profile.displayName }),
+            ...(result.profile.description === undefined ? {} : { description: result.profile.description }),
+            documents: result.documents.map((document) => ({
+              text: document.text,
+              ...(document.layout === undefined ? {} : { layout: document.layout }),
+            })),
+          };
+        }
         const { reason } = result;
         switch (reason) {
           case "not_found":

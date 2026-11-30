@@ -32,14 +32,16 @@
     | { readonly state: "unavailable" }
     | null;
 
-  let { shell, bell }: { shell: Shell; bell: Bell } = $props();
+  let { shell, ownActor = null, bell }: { shell: Shell; ownActor?: string | null; bell: Bell } = $props();
+  const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
   // Opening the bell marks the server seen without reloading the page, which would close the panel.
-  let hiddenCount = $state<number | null>(null);
-  const waiting = $derived(hiddenCount === serverCount ? 0 : serverCount);
-  const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
+  // The hidden marker names the newest entry too, so a later batch with the same count shows its badge again.
+  let hidden = $state<{ count: number; newestId: string } | null>(null);
   const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
+  const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
+  const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -129,8 +131,10 @@
   </div>
 {/snippet}
 
-<header class="sticky top-0 z-10 border-b bg-secondary">
-  <div class="flex min-h-18 items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2">
+<header class="sticky top-0 z-10 border-b bg-secondary" data-shell-header>
+  <div
+    class="flex min-h-(--shell-header-height) items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2"
+  >
     <div class="flex items-center gap-3.5 max-md:gap-2.5 max-sm:gap-1.5">
       <Button variant="outline" size="icon-sm" popovertarget={MENU} popovertargetaction="toggle" class={control}>
         <Icon name="menu" size={20} label={T.menu} />
@@ -268,7 +272,7 @@
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
         ontoggle={(event) => {
           if (event.newState !== "open" || newest === undefined) return;
-          hiddenCount = serverCount;
+          hidden = { count: serverCount, newestId: newest.id };
           seenForm?.requestSubmit();
         }}
       >
@@ -310,7 +314,7 @@
             {@attach holdForm}
             use:enhance={() => {
               return async ({ result }) => {
-                if (result.type !== "success") hiddenCount = null;
+                if (result.type !== "success") hidden = null;
               };
             }}
           >
@@ -364,11 +368,17 @@
         <!-- Autofocus: focus belongs inside the menu it opens, so Escape returns it to the button. -->
         <!-- svelte-ignore a11y_autofocus -->
         <a
-          href={resolve("/(app)/settings/profile")}
+          href={ownActor === null
+            ? resolve("/(app)/settings/profile")
+            : resolve("/(app)/me/@[actor=actor]", { actor: ownActor })}
           class={row}
           data-role="nav-link"
           autofocus
-          aria-current={current("/(app)/settings/profile")}
+          aria-current={ownPage !== null
+            ? page.url.pathname === ownPage
+              ? "page"
+              : undefined
+            : current("/(app)/settings/profile")}
         >
           <Icon name="profile" size={20} /><span>{T.yourProfile}</span>
         </a>

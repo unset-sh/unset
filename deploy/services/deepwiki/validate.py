@@ -29,8 +29,8 @@ def main():
         _validate(base, env, password)
 
 
-def _check_routes(base):
-    """Both routers match a loopback Host only; web needs the password; API needs the page's Origin."""
+def _check_routes(base, web_port):
+    """Both routers match a loopback Host only; web needs the password; API serves three paths to the page's Origin."""
     text = (base / "traefik.yaml").read_text()
     block = text[text.index("  routers:\n") : text.index("  middlewares:\n")]
     routes = re.findall(r"^    (web|api):\n((?:      .*\n)+)", block, re.M)
@@ -39,8 +39,15 @@ def _check_routes(base):
     for body in routers.values():
         assert "Host(`127.0.0.1`) || Host(`localhost`)" in body
     assert "operator-password" in routers["web"] and "no-upstream-cors" in routers["web"]
-    assert "Header(`Origin`, `http://127.0.0.1:13010`)" in routers["api"] and "tunnel-cors" in routers["api"]
-    assert 'accessControlAllowOriginList: ["http://127.0.0.1:13010"]' in text
+    origin = f"http://127.0.0.1:{web_port}"
+    assert f"Header(`Origin`, `{origin}`)" in routers["api"] and "tunnel-cors" in routers["api"]
+    assert f'accessControlAllowOriginList: ["{origin}"]' in text
+    # The Origin literal cannot follow the environment, so a changed DEEPWIKI_WEB_PORT must fail here, not silently.
+    assert re.findall(r"http://127\.0\.0\.1:(\d+)", re.sub(r"#.*", "", text)) == [str(web_port)] * 2
+    # Only the chat and code-map WebSockets and the health probe reach DeepWiki's API port.
+    paths = re.findall(r"Path\(`([^`]+)`\)", routers["api"])
+    assert paths == ["/health", "/ws/chat", "/ws/codemap"], paths
+    assert "PathPrefix" not in routers["api"] and "HostRegexp" not in routers["api"]
     assert "usersFile: /run/deepwiki-proxy/users" in text
     assert "*" not in re.sub(r"#.*", "", text)
 
@@ -88,7 +95,8 @@ def _validate(base, env, password):
     assert services["proxy"]["user"] == "65534:65534"
     assert "--providers.file.filename=/etc/traefik/dynamic.yaml" in services["proxy"]["command"]
     assert {p["target"] for p in ports} == {3000, 8001}
-    _check_routes(base)
+    published = {p["target"]: int(p["published"]) for p in ports}
+    _check_routes(base, published[3000])
     assert services["ollama"]["environment"]["OLLAMA_NO_CLOUD"] == "1"
     generator = json.loads((base / "config/generator.json").read_text())
     assert set(generator["providers"]) == {"ollama"}

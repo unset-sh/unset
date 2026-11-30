@@ -14,9 +14,11 @@ Browser → HTTPS Pangolin → tunnel + HTTPS Traefik :8443 → private HTTP web
 Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
 an egress network for identity/PDS requests; Postgres and OpenFGA stay on the private data network. Web uses
 its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=socket`: member and site limits remain.
-Forwarded address headers are ignored, so there is no per-client IP limit. Sign-in (`POST /login` and
-`GET /auth/callback`) is limited per browser by the `__Host-login_attempt` cookie, which web mints and
-checks itself, with the shared sign-in ceiling kept as a backstop. Before using header mode, verify the
+Forwarded address headers are ignored, so there is no per-client IP limit in web. Sign-in (`POST /login` and
+`GET /auth/callback`) is limited per browser by the `__Host-login_attempt` cookie, which web mints when the sign-in
+form is opened and checks itself; a sign-in step without it is refused before any limit is spent. The shared sign-in
+ceiling stays as a backstop. The cookie is not an identity, so a per-address limit at the edge is still wanted: see
+[the Traefik guide](traefik/README.md#limit-requests-per-client-address) for what is and is not verifiable. Before using header mode, verify the
 actual forwarding chain and configure exclusive proxy addresses. Add shared TLS Valkey before scaling web.
 RustFS is not a current API startup
 dependency and is not included in this first environment.
@@ -204,6 +206,11 @@ Restore previous app digests only after checking schema compatibility. Migration
 to UUID and explicitly assumes no earlier deployed data; an older image is not automatically compatible.
 There are no automatic down migrations. A database restore needs an operator decision because it can
 discard newer writes. Keep volumes and keys intact; `down -v` is not a rollback procedure.
+
+Postgres, OpenFGA, the API, web and Traefik have a memory ceiling, a process limit and size-rotated `local` logs
+(`x-logging` in `compose.yaml`). The ceilings are starting points that were not measured: read `docker stats` under
+real traffic, and raise one if a container is restarted for running out of memory.
+These limits and the `local` log driver are verified for Docker only. Podman needs separate verification: the `local` log driver is not in its list of log drivers, `max-file` rotation needs conmon 2.2 or later, and rootless cgroup v1 does not apply memory limits.
 
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while

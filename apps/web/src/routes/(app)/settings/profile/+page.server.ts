@@ -1,6 +1,7 @@
 // GET and POST /settings/profile: the member's DID, handle, display name and description, and a form to change them. Backend reads and
 // writes the member's own record on their PDS; a session that has ended sends the member to sign in again.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
+import { withinProfileLimit } from "#lib/profile-limits.ts";
 import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import type { ProfileEdit, ProfileField, Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -8,9 +9,6 @@ import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
-
-/** The longest value backend takes for each field, in UTF-16 code units (its ProfileEditBody); it checks the rest. */
-const MAX: Record<ProfileField, number> = { displayName: 640, description: 2560 };
 
 /** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
 function memberOf(locals: App.Locals): Member {
@@ -58,7 +56,7 @@ export const actions: Actions = {
     for (const field of fields) {
       if (!data.has(field)) continue;
       const value = values[field];
-      if (value === undefined || value.length > MAX[field]) {
+      if (value === undefined || !withinProfileLimit(field, value.trim())) {
         return fail(400, {
           error: messageOf(value === undefined ? "profile.invalid" : "profile.too_long"),
           field,

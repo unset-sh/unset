@@ -8,12 +8,24 @@ x-postgres: &postgres
   PG_DATABASE: unset
   PG_SSLMODE: disable # Only the private Compose service name; supported by the app's configuration contract.
 
+# Rotated logs and per-service ceilings, so one runaway container cannot fill the disk or starve Postgres on the shared
+# VM. The `local` driver rotates by size (https://docs.docker.com/engine/logging/drivers/local/). The ceilings are
+# generous starting points, not measured: tune them from `docker stats` once staging carries real traffic.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     extends:
       file: ../../services/postgres/compose.yaml
       service: postgres
     restart: unless-stopped
+    mem_limit: 2g
+    pids_limit: 256
+    logging: *logging
     secrets: [pg_migrator_password]
     volumes: !override
       - postgres-data:/var/lib/postgresql
@@ -30,6 +42,9 @@ services:
       file: ../../services/openfga/compose.yaml
       service: openfga
     restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 512
+    logging: *logging
     networks: !override [data]
     # CLI flags are supported by the pinned v1.23.0 image. The shared secret config holds its datastore/key.
     command:
@@ -96,6 +111,9 @@ services:
       - api_tls_key
       - api_client_ca
     networks: [app, data, egress]
+    mem_limit: 1g
+    pids_limit: 256
+    logging: *logging
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -122,6 +140,9 @@ services:
       BACKEND_TLS_CA_FILE: /run/secrets/api_server_ca
     secrets: [web_tls_cert, web_tls_key, api_server_ca]
     networks: [edge, app]
+    mem_limit: 768m
+    pids_limit: 256
+    logging: *logging
     depends_on:
       api:
         condition: service_healthy
@@ -131,6 +152,9 @@ services:
       file: ../../services/traefik/compose.yaml
       service: traefik
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 512
+    logging: *logging
     # Use one static configuration method. Traefik does not interpolate environment variables in static YAML.
     command:
       - traefik

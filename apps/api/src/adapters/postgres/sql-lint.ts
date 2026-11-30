@@ -16,18 +16,56 @@ export type QueryFiles = { readonly root: string; readonly checkQueryFiles: bool
 
 /** What an expand migration may not do: each breaks code from the previous release that still runs during a deploy. */
 const EXPAND_FORBIDDEN: readonly { rule: string; pattern: RegExp }[] = [
-  { rule: "drop", pattern: /\bDROP\s+(?:TABLE|COLUMN|SCHEMA)\b/gi },
-  // `ALTER TABLE t DROP y` drops column y without the COLUMN keyword; constraints, defaults and NOT NULL are not data.
+  // Dropping anything the previous release may name: a table, column, schema, index, type, domain, routine, view,
+  // trigger, sequence, policy, extension or role.
+  {
+    rule: "drop",
+    pattern:
+      /\bDROP\s+(?:MATERIALIZED\s+VIEW|TABLE|COLUMN|SCHEMA|INDEX|TYPE|DOMAIN|FUNCTION|PROCEDURE|ROUTINE|VIEW|TRIGGER|SEQUENCE|POLICY|EXTENSION|ROLE|USER|OWNED)\b/gi,
+  },
+  // `ALTER TABLE t DROP y` drops column y without the COLUMN keyword; defaults and NOT NULL are not data. A dropped
+  // constraint is refused apart (below): its name does not say whether it is a foreign key the old release relies on.
   {
     rule: "drop",
     pattern:
       /\bALTER\s+TABLE\b[^;]*?\bDROP\s+(?!COLUMN\b|CONSTRAINT\b|DEFAULT\b|NOT\s+NULL\b|IDENTITY\b|EXPRESSION\b)\w/gi,
   },
+  { rule: "drop_constraint", pattern: /\bDROP\s+CONSTRAINT\b/gi },
   { rule: "rename", pattern: /\bRENAME\b/gi },
   { rule: "alter_type", pattern: /\bALTER\s+COLUMN\s+\S+\s+(?:SET\s+DATA\s+)?TYPE\b/gi },
   { rule: "set_not_null", pattern: /\bALTER\s+COLUMN\s+\S+\s+SET\s+NOT\s+NULL\b/gi },
   { rule: "truncate", pattern: /\bTRUNCATE\b/gi },
+  // Moving an object to another schema breaks every name the previous release qualifies it with.
+  { rule: "set_schema", pattern: /\bSET\s+SCHEMA\b/gi },
 ];
+
+/**
+ * A revoke can take a privilege the previous release uses. Only a revoke from PUBLIC alone is allowed: it is how the
+ * roster closes what PostgreSQL grants everyone by default (migration 0002). The grantee list is read from `FROM` to
+ * the next quote, semicolon, parenthesis or CASCADE/RESTRICT, so it also works inside a `format()` string.
+ */
+const REVOKE = /\bREVOKE\b([^;]*?\bFROM\s+([^;'")]*?)(?=\s+(?:CASCADE|RESTRICT|GRANTED)\b|['";)]|$))?/gi;
+
+/** Every file, either phase: `CONCURRENTLY` cannot run in the runner's one transaction (SQLSTATE 25001). */
+const CONCURRENTLY = /\bCONCURRENTLY\b/gi;
+
+/** A new column the previous release's inserts do not know: refused when it is NOT NULL with nothing to fill it. */
+const ADD_COLUMN = /\bADD\s+(?!CONSTRAINT\b|PRIMARY\b|FOREIGN\b|CHECK\b|UNIQUE\b|EXCLUDE\b)(?:COLUMN\s+)?/gi;
+const FILLS_COLUMN = /\b(?:DEFAULT|GENERATED|SERIAL|BIGSERIAL|SMALLSERIAL)\b/i;
+const DEFAULT_NULL = /\bDEFAULT\s+NULL\b/gi;
+/** `CREATE TABLE` and `ALTER TABLE` targets, to tell a table this file creates (empty, so nothing to scan) from another. */
+const CREATE_TABLE =
+  /\bCREATE\s+(?:(?:GLOBAL\s+|LOCAL\s+)?(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+))?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w".]+)/gi;
+const ALTER_TABLE = /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([\w".]+)/gi;
+const tableName = (raw: string): string => raw.replaceAll('"', "").toLowerCase();
+/**
+ * A constraint added to a table that may hold rows. `NOT VALID` or `USING INDEX` only avoids the scan of existing rows
+ * under a lock; it does not make a new rule compatible with the previous release. A table this same file creates is
+ * exempt: it is empty, and Drizzle Kit writes a new table's foreign keys as separate `ALTER TABLE ... ADD CONSTRAINT`.
+ */
+const ADD_CONSTRAINT =
+  /\bADD\s+(?:CONSTRAINT\s+(?:\w+|"[^"]+")\s+)?(?:FOREIGN\s+KEY|CHECK|UNIQUE|PRIMARY\s+KEY|EXCLUDE)\b/gi;
+const NOT_SCANNED = /\bNOT\s+VALID\b|\bUSING\s+INDEX\b/i;
 
 const EVENT = "(?:INSERT|UPDATE|DELETE|TRUNCATE)";
 /**
@@ -43,7 +81,6 @@ const TRIGGER_EVENTS = new RegExp(
 );
 
 const CREATE_INDEX = /\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?:\s+CONCURRENTLY)?(?:\s+IF\s+NOT\s+EXISTS)?\s+("?)(\w+)\1/gi;
-const DROP_INDEX = /\bDROP\s+INDEX\b(\s+CONCURRENTLY\s+IF\s+EXISTS\s+("?)(\w+)\2)?/gi;
 const QUERY_LINE = /^\s*--\s*query:\s*(\S+)\s*$/;
 const WHY_LINE = /^\s*--\s*why:\s*(?:unique|foreign-key|speed)\s*$/;
 
@@ -53,13 +90,16 @@ const withoutComments = (sql: string): string => sql.replace(/--[^\n]*/g, (comme
 const lineAt = (sql: string, offset: number): number => sql.slice(0, offset).split("\n").length;
 
 /**
- * Refused constructs, in line order. Expand files may only add; every file's `CREATE INDEX` carries `-- query:` and
+ * Refused constructs, in line order. Expand files may only add, and no file may use `CONCURRENTLY`; every file's `CREATE INDEX` carries `-- query:` and
  * `-- why:` on the two lines just above it, and, when `checkQueryFiles` is set, `query:` names a file under `root`
  * (`path` or `path:symbol`).
  */
 export function lintMigration(sql: string, phase: Phase, queryFiles: QueryFiles): LintProblem[] {
   const code = withoutComments(sql);
-  const problems: LintProblem[] = [...indexProblems(sql, code, queryFiles)];
+  const problems: LintProblem[] = [
+    ...indexProblems(sql, code, queryFiles),
+    ...[...code.matchAll(CONCURRENTLY)].map((m) => ({ line: lineAt(code, m.index), rule: "concurrently" })),
+  ];
   if (phase === "expand") problems.push(...expandProblems(code));
   return problems.sort((a, b) => a.line - b.line);
 }
@@ -68,16 +108,42 @@ export function lintMigration(sql: string, phase: Phase, queryFiles: QueryFiles)
 const withoutTriggerEvents = (code: string): string =>
   code.replace(TRIGGER_EVENTS, (clause) => clause.replace(/\bTRUNCATE\b/gi, (word) => " ".repeat(word.length)));
 
+/** The text from `start` to the next comma or semicolon outside parentheses: one clause of an ALTER TABLE. */
+function clauseFrom(code: string, start: number): string {
+  let depth = 0;
+  for (let i = start; i < code.length; i++) {
+    const c = code[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (depth <= 0 && (c === "," || c === ";")) return code.slice(start, i);
+  }
+  return code.slice(start);
+}
+
 function expandProblems(code: string): LintProblem[] {
-  const created = new Set([...code.matchAll(CREATE_INDEX)].map((m) => (m[2] ?? "").toLowerCase()));
   const checked = withoutTriggerEvents(code);
+  const created = new Set([...code.matchAll(CREATE_TABLE)].map((m) => tableName(m[1] ?? "")));
+  /** Whether the ALTER TABLE statement that holds `offset` targets a table this file creates. */
+  const onNewTable = (offset: number): boolean => {
+    const target = [...code.matchAll(ALTER_TABLE)].filter((m) => m.index < offset).at(-1);
+    return target !== undefined && created.has(tableName(target[1] ?? ""));
+  };
   const problems = EXPAND_FORBIDDEN.flatMap(({ rule, pattern }) =>
     [...checked.matchAll(pattern)].map((m) => ({ line: lineAt(checked, m.index), rule })),
   );
-  for (const m of code.matchAll(DROP_INDEX)) {
-    // Dropping an index this same file created (a failed `CONCURRENTLY` build being retried) is the one exception.
-    const own = m[1] !== undefined && created.has((m[3] ?? "").toLowerCase());
-    if (!own) problems.push({ line: lineAt(code, m.index), rule: "drop" });
+  for (const m of code.matchAll(REVOKE)) {
+    if ((m[2] ?? "").trim().toUpperCase() !== "PUBLIC") problems.push({ line: lineAt(code, m.index), rule: "revoke" });
+  }
+  for (const m of code.matchAll(ADD_COLUMN)) {
+    const clause = clauseFrom(code, m.index).replace(DEFAULT_NULL, "");
+    if (/\bNOT\s+NULL\b/i.test(clause) && !FILLS_COLUMN.test(clause) && !onNewTable(m.index)) {
+      problems.push({ line: lineAt(code, m.index), rule: "add_not_null" });
+    }
+  }
+  for (const m of code.matchAll(ADD_CONSTRAINT)) {
+    if (!NOT_SCANNED.test(clauseFrom(code, m.index)) && !onNewTable(m.index)) {
+      problems.push({ line: lineAt(code, m.index), rule: "add_constraint" });
+    }
   }
   return problems;
 }

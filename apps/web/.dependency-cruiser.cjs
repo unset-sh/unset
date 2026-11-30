@@ -11,6 +11,16 @@ const SDK_HOMES = [
   { sdk: "@elysia/[^/]+", home: "^src/lib/server/backend/" },
   { sdk: "elysia", home: "^src/lib/server/backend/" },
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
+  // Crepe and the rest of Milkdown. Replacing the editor replaces this folder.
+  { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
+  // Floating UI only as Crepe's slash menu middleware.
+  { sdk: "@floating-ui/dom", home: "^src/lib/components/ui/markdown-editor/" },
+  // The sanitiser behind the editor's Trusted Types default policy.
+  { sdk: "dompurify", home: "^src/lib/components/ui/markdown-editor/" },
+  // Reading a stored page. The editor does not import it.
+  { sdk: "svelte-streamdown", home: "^src/lib/components/ui/markdown-body/" },
+  // The code block's syntax highlighter. Replacing it replaces this folder.
+  { sdk: "shiki", home: "^src/lib/highlight/" },
 ];
 
 /**

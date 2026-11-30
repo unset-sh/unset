@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { AppError, ERROR_CODES, ERROR_MESSAGES, readErrorParam, withErrorParam } from "./index.ts";
+import { AppError, ERROR_CODES, ERROR_MESSAGES, messageForString, readErrorParam, withErrorParam } from "./index.ts";
 
 const STATUSES = new Set([400, 401, 403, 404, 405, 409, 413, 415, 421, 429, 500, 503]);
 
@@ -16,6 +16,12 @@ describe("error catalog", () => {
       .filter(([, entry]) => entry.public)
       .map(([code]) => code);
     expect(Object.keys(ERROR_MESSAGES).sort()).toEqual(publicCodes.sort());
+  });
+
+  test("message_for_string_is_public_text_or_generic", () => {
+    expect(messageForString("http.not_found")).toBe(ERROR_MESSAGES["http.not_found"]);
+    expect(messageForString("not.a.code")).toBe(ERROR_MESSAGES["internal.error"]);
+    expect(messageForString("")).toBe(ERROR_MESSAGES["internal.error"]);
   });
 
   test("error_param_roundtrip", () => {

@@ -2,6 +2,8 @@
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
+import type { Surface } from "../../card-surface.ts";
+import type { CardLayout } from "../../page-grid.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
  * This checks transport only; the API decides authenticity. */
@@ -14,6 +16,45 @@ export type Profile = {
   readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
+};
+
+/** One markdown card on a public page. The text is the document source; `layout` is its place on the page's grid. */
+export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
+
+/** One markdown card the owner can save, with the CID the editor opened, its place on the grid and its surface. */
+export type OwnedDocument = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly text: string;
+  readonly layout?: CardLayout;
+  readonly surface?: Surface;
+};
+
+/**
+ * One card in a save, in the page's reading order. An edit with an empty rkey and CID creates the card; an absent
+ * layout or surface keeps the stored one. A place only orders and lays out a saved card, without its words. A delete
+ * names the CID it opened.
+ */
+export type DocumentDraft =
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly text: string;
+      readonly layout?: CardLayout;
+      readonly surface?: Surface;
+    }
+  | { readonly rkey: string; readonly cid: string; readonly place: true; readonly layout?: CardLayout }
+  | { readonly rkey: string; readonly cid: string; readonly delete: true };
+
+export type DocumentSave = {
+  readonly saved: readonly { readonly rkey: string; readonly cid: string; readonly index: number }[];
+  readonly deleted: readonly { readonly rkey: string; readonly index: number }[];
+  /** Changed since the editor opened it, or a commit that may have landed: reload before saving again. */
+  readonly conflicts: readonly { readonly rkey: string; readonly index: number }[];
+  readonly refused: readonly { readonly rkey: string; readonly code: string; readonly index: number }[];
+  /** Not written; saving again is safe. A new card's rkey is empty in every list but `saved`. */
+  readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
+  readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
 
 /** Who sees a member's profile: everyone, signed-in members, or only them. */
@@ -102,13 +143,30 @@ export type Accounts = {
    * cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** A public profile for a DID or handle. No session. `handle` may be `handle.invalid`. */
-  publicProfile(actor: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** A public profile for a DID or handle, and the markdown cards on its public page. No session. */
+  publicProfile(
+    actor: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; profile: Profile; documents: readonly PublicDocument[] } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** The member's markdown cards, including ones a public page would hide. */
+  ownDocuments(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; documents: readonly OwnedDocument[] } | Refusal>;
+  /**
+   * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
+   * answer's rkey and CID replace the draft's.
+   */
+  saveDocuments(
+    token: string,
+    documents: readonly DocumentDraft[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
   setVisibility(
