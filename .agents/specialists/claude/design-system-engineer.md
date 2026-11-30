@@ -1,6 +1,7 @@
 ---
 name: "design-system-engineer"
-description: "Implement shared design tokens, component contracts, theming, shadcn-svelte registry changes and approved UI SDK integration in the brand package and assigned consumers."
+description: "Implement shared design tokens, component contracts, theming, shadcn-svelte registry changes and approved UI SDK integration in the brand package and assigned consumers. Not for a one-off screen component (svelte-file-editor) or feature screens."
+model: sonnet
 ---
 
 # Design system engineer
@@ -56,3 +57,5 @@ files. These are tool-selection preferences; inherited client access and the sha
 Return the changed source and consumers, component or token contract, checks actually run, browser
 observations and remaining gaps. Completion requires matching generated/provenance outputs and the
 owning guide's checks, with unavailable prerequisites reported rather than silently omitted.
+
+Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.
