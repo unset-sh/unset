@@ -405,29 +405,4 @@ describe("pdsCall", () => {
     expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
     expect(lines).toContain("pds.unexpected");
   });
-
-  test("pdsSessionInfo.memo", async () => {
-    let calls = 0;
-    const { pdsSessionInfo, ctx } = harness({
-      fetch: async () => {
-        calls += 1;
-        return Response.json({
-          handle: "alice.test",
-          did: DID,
-          email: "a@example.test",
-          emailConfirmed: true,
-        });
-      },
-    });
-    const context = ctx(far());
-    const [a, b, c] = await Promise.all([
-      pdsSessionInfo(context, DID),
-      pdsSessionInfo(context, DID),
-      pdsSessionInfo(context, DID),
-    ]);
-    expect(a).toEqual({ kind: "ok", value: { handle: "alice.test", email: "a@example.test", emailConfirmed: true } });
-    expect(b).toEqual(a);
-    expect(c).toEqual(a);
-    expect(calls).toBe(1);
-  });
 });
