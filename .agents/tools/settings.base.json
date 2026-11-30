@@ -2,5 +2,19 @@
   "permissions": {
     "deny": ["Bash(curl:*)", "Bash(npx:*)", "Bash(pnpm dlx:*)", "Bash(bunx:*)", "WebFetch"],
     "ask": ["Bash(playwright-cli:*)", "Bash(openspec:*)"]
+  },
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["${CLAUDE_PROJECT_DIR}/scripts/handbacks.ts", "log"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }
