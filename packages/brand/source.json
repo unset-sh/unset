@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "version": "0.1.1",
   "authority": "src/contract.json",
-  "contractSha256": "6a828031ea8ed8cdde148213c7e5d679a2c20bccd0a5c1870da193b02e75396c",
+  "contractSha256": "f8d3080d9202df29cedc7daadb5da694cc32fc6d7236dbfc91b37670c5ab48e0",
   "historical": "provenance/design-sheet-0.1.0.json",
   "files": [
     {
@@ -132,7 +132,7 @@
     },
     {
       "path": "dist/tokens.css",
-      "sha256": "79da7be5143072c93547f7676af1331aee44553f7dce25998bcecaa2beb95237",
+      "sha256": "becdd222c37df74e659bfb4676de8b5c6bbed47ee02ee214d727798e5518d290",
       "origin": "repository-build"
     },
     {
@@ -142,7 +142,7 @@
     },
     {
       "path": "dist/contract.json",
-      "sha256": "4a93111e07051226cd4ffe65f6b4a97d489f0b6fc6e90d7e1814c60fe343f6c8",
+      "sha256": "79db8cd3b0fb05a909b02d93aefeeb074ecf9447844b4df61f32474944d37898",
       "origin": "repository-build"
     },
     {
@@ -172,7 +172,7 @@
     },
     {
       "path": "dist/resolved.json",
-      "sha256": "86646e4b561afeacb185de97266b7a98e9295d531b14c455429f4c1b3667f4a5",
+      "sha256": "553199f4255b2cef12289d732d5fa2cde94bd12da5276f7ecda7bde9b6ef4108",
       "origin": "repository-build"
     },
     {

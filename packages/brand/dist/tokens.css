@@ -72,7 +72,7 @@
   --selection: var(--link);
   --selection-foreground: var(--primary-foreground);
   --control-thumb: var(--primary);
-  --overlay: rgb(0 0 0 / .6);
+  --overlay: rgb(0 0 0 / .5);
   --typeset-font-body: var(--font-sans);
   --typeset-font-heading: var(--font-sans);
   --typeset-font-mono: var(--font-mono);
