@@ -31,9 +31,10 @@ export const pseudonymOf = (salt: Uint8Array, text: string): string =>
   createHmac("sha256", salt).update(text).digest("base64url").slice(0, 22);
 
 /**
- * The bucket for a server-checked client key. A missing key is one shared bucket of the entry's own size: the first
- * sign-in has no cookie yet, and a client that omits or forges the cookie must not receive a fresh full bucket on
- * every request. It is not the stricter unknown-IP bucket, which is for an address the resolver could not name.
+ * The bucket for a server-checked client key. A missing key is one shared bucket of the entry's own size, so a caller
+ * that omits or forges the cookie never receives a fresh full bucket per request. The web gate does not send such a
+ * sign-in request here: it refuses it first (hooks.server.ts), so this bucket is a backstop, never a budget that
+ * cookieless callers can spend for everyone else.
  */
 function clientBucket(
   prefix: string,

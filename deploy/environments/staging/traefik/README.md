@@ -78,3 +78,26 @@ Then verify the request through Pangolin, including its effective certificate-ve
 page alone does not prove upstream verification. Restart Traefik and confirm that it serves the same stored
 certificate; observe renewal before expiry and maintain the DNS token's validity. These live checks and
 certificate issuance require the deployment environment and have not been performed while preparing these files.
+
+## Limit requests per client address
+
+This edge has no `rateLimit` middleware, on purpose. Traefik's
+[`rateLimit` source criterion](https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/ratelimit/)
+defaults to the request's remote address, or, with `ipStrategy.depth`, to an entry of `X-Forwarded-For`. Here that
+header is only as good as the entry point's trust setting: `websecure` has no `forwardedHeaders.trustedIPs`, so Traefik
+should treat its peer, the Pangolin connector, as untrusted and ignore or replace a forwarded address (unverified here
+until observed on a running edge). Every visitor would therefore share one bucket, and a limit meant to stop one client would block all
+of them. Nothing in this repository shows Pangolin's source address as Traefik receives it (through the tunnel, or
+rewritten by rootless Podman's port forwarding), or that Pangolin sets the real client address in `X-Forwarded-For`,
+so no correct value can be written down yet. Do not add a limit keyed on an unverified source.
+
+What web does without it: it keeps the site-wide and per-member limits, mints a per-browser sign-in key when the
+sign-in form is opened, and refuses a sign-in step that has no key before it takes anything from the shared sign-in
+budget (`apps/web/docs/site/running.md`). A script can still fetch the form for a new key each time, so the shared
+sign-in ceiling can be spent by one actor; closing that needs a per-address limit at the edge.
+
+To add it, first observe on the connector network which address and `X-Forwarded-For` a request through Pangolin
+carries, and confirm the connector's address is stable and exclusive. Then set `forwardedHeaders.trustedIPs` on
+`websecure` to that address only, add a `rateLimit` middleware to `web.yaml` with `ipStrategy.depth: 1`, attach it to
+the `web` router, and test that two clients get separate buckets and a forged `X-Forwarded-For` does not. Changing
+the trusted proxy setting is a decision for Alex.
