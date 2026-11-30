@@ -79,6 +79,27 @@
 	// before CodeMirror's, on the way down to the code block, and only stops the event: the browser's own Tab then
 	// moves focus. Crepe's code-mirror feature takes extensions, but they are CodeMirror imports, and this app has no
 	// direct dependency on CodeMirror to import them from.
+	// Two things Crepe draws that axe reports as serious, and that its config does not reach. A code block's editable
+	// area is a CodeMirror `.cm-content` with no accessible name (`aria-input-field-name`); CodeMirror names it through
+	// `EditorView.contentAttributes`, which needs `@codemirror/view` as a direct dependency of this app, Alex's choice,
+	// so until then each one that appears is named here. A list is drawn as `ol > div > li`, which is not a list
+	// (`list`, `listitem`); the wrapper takes the item's role and the `li` gives it up, which axe accepts.
+	function repairAccessibility(root: HTMLElement): MutationObserver {
+		const repair = () => {
+			for (const content of root.querySelectorAll(".cm-content:not([aria-label])")) {
+				content.setAttribute("aria-label", "Code");
+			}
+			for (const item of root.querySelectorAll(".milkdown-list-item-block:not([role])")) {
+				item.setAttribute("role", "listitem");
+				item.querySelector(":scope > li")?.setAttribute("role", "presentation");
+			}
+		};
+		repair();
+		const observer = new MutationObserver(repair);
+		observer.observe(root, { childList: true, subtree: true });
+		return observer;
+	}
+
 	function leaveCodeBlockOnTab(event: KeyboardEvent): void {
 		if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
 		if (event.target instanceof Element && event.target.closest(".cm-editor") !== null) event.stopPropagation();
@@ -88,6 +109,7 @@
 		let destroyed = false;
 		let created = false;
 		let instance: Crepe | undefined;
+		let naming: MutationObserver | undefined;
 		allowEditorIcons();
 
 		void (async () => {
@@ -181,12 +203,14 @@
 				return;
 			}
 			instance = crepe;
+			naming = repairAccessibility(root);
 			live = { crepe, replaceAll };
 			if (autofocus) crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 		})();
 
 		return () => {
 			destroyed = true;
+			naming?.disconnect();
 			live = null;
 			const current = instance;
 			instance = undefined;
