@@ -94,11 +94,27 @@ Use an SSH tunnel from a trusted browser and machine, and point it at the proxy.
 The proxy is Traefik (`traefik.yaml`), not code of ours. Both ports answer only
 a loopback `Host`, so a rebound DNS name reaches nothing. The web port asks for
 the operator's password with the browser's Basic sign-in and drops the image's
-wildcard CORS header. The browser page calls the API port directly, so that port
-takes no password: it answers only requests whose `Origin` is
-`http://127.0.0.1:13010` and sends CORS for that origin alone. Another web page
-cannot set that `Origin`, so it cannot drive the API while a tunnel is open. A
-local program on the client machine can, so keep the tunnel on a trusted machine.
+wildcard CORS header. The browser page opens its WebSockets directly on the API
+port, so that port takes no password: Traefik routes only `/ws/chat`,
+`/ws/codemap` and `/health` there, and only for requests whose `Origin` is
+`http://127.0.0.1:13010`, with CORS for that origin alone. Every other DeepWiki
+route (wiki cache and its delete, export, repository preparation, task
+submission, local structure) is not routed on that port. Another web page cannot
+set that `Origin`, so it cannot drive the API while a tunnel is open. A local
+program on the client machine, or another user or container on the Docker host,
+can set it, so the path list and a trusted machine are the limits, not `Origin`.
+The `Origin` port must equal `DEEPWIKI_WEB_PORT`; Traefik's file cannot read the
+environment, so `validate.py` fails when they differ.
+
+Unverified: the path list comes from the pinned upstream source (`next.config.ts`
+rewrites and `src/utils/websocketClient.ts` at `9c28366`), which sends the cache,
+export, auth, language and local-structure calls through the web port, and uses
+the API port for the two WebSockets. Other components that might call the API
+port directly were not all read, and no test drives the real image through
+Traefik, so a page feature may need another path added. Whether the upstream
+routes behind the repository guard (`repo_policy.py` patches `Repo.__init__` and
+`/local_repo/structure` only) all reach a clone through `Repo` is also unverified.
+Both WebSocket upgrade requests through Traefik were not exercised here.
 DeepWiki's own authorization code remains a UI gate and is not the access
 control. Do not publish these ports, add a Pangolin route, or
 treat the UI code as access control. Acceptance includes the historical
@@ -340,7 +356,8 @@ hostname and that build-time default. A runtime variable cannot rebuild the
 browser code. If host ports differ, change the right-hand tunnel targets while
 retaining local API port 8001.
 
-A request without the page's `Origin` is refused before it reaches DeepWiki.
+A request without the page's `Origin`, or for a path other than the three above,
+is refused before it reaches DeepWiki.
 This check does not use the password:
 
 ```sh
