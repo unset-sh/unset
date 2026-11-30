@@ -33,7 +33,7 @@
     | null;
 
   let { shell, ownActor = null, bell }: { shell: Shell; ownActor?: string | null; bell: Bell } = $props();
-  const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor]", { actor: ownActor }));
+  const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
   // Opening the bell marks the server seen without reloading the page, which would close the panel.
@@ -370,7 +370,7 @@
         <a
           href={ownActor === null
             ? resolve("/(app)/settings/profile")
-            : resolve("/(app)/me/@[actor]", { actor: ownActor })}
+            : resolve("/(app)/me/@[actor=actor]", { actor: ownActor })}
           class={row}
           data-role="nav-link"
           autofocus

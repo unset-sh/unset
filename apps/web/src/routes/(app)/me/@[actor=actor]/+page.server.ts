@@ -5,7 +5,7 @@ import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import type { DocumentSave, OwnedDocument } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
-import { profileName } from "../../../(public)/@[actor]/path.ts";
+import { profileName } from "../../../(public)/@[actor=actor]/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 
