@@ -1,7 +1,7 @@
 // Router spike runner. Run it with Node, not Bun: @typesafe-ai/sdk 0.7.0 fails on Bun 1.4.4 with "Body already used"
 // (its bufferResponse reads a cloned body, which Bun counts as used). Node 22.18 or newer runs this file as it is.
 // `node eval/run.ts --baseline` scores the static table offline.
-// `node eval/run.ts --variant=long|short|per-role|jobs|ens|hints|ens-hints [--split=dev|test|all]` asks Jev the router questions for every labelled case and scores them against the same labels.
+// `node eval/run.ts --variant=long|short|per-role|jobs|ens|hints|ens-hints|atomic [--split=dev|test|all]` asks Jev the router questions for every labelled case and scores them against the same labels.
 // The key is read from OPENROUTER_API_KEY and is never printed.
 import { choice, noul, score } from "@typesafe-ai/sdk";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { makeClient } from "./client.ts";
 import cases from "./cases.json" with { type: "json" };
 import questions from "../questions/router.json" with { type: "json" };
+import { readingFromFeatures } from "./atomic.ts";
+import { FEATURES } from "../questions/atomic.ts";
 import { baselinePick, evaluate, pickFromReading, THRESHOLDS, type Case, type Reading } from "./score.ts";
 
 const splitArg = process.argv.find((a) => a.startsWith("--split="))?.slice(8) ?? "dev";
@@ -46,8 +48,8 @@ function jobs(): Record<string, string> {
   );
 }
 
-type Variant = "long" | "short" | "per-role" | "jobs" | "ens" | "hints" | "ens-hints";
-const VARIANTS: readonly Variant[] = ["long", "short", "per-role", "jobs", "ens", "hints", "ens-hints"];
+type Variant = "long" | "short" | "per-role" | "jobs" | "ens" | "hints" | "ens-hints" | "atomic";
+const VARIANTS: readonly Variant[] = ["long", "short", "per-role", "jobs", "ens", "hints", "ens-hints", "atomic"];
 
 /** The first sentence of a role's description. */
 const firstSentence = (text: string) => text.split(/(?<=\.)\s/)[0] ?? text;
@@ -101,6 +103,14 @@ async function askJev(
   let tokens = 0;
   const readCase = async (c: Case): Promise<Reading> => {
     const state = { task: c.task.slice(0, 4000) };
+    if (variant === "atomic") {
+      // One yes/no per concrete judgment; the router's decision is made in code from the answers.
+      const asked = Object.fromEntries(FEATURES.map((f) => [f.id, noul(f.yes, { false: f.no })]));
+      const { answers, usage } = await client.systemOne({ state, questions: asked });
+      tokens += usage.input_tokens ?? 0;
+      const features = Object.fromEntries(FEATURES.map((f) => [f.id, (answers as Answers)[f.id]?.noul ?? 0]));
+      return { ...readingFromFeatures(features), features };
+    }
     if (variant === "per-role" || variant === "jobs") {
       const { answers, usage } = await client.systemOne({ state, questions: set });
       const a = answers as Answers;

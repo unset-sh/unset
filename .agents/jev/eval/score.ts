@@ -40,6 +40,8 @@ export interface Reading {
   difficulty: number;
   sensitive: number;
   review: number;
+  /** The raw yes/no answers behind the reading, when the router asks one question per judgment. */
+  features?: Record<string, number>;
 }
 
 /**
