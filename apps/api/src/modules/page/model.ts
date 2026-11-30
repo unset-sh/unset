@@ -48,7 +48,8 @@ export const OwnedDocumentsBody = closed({
 /**
  * One Save, in the order the editor shows the cards. An empty rkey creates a card; a rkey and CID replace that card's
  * text and surface and place it; `layout: null` removes its layout, and an absent layout or surface keeps the stored
- * one. `delete: true` deletes the card it names.
+ * one. `delete: true` deletes the card it names. `place: true`, with a rkey, CID and an optional `layout`, only places
+ * the card: its record is not written, so a save that only moves cards does not carry their text.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -61,6 +62,9 @@ export const DocumentEditBody = closed({
         surface: t.Optional(Surface),
       }),
       closed({ rkey: Rkey, cid: Cid, delete: t.Literal(true) }),
+      // `place: true` is required, as `delete: true` is: Elysia removes the fields a union member does not name, so an
+      // entry with no marker would also take in any edit the edit shape refuses, its text dropped.
+      closed({ rkey: Rkey, cid: Cid, place: t.Literal(true), layout: t.Optional(t.Nullable(Layout)) }),
     ]),
     { maxItems: 100 },
   ),

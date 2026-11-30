@@ -81,10 +81,11 @@
 			const root = ref;
 			if (!root) return;
 
-			const [{ Crepe }, { editorViewCtx, editorViewOptionsCtx }, { replaceAll }] = await Promise.all([
+			const [{ Crepe }, { editorViewCtx, editorViewOptionsCtx }, { replaceAll }, { indentPlugin }] = await Promise.all([
 				import("@milkdown/crepe"),
 				import("@milkdown/kit/core"),
 				import("@milkdown/kit/utils"),
+				import("@milkdown/kit/plugin/indent"),
 			]);
 			if (destroyed) return;
 
@@ -144,6 +145,14 @@
 					if (next !== null) value = next;
 				});
 			});
+
+			// Tab leaves the words, as it leaves any text box (WCAG 2.1.2). Crepe 7.23.0 always adds plugin-indent, whose
+			// Tab inserts spaces wherever the caret is (lib/esm/index.js, `.use(indent)`; plugin-indent 7.23.0 lib/index.js,
+			// `indentPlugin`), so it is taken out before the editor is made. Tab still nests a list item (preset-commonmark,
+			// `SinkListItem`), and Shift-Tab lifts one. In a code block Tab indents; Escape then Tab leaves it (CodeMirror
+			// view 6.44.0, `tabFocusMode`).
+			await crepe.editor.remove(indentPlugin);
+			if (destroyed) return;
 
 			if (readonly) crepe.setReadonly(true);
 

@@ -952,6 +952,16 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             rkey: string;
                             cid: string;
                             delete: true;
+                        } | {
+                            rkey: string;
+                            cid: string;
+                            place: true;
+                            layout?: {
+                                x: number;
+                                y: number;
+                                w: number;
+                                h: number;
+                            } | null;
                         })[];
                     };
                     params: {};

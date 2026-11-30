@@ -25,7 +25,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
   return {
     profile: read.profile,
     name,
-    documents: read.documents.map((document) => document.text),
+    documents: read.documents,
     seo: publicPageSeo(
       {
         path,

@@ -155,16 +155,16 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
     state.documentWrites.push(documents);
-    const saved = Array.isArray(documents)
-      ? documents.flatMap((item: unknown) => {
-          if (typeof item !== "object" || item === null) return [];
-          const record = item as { rkey?: unknown };
-          return typeof record.rkey === "string"
-            ? [{ rkey: record.rkey, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }]
-            : [];
-        })
-      : [];
-    return json(200, { saved, conflicts: [], refused: [], unsaved: [] });
+    const entries = (Array.isArray(documents) ? documents : []).flatMap((item: unknown, index) => {
+      if (typeof item !== "object" || item === null) return [];
+      const record = item as { rkey?: unknown; delete?: unknown };
+      return typeof record.rkey === "string" ? [{ rkey: record.rkey, index, remove: record.delete === true }] : [];
+    });
+    const saved = entries
+      .filter((entry) => !entry.remove)
+      .map(({ rkey, index }) => ({ rkey, index, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }));
+    const deleted = entries.filter((entry) => entry.remove).map(({ rkey, index }) => ({ rkey, index }));
+    return json(200, { saved, deleted, conflicts: [], refused: [], unsaved: [] });
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
@@ -911,9 +911,12 @@ describe("the owner's page", () => {
     state.displayName = "Ada";
     const saved = await browser.call(`/me/@${DID}?/save`, {
       form: new URLSearchParams([
+        ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
         ["cid", CID],
         ["text", "The light goes."],
+        ["layout", ""],
+        ["surface", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -922,15 +925,59 @@ describe("the owner's page", () => {
     expect(state.documentWrites).toEqual([[{ rkey: "3jzfcijpj2z2a", cid: CID, text: "The light goes." }]]);
   });
 
+  test("save posts a card's layout and surface, a place and a delete in the order sent", async () => {
+    state.documentWrites.length = 0;
+    const browser = await signedIn();
+    const saved = await browser.call(`/me/@${DID}?/save`, {
+      form: new URLSearchParams([
+        ["op", "edit"],
+        ["rkey", "3jzfcijpj2z2a"],
+        ["cid", CID],
+        ["text", "The light goes."],
+        ["layout", "1,0,4,1"],
+        ["surface", "plain"],
+        ["op", "place"],
+        ["rkey", "3jzfcijpj2z2c"],
+        ["cid", CID],
+        ["text", ""],
+        ["layout", "0,1,5,1"],
+        ["surface", ""],
+        ["op", "delete"],
+        ["rkey", "3jzfcijpj2z2b"],
+        ["cid", CID],
+        ["text", ""],
+        ["layout", ""],
+        ["surface", ""],
+      ]),
+    });
+    expect(saved.status).toBe(200);
+    expect(state.documentWrites).toEqual([
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "The light goes.",
+          layout: { x: 1, y: 0, w: 4, h: 1 },
+          surface: "plain",
+        },
+        { rkey: "3jzfcijpj2z2c", cid: CID, place: true, layout: { x: 0, y: 1, w: 5, h: 1 } },
+        { rkey: "3jzfcijpj2z2b", cid: CID, delete: true },
+      ],
+    ]);
+  });
+
   test("save posts a new card with an empty rkey", async () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
     state.displayName = "Ada";
     const saved = await browser.call(`/me/@${DID}?/save`, {
       form: new URLSearchParams([
+        ["op", "edit"],
         ["rkey", ""],
         ["cid", ""],
         ["text", "A new shore"],
+        ["layout", ""],
+        ["surface", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -946,9 +993,12 @@ describe("the owner's page", () => {
     ] as const) {
       const refused = await browser.call(`/me/@${DID}?/save`, {
         form: new URLSearchParams([
+          ["op", "edit"],
           ["rkey", rkey],
           ["cid", cid],
           ["text", "Later"],
+          ["layout", ""],
+          ["surface", ""],
         ]),
       });
       expect(refused.status).toBe(400);
