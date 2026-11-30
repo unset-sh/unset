@@ -81,3 +81,12 @@ prove automatic delegation, model behavior or client-enforced tool restrictions.
 in a fresh client session before relying on native dispatch. Cursor's skill links remain separate;
 no Cursor specialist export or runtime dispatch is claimed. Existing upstream role metadata remains as
 recorded in the manifest, including the security lead's unverified delegation capability.
+
+## Handback log
+
+A `SubagentStop` hook (in `.agents/tools/settings.base.json`, exported to `.claude/settings.json`) runs
+`bun scripts/handbacks.ts log` when a specialist finishes. It appends one line to the gitignored
+`.agents/artifacts/handbacks.jsonl`: agent type, whether its last message was a `HANDBACK: <role> — <reason>`
+line, and the role and reason named. It stores no task text and never stops a session. `bun scripts/handbacks.ts report`
+prints runs, handbacks, the handback rate and where handbacks went, per agent. Claude Code only: Codex has no
+equivalent hook here.
