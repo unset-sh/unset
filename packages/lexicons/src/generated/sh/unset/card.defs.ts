@@ -3,32 +3,31 @@
  */
 
 import { l } from '@atproto/lex-schema'
-import * as BlockText from '../block/text.defs.ts'
-import * as BlockLinks from '../block/links.defs.ts'
-import * as BlockShowcase from '../block/showcase.defs.ts'
-import * as BlockButtons from '../block/buttons.defs.ts'
-import * as BlockGallery from '../block/gallery.defs.ts'
+import * as MdDefs from './md/defs.defs.ts'
+import * as EmbedDefs from './embed/defs.defs.ts'
+import * as CardLinks from './card/links.defs.ts'
+import * as CardButtons from './card/buttons.defs.ts'
+import * as CardShowcase from './card/showcase.defs.ts'
 
-const $nsid = 'sh.unset.actor.card'
+const $nsid = 'sh.unset.card'
 
 type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** One card on an account's unset.sh profile page. It is shown only on a page (sh.unset.actor.page) whose cards list names it, in that order, and a block with nothing to show (an empty list, for example) is hidden. Readers apply that page's visibility to it. */
+/** One card, listed by any page: an account's profile page (sh.unset.actor.page) and, later, a community page. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it. */
 type Main = {
-  $type: 'sh.unset.actor.card'
+  $type: 'sh.unset.card'
 
   /**
-   * What the card holds: one of the sh.unset.block types. Other apps may add their own types; readers hide types they do not know.
+   * What the card holds: a markdown document, pictures from the library, links, buttons, or a showcase. The links, buttons, and showcase names are sh.unset.card.* and may be revised before these lexicons are published.
    */
   content:
-    | l.$Typed<BlockText.Main>
-    | l.$Typed<BlockLinks.Main>
-    | l.$Typed<BlockShowcase.Main>
-    | l.$Typed<BlockButtons.Main>
-    | l.$Typed<BlockGallery.Main>
-    | l.Unknown$TypedObject
+    | l.$Typed<MdDefs.Document>
+    | l.$Typed<EmbedDefs.Pictures>
+    | l.$Typed<CardLinks.Main>
+    | l.$Typed<CardButtons.Main>
+    | l.$Typed<CardShowcase.Main>
 
   /**
    * Width on wide screens. Absent or unknown means full.
@@ -48,28 +47,28 @@ type Main = {
 
 export type { Main }
 
-/** One card on an account's unset.sh profile page. It is shown only on a page (sh.unset.actor.page) whose cards list names it, in that order, and a block with nothing to show (an empty list, for example) is hidden. Readers apply that page's visibility to it. */
+/** One card, listed by any page: an account's profile page (sh.unset.actor.page) and, later, a community page. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it. */
 const main = /*#__PURE__*/ l.record<'tid', Main>(
   'tid',
   $nsid,
   /*#__PURE__*/ l.object({
     content: /*#__PURE__*/ l.typedUnion(
       [
-        /*#__PURE__*/ l.typedRef<BlockText.Main>((() => BlockText.main) as any),
-        /*#__PURE__*/ l.typedRef<BlockLinks.Main>(
-          (() => BlockLinks.main) as any,
+        /*#__PURE__*/ l.typedRef<MdDefs.Document>(
+          (() => MdDefs.document) as any,
         ),
-        /*#__PURE__*/ l.typedRef<BlockShowcase.Main>(
-          (() => BlockShowcase.main) as any,
+        /*#__PURE__*/ l.typedRef<EmbedDefs.Pictures>(
+          (() => EmbedDefs.pictures) as any,
         ),
-        /*#__PURE__*/ l.typedRef<BlockButtons.Main>(
-          (() => BlockButtons.main) as any,
+        /*#__PURE__*/ l.typedRef<CardLinks.Main>((() => CardLinks.main) as any),
+        /*#__PURE__*/ l.typedRef<CardButtons.Main>(
+          (() => CardButtons.main) as any,
         ),
-        /*#__PURE__*/ l.typedRef<BlockGallery.Main>(
-          (() => BlockGallery.main) as any,
+        /*#__PURE__*/ l.typedRef<CardShowcase.Main>(
+          (() => CardShowcase.main) as any,
         ),
       ],
-      false,
+      true,
     ),
     width: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{ maxLength: 32; knownValues: ['full', 'half'] }>({

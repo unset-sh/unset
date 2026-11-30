@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "sh.unset.block.showcase",
+  "id": "sh.unset.card.showcase",
   "defs": {
     "main": {
       "type": "object",
       "required": ["items"],
-      "description": "A showcase of titled items such as projects, writing or talks.",
+      "description": "A card body: a showcase of titled items such as projects, writing or talks.",
       "properties": {
         "title": {
           "type": "string",
@@ -61,8 +61,8 @@
         },
         "image": {
           "type": "ref",
-          "ref": "sh.unset.block.defs#image",
-          "description": "An image shown with the item, in its own proportions."
+          "ref": "sh.unset.embed.defs#imageRef",
+          "description": "A library image for this item, with alt text and an optional crop. Not a blob."
         }
       }
     }

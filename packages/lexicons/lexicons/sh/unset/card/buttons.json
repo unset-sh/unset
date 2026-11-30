@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "sh.unset.block.buttons",
+  "id": "sh.unset.card.buttons",
   "defs": {
     "main": {
       "type": "object",
       "required": ["buttons"],
-      "description": "A short pitch with buttons. The first button is the main one.",
+      "description": "A card body: a short pitch with buttons. The first button is the main one.",
       "properties": {
         "heading": {
           "type": "string",

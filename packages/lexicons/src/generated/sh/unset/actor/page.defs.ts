@@ -80,7 +80,7 @@ type CardRef = {
   $type?: 'sh.unset.actor.page#cardRef'
 
   /**
-   * at:// address of an sh.unset.actor.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record).
+   * at:// address of an sh.unset.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record).
    */
   uri: l.AtUriString
 }

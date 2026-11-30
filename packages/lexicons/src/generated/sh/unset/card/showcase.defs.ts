@@ -3,17 +3,17 @@
  */
 
 import { l } from '@atproto/lex-schema'
-import * as BlockDefs from './defs.defs.ts'
+import * as EmbedDefs from '../embed/defs.defs.ts'
 
-const $nsid = 'sh.unset.block.showcase'
+const $nsid = 'sh.unset.card.showcase'
 
 type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** A showcase of titled items such as projects, writing or talks. */
+/** A card body: a showcase of titled items such as projects, writing or talks. */
 type Main = {
-  $type?: 'sh.unset.block.showcase'
+  $type?: 'sh.unset.card.showcase'
 
   /**
    * Heading shown above the items.
@@ -33,7 +33,7 @@ type Main = {
 
 export type { Main }
 
-/** A showcase of titled items such as projects, writing or talks. */
+/** A card body: a showcase of titled items such as projects, writing or talks. */
 const main = /*#__PURE__*/ l.typedObject<Main>(
   $nsid,
   'main',
@@ -76,7 +76,7 @@ export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
 
 /** One item. */
 type Item = {
-  $type?: 'sh.unset.block.showcase#item'
+  $type?: 'sh.unset.card.showcase#item'
 
   /**
    * The item's title.
@@ -99,9 +99,9 @@ type Item = {
   uri?: l.UriString
 
   /**
-   * An image shown with the item, in its own proportions.
+   * A library image for this item, with alt text and an optional crop. Not a blob.
    */
-  image?: BlockDefs.Image
+  image?: EmbedDefs.ImageRef
 }
 
 export type { Item }
@@ -122,7 +122,9 @@ const item = /*#__PURE__*/ l.typedObject<Item>(
       /*#__PURE__*/ l.string({ format: 'uri', maxLength: 2000 }),
     ),
     image: /*#__PURE__*/ l.optional(
-      /*#__PURE__*/ l.ref<BlockDefs.Image>((() => BlockDefs.image) as any),
+      /*#__PURE__*/ l.ref<EmbedDefs.ImageRef>(
+        (() => EmbedDefs.imageRef) as any,
+      ),
     ),
   }),
 )
