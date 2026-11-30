@@ -26,7 +26,7 @@
             href={resolve(item.route)}
             aria-current={page.route.id === item.route ? "page" : undefined}
             data-role="nav-link"
-            class="-mb-px flex min-h-10 items-center gap-2.5 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground pointer-coarse:min-h-11 md:mb-0 md:rounded-md md:border-b-0 md:aria-[current=page]:border-transparent"
+            class="-mb-px flex min-h-10 items-center gap-2.5 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground pointer-coarse:min-h-11 md:mb-0 md:rounded-s-none md:rounded-e-md md:border-s-2 md:border-b-0 md:aria-[current=page]:font-semibold"
           >
             <Icon name={item.icon} size={16} />{item.label}
           </a>
