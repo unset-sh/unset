@@ -13,7 +13,6 @@ export {
   optionalSecretFile,
   optionalUrl,
   origin,
-  SERVICES,
   secret,
   secretFile,
   str,

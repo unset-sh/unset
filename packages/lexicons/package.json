@@ -17,7 +17,6 @@
     "@atproto/lex-schema": "0.3.2"
   },
   "devDependencies": {
-    "@atproto/lex": "0.7.0",
     "@atproto/lex-builder": "0.1.23",
     "@types/bun": "catalog:",
     "typescript": "catalog:"

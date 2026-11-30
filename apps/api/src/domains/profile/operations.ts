@@ -84,8 +84,6 @@ export function createProfiles(options: ProfilesOptions) {
   };
 }
 
-export type Profiles = ReturnType<typeof createProfiles>;
-
 export type PageStore = RecordStore<PageRecord, PageError>;
 
 /** Why who sees the profile could not be changed. */
@@ -150,5 +148,3 @@ export function createProfileVisibility(options: VisibilityOptions) {
     },
   };
 }
-
-export type ProfileVisibilityOperations = ReturnType<typeof createProfileVisibility>;

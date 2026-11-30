@@ -1,0 +1,58 @@
+// Finds unused files, exports and dependencies (https://knip.dev, schema from knip 6.48.0). `bun run unused` runs it
+// from `bun run check`. A line here is a reason Knip cannot see a use; give the reason beside it.
+{
+  "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
+  // Brand keeps its own checks and its gallery. Agent knowledge, vendored skills and the generated lexicon code
+  // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in web's
+  // ui/source.json, so none of them is application source.
+  "ignoreWorkspaces": ["packages/brand"],
+  "ignore": [
+    ".agents/**",
+    "**/boundary-fixtures/**",
+    "apps/web/src/lib/components/ui/**",
+    "packages/lexicons/src/generated/**",
+    "packages/lexicons/types/**",
+  ],
+  // Tests run by `bun test` are entries; Knip's Bun plugin does not find them without a `bun test` script.
+  // An export used only inside its own file is still read; the check is for exports nothing uses.
+  "ignoreExportsUsedInFile": true,
+  // A folder's index.ts is its public surface: dependency-cruiser makes other folders import through it, and it
+  // lists the types callers may name. Unused values there are still reported.
+  "ignoreIssues": { "**/index.ts": ["types"] },
+  // Tools the tests start or the host provides.
+  "ignoreBinaries": ["openssl", "server.ts"],
+  // SvelteKit generates ./$types beside each route (`svelte-kit sync`).
+  "ignoreUnresolved": ["\\./\\$types"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.ts",
+        // The staging compose file mounts it as the OpenFGA store bootstrap command.
+        "deploy/services/openfga/create-store.ts",
+      ],
+    },
+    "apps/api": {
+      "entry": [
+        "src/**/*.test.ts",
+        // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
+        "scripts/app-type.ts",
+        // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
+        "src/adapters/auth/cli-config.ts",
+      ],
+    },
+    "apps/web": {
+      "entry": ["src/**/*.test.ts", "scripts/**/*.ts"],
+      // svelte-check --tsgo loads the TypeScript 7 checker from this package by name.
+      "ignoreDependencies": ["@typescript/native"],
+    },
+    "packages/access": { "entry": ["src/**/*.test.ts"] },
+    "packages/lexicons": { "entry": ["src/**/*.test.ts"] },
+    "packages/rendering": {
+      // src/index.ts is the package entry: its exports map names dist/index.js, built from it.
+      "entry": ["src/index.ts", "src/**/*.test.ts", "tests/**/*.test.ts"],
+      // @unset-sh/brand is read through import.meta.resolve in src/brand.ts, and the Fontsource packages by
+      // typeface name in src/fonts.ts, so no import names them.
+      "ignoreDependencies": ["@unset-sh/brand", "@fontsource-variable/jetbrains-mono"],
+    },
+  },
+}

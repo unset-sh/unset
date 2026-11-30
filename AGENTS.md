@@ -157,7 +157,7 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 
 ## Complete and verify the change
 
-Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries,
+Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries, unused files, exports and dependencies (Knip, `knip.jsonc`; `bun run unused`),
 dependency advisories, workspace checks, tests, organisation-kit integrity, recorded agent-asset hashes and MCP client export drift. Format with
 `bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
 ownership.

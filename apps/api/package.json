@@ -47,7 +47,6 @@
   },
   "devDependencies": {
     "@elysia/eden": "catalog:",
-    "@swc/core": "1.16.18",
     "@types/bun": "1.4.5",
     "@types/pg": "8.23.1",
     "auth": "1.7.25",
