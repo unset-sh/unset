@@ -40,7 +40,8 @@
 	// The selection bar, the block handle and the slash menu draw their icons by assigning HTML (Vue's innerHTML,
 	// since Vue's own "vue" policy is not allowed below), which the page's Trusted Types rule refuses as a plain
 	// string. The default policy applies to every such assignment on the page, so it passes only an SVG drawing,
-	// through DOMPurify's SVG profile, which drops scripts, event handlers and foreign HTML
+	// through DOMPurify's SVG profile, which drops scripts, event handlers and foreign HTML, and text with no "<" in it
+	// (an ordered list's number, "1.", is assigned the same way; with no "<" the string cannot make an element)
 	// (https://github.com/cure53/DOMPurify/blob/3.5.0/README.md, "USE_PROFILES"). Anything else is refused: the policy
 	// throws, so the assignment throws instead of passing markup through
 	// (https://w3c.github.io/trusted-types/dist/spec/#default-policy-hdr; the spec's other refusal, returning null, is
@@ -53,6 +54,7 @@
 		if (trusted === undefined || trusted.defaultPolicy !== null) return;
 		trusted.createPolicy("default", {
 			createHTML(input: string): string {
+				if (!input.includes("<")) return input;
 				if (!svgIcon.test(input)) throw new TypeError("Trusted Types: only an SVG icon may be assigned as HTML.");
 				return DOMPurify.sanitize(input, { USE_PROFILES: { svg: true }, RETURN_TRUSTED_TYPE: false });
 			},
