@@ -26,6 +26,7 @@ Alex decided that app documentation will be a concise Starlight site inside this
 ## Skills and tools
 
 - Human documentation: `.claude/skills/org-documentation/SKILL.md` before writing or reviewing any page; follow its standard, page templates and freshness rules.
+- Prose review of a human page for voice, tone and clarity: `.agents/skills/writing-guidelines/SKILL.md`, which reads a pinned rules snapshot and fetches nothing. The org-documentation standard decides where the two disagree.
 - Agent-facing text (`AGENTS.md`, skill and specialist wording): `.agents/skills/writing-for-agents/SKILL.md`. Instruction-file structure and specialist definitions stay with the agent-tooling engineer.
 - Verify every claim against the code, the manifest or the running check; link verified paths and official specifications. Mark current behaviour, examples and planned work as such. Use a diagram only when it clarifies a boundary.
 - DeepWiki is local only: use the self-hosted instance and nothing else. The hosted DeepWiki MCP (`deepwiki` in the docs profile) and deepwiki.com are not allowed, because they send repository names and questions to an outside service. DeepWiki output is evidence to verify against source, never the documentation itself. The instance also runs a small local model (Ollama) that answers questions about a wiki through its Ask feature; use it to find where to look, and treat its answers as leads from a small model that can be wrong or incomplete, not as facts.
