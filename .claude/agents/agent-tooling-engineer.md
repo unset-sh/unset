@@ -21,6 +21,7 @@ expansion of provider, account, deployment or spending scope.
 ## Select skills and tools
 
 - For instructions, skills or specialist prompts, read `.agents/skills/writing-for-agents/SKILL.md`.
+- For installing, updating or publishing agent skills with `gh skill`, read `.agents/skills/gh-skill/SKILL.md`.
 - For MCP server implementation, read `.agents/skills/build-mcp-server/SKILL.md`; for MCP app UI or
   bundle packaging, use `.agents/skills/build-mcp-app/SKILL.md` or
   `.agents/skills/build-mcpb/SKILL.md`, respectively.

@@ -885,6 +885,7 @@
       "classification": "original-project-specialist",
       "skills": [
         "writing-for-agents",
+        "gh-skill",
         "build-mcp-server",
         "build-mcp-app",
         "build-mcpb",
@@ -898,9 +899,9 @@
       "claude_source_path": ".agents/specialists/claude/agent-tooling-engineer.md",
       "codex_source_path": ".agents/specialists/codex/agent-tooling-engineer.toml",
       "claude_path": ".claude/agents/agent-tooling-engineer.md",
-      "claude_sha256": "f5479c51b4fabbc943129bf8522e2068035c308f9da7aab4154a32a7866c721a",
+      "claude_sha256": "39f8f90b4d123ad351da1bb8d3161b5a46525ce936601fdb76d4be517aa9c1b7",
       "codex_path": ".codex/agents/agent-tooling-engineer.toml",
-      "codex_sha256": "2d0c3b5472654b1b39af9cf6e87db58dfe1f896e8d52a224224ab81342a09530",
+      "codex_sha256": "03fb5c447827612bad8656cc79d2bcbe2d0e08a68e8619eb0925c8571626279b",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1129,16 +1130,15 @@
         "iac-security-review",
         "github-actions-hardening",
         "dependabot",
-        "sca-audit",
-        "gh-skill"
+        "sca-audit"
       ],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/platform-engineer.md",
       "codex_source_path": ".agents/specialists/codex/platform-engineer.toml",
       "claude_path": ".claude/agents/platform-engineer.md",
-      "claude_sha256": "09b3e60e3b3ccad109008fcaddc4412a2baa3e067ab9f6f50d606ad128c95b01",
+      "claude_sha256": "6c7137fe7ba83b4cbd4a5f0d4aa1fd5db26ab9bcf307cf9cd2955854db20c590",
       "codex_path": ".codex/agents/platform-engineer.toml",
-      "codex_sha256": "6f19940601628f80b1fb7de267f8369251b4460f359d98a470f4436946f5a19d",
+      "codex_sha256": "f1d72313cefea425d5ee6d06a22d7600c2574444d9fb0658697423cdd4afc12a",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
