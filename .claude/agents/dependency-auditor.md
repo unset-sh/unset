@@ -1,7 +1,7 @@
 ---
 name: dependency-auditor
 description: "Audits project dependencies for known CVEs, supply chain risks, and dependency health issues. Use when you need to assess third-party library risk across all ecosystems in a project. Not for first-party code review (code-security-reviewer)."
-tools: Read, Grep, Glob, Bash(trivy fs:*), Bash(python3 .agents/tools/run.py:*)
+tools: Read, Grep, Glob, Bash(trivy fs:*), Bash(python3 .agents/tools/run.py trivy:*)
 model: sonnet
 skills:
 - sca-audit
