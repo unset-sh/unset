@@ -45,7 +45,9 @@
     </button>
     <div class="min-w-0 flex-1">
       <div class="flex flex-wrap items-start gap-1">
-        <h1 class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9">
+        <h1
+          class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9"
+        >
           {name}
         </h1>
         {#if editHref !== undefined}

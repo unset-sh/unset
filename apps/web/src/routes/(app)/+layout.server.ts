@@ -5,5 +5,6 @@ import type { LayoutServerLoad } from "./$types";
 
 export const load: LayoutServerLoad = ({ locals }) => ({
   shell: shellFor(locals.member !== undefined),
-  ownPage: locals.member === undefined ? null : `/me/@${locals.member.did}`,
+  // The caller's DID, for links to their own page (`/me/@[actor]`).
+  ownActor: locals.member === undefined ? null : locals.member.did,
 });

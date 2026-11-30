@@ -19,7 +19,8 @@
   import { page } from "$app/state";
   import type { RouteId } from "$app/types";
 
-  let { shell, ownPage = null }: { shell: Shell; ownPage?: string | null } = $props();
+  let { shell, ownActor = null }: { shell: Shell; ownActor?: string | null } = $props();
+  const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor]", { actor: ownActor }));
 
   // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in, as the old
   // app's shell did (its Navigation.tsx, hidePopover on navigation).
@@ -269,7 +270,9 @@
         <!-- Autofocus: focus belongs inside the menu it opens, so Escape returns it to the button. -->
         <!-- svelte-ignore a11y_autofocus -->
         <a
-          href={ownPage ?? resolve("/(app)/settings/profile")}
+          href={ownActor === null
+            ? resolve("/(app)/settings/profile")
+            : resolve("/(app)/me/@[actor]", { actor: ownActor })}
           class={row}
           data-role="nav-link"
           autofocus

@@ -29,7 +29,9 @@ describe("saveOwnedDocuments", () => {
           return { ok: true, cid: "bafyrei-next" };
         },
         loadCard: async (_did, rkey) =>
-          rkey === "3jzfcijpj2z2a" ? { ok: true, value: card, cid: "bafyrei-other" } : { ok: false, failure: "not_found" },
+          rkey === "3jzfcijpj2z2a"
+            ? { ok: true, value: card, cid: "bafyrei-other" }
+            : { ok: false, failure: "not_found" },
       }),
       DID,
       [

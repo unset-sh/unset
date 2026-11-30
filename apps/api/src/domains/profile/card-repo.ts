@@ -16,5 +16,7 @@ export type CardRepo = {
     rkey: string,
     expected: string,
     record: Readonly<Record<string, unknown>>,
-  ): Promise<{ readonly ok: true; readonly cid: string } | { readonly ok: false; readonly failure: StoreFailure | "conflict" }>;
+  ): Promise<
+    { readonly ok: true; readonly cid: string } | { readonly ok: false; readonly failure: StoreFailure | "conflict" }
+  >;
 };

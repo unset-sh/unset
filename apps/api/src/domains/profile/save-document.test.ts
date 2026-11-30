@@ -30,7 +30,9 @@ describe("saveDocument", () => {
     expect(saveDocument(existing, "![x](https://example.com/a.webp)").ok).toBe(false);
     expect(saveDocument(existing, "![x](https://example.com/a.webp)")).toEqual({ ok: false, code: "image_address" });
     expect(saveDocument(existing, "  ")).toEqual({ ok: false, code: "document_empty" });
-    expect(saveDocument({ $type: "sh.unset.card", content: { $type: "sh.unset.card.links", links: [] } }, "Shore")).toEqual({
+    expect(
+      saveDocument({ $type: "sh.unset.card", content: { $type: "sh.unset.card.links", links: [] } }, "Shore"),
+    ).toEqual({
       ok: false,
       code: "document_invalid",
     });

@@ -43,7 +43,13 @@ const state = {
   displayName: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
-  documents: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi", text: "A day on the coast." }],
+  documents: [
+    {
+      rkey: "3jzfcijpj2z2a",
+      cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+      text: "A day on the coast.",
+    },
+  ],
   documentWrites: [] as unknown[],
   calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
   issued: 0,

@@ -11,7 +11,9 @@ export type SaveDocumentCode = "document_invalid" | "image_address" | "image_rep
 export function saveDocument(
   existing: unknown,
   text: string,
-): { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | { readonly ok: false; readonly code: SaveDocumentCode } {
+):
+  | { readonly ok: true; readonly record: Readonly<Record<string, unknown>> }
+  | { readonly ok: false; readonly code: SaveDocumentCode } {
   if (text.trim() === "") return { ok: false, code: "document_empty" };
   const stored = objectOf(existing);
   const content = stored === undefined ? undefined : objectOf(stored.content);

@@ -107,7 +107,10 @@ describe("publicDocuments", () => {
     const card = (rkey: string) => `at://${DID}/${CARD_COLLECTION}/${rkey}`;
     const body = (content: unknown) => ({ $type: CARD_COLLECTION, content });
     const records = new Map<string, unknown>([
-      ["page", page([card("3jzfcijpj2z2d"), card("3jzfcijpj2z2e"), card("3jzfcijpj2z2f"), card("3jzfcijpj2z2g"), NOTE])],
+      [
+        "page",
+        page([card("3jzfcijpj2z2d"), card("3jzfcijpj2z2e"), card("3jzfcijpj2z2f"), card("3jzfcijpj2z2g"), NOTE]),
+      ],
       [card("3jzfcijpj2z2d"), body({ $type: "sh.unset.card.links", items: [{ uri: "https://example.com" }] })],
       [
         card("3jzfcijpj2z2e"),

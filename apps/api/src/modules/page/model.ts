@@ -39,9 +39,7 @@ export const SavedDocumentsBody = closed({
   conflicts: t.Array(Rkey),
   refused: t.Array(closed({ rkey: Rkey, code: RefusalCode })),
   unsaved: t.Array(Rkey),
-  stopped: t.Optional(
-    t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")]),
-  ),
+  stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
 });
 
 /** Refusals both routes share: no session, the grant gone, not allowed, or a server that did not answer. */

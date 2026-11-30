@@ -30,6 +30,8 @@
         <div
           class="flex flex-col gap-3 text-sm leading-relaxed break-words [&_a]:underline [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:list-disc [&_ul]:ps-5"
         >
+          <!-- renderPublicMarkdown (lib/server/markdown-html.ts) drops raw HTML, escapes text and keeps only http(s) links. -->
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
           {@html document}
         </div>
       </Card.Content>

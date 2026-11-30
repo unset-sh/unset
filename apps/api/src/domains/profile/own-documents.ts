@@ -58,7 +58,13 @@ export async function saveOwnedDocuments(repo: CardRepo, did: Did, edits: readon
   const unsaved: string[] = [];
   const page = await repo.loadPage(did);
   if (!page.ok) {
-    return { saved, conflicts, refused, unsaved: edits.map((edit) => edit.rkey), stopped: stoppedOf(page.failure) ?? "pds_unreachable" };
+    return {
+      saved,
+      conflicts,
+      refused,
+      unsaved: edits.map((edit) => edit.rkey),
+      stopped: stoppedOf(page.failure) ?? "pds_unreachable",
+    };
   }
   const listed = new Set(ownerCardRefs(did, page.value).map((ref) => ref.rkey));
   for (let index = 0; index < edits.length; index += 1) {
