@@ -26,7 +26,7 @@
             : resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })}>Your profile</Button
         >
       {:else}
-        <Button href="/login">Sign in</Button>
+        <Button href={resolve("/login")}>Sign in</Button>
       {/if}
     </Card.Footer>
   </Card.Root>
