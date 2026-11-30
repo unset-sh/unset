@@ -11,7 +11,7 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
-  import type { PageProps } from "./$types";
+  import type { PageProps, SubmitFunction } from "./$types";
   import {
     type Draft,
     type SavedCard,
@@ -38,8 +38,8 @@
 
   /** The cards as the member edits them. They outlive a reload of the page's data, which never drops typed words. */
   let documents = $state<Draft[]>(untrack(() => opened(data.documents)));
-  /** The words each card in the save that is out carried, by draft id; null when no save is out. Plain on purpose. */
-  let saving: ReadonlyMap<string, string> | null = null;
+  /** The words each card in the save that is out carried, by draft id; null when no save is out. */
+  let saving = $state.raw<ReadonlyMap<string, string> | null>(null);
   let tooLarge = $state(false);
   /** The card just added, which takes the caret once its editor exists. */
   let focusOn = $state<string | null>(null);
@@ -49,9 +49,9 @@
   // below, against the drafts as they are then.
   $effect.pre(() => {
     const cards = data.documents;
-    if (saving !== null || data.asPublic) return;
+    if (data.asPublic) return;
     untrack(() => {
-      documents = draftsAfterReload(cards, $state.snapshot(documents));
+      if (saving === null) documents = draftsAfterReload(cards, $state.snapshot(documents));
     });
   });
 
@@ -59,13 +59,23 @@
     documents.filter((document) => document.text.trim() !== "" && document.text !== document.opened),
   );
   const dirty = $derived(documents.some((document) => document.text !== document.opened));
-  const sessionEnded = $derived(form?.save?.stopped === "session_ended");
-  const failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
+  // Why the last save was not saved, from the action's answer. Both are written here too: Discard clears them, and an
+  // answer that never reached the action sets them, until the next answer does.
+  let sessionEnded = $derived(form?.save?.stopped === "session_ended");
+  let failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
   const showNotice = $derived(!data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty));
 
   // Leaving the page loses unsaved words, so it asks first. The public preview is the same page, and its drafts stay.
+  // The view toggle names the page by DID while the address may hold the handle, so the route id is what matches.
   beforeNavigate(({ to, cancel, willUnload }) => {
-    if (!dirty || to?.url.pathname === page.url.pathname) return;
+    const samePage = to?.route.id === page.route.id;
+    // While a save is out the preview waits: its reload holds no cards, so the save's answer could not give the new
+    // cards their rkeys and the next save would create them again.
+    if (samePage && saving !== null) {
+      cancel();
+      return;
+    }
+    if (!dirty || samePage) return;
     // On an unload the browser asks itself (SvelteKit 3.2.0 beforeNavigate, `willUnload`).
     if (willUnload || !confirm("Leave this page? Your unsaved changes will be lost.")) cancel();
   });
@@ -73,7 +83,44 @@
   function discard() {
     for (const draft of documents) draft.text = draft.opened;
     tooLarge = false;
+    failure = "";
+    sessionEnded = false;
   }
+
+  const save: SubmitFunction = ({ formData, cancel }) => {
+    // One save at a time: a second one would send the same new cards again before the first gives them rkeys.
+    if (saving !== null) {
+      cancel();
+      return;
+    }
+    // The gate refuses a body over the route's limit with a plain-text 413, which enhance cannot read, so a save
+    // that large is stopped here and the words stay.
+    tooLarge = saveBytes(formData) > MAX_SAVE_BYTES;
+    if (tooLarge) {
+      cancel();
+      return;
+    }
+    // What this save sends, as the action will read it. The drafts can change while it is out.
+    const sent = new Map(changed.map((draft) => [draft.id, sentText(draft.text)]));
+    saving = sent;
+    return async ({ result, update }) => {
+      try {
+        // An error (the gate's plain-text 429 or 503, a crash, no network) would swap in the error page and lose
+        // every draft, so it stays here (SvelteKit 3.2.0 src/runtime/app/forms/client.js, fallback_callback).
+        if (result.type === "error") {
+          sessionEnded = false;
+          failure = "That didn't go through. Try again in a moment. Your words are still here.";
+          return;
+        }
+        await update({ reset: false });
+        if (result.type === "success") {
+          documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent);
+        }
+      } finally {
+        saving = null;
+      }
+    };
+  };
 
   function addCard() {
     const draft = blank();
@@ -88,33 +135,7 @@
     <p><a href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}>Back to editing</a></p>
   {/if}
 {:else}
-  <form
-    method="POST"
-    action="?/save"
-    class="mx-6 flex flex-col gap-6"
-    use:enhance={({ formData, cancel }) => {
-      // The gate refuses a body over the route's limit with a plain-text 413, which enhance cannot read, so a save
-      // that large is stopped here and the words stay.
-      tooLarge = saveBytes(formData) > MAX_SAVE_BYTES;
-      if (tooLarge) {
-        cancel();
-        return;
-      }
-      // What this save sends, as the action will read it. The drafts can change while it is out.
-      const sent = new Map(changed.map((draft) => [draft.id, sentText(draft.text)]));
-      saving = sent;
-      return async ({ result, update }) => {
-        try {
-          await update({ reset: false });
-          if (result.type === "success") {
-            documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent);
-          }
-        } finally {
-          saving = null;
-        }
-      };
-    }}
-  >
+  <form method="POST" action="?/save" class="mx-6 flex flex-col gap-6" use:enhance={save}>
     {#if data.error}<p>{data.error}</p>{/if}
     <ProfileHeader
       name={data.name}
@@ -140,7 +161,7 @@
             {/if}
           </Alert.Description>
           <Alert.Action>
-            <Button type="submit" size="xs" disabled={changed.length === 0}>Save</Button>
+            <Button type="submit" size="xs" disabled={changed.length === 0 || saving !== null}>Save</Button>
             <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
           </Alert.Action>
         </Alert.Root>
@@ -149,7 +170,7 @@
           <Alert.Title>Unsaved changes</Alert.Title>
           <Alert.Description>This page has changes to save.</Alert.Description>
           <Alert.Action>
-            <Button type="submit" size="xs">Save</Button>
+            <Button type="submit" size="xs" disabled={saving !== null}>Save</Button>
             <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
           </Alert.Action>
         </Alert.Root>

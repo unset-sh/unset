@@ -47,6 +47,14 @@ describe("MarkdownDocument", () => {
     }
   });
 
+  test("a footnote is plain text, with no popover button and no picture address", () => {
+    const out = html("See[^1] and more.\n\n[^1]: Body ![p](at://did:plc:abc/p)");
+    expect(out).not.toContain("<button");
+    expect(out).not.toContain("at://");
+    expect(out).toContain("See[^1] and more.");
+    expect(out).toContain("[^1]: Body p");
+  });
+
   test("a fence names its language as text, and a hostile name stays text", () => {
     expect(html("```js\nconst x = 1;\n```")).toContain(">js<");
     const out = html("```<script>\nalert(1)\n```");

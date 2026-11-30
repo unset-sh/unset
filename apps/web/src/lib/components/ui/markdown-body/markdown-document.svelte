@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { Streamdown } from "svelte-streamdown";
-	import { hidePictureAddresses, httpHref } from "./display-markdown.ts";
+	import { displayMarkdown, httpHref } from "./display-markdown.ts";
 	import MarkdownCodeBlock from "./markdown-code-block.svelte";
 
 	let { content, copy = false }: { content: string; copy?: boolean } = $props();
 
-	// A picture is its description, and its address never reaches Streamdown (hidePictureAddresses says why).
-	const shown = $derived(hidePictureAddresses(content));
+	// Footnotes are plain text, and a picture is its description whose address never reaches Streamdown
+	// (plainFootnotes and hidePictureAddresses say why).
+	const shown = $derived(displayMarkdown(content));
 </script>
 
 <!-- Stored page text. Raw HTML stays text, a picture is its description, and only an http(s) link is a link.

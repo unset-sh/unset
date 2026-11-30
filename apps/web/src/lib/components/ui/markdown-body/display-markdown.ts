@@ -15,7 +15,14 @@ export function httpHref(href: string): string | undefined {
 /** A token as svelte-streamdown 5.1.1's `lex` (marked 18.0.12 and its extensions) returns it, as far as this reads. */
 type Token = { readonly type?: unknown; readonly raw?: unknown; readonly text?: unknown };
 
-/** The tokens a token holds (inline tokens, list items, table cells), in document order. A picture's are its alt. */
+/** One stretch of the source and what replaces it. */
+type Cut = { at: number; end: number; text: string };
+
+/**
+ * The tokens a token holds (inline tokens, list items, table cells, a footnote reference's footnote), in document
+ * order. Arrays and objects are both followed: a footnote reference holds its footnote in `content`. A picture's
+ * tokens are its alt, so it holds none.
+ */
 function childrenOf(token: Token): Token[] {
   if (token.type === "image") return [];
   const out: Token[] = [];
@@ -23,8 +30,17 @@ function childrenOf(token: Token): Token[] {
     if (Array.isArray(value)) for (const item of value) take(item);
     else if (typeof value === "object" && value !== null && "type" in value) out.push(value);
   };
-  for (const value of Object.values(token)) if (Array.isArray(value)) take(value);
+  for (const value of Object.values(token)) take(value);
   return out;
+}
+
+/**
+ * A footnote's body, read as the popover reads it. Streamdown 5.1.1 keeps it as source lines (`lines`, with `tokens`
+ * empty) and renders each line as its own block (dist/marked/marked-footnotes.js, dist/Elements/FootnoteRef.svelte).
+ */
+function footnoteBody(token: Token): Token[] {
+  if (token.type !== "footnote" || !("lines" in token) || !Array.isArray(token.lines)) return [];
+  return token.lines.flatMap((line: unknown) => (typeof line === "string" ? lex(line) : []));
 }
 
 /** A picture's description as the words a reader sees: a picture inside it is its own description, a link its label. */
@@ -34,8 +50,99 @@ function wordsOf(token: Token): string {
   return typeof token.text === "string" ? token.text : "";
 }
 
-/** Those words as plain text: every character markdown could read as syntax is escaped. */
-const plain = (token: Token): string => wordsOf(token).replaceAll(/[\\`*_[\]!~<>#|$&]/g, "\\$&");
+/** Those words as plain text on one line: every character markdown could read as syntax is escaped. */
+const plain = (token: Token): string =>
+  wordsOf(token)
+    .replaceAll(/[\\`*_[\]!~<>#|$&]/g, "\\$&")
+    .replaceAll(/\s*\n\s*/g, " ");
+
+const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Where a token's source sits in `markdown`, from `from` on. A blockquote or a list strips its line prefixes (`>`,
+ * the indent) from what it holds, so a token over several lines may have one before each of its lines.
+ */
+function locate(markdown: string, raw: string, from: number): { at: number; end: number } | undefined {
+  const at = markdown.indexOf(raw, from);
+  if (at >= 0) return { at, end: at + raw.length };
+  if (!raw.includes("\n")) return undefined;
+  const pattern = new RegExp(raw.split("\n").map(escapeRegExp).join("\\n[ \\t>]*"), "g");
+  pattern.lastIndex = from;
+  const match = pattern.exec(markdown);
+  return match === null ? undefined : { at: match.index, end: match.index + match[0].length };
+}
+
+/**
+ * Every leaf token in document order, with where its source sits (or undefined when it cannot be placed). Each is
+ * looked for from where the last one placed ended. A footnote reference is a leaf: its footnote sits elsewhere.
+ */
+function eachLeaf(markdown: string, take: (token: Token, place: { at: number; end: number } | undefined) => void) {
+  let cursor = 0;
+  const visit = (token: Token): void => {
+    const children = token.type === "footnoteRef" ? [] : childrenOf(token);
+    const raw = typeof token.raw === "string" ? token.raw : "";
+    if (children.length > 0 || raw === "") {
+      for (const child of children) visit(child);
+      return;
+    }
+    const place = locate(markdown, raw, cursor);
+    take(token, place);
+    if (place !== undefined) cursor = place.end;
+  };
+  for (const token of lex(markdown)) visit(token);
+}
+
+function applyCuts(markdown: string, cuts: readonly Cut[]): string {
+  let out = "";
+  let from = 0;
+  for (const cut of cuts) {
+    out += markdown.slice(from, cut.at) + cut.text;
+    from = cut.end;
+  }
+  return out + markdown.slice(from);
+}
+
+/** A footnote definition at the start of a line, as Streamdown 5.1.1 reads one (dist/marked/marked-footnotes.js). */
+const footnoteStart = /^\[(?=\^[\w:-]{1,200}\]:)/gm;
+
+/**
+ * Footnotes as plain text: a reference reads `[^1]` where it stands and its footnote reads `[^1]: …` where it was
+ * written. Streamdown shows a footnote only in a popover that a script opens, and the public page has none
+ * (`csr = false`). Each is escaped where the lexer found it, so code is left alone. Streamdown's `lex` drops a
+ * top-level footnote, so those are found in the source between the blocks it returns, which is never code.
+ */
+export function plainFootnotes(markdown: string): string {
+  const cuts: Cut[] = [];
+  eachLeaf(markdown, (token, place) => {
+    if (place !== undefined && (token.type === "footnoteRef" || token.type === "footnote")) {
+      cuts.push({ at: place.at, end: place.at + 1, text: "\\[" });
+    }
+  });
+  let cursor = 0;
+  const gap = (end: number): void => {
+    for (const match of markdown.slice(cursor, end).matchAll(footnoteStart)) {
+      const at = cursor + match.index;
+      cuts.push({ at, end: at + 1, text: "\\[" });
+    }
+  };
+  const blocks: readonly Token[] = lex(markdown);
+  for (const token of blocks) {
+    const place = typeof token.raw === "string" ? locate(markdown, token.raw, cursor) : undefined;
+    if (place === undefined) continue;
+    gap(place.at);
+    cursor = place.end;
+  }
+  gap(markdown.length);
+  return applyCuts(
+    markdown,
+    [...cuts].sort((a, b) => a.at - b.at),
+  );
+}
+
+/** Stored page text as the display shows it: footnotes as plain text, then every picture as its description. */
+export function displayMarkdown(markdown: string): string {
+  return hidePictureAddresses(plainFootnotes(markdown));
+}
 
 /**
  * A picture is its description. Streamdown 5.1.1 shows a picture it refuses as "[Image blocked: …]" with the
@@ -43,49 +150,39 @@ const plain = (token: Token): string => wordsOf(token).replaceAll(/[\\`*_[\]!~<>
  * dist/utils/url.js), so no picture may reach it.
  *
  * Pictures are found with Streamdown's own lexer, so code spans, indented and fenced code and an escaped `\![` are
- * left alone. Each token is found in the text in document order from where the last one ended. A picture whose text
- * cannot be placed that way (a blockquote or a list strips its prefixes from what it holds) has every copy of its
- * source replaced instead, and should one still be read, every `![` is escaped, so a picture is never left in.
+ * left alone. Each token is found in the text in document order from where the last one ended, past the prefixes a
+ * blockquote or a list strips. Should a picture still be read in what is left, every `![` is escaped in the
+ * top-level blocks that read one (never a code block) and in the footnotes between them, so a picture is never left
+ * in.
  */
 export function hidePictureAddresses(markdown: string): string {
-  const once = withoutPictures(markdown);
-  // Should the lexer still read a picture in what is left, every `![` is escaped: plain text, never a picture.
-  return hasPicture(lex(once)) ? once.replaceAll("![", "\\![") : once;
+  const cuts: Cut[] = [];
+  eachLeaf(markdown, (token, place) => {
+    if (token.type === "image" && place !== undefined) cuts.push({ ...place, text: plain(token) });
+  });
+  const once = applyCuts(markdown, cuts);
+  return hasPicture(lex(once)) ? escapePictures(once) : once;
 }
 
 function hasPicture(tokens: readonly Token[]): boolean {
-  return tokens.some((token) => token.type === "image" || hasPicture(childrenOf(token)));
+  return tokens.some(
+    (token) => token.type === "image" || hasPicture(childrenOf(token)) || hasPicture(footnoteBody(token)),
+  );
 }
 
-function withoutPictures(markdown: string): string {
-  let cursor = 0;
-  const cuts: { at: number; end: number; text: string }[] = [];
-  const lost: Token[] = [];
-  const visit = (token: Token): void => {
-    const children = childrenOf(token);
-    const raw = typeof token.raw === "string" ? token.raw : "";
-    if (children.length > 0 || raw === "") {
-      for (const child of children) visit(child);
-      return;
-    }
-    const at = markdown.indexOf(raw, cursor);
-    if (token.type === "image") {
-      const text = plain(token);
-      if (at < 0) lost.push(token);
-      else cuts.push({ at, end: at + raw.length, text });
-    }
-    if (at >= 0) cursor = at + raw.length;
-  };
-  for (const token of lex(markdown)) visit(token);
+/** Every `![` as plain text, outside code blocks: in each top-level block that reads a picture, and between blocks. */
+function escapePictures(markdown: string): string {
+  const escape = (text: string): string => text.replaceAll("![", "\\![");
   let out = "";
-  let from = 0;
-  for (const cut of cuts) {
-    out += markdown.slice(from, cut.at) + cut.text;
-    from = cut.end;
+  let cursor = 0;
+  const blocks: readonly Token[] = lex(markdown);
+  for (const token of blocks) {
+    const place = typeof token.raw === "string" ? locate(markdown, token.raw, cursor) : undefined;
+    if (place === undefined) continue;
+    const block = markdown.slice(place.at, place.end);
+    out += escape(markdown.slice(cursor, place.at));
+    out += token.type !== "code" && hasPicture([token]) ? escape(block) : block;
+    cursor = place.end;
   }
-  out += markdown.slice(from);
-  for (const token of lost) {
-    if (typeof token.raw === "string") out = out.replaceAll(token.raw, plain(token));
-  }
-  return out;
+  return out + escape(markdown.slice(cursor));
 }
