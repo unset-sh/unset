@@ -3,10 +3,14 @@
 # https://doc.traefik.io/traefik/middlewares/http/headers/ and https://doc.traefik.io/traefik/middlewares/http/basicauth/
 #
 # Web (13010): the operator's password, through the browser's own Basic sign-in prompt.
-# API (18001 on the host, 8001 through the tunnel): the browser page calls it directly from http://127.0.0.1:13010
-# (README: the frontend derives the address from its hostname), so it carries no password. It answers only requests
-# whose Origin is that page. A web page elsewhere cannot set Origin, so it cannot drive the API through an open tunnel.
+# API (18001 on the host, 8001 through the tunnel): the browser page opens its chat and code-map WebSockets directly
+# on this port from http://127.0.0.1:13010 (README: the frontend derives the address from its hostname), so it carries
+# no password. It answers only those paths, and only requests whose Origin is that page. Every other upstream route
+# (wiki cache and its delete, export, repository preparation, task submission, local structure) is not routed here:
+# the page reaches those through its own web port, which has the password. Origin is a browser control, not a
+# credential, so the path list is the part that limits what a local program can do. See the README for what is unverified.
 # Both routes match only a loopback Host, so a rebound DNS name does not reach them.
+# The Origin port below must equal DEEPWIKI_WEB_PORT; validate.py fails when they differ.
 http:
   routers:
     web:
@@ -16,7 +20,10 @@ http:
       service: web
     api:
       entryPoints: [api]
-      rule: "(Host(`127.0.0.1`) || Host(`localhost`)) && Header(`Origin`, `http://127.0.0.1:13010`)"
+      rule: >-
+        (Host(`127.0.0.1`) || Host(`localhost`))
+        && (Path(`/health`) || Path(`/ws/chat`) || Path(`/ws/codemap`))
+        && Header(`Origin`, `http://127.0.0.1:13010`)
       middlewares: [tunnel-cors]
       service: api
 
