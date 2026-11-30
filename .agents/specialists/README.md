@@ -13,8 +13,11 @@ The main agent coordinates the task and integrates the results.
 3. Use the smallest relevant tool set from the [launcher catalog](../tools/launchers.json) and
    [profiles](../tools/profiles/). Tool preferences in a prompt are routing guidance, not enforced isolation.
    Optional profiles need client activation and their stated target/access; report unavailable capabilities.
-4. Preserve the current model and permission settings. These new definitions inherit the parent settings;
-   they do not activate services, provision access, spend provider budgets or authorize a deployment.
+4. Models are set in each Claude definition: Haiku for `git-engineer`; Sonnet for `atproto-engineer`,
+   `design-system-engineer`, `platform-engineer`, `browser-qa`, `agent-tooling-engineer` and the security
+   reviewers; Opus for `api-engineer`, `data-engineer`, `authorization-engineer` and `architecture-reviewer`.
+   Codex roles inherit the parent model. No definition activates services, provisions access, spends
+   provider budgets or authorizes a deployment.
 5. Write a generated report or survey to `.agents/artifacts/`. Do not put that file in the
    application tree or the repository root.
 6. Complete the owning guide's affected checks. Return changed paths or findings, evidence, unresolved
@@ -67,19 +70,27 @@ MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other up
 | [security-team-lead](claude/security-team-lead.md)             | Coordinate a broad security assessment and consolidate findings     | `securability-engineering-review` plus relevant reviewers                               | Scoped research/scanning; native delegation availability must be checked      |
 | [mobile-security-reviewer](claude/mobile-security-reviewer.md) | Native Android/iOS source review when such code exists              | `mobile-code-review`                                                                    | Source review and authorized platform checks                                  |
 
-Claude grants for these six security reviewers are Read, Grep and Glob. The code reviewer
-also grants `Bash(semgrep:*)` and `Bash(python3 .agents/tools/run.py:*)`. The dependency
-auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py:*)`. Unscoped Bash
+Claude grants for these six security reviewers are Read, Grep and Glob. The code and API reviewers also
+grant the read-only `mcp__serena-research__*` tools. The API reviewer also grants
+`Bash(python3 .agents/tools/fga/read-only.py:*)`: [that wrapper](../tools/fga/read-only.py) runs only
+`fga model validate`, `transform` and `test` on files inside the repository, with no server, store, token or
+config file (tests: `bun test scripts/agent-tool-wrappers.test.ts`). The code reviewer also grants `Bash(semgrep:*)` and, through the launcher, `Bash(python3 .agents/tools/run.py semgrep-cli:*)` and
+`Bash(python3 .agents/tools/run.py ast-grep:*)`, plus the `security` profile's `mcp__semgrep__*` and `mcp__ast-grep-mcp__*` tools when that
+profile is active. The dependency auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py trivy:*)`. The launcher passes extra
+arguments only as each CLI's `allow` policy permits (see the tools README). Unscoped Bash
 and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no
-command allowlist. The Svelte editor is unchanged.
+command allowlist. The security reviewers run without worktree isolation because they cannot write. `security-team-lead` may
+start the five reviewers, but a subagent cannot start subagents: run it as the main session agent
+(`claude --agent security-team-lead`), unverified until exercised in a fresh session.
 
 ## Client discovery and maintenance
 
 Canonical definitions live in `claude/` and `codex/`. Native `.claude/agents/*.md` and
 `.codex/agents/*.toml` are byte-identical real-file exports; update both central/client copies and
 [manifest hashes](../installed-skills.json) together. The ten original roles have matching prompt bodies
-in both formats, inherit their parent model, and read skills conditionally through explicit file paths.
-They do not preload the entire skill catalog or override permissions/worktree behavior.
+in both formats and read skills conditionally through explicit file paths.
+They do not preload the entire skill catalog. `git-engineer` is limited to Read, Grep, Glob and Bash;
+`architecture-reviewer` disallows Edit, Write and NotebookEdit. The other roles inherit the parent's tools.
 
 Static verification covers formats, exports, source/skill paths and routing walkthroughs. It does not
 prove automatic delegation, model behavior or client-enforced tool restrictions. Confirm the definitions

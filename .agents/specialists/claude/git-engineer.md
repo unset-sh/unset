@@ -1,6 +1,8 @@
 ---
 name: git-engineer
 description: "Own branches, commits, pull requests, and cleanup of merged branches. Use when opening or updating a pull request, merging into staging, deleting a merged branch, or removing a finished worktree."
+model: haiku
+tools: Read, Grep, Glob, Bash
 ---
 
 # Git engineer
