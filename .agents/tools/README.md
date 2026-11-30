@@ -6,9 +6,9 @@ The [skill coverage](coverage.md), [skill/specialist manifest](../installed-skil
 
 ## Team routing
 
-The [specialist routing guide](../specialists/README.md) is the canonical map of all 21 roles, their
+The [specialist routing guide](../specialists/README.md) is the canonical map of all 22 roles, their
 skills and expected tools. The main agent coordinates; the architecture reviewer provides scoped
-advice. The fourteen original engineering roles complement the seven existing Svelte/security roles.
+advice. The fifteen original engineering roles complement the seven existing Svelte/security roles.
 Tool preferences guide selection and are not automatically enforced access restrictions.
 
 Start with the smallest relevant source slice. Use Graphify for relationships and Serena for definitions/references; use ast-grep for syntax patterns and Semgrep for explicit security rules. Repomix is for preparing a selected context bundle, not a prerequisite for ordinary navigation. OpenSpec can keep a proposal, design, changed requirements and implementation tasks together for a substantial change. It complements Graphify's view of existing code; it does not replace code review or tests. Its CLI and router skill are installed, but `openspec init` has not been run and no workflow has been adopted.

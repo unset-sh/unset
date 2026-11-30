@@ -66,6 +66,7 @@ change needs one.
 | code-reviewer            | A review of a pull request or diff against the repository rules and framework skills          |
 | test-engineer            | Unit, integration, Postgres, OpenFGA, Valkey or RustFS tests, or flaky tests                  |
 | e2e-engineer             | A repeatable Playwright test of a web flow                                                    |
+| documentation-engineer   | A README, guide or docs page, or a DeepWiki documentation run                                 |
 | svelte-file-editor       | A Svelte component or module to create, edit, or review                                       |
 | code-security-reviewer   | A review of code and web trust boundaries                                                     |
 | api-security-reviewer    | An independent review of API authentication, authorization, and exposure                      |
