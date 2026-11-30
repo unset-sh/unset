@@ -69,10 +69,10 @@ Claude grants for these six security reviewers are Read, Grep and Glob. The code
 grant the read-only `mcp__serena-research__*` tools. The API reviewer also grants
 `Bash(python3 .agents/tools/fga/read-only.py:*)`: [that wrapper](../tools/fga/read-only.py) runs only
 `fga model validate`, `transform` and `test` on files inside the repository, with no server, store, token or
-config file (tests: `bun test scripts/fga-read-only.test.ts`). Note that the code reviewer and dependency auditor
-also grant `python3 .agents/tools/run.py:*`, which can start any catalog CLI, `fga` included. The code reviewer
-also grants the `security` profile's `mcp__semgrep__*` and `mcp__ast-grep-mcp__*` tools (when that profile is active) and `Bash(semgrep:*)` and `Bash(python3 .agents/tools/run.py:*)`. The dependency
-auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py:*)`. Unscoped Bash
+config file (tests: `bun test scripts/agent-tool-wrappers.test.ts`). The code reviewer also grants `Bash(semgrep:*)` and, through the launcher, `Bash(python3 .agents/tools/run.py semgrep-cli:*)` and
+`Bash(python3 .agents/tools/run.py ast-grep:*)`, plus the `security` profile's `mcp__semgrep__*` and `mcp__ast-grep-mcp__*` tools when that
+profile is active. The dependency auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py trivy:*)`. The launcher passes extra
+arguments only as each CLI's `allow` policy permits (see the tools README). Unscoped Bash
 and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no
 command allowlist. The security reviewers run without worktree isolation because they cannot write. `security-team-lead` may
 start the five reviewers, but a subagent cannot start subagents: run it as the main session agent

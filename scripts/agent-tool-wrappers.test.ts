@@ -6,3 +6,9 @@ test("the read-only fga wrapper refuses everything but offline model commands", 
   expect(run.stderr.toString() + run.stdout.toString()).toContain("OK");
   expect(run.exitCode).toBe(0);
 });
+
+test("the launcher passes extra CLI arguments only as each tool's allow policy permits", () => {
+  const run = Bun.spawnSync(["python3", ".agents/tools/run_policy_test.py"], { stderr: "pipe", stdout: "pipe" });
+  expect(run.stderr.toString() + run.stdout.toString()).toContain("OK");
+  expect(run.exitCode).toBe(0);
+});
