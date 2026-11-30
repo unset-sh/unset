@@ -47,6 +47,7 @@ The coordinator passes each bounded job to the specialist below and keeps one wr
 edit stays with the coordinator. The [specialist routing guide](.agents/specialists/README.md) holds each
 role's skills, tools, and completion checks. Choosing a role leaves the matching skill's task condition in
 force and grants no extra tool access. Bring in an independent reviewer when the change needs one.
+A specialist that is not the right fit stops and replies `HANDBACK: <role> — <reason>`; the coordinator re-dispatches.
 
 | Specialist               | Job to pass                                                                   |
 | ------------------------ | ----------------------------------------------------------------------------- |
