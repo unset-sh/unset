@@ -8,8 +8,17 @@ const card = sh.unset.card;
 
 export type SaveDocumentCode = "document_invalid" | "image_address" | "image_repeat" | "document_empty";
 
-/** The surfaces sh.unset.card `surface` knows. Absent, or a value not here, is drawn filled. */
-const SURFACES = ["filled", "outlined", "plain"] as const;
+/** The string literals of a lexicon string type, without its open `UnknownString` member. */
+type KnownValues<T> = T extends string ? (string extends T ? never : T) : never;
+
+/**
+ * The surfaces sh.unset.card `surface` knows. The generated code carries the lexicon's knownValues only as a type,
+ * so this list is checked against it: a value the lexicon does not know fails to compile. Absent, or a value not
+ * here, is drawn filled.
+ */
+export const SURFACES = ["filled", "outlined", "plain"] as const satisfies readonly KnownValues<
+  sh.unset.card.Main["surface"]
+>[];
 export type Surface = (typeof SURFACES)[number];
 
 /** The stored card's surface when it is one this version knows. */

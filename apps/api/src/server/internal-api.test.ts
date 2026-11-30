@@ -584,6 +584,35 @@ describe("saving the caller's cards", () => {
     }
   });
 
+  test("an edit that also says delete is an edit: Elysia drops the field the edit schema does not name", async () => {
+    // Pins the actual behaviour (unknown fields are removed, not refused), so a card is never deleted by accident.
+    const NOTE = `at://${ME}/sh.unset.card/3jzfcijpj2z2a`;
+    const ops: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          latestCommit: async () => ({ ok: true, cid: CID }),
+          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [{ uri: NOTE }] } }),
+          loadCard: async () => ({
+            ok: true,
+            cid: CID,
+            value: { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Shore" } },
+          }),
+          applyWrites: async (_did, writes) => {
+            ops.push(...writes.map((write) => `${write.op} ${write.rkey}`));
+            return { ok: true, records: [{ rkey: "3jzfcijpj2z2a", cid: CID }] };
+          },
+        },
+      }),
+    );
+    const response = await save(app, [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", delete: true }]);
+    expect(response.status).toBe(200);
+    expect(ops).toEqual(["update 3jzfcijpj2z2a"]);
+    expect(((await response.json()) as { deleted: unknown }).deleted).toEqual([]);
+  });
+
   test("a delete, a layout, a removed layout and a surface are accepted", async () => {
     const app = internalApi(
       testDeps({

@@ -291,3 +291,27 @@ test("a full page takes a new card when a delete makes room", () => {
   if (!commit.ok) return;
   expect(commit.writes[2]?.record?.cards).toHaveLength(100);
 });
+
+test("a card placed twice, written twice, or deleted and placed is card_repeated and writes nothing", () => {
+  const existingPage = {
+    $type: PAGE_COLLECTION,
+    cards: [{ uri: uri("3jzfcijpj2z2a") }, { uri: uri("3jzfcijpj2z2b") }],
+    createdAt: KEPT,
+  };
+  for (const [cards, places] of [
+    [[], [{ rkey: "3jzfcijpj2z2b" }, { rkey: "3jzfcijpj2z2a" }, { rkey: "3jzfcijpj2z2a" }]],
+    [
+      [
+        { op: "update", rkey: "3jzfcijpj2z2a", record: CARD },
+        { op: "delete", rkey: "3jzfcijpj2z2a" },
+      ],
+      [],
+    ],
+    [[{ op: "delete", rkey: "3jzfcijpj2z2a" }], [{ rkey: "3jzfcijpj2z2a" }]],
+  ] as const) {
+    expect(documentCommit({ did: DID, existingPage, cards, places, now: NOW })).toEqual({
+      ok: false,
+      code: "card_repeated",
+    });
+  }
+});

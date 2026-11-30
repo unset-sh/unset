@@ -1,5 +1,6 @@
 // The page routes' request and response schemas.
 import { t } from "elysia";
+import { SURFACES } from "../../domains/profile/save-document.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed, Layout } from "../../server/schema.ts";
 
@@ -16,8 +17,8 @@ const RkeyOrNew = t.String({ maxLength: 512, pattern: "^[A-Za-z0-9._:~-]*$" });
 const Cid = t.String({ minLength: 1, maxLength: 256 });
 const CidOrNew = t.String({ maxLength: 256 });
 const Index = t.Number({ minimum: 0, maximum: 99 });
-/** The surfaces sh.unset.card `surface` knows (packages/lexicons/lexicons/sh/unset/card.json). */
-const Surface = t.Union([t.Literal("filled"), t.Literal("outlined"), t.Literal("plain")]);
+/** The surfaces sh.unset.card `surface` knows, as the domain lists them. */
+const Surface = t.UnionEnum(SURFACES);
 const RefusalCode = t.Union([
   t.Literal("document_invalid"),
   t.Literal("image_address"),
@@ -26,6 +27,7 @@ const RefusalCode = t.Union([
   t.Literal("not_listed"),
   t.Literal("page_full"),
   t.Literal("page_invalid"),
+  t.Literal("card_repeated"),
 ]);
 /** A draft by its place in the request; a new card's rkey stays empty. */
 const DraftRef = closed({ rkey: RkeyOrNew, index: Index });

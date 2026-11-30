@@ -31,15 +31,20 @@ export type CardPlace = { readonly rkey: string; readonly layout?: CardLayout | 
 /** Why the page cannot list the new cards: it would pass the lexicon's 100, or the stored page is not valid. */
 export type PageRefusal = "page_full" | "page_invalid";
 
+/** A card named twice in one commit: its place and its writes would be ambiguous. */
+export type CommitRefusal = PageRefusal | "card_repeated";
+
 export type DocumentCommit =
-  { readonly ok: true; readonly writes: readonly DocumentWrite[] } | { readonly ok: false; readonly code: PageRefusal };
+  | { readonly ok: true; readonly writes: readonly DocumentWrite[] }
+  | { readonly ok: false; readonly code: CommitRefusal };
 
 /** The lexicon's cap on a page's cards (packages/lexicons/lexicons/sh/unset/actor/page.json, `maxLength`). */
 const PAGE_CARDS = 100;
 
 /**
  * One commit. Card writes are copied in order, then the page when its entries changed: a first page is `createdAt`
- * and the new entries, and a page that already exists keeps visibility and every other field.
+ * and the new entries, and a page that already exists keeps visibility and every other field. Each card is written
+ * at most once and placed at most once, and a deleted card is not placed; anything else is `card_repeated`.
  */
 export function documentCommit(input: {
   readonly did: string;
@@ -50,6 +55,14 @@ export function documentCommit(input: {
 }): DocumentCommit {
   const writes: DocumentWrite[] = input.cards.map((item) => ({ ...item, collection: CARD_COLLECTION }));
   const deleted = new Set(input.cards.filter((item) => item.op === "delete").map((item) => item.rkey));
+  const written = new Set(input.cards.map((item) => item.rkey));
+  const placed = new Set(input.places.map((place) => place.rkey));
+  if (
+    written.size !== input.cards.length ||
+    placed.size !== input.places.length ||
+    input.places.some((place) => deleted.has(place.rkey))
+  )
+    return { ok: false, code: "card_repeated" };
   if (deleted.size === 0 && input.places.length === 0) return { ok: true, writes };
   const next = nextPage(input.did, input.existingPage, deleted, input.places, input.now);
   if (!next.ok) return next;

@@ -9,7 +9,7 @@
 // to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor
 // opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
 // names the CID too, so a card changed since the editor opened it is a conflict and is not deleted.
-import { documentCommit, type CardWrite, type PageRefusal } from "./page-commit.ts";
+import { documentCommit, type CardWrite, type CommitRefusal } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type CardLayout, cardRefs, DOCUMENT_TYPE } from "./public-page.ts";
@@ -45,7 +45,7 @@ export type OwnedRead =
 
 /** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
 export type DraftRef = { readonly rkey: string; readonly index: number };
-export type RefusalCode = SaveDocumentCode | PageRefusal | "not_listed";
+export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed";
 
 export type OwnedSave = {
   /** Each edit now stored, with the card's CID, the same one when only the page changed. */
@@ -149,10 +149,19 @@ export async function saveOwnedDocuments(
   }
   const listed = new Set(cardRefs(did, page.value).map((ref) => ref.rkey));
   let steps: Step[] = [];
+  const named = new Set<string>();
   for (let index = 0; index < drafts.length; index += 1) {
     const draft = drafts[index];
     if (draft === undefined) continue;
     const ref = { rkey: draft.rkey, index };
+    // A card is edited, or deleted, once a save; the route refuses a repeat too, and this keeps the commit unambiguous.
+    if (draft.rkey !== "") {
+      if (named.has(draft.rkey)) {
+        refused.push({ ...ref, code: "card_repeated" });
+        continue;
+      }
+      named.add(draft.rkey);
+    }
     const placed = "delete" in draft || draft.layout === undefined ? {} : { layout: draft.layout };
     if (!("delete" in draft) && draft.rkey === "") {
       const created = createDocument(draft.text, now, draft.surface);
@@ -240,7 +249,7 @@ export async function saveOwnedDocuments(
       now,
     });
   let commit = commitOf(steps);
-  if (!commit.ok) {
+  if (!commit.ok && commit.code !== "card_repeated") {
     // The page cannot list the new cards; the other drafts still save.
     const code = commit.code;
     for (const step of steps) if (step.kind === "create") refused.push({ ...refOf(step), code });

@@ -391,10 +391,12 @@ describe("saveOwnedDocuments", () => {
     const listed = Array.from({ length: 99 }, (_, index) => ({
       uri: `at://${DID}/sh.unset.card/3jzfcijpj2z${String(index).padStart(2, "2")}`,
     }));
+    const keys = ["3jzfcijpj3z2c", "3jzfcijpj3z2d"];
     const writes: DocumentWrite[][] = [];
     const result = await saveOwnedDocuments(
       repo({
         loadPage: async () => ({ ok: true, value: { ...page, cards: [{ uri: NOTE }, ...listed.slice(1)] } }),
+        allocateRkey: () => keys.shift() ?? "",
         applyWrites: async (_did, batch) => {
           writes.push([...batch]);
           return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
@@ -418,12 +420,16 @@ describe("saveOwnedDocuments", () => {
 
   const OTHER = `at://${DID}/sh.unset.card/3jzfcijpj2z2b`;
   const PICTURE = { uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2p` };
+  // Each record answers its own CID, so a result matched to the wrong draft shows.
+  const cidOf = (rkey: string) => `bafyrei-${rkey}`;
   const recording = (writes: DocumentWrite[][]): Partial<CardRepo> => ({
     applyWrites: async (_did, batch) => {
       writes.push([...batch]);
       return {
         ok: true,
-        records: batch.filter((write) => write.op !== "delete").map((write) => ({ rkey: write.rkey, cid: NEXT })),
+        records: batch
+          .filter((write) => write.op !== "delete")
+          .map((write) => ({ rkey: write.rkey, cid: cidOf(write.rkey) })),
       };
     },
   });
@@ -552,7 +558,7 @@ describe("saveOwnedDocuments", () => {
     expect(writes).toEqual([
       [{ op: "update", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: { ...card, surface: "outlined" } }],
     ]);
-    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: NEXT, index: 0 }]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: cidOf("3jzfcijpj2z2a"), index: 0 }]);
   });
 
   test("filled on a card whose stored surface this version does not know keeps it, and writes nothing", async () => {
@@ -608,5 +614,76 @@ describe("saveOwnedDocuments", () => {
     );
     expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2b", index: 1 }]);
     expect(writes[0]?.[0]?.record?.cards).toEqual([{ uri: THIRD }, PICTURE, { uri: OTHER }, { uri: NOTE }]);
+  });
+
+  test("a delete, an update and a create in one commit each get their own result", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([{ uri: NOTE }, { uri: OTHER }]), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, delete: true },
+        { rkey: "3jzfcijpj2z2b", cid: CID, text: "Shore, edited" },
+        { rkey: "", cid: "", text: "A new shore" },
+      ],
+      NOW,
+    );
+    expect(writes[0]?.map((write) => `${write.op} ${write.rkey}`)).toEqual([
+      "delete 3jzfcijpj2z2a",
+      "update 3jzfcijpj2z2b",
+      `create ${NEW}`,
+      "update self",
+    ]);
+    expect(result.deleted).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
+    expect(result.saved).toEqual([
+      { rkey: "3jzfcijpj2z2b", cid: cidOf("3jzfcijpj2z2b"), index: 1 },
+      { rkey: NEW, cid: cidOf(NEW), index: 2 },
+    ]);
+  });
+
+  test("a full page refuses the new cards and still commits the delete", async () => {
+    const digits = "abcdefghij";
+    const listed = Array.from({ length: 100 }, (_, index) => ({
+      uri: `at://${DID}/sh.unset.card/3jzfcijpj2z${digits[Math.floor(index / 10)]}${digits[index % 10]}`,
+    }));
+    const keys = ["3jzfcijpj3z2c", "3jzfcijpj3z2d"];
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf(listed), allocateRkey: () => keys.shift() ?? "", ...recording(writes) }),
+      DID,
+      [
+        { rkey: "", cid: "", text: "One" },
+        { rkey: "3jzfcijpj2zaa", cid: CID, delete: true },
+        { rkey: "", cid: "", text: "Two" },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([
+      { rkey: "", index: 0, code: "page_full" },
+      { rkey: "", index: 2, code: "page_full" },
+    ]);
+    expect(writes.map((batch) => batch.map((write) => `${write.op} ${write.rkey}`))).toEqual([
+      ["delete 3jzfcijpj2zaa", "update self"],
+    ]);
+    expect(writes[0]?.[1]?.record?.cards).toEqual(listed.slice(1));
+    expect(result.deleted).toEqual([{ rkey: "3jzfcijpj2zaa", index: 1 }]);
+  });
+
+  test("a card named twice is refused the second time and the first still saves", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo(recording(writes)),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, delete: true },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2a", code: "card_repeated", index: 1 }]);
+    expect(writes.map((batch) => batch.map((write) => `${write.op} ${write.rkey}`))).toEqual([
+      ["update 3jzfcijpj2z2a"],
+    ]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: cidOf("3jzfcijpj2z2a"), index: 0 }]);
   });
 });
