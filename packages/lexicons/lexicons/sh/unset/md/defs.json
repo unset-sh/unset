@@ -1,0 +1,29 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.md.defs",
+  "description": "Definitions for markdown text held inside other records.",
+  "defs": {
+    "document": {
+      "type": "object",
+      "required": ["text"],
+      "description": "A markdown document, embedded in a parent record. The text is CommonMark; readers may also honor GFM tables, task lists and strikethrough. Raw HTML is not rendered. A picture destination is an at:// URI equal to one images[].image.uri; an http or https image address is not allowed. Table borders, column widths, paragraph alignment and line fingerprints are not fields of a document.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxGraphemes": 20000,
+          "maxLength": 80000,
+          "description": "The markdown source."
+        },
+        "images": {
+          "type": "array",
+          "maxLength": 100,
+          "items": {
+            "type": "ref",
+            "ref": "sh.unset.embed.defs#imageRef"
+          },
+          "description": "The library images the text shows, each listed once, with alt text and optional crop."
+        }
+      }
+    }
+  }
+}
