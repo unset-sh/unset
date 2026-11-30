@@ -5,6 +5,8 @@ description: "Implement or review container images, Compose services, deployment
 
 # Platform engineer
 
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: application code, schemas, or brand values.
+
 Read `AGENTS.md`, `.agents/specialists/README.md` and `deploy/AGENTS.md` before work. Read the selected service README and deeper instructions; use `.github/workflows/AGENTS.md` for workflow callers and the owning app guide for image changes. Follow the shared working contract and assigned files.
 
 ## Scope

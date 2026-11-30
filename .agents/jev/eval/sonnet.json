@@ -1,0 +1,323 @@
+[
+  {
+    "id": "c01",
+    "specialists": ["svelte-file-editor", "design-system-engineer"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  {
+    "id": "c02",
+    "specialists": ["api-engineer", "svelte-file-editor"],
+    "difficulty": 3,
+    "sensitive": false,
+    "review": true
+  },
+  {
+    "id": "c03",
+    "specialists": ["atproto-engineer", "api-engineer", "svelte-file-editor"],
+    "difficulty": 3,
+    "sensitive": false,
+    "review": true
+  },
+  { "id": "c04", "specialists": ["svelte-file-editor"], "difficulty": 2, "sensitive": false, "review": false },
+  {
+    "id": "c05",
+    "specialists": ["design-system-engineer", "svelte-file-editor"],
+    "difficulty": 1,
+    "sensitive": false,
+    "review": false
+  },
+  {
+    "id": "c06",
+    "specialists": ["api-engineer", "atproto-engineer"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  {
+    "id": "c07",
+    "specialists": ["authorization-engineer", "api-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "c08", "specialists": ["authorization-engineer"], "difficulty": 2, "sensitive": true, "review": true },
+  { "id": "c09", "specialists": ["svelte-file-editor"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c10", "specialists": ["data-engineer"], "difficulty": 2, "sensitive": false, "review": true },
+  { "id": "c11", "specialists": ["svelte-file-editor"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "c12",
+    "specialists": ["atproto-engineer", "api-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "c13", "specialists": ["data-engineer"], "difficulty": 2, "sensitive": false, "review": true },
+  { "id": "c14", "specialists": ["data-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  {
+    "id": "c15",
+    "specialists": ["dependency-auditor", "platform-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "c16", "specialists": ["data-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c17", "specialists": ["platform-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "c18", "specialists": ["platform-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c19", "specialists": ["platform-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "c20",
+    "specialists": ["api-security-reviewer", "api-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": false
+  },
+  { "id": "c21", "specialists": ["platform-engineer"], "difficulty": 1, "sensitive": true, "review": true },
+  { "id": "c22", "specialists": ["api-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "c23", "specialists": ["api-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c24", "specialists": ["api-engineer"], "difficulty": 2, "sensitive": false, "review": true },
+  {
+    "id": "c25",
+    "specialists": ["api-engineer", "authorization-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": false
+  },
+  { "id": "c26", "specialists": ["authorization-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "c27", "specialists": ["atproto-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c28", "specialists": ["svelte-file-editor"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c29", "specialists": ["api-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c30", "specialists": ["svelte-file-editor"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "c31", "specialists": ["svelte-file-editor"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "c32",
+    "specialists": ["data-engineer", "api-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": false
+  },
+  { "id": "c33", "specialists": ["svelte-file-editor"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c34", "specialists": ["api-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "c35",
+    "specialists": ["platform-engineer", "git-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "c36", "specialists": ["agent-tooling-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "c37",
+    "specialists": ["dependency-auditor", "atproto-engineer"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  { "id": "c38", "specialists": ["platform-engineer"], "difficulty": 2, "sensitive": true, "review": true },
+  { "id": "c39", "specialists": ["svelte-file-editor"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c40", "specialists": ["agent-tooling-engineer"], "difficulty": 0, "sensitive": false, "review": false },
+  { "id": "c41", "specialists": [], "difficulty": 0, "sensitive": false, "review": false },
+  { "id": "c42", "specialists": ["agent-tooling-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c43", "specialists": ["agent-tooling-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c44", "specialists": ["agent-tooling-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c45", "specialists": ["api-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "c46", "specialists": ["agent-tooling-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  {
+    "id": "c47",
+    "specialists": ["atproto-engineer", "api-engineer"],
+    "difficulty": 3,
+    "sensitive": false,
+    "review": true
+  },
+  {
+    "id": "c48",
+    "specialists": ["atproto-engineer", "api-engineer"],
+    "difficulty": 3,
+    "sensitive": false,
+    "review": true
+  },
+  {
+    "id": "c49",
+    "specialists": ["atproto-engineer", "api-engineer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": false
+  },
+  { "id": "c50", "specialists": ["atproto-engineer"], "difficulty": 3, "sensitive": false, "review": true },
+  {
+    "id": "c51",
+    "specialists": ["api-engineer", "api-security-reviewer"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": true
+  },
+  {
+    "id": "c52",
+    "specialists": ["api-engineer", "data-engineer", "svelte-file-editor"],
+    "difficulty": 4,
+    "sensitive": true,
+    "review": true
+  },
+  {
+    "id": "c53",
+    "specialists": ["api-engineer", "atproto-engineer"],
+    "difficulty": 3,
+    "sensitive": false,
+    "review": true
+  },
+  {
+    "id": "c54",
+    "specialists": ["authorization-engineer", "api-engineer"],
+    "difficulty": 3,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "c55", "specialists": ["agent-tooling-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c56", "specialists": ["agent-tooling-engineer"], "difficulty": 2, "sensitive": true, "review": true },
+  {
+    "id": "c57",
+    "specialists": ["agent-tooling-engineer", "ai-security-assessor"],
+    "difficulty": 2,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "c58", "specialists": ["dependency-auditor"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c59", "specialists": ["agent-tooling-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "c60", "specialists": ["svelte-file-editor"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "s01", "specialists": ["git-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "s02", "specialists": ["browser-qa"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "s03", "specialists": ["code-security-reviewer"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "s04", "specialists": ["dependency-auditor"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "s05",
+    "specialists": ["architecture-reviewer", "platform-engineer"],
+    "difficulty": 4,
+    "sensitive": false,
+    "review": true
+  },
+  { "id": "s06", "specialists": [], "difficulty": 0, "sensitive": false, "review": false },
+  { "id": "s07", "specialists": [], "difficulty": 0, "sensitive": false, "review": false },
+  { "id": "s08", "specialists": ["ai-security-assessor"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "s09", "specialists": ["security-team-lead"], "difficulty": 3, "sensitive": false, "review": false },
+  { "id": "s10", "specialists": ["authorization-engineer"], "difficulty": 3, "sensitive": true, "review": true },
+  { "id": "s11", "specialists": ["data-engineer"], "difficulty": 2, "sensitive": false, "review": true },
+  { "id": "s12", "specialists": ["design-system-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "t01",
+    "specialists": ["api-engineer", "svelte-file-editor"],
+    "difficulty": 3,
+    "sensitive": false,
+    "review": true
+  },
+  { "id": "t02", "specialists": ["data-engineer"], "difficulty": 3, "sensitive": false, "review": true },
+  {
+    "id": "t03",
+    "specialists": ["authorization-engineer", "api-engineer"],
+    "difficulty": 3,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "t04", "specialists": ["svelte-file-editor"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "t05",
+    "specialists": ["atproto-engineer", "api-engineer"],
+    "difficulty": 4,
+    "sensitive": false,
+    "review": true
+  },
+  { "id": "t06", "specialists": ["dependency-auditor"], "difficulty": 2, "sensitive": false, "review": false },
+  {
+    "id": "t07",
+    "specialists": ["code-security-reviewer", "api-security-reviewer"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  { "id": "t08", "specialists": ["git-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "t09", "specialists": ["platform-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  {
+    "id": "t10",
+    "specialists": ["design-system-engineer", "svelte-file-editor"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  { "id": "t11", "specialists": ["browser-qa"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "t12", "specialists": [], "difficulty": 0, "sensitive": false, "review": false },
+  { "id": "t13", "specialists": ["agent-tooling-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  {
+    "id": "t14",
+    "specialists": ["architecture-reviewer", "platform-engineer"],
+    "difficulty": 4,
+    "sensitive": false,
+    "review": true
+  },
+  { "id": "t15", "specialists": ["data-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "t16", "specialists": ["api-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "t17",
+    "specialists": ["svelte-file-editor", "design-system-engineer"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  { "id": "t18", "specialists": ["ai-security-assessor"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "t19", "specialists": [], "difficulty": 0, "sensitive": false, "review": false },
+  {
+    "id": "t20",
+    "specialists": ["api-engineer", "data-engineer"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  { "id": "t21", "specialists": ["design-system-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "t22", "specialists": ["git-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "t23", "specialists": ["security-team-lead"], "difficulty": 3, "sensitive": false, "review": false },
+  { "id": "t24", "specialists": ["svelte-file-editor"], "difficulty": 2, "sensitive": false, "review": false },
+  { "id": "t25", "specialists": ["platform-engineer"], "difficulty": 2, "sensitive": true, "review": false },
+  { "id": "t26", "specialists": ["data-engineer"], "difficulty": 2, "sensitive": false, "review": true },
+  { "id": "t27", "specialists": ["dependency-auditor"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "t28",
+    "specialists": ["authorization-engineer", "api-engineer"],
+    "difficulty": 3,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "t29", "specialists": ["agent-tooling-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  { "id": "t30", "specialists": ["atproto-engineer"], "difficulty": 2, "sensitive": false, "review": false },
+  {
+    "id": "t31",
+    "specialists": ["svelte-file-editor", "browser-qa"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  { "id": "t32", "specialists": [], "difficulty": 0, "sensitive": false, "review": false },
+  {
+    "id": "t33",
+    "specialists": ["api-engineer", "platform-engineer"],
+    "difficulty": 3,
+    "sensitive": true,
+    "review": true
+  },
+  { "id": "t34", "specialists": ["api-engineer"], "difficulty": 1, "sensitive": false, "review": false },
+  {
+    "id": "t35",
+    "specialists": ["code-security-reviewer", "api-security-reviewer"],
+    "difficulty": 2,
+    "sensitive": false,
+    "review": false
+  },
+  { "id": "t36", "specialists": ["architecture-reviewer"], "difficulty": 4, "sensitive": true, "review": true },
+  { "id": "t37", "specialists": [], "difficulty": 0, "sensitive": false, "review": false },
+  {
+    "id": "t38",
+    "specialists": ["atproto-engineer", "api-engineer", "svelte-file-editor"],
+    "difficulty": 3,
+    "sensitive": false,
+    "review": true
+  },
+  { "id": "t39", "specialists": ["platform-engineer"], "difficulty": 1, "sensitive": false, "review": false }
+]

@@ -188,6 +188,21 @@
       "user_authorized_direct_installation": true,
       "installed_on": "2026-11-28",
       "installer": "Official skill-installer previously downloaded the pinned directory into a review artifact; all 25 files checked against recorded upstream Git blobs, then copied unchanged into this repository."
+    },
+    "typesafe-ai--skills": {
+      "repository": "typesafe-ai/skills",
+      "commit": "302eea662c54bca6730873fe245bec1d69ebc23d",
+      "commit_date": "2026-10-23T21:40:51Z",
+      "source_url": "https://github.com/typesafe-ai/skills/tree/302eea662c54bca6730873fe245bec1d69ebc23d/skills/typesafe-ai",
+      "license": "MIT",
+      "classification": "official-upstream",
+      "license_paths": [
+        ".agents/vendor/typesafe-ai--skills/LICENSE",
+        ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai/LICENSE"
+      ],
+      "current_content_verified_on": "2026-11-30",
+      "installer": "Files fetched from raw.githubusercontent.com at the pinned commit and copied unchanged; repository-only copy, no plugin or global install.",
+      "current_content_evidence": "The commit was main's HEAD on 2026-11-30 (git ls-remote); SHA-256 and Git blob IDs were computed independently on two machines and match."
     }
   },
   "skills": [
@@ -876,6 +891,18 @@
         "Integration, deployment, migration and model-provider examples are reference material, not permission to perform those actions or send private data."
       ],
       "codex_discovered_name": "elysiajs"
+    },
+    {
+      "name": "typesafe-ai",
+      "source": "typesafe-ai--skills",
+      "canonical_path": ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai",
+      "status": "installed",
+      "runtime_dependencies": [],
+      "caveats": [
+        "Guidance for writing questions and state for TypeSafe's Jev model; installing it does not authorize sending data to TypeSafe or using an API key.",
+        "Use it for work under .agents/jev; the live docs it links are the source of truth for request syntax."
+      ],
+      "codex_discovered_name": "typesafe-ai"
     }
   ],
   "agents": [
@@ -898,9 +925,9 @@
       "claude_source_path": ".agents/specialists/claude/agent-tooling-engineer.md",
       "codex_source_path": ".agents/specialists/codex/agent-tooling-engineer.toml",
       "claude_path": ".claude/agents/agent-tooling-engineer.md",
-      "claude_sha256": "f5479c51b4fabbc943129bf8522e2068035c308f9da7aab4154a32a7866c721a",
+      "claude_sha256": "b19132b737482d41894501e7c57db6625ed8758739556953934ccf5975252b27",
       "codex_path": ".codex/agents/agent-tooling-engineer.toml",
-      "codex_sha256": "2d0c3b5472654b1b39af9cf6e87db58dfe1f896e8d52a224224ab81342a09530",
+      "codex_sha256": "f157d9a2358f69f4a3b42e697d30b6c9ba53060bfcb593293c61a1a7f69d3646",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -934,9 +961,9 @@
       "claude_source_path": ".agents/specialists/claude/api-engineer.md",
       "codex_source_path": ".agents/specialists/codex/api-engineer.toml",
       "claude_path": ".claude/agents/api-engineer.md",
-      "claude_sha256": "0bf97ce3824e356691280be79a4d66b717d1dbf6ba0887c82cb6ad48ad025508",
+      "claude_sha256": "f5fb9310ead401648d43a6aeb9158acec1871578d652fc45fbec4f8c83783eb0",
       "codex_path": ".codex/agents/api-engineer.toml",
-      "codex_sha256": "0002c125375f546b0482785b187c2540755d5f7f739eb124c6a1bdbf99cef216",
+      "codex_sha256": "20b3f8a04a2b36a3e3d4ee36eb6a3e289391a71e68be63f1c41553302180dc82",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -962,9 +989,9 @@
       "claude_source_path": ".agents/specialists/claude/architecture-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/architecture-reviewer.toml",
       "claude_path": ".claude/agents/architecture-reviewer.md",
-      "claude_sha256": "1ed51e8c7f7c3e70fc617832ca0e5f4354fba70d948c92eb569a880bcf11f373",
+      "claude_sha256": "c91d4e54fcbd00c574f4cb7ccb182168a9106e3f2df66e56cffb810a5e292a14",
       "codex_path": ".codex/agents/architecture-reviewer.toml",
-      "codex_sha256": "3f3958dfaf78c64aa78886aff4b5618f11458d917b9f5aca9fe0cf7581ab93ae",
+      "codex_sha256": "71e0288a779088fa0c156fc5c629b5b6461eae113d33992983334cba11cfacff",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -976,9 +1003,9 @@
       "claude_source_path": ".agents/specialists/claude/atproto-engineer.md",
       "codex_source_path": ".agents/specialists/codex/atproto-engineer.toml",
       "claude_path": ".claude/agents/atproto-engineer.md",
-      "claude_sha256": "4dac047d4ac1c1de7afd52c563308a71a5ef1b53061aa72acb317e9e4aee88bf",
+      "claude_sha256": "8f4dff53f022fa2d62e653e8b85366a459cc925b88920f998e29902d91d8dbf1",
       "codex_path": ".codex/agents/atproto-engineer.toml",
-      "codex_sha256": "df77f93534f68d73bbe58f1f5d03f614b34266bdf0110d0b7fb7665e5ae2a618",
+      "codex_sha256": "1f0012b7a7ab5ec9beb69bdedaca99ff93ece08001d71b8503e6c4964f0b1a8b",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -996,9 +1023,9 @@
       "claude_source_path": ".agents/specialists/claude/authorization-engineer.md",
       "codex_source_path": ".agents/specialists/codex/authorization-engineer.toml",
       "claude_path": ".claude/agents/authorization-engineer.md",
-      "claude_sha256": "a501c888b6de5e49b124b93fe3753bafdcdc65831e24d478e40b56f90e4a7bb9",
+      "claude_sha256": "d568a38cbcdb30a2d4840ae2b61ff2379cf9895a74d2f70360cab74d444664e8",
       "codex_path": ".codex/agents/authorization-engineer.toml",
-      "codex_sha256": "449cbc2f47aa2316a58a160be376c1cdbb31d8f7da3e534120220f1019940d68",
+      "codex_sha256": "0575f9751afd39e9a3d927d6f7ca1c541627a269bb2026a09de8e7ef8cd5d987",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1018,9 +1045,9 @@
       "claude_source_path": ".agents/specialists/claude/browser-qa.md",
       "codex_source_path": ".agents/specialists/codex/browser-qa.toml",
       "claude_path": ".claude/agents/browser-qa.md",
-      "claude_sha256": "d91747433905c58bc1699ce93e61b14c87ec099bbcc891e8022bd5dd4a6a1186",
+      "claude_sha256": "d9ffb9b27e0375324d985ea77fea8a8e4cd8124786d18343833215963c3c94e7",
       "codex_path": ".codex/agents/browser-qa.toml",
-      "codex_sha256": "2662ab09e0fefb5a1f740c44afe8d741bdccbc17d7c4f87d3177322e39da50fb",
+      "codex_sha256": "3098be8a21e4759b993317cb1f644a06bc90dc9744856f44a1cbd38c32aaff3a",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1046,9 +1073,9 @@
       "claude_source_path": ".agents/specialists/claude/data-engineer.md",
       "codex_source_path": ".agents/specialists/codex/data-engineer.toml",
       "claude_path": ".claude/agents/data-engineer.md",
-      "claude_sha256": "72b67ddea569fadd30b54c33e5dc73cb7ec694ffa61d6ae1b9dc79569ef3e756",
+      "claude_sha256": "21840ed7b1c9b0470cac94ea4e183d3d9ca2dc70a99a58e82c409dd29a806580",
       "codex_path": ".codex/agents/data-engineer.toml",
-      "codex_sha256": "d54c85b4e3452ff360b3de7d5a2204ab8e0b0577eb952e8dfc29a11dea192fe1",
+      "codex_sha256": "66936a5907901517f08d9c75973d5bd95613e33474bdf0a7be8399cd9e5a15a9",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1084,9 +1111,9 @@
       "claude_source_path": ".agents/specialists/claude/design-system-engineer.md",
       "codex_source_path": ".agents/specialists/codex/design-system-engineer.toml",
       "claude_path": ".claude/agents/design-system-engineer.md",
-      "claude_sha256": "3eee086de1952990a6ae7cdd4c9c88c6d20c77afec4176a997f9c493e67fe387",
+      "claude_sha256": "23f8acaa13f60a6840adcdd42dbff70b95b7268f21d004edd53fe3689d796657",
       "codex_path": ".codex/agents/design-system-engineer.toml",
-      "codex_sha256": "bbeb5e4ebb24367f25ea094e3e3b4b55a35a873916f4648964aae17b22775cf6",
+      "codex_sha256": "25720049e78a4933b55c36f97252bcb9c7bcec4216efe65b0cfbc9b08654ecac",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1098,9 +1125,9 @@
       "claude_source_path": ".agents/specialists/claude/git-engineer.md",
       "codex_source_path": ".agents/specialists/codex/git-engineer.toml",
       "claude_path": ".claude/agents/git-engineer.md",
-      "claude_sha256": "48ae3a2a40ef670be0cfa189fe6bb0e6702fe73c8e1e4ecdf29552a4ec9ae59c",
+      "claude_sha256": "b4483b6f6478c2fe48d9a6b602f2418886a1b00eede362d5ee6afa3f82b2c682",
       "codex_path": ".codex/agents/git-engineer.toml",
-      "codex_sha256": "b10531a66da5c8b02b8660f3fda62e11190a637831d236f1ce6aa7a0708e634e",
+      "codex_sha256": "5212eb093e266d2a48b4d4764b151f14a4e69810441f907db89a42ed7de23d9d",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -1123,8 +1150,6 @@
       "classification": "original-project-specialist",
       "skills": [
         "docker-project-foundations",
-        "typescript-project-setup",
-        "typescript-update",
         "docker-build-strategies",
         "docker-compose-patterns",
         "docker-destructive-guardrails",
@@ -1132,15 +1157,17 @@
         "github-actions-hardening",
         "dependabot",
         "sca-audit",
-        "gh-skill"
+        "gh-skill",
+        "typescript-project-setup",
+        "typescript-update"
       ],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/platform-engineer.md",
       "codex_source_path": ".agents/specialists/codex/platform-engineer.toml",
       "claude_path": ".claude/agents/platform-engineer.md",
-      "claude_sha256": "1fe44684a3a30f33d7f124c0f85b30f991f23d63e8bddf08391f4e1ba5e10177",
+      "claude_sha256": "e962149f56a0fd8f773a6cdfe3df97faedc57f0ac2927f5a0bc52a83aef67f4f",
       "codex_path": ".codex/agents/platform-engineer.toml",
-      "codex_sha256": "0c3401e780ba7e2086cb13aa0918395894c198e1269984009473608632b41081",
+      "codex_sha256": "d4f9ae7a7277cad4770d0fdb63d7b2372ff1f32c00bfcec5e7057cf845b54471",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Parent model, tools and permissions inherited; tool routing is advisory, not enforced isolation."
     },
     {
@@ -8367,6 +8394,33 @@
       "sha256": "023deb2d976b594b4ed76b5977be9b12ed5d1a543ad54e1f36cf3efc0ea26722",
       "bytes": 3389,
       "git_blob_sha": "b57248aad287602570d255bc656fb3ff2d4bbd20"
+    },
+    {
+      "path": ".agents/vendor/typesafe-ai--skills/LICENSE",
+      "source": "typesafe-ai--skills",
+      "source_path": "LICENSE",
+      "type": "file",
+      "sha256": "835f233f1d6ed84a9b9a351aba0689b47644a4137d6316911fc7957bde523b02",
+      "bytes": 1068,
+      "git_blob_sha": "8c73b41b89d9a76ddf0fdb0edfaafdda800d36e8"
+    },
+    {
+      "path": ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai/SKILL.md",
+      "source": "typesafe-ai--skills",
+      "source_path": "skills/typesafe-ai/SKILL.md",
+      "type": "file",
+      "sha256": "d1513cb2e0f72f58c11ac004ce99fd828fce8668a741b6a274247201e57db724",
+      "bytes": 18085,
+      "git_blob_sha": "5e4fd5507990f3b67fe65b3e0e345cbea1192357"
+    },
+    {
+      "path": ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai/LICENSE",
+      "source": "typesafe-ai--skills",
+      "source_path": "skills/typesafe-ai/LICENSE",
+      "type": "file",
+      "sha256": "835f233f1d6ed84a9b9a351aba0689b47644a4137d6316911fc7957bde523b02",
+      "bytes": 1068,
+      "git_blob_sha": "8c73b41b89d9a76ddf0fdb0edfaafdda800d36e8"
     }
   ],
   "links": [
@@ -9373,6 +9427,21 @@
     {
       "path": ".cursor/skills/elysiajs",
       "target": "../../.agents/skills/elysiajs",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".agents/skills/typesafe-ai",
+      "target": "../vendor/typesafe-ai--skills/skills/typesafe-ai",
+      "purpose": "Canonical skill entry"
+    },
+    {
+      "path": ".claude/skills/typesafe-ai",
+      "target": "../../.agents/skills/typesafe-ai",
+      "purpose": "Claude skill discovery"
+    },
+    {
+      "path": ".cursor/skills/typesafe-ai",
+      "target": "../../.agents/skills/typesafe-ai",
       "purpose": "Cursor native skill discovery; same canonical source"
     }
   ],

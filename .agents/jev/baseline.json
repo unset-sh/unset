@@ -1,0 +1,72 @@
+{
+  "note": "The plain table Jev has to beat: the first row whose words appear in the task wins. No match means 'none'.",
+  "specialist": [
+    { "words": ["lexicon", "xrpc", "did", "handle", "atproto", "pds", "graphemes"], "pick": "atproto-engineer" },
+    {
+      "words": ["grant", "permission", "openfga", "access check", "visibility", "visitor"],
+      "pick": "authorization-engineer"
+    },
+    { "words": ["drizzle", "migration", "schema", "column", "index", "database", "valkey"], "pick": "data-engineer" },
+    {
+      "words": ["advisory", "lockfile", "package", "dependency", "release-age", "atproto packages"],
+      "pick": "dependency-auditor"
+    },
+    {
+      "words": ["compose", "traefik", "ci job", "checks", "logs", "tunnel", "merge-queue", "deploy", "websocket"],
+      "pick": "platform-engineer"
+    },
+    { "words": ["pull request", "commit", "branch", "codeowners"], "pick": "git-engineer" },
+    {
+      "words": ["specialist", "guide", "launcher", "agent", "mcp", "skill", "setup script"],
+      "pick": "agent-tooling-engineer"
+    },
+    { "words": ["token", "colour", "theme", "shadcn", "component"], "pick": "design-system-engineer" },
+    { "words": ["phone width", "keyboard only", "browser"], "pick": "browser-qa" },
+    {
+      "words": ["page", "editor", "badge", "dialog", "header", "scroll", "markup", "card", "profile as"],
+      "pick": "svelte-file-editor"
+    },
+    { "words": ["route", "api", "notifications list", "endpoint", "oauth", "cursor", "fetch"], "pick": "api-engineer" }
+  ],
+  "sensitive": [
+    "auth",
+    "permission",
+    "grant",
+    "secret",
+    "token",
+    "rate-limit",
+    "rate limit",
+    "security",
+    "egress",
+    "visibility",
+    "decrypt",
+    "gate",
+    "owner",
+    "approval",
+    "deny",
+    "refuse",
+    "advisory"
+  ],
+  "review": [
+    "lexicon",
+    "contract",
+    "migration",
+    "permission",
+    "grant",
+    "boundary",
+    "architecture",
+    "gate",
+    "exception",
+    "inbox"
+  ],
+  "hard": [
+    "design",
+    "whole",
+    "new capability",
+    "spans",
+    "add the notification inbox",
+    "add the public profile read",
+    "should the"
+  ],
+  "easy": ["rename", "which skill", "record", "remove", "typo", "move the", "type the"]
+}
