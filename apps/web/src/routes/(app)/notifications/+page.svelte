@@ -37,7 +37,7 @@
   {#if entries.length === 0}
     <p class="text-sm text-muted-foreground">No notifications.</p>
   {:else}
-    <div class="grid items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+    <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <section class={listClass} aria-labelledby="notification-list-title">
         <h2 id="notification-list-title" class="sr-only">List</h2>
         <form
@@ -62,7 +62,7 @@
                     href="{resolve('/(app)/notifications')}?n={entry.id}"
                     aria-current={entry.id === data.chosen ? "page" : undefined}
                   >
-                    <span class="flex items-center gap-2">
+                    <span class="flex min-w-0 items-center gap-2">
                       <Icon name={entry.icon} size={16} />
                       {#if !entry.seen}
                         <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-foreground"></span>
