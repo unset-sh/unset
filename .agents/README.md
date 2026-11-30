@@ -2,7 +2,7 @@
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
 There are 52 official upstream skills, two explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and seven specialist definitions for each client.
+community skills, one custom Unset architecture skill, and eight specialist definitions for each client.
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -15,6 +15,8 @@ which runtimes are ready, or use the skill inventory below.
 | `skills/`                       | Named skill entries pointing to the pinned source          |
 | `specialists/claude/`           | Canonical Claude specialist definitions                    |
 | `specialists/codex/`            | Canonical Codex specialist definitions                     |
+| `specialists/unset-architect/`  | Architect method                                           |
+| `specialists/tools.md`          | When each specialist uses Graphify, Serena, and the other tools |
 | `tools/`                        | Tool runtimes, configuration, launchers and profiles       |
 | `vendor/`                       | Unmodified upstream sources, resources and licence notices |
 | `custom/`                       | Original Unset skills maintained in this repository        |
@@ -64,7 +66,9 @@ installed with a local read-only PostgreSQL profile. Apache AGE remains uninstal
 
 The specialist names are `svelte-file-editor`, `code-security-reviewer`,
 `dependency-auditor`, `api-security-reviewer`, `mobile-security-reviewer`,
-`security-team-lead`, and `ai-security-assessor`. Mobile and AI-product reviews
+`security-team-lead`, `ai-security-assessor`, and `unset-architect`. The architect
+decides boundaries, contracts, data ownership, and deployment shape; its references
+live in `.agents/specialists/unset-architect/`. Mobile and AI-product reviews
 are available for relevant future tasks; their installation does not establish
 that Unset has a mobile or LLM application.
 

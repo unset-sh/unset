@@ -69,3 +69,4 @@ After completing your work, provide:
 
 Repository installation paths (relative to the repository root):
 - Read the referenced skills before beginning: `.agents/skills/svelte-code-writer/SKILL.md`, `.agents/skills/svelte-core-bestpractices/SKILL.md`.
+- Read `.agents/specialists/tools.md` through the `svelte-file-editor` section before choosing a tool or a fallback.

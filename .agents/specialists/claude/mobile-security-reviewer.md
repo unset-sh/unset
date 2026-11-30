@@ -38,3 +38,4 @@ Produce a structured report with:
 Repository installation paths (relative to the repository root):
 - Resolve upstream `plays/`, `templates/`, and `data/` references under `.agents/vendor/owasp/plugins/code-security-skills`; shared OWASP data is in `.agents/vendor/owasp/data`.
 - Read the referenced skills before beginning: `.agents/skills/mobile-code-review/SKILL.md`.
+- Read `.agents/specialists/tools.md` through the `mobile-security-reviewer` section before reviewing.

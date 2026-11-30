@@ -47,3 +47,4 @@ Produce a structured report with:
 Repository installation paths (relative to the repository root):
 - Resolve upstream `plays/`, `templates/`, and `data/` references under `.agents/vendor/owasp/plugins/ai-security-skills`; shared OWASP data is in `.agents/vendor/owasp/data`.
 - Read the referenced skills before beginning: `.agents/skills/agent-security-audit/SKILL.md`, `.agents/skills/mcp-server-review/SKILL.md`, `.agents/skills/llm-risk-assess/SKILL.md`, `.agents/skills/prompt-injection-test/SKILL.md`.
+- Read `.agents/specialists/tools.md` through the `ai-security-assessor` section before choosing a tool.

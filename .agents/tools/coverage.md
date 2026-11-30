@@ -99,7 +99,7 @@ Before adding a candidate, verify its current licence, exact source version,
 resource completeness and relevant command/runtime dependencies. Preserve the
 project's existing package versions and permission boundaries.
 
-The custom [Unset architecture skill](../custom/unset-architecture-review/SKILL.md) applies the recorded review decisions and AWS methodology without cloud operations. The approved ORM/Kit RC6 upgrade and its checks are recorded in [Drizzle MCP compatibility](drizzle/README.md).
+The custom [Unset architecture skill](../custom/unset-architecture-review/SKILL.md) applies the recorded review decisions and AWS methodology without cloud operations. The `unset-architect` specialist runs that review. Its method is in `.agents/specialists/unset-architect/`. Every specialist's tool choice is in `.agents/specialists/tools.md`. The approved ORM/Kit RC6 upgrade and its checks are recorded in [Drizzle MCP compatibility](drizzle/README.md).
 
 ### AI Hero references reviewed on 2026-11-28
 

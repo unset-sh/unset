@@ -67,3 +67,4 @@ Produce a single consolidated report following `templates/report.md` with:
 Repository installation paths (relative to the repository root):
 - Resolve upstream `plays/`, `templates/`, and `data/` references under `.agents/vendor/owasp/plugins/code-security-skills`; shared OWASP data is in `.agents/vendor/owasp/data`.
 - Read the referenced skills before beginning: `.agents/skills/securability-engineering-review/SKILL.md`.
+- Read `.agents/specialists/tools.md` through the `security-team-lead` section before dispatching.

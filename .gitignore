@@ -10,3 +10,5 @@ secrets/
 .agents/tools/.state/
 .agents/**/__pycache__/
 .agents/**/*.pyc
+.agents/notes/*.sqlite
+.agents/notes/*.sqlite-*

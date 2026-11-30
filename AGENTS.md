@@ -159,9 +159,9 @@ matching installed versions. Consult the official shadcn-svelte skill and refere
 patterns. User and repository requirements, including Bun commands, pinned versions and copied-source
 checks, take precedence over upstream guidance. Missing guidance is a review gap, not permission to install.
 
-For architecture proposals and changes to boundaries, data ownership or deployment, use the
-[Unset architecture review skill](.agents/skills/unset-architecture-review/SKILL.md). It applies the recorded
-review decisions and Well-Architected methods to this stack without activating AWS operations.
+For a boundary, contract, data-ownership, or deployment decision, dispatch `unset-architect`.
+It follows the [Unset architecture review skill](.agents/skills/unset-architecture-review/SKILL.md)
+and does not activate AWS operations.
 
 ## Autonomy and Git
 
