@@ -57,22 +57,21 @@
           {name}
         </h1>
         {#if ownPage !== undefined}
-          <!-- The other view of the member's own page: the public preview, or back to editing. -->
-          {#if previewing}
+          <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page. -->
+          <nav aria-label="Page view" class="bg-muted flex shrink-0 gap-0.5 rounded-lg p-0.5">
             <Button
               href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
-              variant="ghost"
+              variant={previewing ? "ghost" : "secondary"}
               size="sm"
-              class="text-muted-foreground shrink-0">Back to editing</Button
+              aria-current={previewing ? undefined : "page"}>Edit</Button
             >
-          {:else}
             <Button
               href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
-              variant="ghost"
+              variant={previewing ? "secondary" : "ghost"}
               size="sm"
-              class="text-muted-foreground shrink-0">View as public</Button
+              aria-current={previewing ? "page" : undefined}>Public</Button
             >
-          {/if}
+          </nav>
         {/if}
       </div>
     </div>
