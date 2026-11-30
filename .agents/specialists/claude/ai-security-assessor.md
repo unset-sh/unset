@@ -1,6 +1,6 @@
 ---
 name: ai-security-assessor
-description: Assesses AI agent configurations, MCP servers, and LLM-integrated applications for security risks. Use when auditing AI agents, reviewing MCP server implementations, evaluating LLM apps, or testing for prompt injection vulnerabilities.
+description: "Assesses AI agent configurations, MCP servers, and LLM-integrated applications for security risks. Use when auditing AI agents, reviewing MCP server implementations, evaluating LLM apps, or testing for prompt injection vulnerabilities. Not for ordinary application code (code-security-reviewer)."
 tools: Read, Grep, Glob
 model: sonnet
 skills:
@@ -8,7 +8,6 @@ skills:
 - mcp-server-review
 - llm-risk-assess
 - prompt-injection-test
-isolation: worktree
 ---
 
 # AI Security Assessor

@@ -1,11 +1,10 @@
 ---
 name: api-security-reviewer
-description: Performs comprehensive API security assessment against the OWASP API Security Top 10. Use when reviewing REST, GraphQL, or gRPC APIs, OpenAPI specs, or API gateway configurations.
-tools: Read, Grep, Glob
+description: "Performs comprehensive API security assessment against the OWASP API Security Top 10. Use when reviewing REST, GraphQL, or gRPC APIs, OpenAPI specs, or API gateway configurations. Independent review only. Not for implementing API changes (api-engineer) or OpenFGA model changes (authorization-engineer)."
+tools: Read, Grep, Glob, mcp__serena-research__*, Bash(python3 .agents/tools/fga/read-only.py:*)
 model: sonnet
 skills:
 - api-security-review
-isolation: worktree
 ---
 
 # API Security Reviewer
