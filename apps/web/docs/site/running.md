@@ -120,7 +120,11 @@ The welcome page at `/` sits outside the app shell. Sign in opens `/login`; Cont
 With no saved preference, the welcome page follows the device’s light or dark theme.
 Pages under `src/routes/(app)/`, including `/home`, share one layout: a top bar that stays in place while the page
 scrolls, and a row of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
-member also sees Create, Messages, Notifications and an account menu with Sign out. Controls for features that do
+member also sees Create, Messages, Notifications and an account menu with Sign out. Notifications is the inbox:
+the bell lists the newest entries and its count, and **Notifications** opens `/notifications`, where a visit marks
+what it showed as seen. A new sign-in is told to the member's other browsers; the browser that signed in does not
+see that alert and cannot dismiss it. Dismissing one, the ticked ones, or all of the listed entries (and any older
+than the newest listed) removes them. Entries are deleted 30 days after they were sent. Controls for features that do
 not exist yet are drawn disabled and marked "coming soon". Search opens a command palette (`/`, which the search bar shows, Ctrl+K or Cmd+K).
 It lists pages to go to and commands to run in one flat list. Members can open each settings page directly, choose
 Dark, Light or System theme, and sign out. Bits UI Command supplies its default scored search, selection and keyboard
