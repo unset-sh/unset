@@ -1,5 +1,6 @@
 <script lang="ts">
   // After signing out. Only this browser was signed out; the account's own server keeps its session.
+  import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
 </script>
@@ -15,6 +16,6 @@
         shared computer.
       </Card.Description>
     </Card.Header>
-    <Card.Footer><Button href="/login" variant="outline">Sign in again</Button></Card.Footer>
+    <Card.Footer><Button href={resolve("/login")} variant="outline">Sign in again</Button></Card.Footer>
   </Card.Root>
 </div>

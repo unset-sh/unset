@@ -60,8 +60,9 @@ module.exports = {
       name: "db-home",
       severity: "error",
       comment:
-        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and main.ts's ping.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/(adapters/postgres/|main\\.ts$)" },
+        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and main.ts's ping. " +
+        "The auth schema file also names app.oauth_session, the table its session.did foreign key points at, and nothing else.",
+      from: { path: "^(src|scripts)/", pathNot: "^src/(adapters/postgres/|adapters/auth/schema\\.ts$|main\\.ts$)" },
       to: { path: "^\\.\\./\\.\\./packages/db/" },
     },
     {

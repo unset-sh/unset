@@ -15,11 +15,7 @@ type Main = {
      */
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     /**
-     * Width on wide screens. Absent or unknown means full.
-     */
-    width?: 'full' | 'half' | l.UnknownString;
-    /**
-     * How the card's outer surface is drawn. Absent or unknown means filled.
+     * How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled.
      */
     surface?: 'filled' | 'outlined' | 'plain' | l.UnknownString;
     /**
@@ -40,14 +36,12 @@ export declare const $isTypeOf: <TValue extends {
 export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt?: l.DatetimeString | undefined;
-        width?: ("full" | "half" | l.UnknownString) | undefined;
         content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
         surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
         $type: "sh.unset.card";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt?: l.DatetimeString | undefined;
-        width?: ("full" | "half" | l.UnknownString) | undefined;
         content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
         surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
         $type: "sh.unset.card";
@@ -55,7 +49,6 @@ export declare const $build: {
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";
@@ -63,49 +56,42 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     createdAt?: l.DatetimeString | undefined;
-    width?: ("full" | "half" | l.UnknownString) | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<EmbedDefs.Pictures> | l.$Typed<CardLinks.Main> | l.$Typed<CardButtons.Main> | l.$Typed<CardShowcase.Main>;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
     $type: "sh.unset.card";

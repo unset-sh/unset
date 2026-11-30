@@ -1,0 +1,5 @@
+# Same install rules as the root bunfig.toml: exact versions, no lifecycle scripts, 72 hour release wait.
+[install]
+exact = true
+ignoreScripts = true
+minimumReleaseAge = 259200

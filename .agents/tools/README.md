@@ -68,6 +68,8 @@ A human can record launcher approval with `python3 .agents/tools/run.py --approv
 
 Serena's four canonical YAML files use its `$projectDir` placeholder. The launcher materializes them under separate research/refactor state homes and links the pinned local language-server runtime. Graphify's [index recipe](graphify/index.json) contains the exact command, environment and exclusions with `@ROOT@` placeholders. Preserve `GRAPHIFY_BACKEND=none`: the CLI does not accept `--backend none`. Agent assets, dependency trees, generated contracts/types, secrets and build outputs are excluded. The graph is structural, not an exhaustive semantic model; verify conclusions against source.
 
+Cloud sessions (Linux) run `sh .agents/tools/setup-cloud.sh` once, as the environment's setup script. It installs Serena research and Graphify from the same pins (without the macOS-only `pyobjc` packages), installs the pinned TypeScript language server and builds the code-only graph from the [index recipe](graphify/index.json). It also installs the pinned Node tools (Chrome DevTools and Playwright MCP) and links the Chrome path the launchers name to the cloud image's Chromium at `/opt/pw-browsers/chromium`. It needs `uv`, `npm` and `git`, takes about 25 seconds, and is safe to run again. No other tool is installed this way (Semgrep, Trivy, ast-grep and Svelte are not); the Langfuse project adapter stays macOS/homelab-only.
+
 For reinstalling or moving to another platform, use each exact source pin and installer recorded in the manifests. Python `requirements.lock` files snapshot the installed macOS arm64 environments, not a cross-platform resolver lock. Python 3.12 is used for Serena, Graphify and Semgrep; ast-grep MCP uses Python 3.14. The installed Node runtime satisfies the strongest current prerequisite (TypeScript language server requires Node >=22.22.2). Browser/native binary paths must be regenerated for another OS/architecture. Never replace these with an unreviewed latest-version installer or modify application dependencies to satisfy tool runtimes.
 
 Agent and developer tool installs use the same 72-hour release-age cutoff as production dependencies. When installing with `uv`, pass `--exclude-newer` set to the current timestamp (for example `uv pip install --exclude-newer "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <package>`). When installing with Bun outside the workspace, pass `--minimum-release-age=259200`. This matches the `scripts/release-age.ts` gate that CI runs against production dependencies.
@@ -103,8 +105,8 @@ building an embedding index or executing source. External generation is disabled
 and the cache were preserved, and Ollama is unchanged. **Local Ask/search for the private snapshot is
 unprepared and untested**; the cached authoring provider remains selected initially and cloud Ask is denied.
 The service guide records the current five-file overlay and nonsecret private settings file. Its browser
-tunnel is <http://127.0.0.1:13010>; no host container ports
-are published. No native MCP exists in the reviewed DeepWiki-Open source, and DeepWiki-to-Langfuse tracing has
+tunnel is <http://127.0.0.1:13010> and targets the Traefik tunnel proxy (`deploy/services/deepwiki/traefik.yaml`); no host container ports
+are published. Close that SSH tunnel when it is idle. Closing it stays on the host. No native MCP exists in the reviewed DeepWiki-Open source, and DeepWiki-to-Langfuse tracing has
 not been integrated. Model output quality requires a representative review, not just a successful health check.
 
 The old Hermes workload/model in CT631 and Hermes runtime on the shared Paperclip VM622 were removed.

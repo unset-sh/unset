@@ -2,7 +2,8 @@ name: ci
 
 # A pull request runs the folders it changes and the folders that depend on them.
 # `changes` reads that from each package.json (scripts/affected-workspaces.ts). A push to
-# staging or main runs every folder. Each folder calls tooling's check at one commit.
+# staging or main runs every folder. A merge-queue entry runs the folders its commit changes from the
+# queue's base. Each folder calls tooling's check at one commit.
 # `ci` is the status check to require: a skipped folder does not leave a required check pending.
 
 on:
@@ -10,6 +11,9 @@ on:
     branches: [staging, main]
   push:
     branches: [staging, main]
+  # The staging merge queue. A required check must report on merge_group, or a queued pull request never
+  # merges (docs.github.com, "Managing a merge queue"). The entry's commit holds the pull requests ahead of it.
+  merge_group:
 
 permissions: {}
 
@@ -35,8 +39,8 @@ jobs:
       rendering: ${{ steps.affected.outputs.rendering }}
       web: ${{ steps.affected.outputs.web }}
     steps:
-      # pull_request checks out the merge commit (actions/checkout v7.0.1). fetch-depth 0
-      # keeps the base commit, which the default depth of 1 does not.
+      # pull_request checks out the merge commit, merge_group the queue entry's commit
+      # (actions/checkout v7.0.1). fetch-depth 0 keeps the base commit, which the default depth of 1 does not.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -56,7 +60,8 @@ jobs:
         id: affected
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # merge_group.base_sha is the queue's base commit, the branch tip the entry was built on.
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT_NAME" = "push" ]; then
             bun scripts/affected-workspaces.ts --all >> "$GITHUB_OUTPUT"
@@ -75,7 +80,10 @@ jobs:
       install: true
       # Advisory check reads bun.lock via `bun audit` and scripts/audit-advisories.baseline.json.
       # A new advisory fails. A triaged advisory that the registry no longer reports does not.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
+      # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, agent assets, affected workspaces);
+      # a bare `scripts` is a substring filter that also matches apps/*/scripts. The workspace jobs run their own tests;
+      # a bare root `bun test` would need Postgres, OpenFGA and Valkey, which this job lacks.
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
 
   api:
     needs: changes

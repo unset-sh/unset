@@ -15,7 +15,7 @@ type Main = {
   $type: 'sh.unset.actor.page'
 
   /**
-   * The cards shown on the page, in display order. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page.
+   * The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page.
    */
   cards?: CardRef[]
 
@@ -75,7 +75,7 @@ export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main)
 export const $validate = /*#__PURE__*/ main.validate.bind(main)
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
 
-/** One place in the page order. */
+/** One place in the page order, and where the card sits on the page's grid. */
 type CardRef = {
   $type?: 'sh.unset.actor.page#cardRef'
 
@@ -83,15 +83,66 @@ type CardRef = {
    * at:// address of an sh.unset.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record).
    */
   uri: l.AtUriString
+
+  /**
+   * Where the card sits on the page's grid. A layout hint: other apps may ignore it and lay the cards out their own way. Absent, or a card that overlaps one placed before it, means readers place the card in the next free full-width row, in reading order. A later optional field may add separate geometry for narrow screens.
+   */
+  layout?: GridPlace
 }
 
 export type { CardRef }
 
-/** One place in the page order. */
+/** One place in the page order, and where the card sits on the page's grid. */
 const cardRef = /*#__PURE__*/ l.typedObject<CardRef>(
   $nsid,
   'cardRef',
-  /*#__PURE__*/ l.object({ uri: /*#__PURE__*/ l.string({ format: 'at-uri' }) }),
+  /*#__PURE__*/ l.object({
+    uri: /*#__PURE__*/ l.string({ format: 'at-uri' }),
+    layout: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.ref<GridPlace>((() => gridPlace) as any),
+    ),
+  }),
 )
 
 export { cardRef }
+
+/** A card's cell on the page's grid. Readers draw the grid 5 columns wide and clamp a card that runs past the last column; on narrow screens they show the cards one column wide, in the order of cards. Rows are as tall as readers choose. These are reader behaviour, not limits on the record. */
+type GridPlace = {
+  $type?: 'sh.unset.actor.page#gridPlace'
+
+  /**
+   * The first column the card covers, counted from 0 at the left.
+   */
+  x: number
+
+  /**
+   * The first row the card covers, counted from 0 at the top.
+   */
+  y: number
+
+  /**
+   * How many columns the card covers.
+   */
+  w: number
+
+  /**
+   * How many rows the card covers.
+   */
+  h: number
+}
+
+export type { GridPlace }
+
+/** A card's cell on the page's grid. Readers draw the grid 5 columns wide and clamp a card that runs past the last column; on narrow screens they show the cards one column wide, in the order of cards. Rows are as tall as readers choose. These are reader behaviour, not limits on the record. */
+const gridPlace = /*#__PURE__*/ l.typedObject<GridPlace>(
+  $nsid,
+  'gridPlace',
+  /*#__PURE__*/ l.object({
+    x: /*#__PURE__*/ l.integer({ minimum: 0 }),
+    y: /*#__PURE__*/ l.integer({ minimum: 0 }),
+    w: /*#__PURE__*/ l.integer({ minimum: 1 }),
+    h: /*#__PURE__*/ l.integer({ minimum: 1 }),
+  }),
+)
+
+export { gridPlace }

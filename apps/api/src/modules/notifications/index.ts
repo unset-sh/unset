@@ -1,7 +1,7 @@
 // The caller's notification inbox: the newest entries, marking them seen, and dismissing them. Each route asks
 // the authorizer before it acts. Looking (GET) changes nothing; opening the bell or the page is a separate POST.
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccount, principalOf } from "../../domains/access/index.ts";
+import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
 import { PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -36,14 +36,8 @@ const bodyOf = (entry: {
 });
 
 export function notificationRoutes({ sessions, notifications, authorizer }: NotificationDeps) {
-  async function allowed(headers: Headers, action: "read_notifications" | "manage_notifications") {
-    const session = await sessions.current(headers);
-    if (session === null) return "no_session" as const;
-    const decision = await authorizer.may(principalOf(session), action, ownAccount(session.did));
-    if (decision === "unavailable") return "authorization_unavailable" as const;
-    if (decision === "deny") return "forbidden" as const;
-    return session;
-  }
+  const allowed = (headers: Headers, action: "read_notifications" | "manage_notifications") =>
+    ownAccountSession(sessions, authorizer, headers, action);
 
   return new Elysia({ name: "notifications" })
     .get(
@@ -62,7 +56,8 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
           description:
             "Private server state for this browser's session. A sign-in alert is omitted from the browser that " +
             "signed in. `count` is how many of the read are not yet seen, capped at 10. `cursor` is present when " +
-            "older entries exist beyond `limit`; this route returns one page. GET changes nothing.",
+            "older entries exist beyond `limit`; pass it back as `?cursor=` for the next page. `count` describes the " +
+            "entries read, so it is the badge only on the newest page. GET changes nothing.",
           tags: ["notifications"],
         },
       },
@@ -71,7 +66,7 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
         if (session === "no_session") return status(401, problem(401, "no_session"));
         if (session === "authorization_unavailable") return status(503, problem(503, "authorization_unavailable"));
         if (session === "forbidden") return status(403, problem(403, "forbidden"));
-        const result = await notifications.list(request.headers, query.limit ?? PAGE_LIMIT);
+        const result = await notifications.list(request.headers, query.limit ?? PAGE_LIMIT, query.cursor);
         if (!result.ok) return status(401, problem(401, "no_session"));
         const { entries, count, more } = result.list;
         const last = entries.at(-1);

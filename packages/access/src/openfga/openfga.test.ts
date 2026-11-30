@@ -40,6 +40,13 @@ const carol = "did:plc:carol";
 const visitor = { kind: "anonymous" } as const;
 const read = (did: string) => ({ kind: "profile", id: did }) as const;
 
+/** True when the call rejects. */
+const failed = (call: Promise<unknown>) =>
+  call.then(
+    () => false,
+    () => true,
+  );
+
 describe("may() through OpenFGA", () => {
   test("a url with the trailing slash a config loader adds still answers", async () => {
     const slashed = openFgaClient({ url: new URL(url).href, storeId, modelId, key, timeoutMs: 2_000 });
@@ -147,5 +154,34 @@ describe("may() through OpenFGA", () => {
 
   test("ready when the store holds the model", async () => {
     expect(await ready()).toBe(true);
+  });
+
+  test("a model id the store does not hold is not ready and never allows", async () => {
+    const wrong = openFgaClient({ url, storeId, modelId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", key, timeoutMs: 2_000 });
+    expect(await openFgaReady(wrong)).toBe(false);
+    await facts.record({ kind: "profile-owner", did: alice });
+    expect(await openFgaAuthorizer(wrong).may(me(alice), "update", { kind: "profile", id: alice })).not.toBe("allow");
+  });
+
+  test("a profile nothing was ever recorded for is denied to everyone", async () => {
+    const unknown = read("did:plc:never-recorded");
+    expect(await access.may(me(alice), "read", unknown)).toBe("deny");
+    expect(await access.may(visitor, "read", unknown)).toBe("deny");
+    expect(await access.may(me(alice), "update", unknown)).toBe("deny");
+  });
+
+  test("a fact that cannot be written is an error for the caller, never swallowed", async () => {
+    const client = openFgaClient({
+      url: "http://127.0.0.1:9",
+      storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      modelId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      key,
+      timeoutMs: 2_000,
+    });
+    const down = openFgaFactWriter(client);
+    expect(await failed(down.record({ kind: "profile-owner", did: alice }))).toBe(true);
+    expect(await failed(down.record({ kind: "account-owner", did: alice }))).toBe(true);
+    expect(await failed(down.record({ kind: "profile-visibility", did: alice, visibility: "public" }))).toBe(true);
+    expect(await failed(down.retract({ kind: "profile-visibility", did: alice, visibility: "public" }))).toBe(true);
   });
 });

@@ -179,3 +179,27 @@ describe("an insert through Better Auth's adapter", () => {
     );
   });
 });
+
+describe("the session time zone", () => {
+  test("stays UTC when the database says otherwise, so a timestamptz decodes to the instant stored", async () => {
+    const tokyo = await postgres.migratedDatabase();
+    await postgres.sql(tokyo, `ALTER DATABASE ${tokyo} SET timezone = 'Asia/Tokyo'`);
+    // The control: the superuser has no role setting, so it follows the database and the setting is really in effect.
+    expect(await postgres.sql(tokyo, `SELECT current_setting('timezone')`)).toBe("Asia/Tokyo");
+    const other = createAuthDatabase({
+      connection: await postgres.connectionAs(tokyo, "backend_auth"),
+      max: 1,
+      connectTimeoutS: 5,
+      log,
+    });
+    try {
+      const result = await other.db.$client.query(`SELECT current_setting('timezone') AS zone,
+        TIMESTAMPTZ '2026-11-30 12:00:00+00' AS at`);
+      const [row] = result.rows as { zone: string; at: Date }[];
+      expect(row?.zone).toBe("UTC");
+      expect(row?.at.toISOString()).toBe("2026-11-30T12:00:00.000Z");
+    } finally {
+      await other.close();
+    }
+  });
+});

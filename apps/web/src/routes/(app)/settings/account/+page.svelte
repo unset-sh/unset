@@ -20,7 +20,7 @@
 
 <h1 class="sr-only">Account</h1>
 <Card.Root>
-  <Card.Header><Card.Title>Your account</Card.Title></Card.Header>
+  <Card.Header><Card.Title><h2>Your account</h2></Card.Title></Card.Header>
   <Card.Content>
     {#if data.account !== null}
       <dl class="m-0 divide-y">
@@ -49,7 +49,7 @@
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Password and email</Card.Title>
+    <Card.Title><h2>Password and email</h2></Card.Title>
     <Card.Description>
       Your password and email are on your sign-in server, which also holds your whole AT Protocol account. Deleting that
       account there deletes it for every app you use with it.
@@ -61,7 +61,7 @@
 </Card.Root>
 
 <Card.Root>
-  <Card.Header><Card.Title>Sign out</Card.Title></Card.Header>
+  <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
     <form method="POST" action="/logout" class={action}>
       <p class="m-0 text-sm text-muted-foreground">Signs this browser out of unset.sh.</p>
@@ -72,7 +72,7 @@
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Delete your unset.sh account</Card.Title>
+    <Card.Title><h2>Delete your unset.sh account</h2></Card.Title>
     <Card.Description>
       Removes what unset.sh keeps about you and ends its access to your AT Protocol account. Your AT Protocol account
       and its records stay on your sign-in server. Coming soon.

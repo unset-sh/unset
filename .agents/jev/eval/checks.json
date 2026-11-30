@@ -1,0 +1,296 @@
+{
+  "note": "Draft labels written by Claude: each rule has one subject that follows it and one that breaks it. 'rule' keys into 'rules'. A rule's evidence is quoted from the official page (url) or from the organisation rule file named in url. The subjects are short examples in the style of this repository, not copied from it.",
+  "rules": {
+    "D1": {
+      "rule": "Component props are received with the `$props` rune, not `export let`.",
+      "source": "https://svelte.dev/docs/svelte/$props",
+      "evidence": "On the other side, inside `MyComponent.svelte`, we can receive props with the `$props` rune... | let { adjective } = $props(); | In Svelte 4, you’d use `export let data` instead."
+    },
+    "D2": {
+      "rule": "In runes mode an event handler is an attribute such as `onclick`, not the `on:` directive.",
+      "source": "https://svelte.dev/docs/svelte/legacy-on",
+      "evidence": "In runes mode, event handlers are just like any other attribute or prop. | In legacy mode, we use the `on:` directive:"
+    },
+    "D3": {
+      "rule": "Derived values are declared with `$derived`, not by assigning to state inside `$effect`.",
+      "source": "https://svelte.dev/docs/svelte/$effect",
+      "evidence": "In particular, avoid using it to synchronise state. | // don't do this! $effect(() => { doubled = count * 2; }); ...do this: let doubled = $derived(count * 2);"
+    },
+    "D4": {
+      "rule": "Content is passed to components as snippets and rendered with `{@render}`, not with slots.",
+      "source": "https://svelte.dev/docs/svelte/snippet",
+      "evidence": "Snippets are more powerful and flexible, and so slots have been deprecated in Svelte 5."
+    },
+    "D5": {
+      "rule": "In runes mode, reactions to state updates use `$derived` and `$effect`, not `$:` statements.",
+      "source": "https://svelte.dev/docs/svelte/legacy-reactive-assignments",
+      "evidence": "In runes mode, reactions to state updates are handled with the `$derived` and `$effect` runes."
+    },
+    "D6": {
+      "rule": "A file named `+server.js` or `+server.ts` defines an API endpoint in a route directory.",
+      "source": "https://svelte.dev/docs/kit/routing",
+      "evidence": "you can define routes with a `+server.js` file (sometimes referred to as an ‘API route’ or an ‘endpoint’)"
+    },
+    "D7": {
+      "rule": "A layout that applies to every page in a route directory is a file named `+layout.svelte`.",
+      "source": "https://svelte.dev/docs/kit/routing",
+      "evidence": "To create a layout that applies to every page, make a file called `src/routes/+layout.svelte`."
+    },
+    "D8": {
+      "rule": "Elysia code uses method chaining on one instance so that types are inferred.",
+      "source": "https://elysiajs.com/key-concept.html",
+      "evidence": "Elysia code should ALWAYS use method chaining. | Without using method chaining, Elysia doesn't save these new types, leading to no type inference."
+    },
+    "D9": {
+      "rule": "An Elysia plugin instance has a unique `name`, so Elysia can deduplicate its lifecycle.",
+      "source": "https://elysiajs.com/key-concept.html",
+      "evidence": "Elysia can deduplicate lifecycle with a unique identifier using `name` and optional `seed` property. | const ip = new Elysia({ name: 'ip' })"
+    },
+    "D10": {
+      "rule": "Request params are validated with a schema passed as the route's third argument.",
+      "source": "https://elysiajs.com/essential/validation",
+      "evidence": "These properties should be provided as the third argument of the route handler to validate the incoming request."
+    },
+    "D11": {
+      "rule": "Statements that must succeed or fail together run inside `db.transaction`.",
+      "source": "https://orm.drizzle.team/docs/transactions",
+      "evidence": "Drizzle ORM provides APIs to run SQL statements in transactions: await db.transaction(async (tx) => {"
+    },
+    "A1": {
+      "rule": "External technology sits behind small contracts, in adapters.",
+      "source": "unset-sh/agent-kit rules/principles.md",
+      "evidence": "Model the application's concepts first. External technology sits behind small contracts, in adapters."
+    },
+    "A2": {
+      "rule": "Define the smallest contract the application needs. Do not mirror an external API.",
+      "source": "unset-sh/agent-kit rules/principles.md",
+      "evidence": "Define the smallest contract the application needs. Do not mirror an external API."
+    },
+    "A3": {
+      "rule": "No layer, abstraction or file without a responsibility that needs it now.",
+      "source": "unset-sh/agent-kit rules/principles.md",
+      "evidence": "No layer, abstraction or file without a responsibility that needs it now. Clarity comes before reuse: extract a shared concept only once the pattern is stable and changes for the same reason."
+    },
+    "A4": {
+      "rule": "Names say what something is responsible for, not which technology it uses, except at the boundary.",
+      "source": "unset-sh/agent-kit rules/principles.md",
+      "evidence": "Names say what something is responsible for, not which technology it uses, except at the boundary."
+    },
+    "A5": {
+      "rule": "Wire known dependencies in a composition root. Use a registry or a plugin only when something truly is dynamic.",
+      "source": "unset-sh/agent-kit rules/principles.md",
+      "evidence": "Wire known dependencies in a composition root. Use a registry or a plugin only when something truly is dynamic."
+    },
+    "A6": {
+      "rule": "Web routes decode requests and present results; only the web backend adapter calls the API.",
+      "source": "unset AGENTS.md, Architecture that every agent preserves",
+      "evidence": "Web routes decode requests and present results. Only the web backend adapter calls API, consuming its generated type-only contract."
+    }
+  },
+  "cases": [
+    {
+      "id": "k01",
+      "rule": "D1",
+      "breaks": false,
+      "subject": "<script lang=\"ts\">\n  let { name, size = 20 }: { name: string; size?: number } = $props();\n</script>\n<Icon {name} {size} />"
+    },
+    {
+      "id": "k02",
+      "rule": "D1",
+      "breaks": true,
+      "subject": "<script lang=\"ts\">\n  export let name: string;\n  export let size = 20;\n</script>\n<Icon {name} {size} />"
+    },
+    {
+      "id": "k03",
+      "rule": "D2",
+      "breaks": false,
+      "subject": "<button onclick={() => count++}>clicks: {count}</button>"
+    },
+    {
+      "id": "k04",
+      "rule": "D2",
+      "breaks": true,
+      "subject": "<script lang=\"ts\">\n  let count = $state(0);\n</script>\n<button on:click={() => count++}>clicks: {count}</button>"
+    },
+    {
+      "id": "k05",
+      "rule": "D3",
+      "breaks": false,
+      "subject": "<script lang=\"ts\">\n  let count = $state(0);\n  let doubled = $derived(count * 2);\n</script>"
+    },
+    {
+      "id": "k06",
+      "rule": "D3",
+      "breaks": true,
+      "subject": "<script lang=\"ts\">\n  let count = $state(0);\n  let doubled = $state(0);\n  $effect(() => {\n    doubled = count * 2;\n  });\n</script>"
+    },
+    {
+      "id": "k07",
+      "rule": "D4",
+      "breaks": false,
+      "subject": "<script lang=\"ts\">\n  import type { Snippet } from \"svelte\";\n  let { children }: { children: Snippet } = $props();\n</script>\n<div class=\"card\">{@render children()}</div>"
+    },
+    {
+      "id": "k08",
+      "rule": "D4",
+      "breaks": true,
+      "subject": "<div class=\"card\">\n  <slot />\n</div>"
+    },
+    {
+      "id": "k09",
+      "rule": "D5",
+      "breaks": false,
+      "subject": "<script lang=\"ts\">\n  let items = $state<string[]>([]);\n  const total = $derived(items.length);\n</script>"
+    },
+    {
+      "id": "k10",
+      "rule": "D5",
+      "breaks": true,
+      "subject": "<script lang=\"ts\">\n  let items = $state<string[]>([]);\n  $: total = items.length;\n</script>"
+    },
+    {
+      "id": "k11",
+      "rule": "D6",
+      "breaks": false,
+      "subject": "File: src/routes/api/notifications/+server.ts\nexport const GET = async ({ locals }) => json(await locals.backend.notifications.list());"
+    },
+    {
+      "id": "k12",
+      "rule": "D6",
+      "breaks": true,
+      "subject": "File: src/routes/api/notifications/server.ts\nexport const GET = async ({ locals }) => json(await locals.backend.notifications.list());"
+    },
+    {
+      "id": "k13",
+      "rule": "D7",
+      "breaks": false,
+      "subject": "File: src/routes/(app)/settings/+layout.svelte\nIt renders the settings navigation and {@render children()}, and applies to every page under settings."
+    },
+    {
+      "id": "k14",
+      "rule": "D7",
+      "breaks": true,
+      "subject": "File: src/routes/(app)/settings/layout.svelte\nIt renders the settings navigation and {@render children()}, and is meant to apply to every page under settings."
+    },
+    {
+      "id": "k15",
+      "rule": "D8",
+      "breaks": false,
+      "subject": "export const notifications = new Elysia({ name: 'notifications' })\n  .get('/notifications', ({ query }) => list(query))\n  .post('/notifications/seen', ({ body }) => markSeen(body));"
+    },
+    {
+      "id": "k16",
+      "rule": "D8",
+      "breaks": true,
+      "subject": "export const notifications = new Elysia({ name: 'notifications' });\nnotifications.get('/notifications', ({ query }) => list(query));\nnotifications.post('/notifications/seen', ({ body }) => markSeen(body));"
+    },
+    {
+      "id": "k17",
+      "rule": "D9",
+      "breaks": false,
+      "subject": "export const profile = new Elysia({ name: 'profile', prefix: '/profile' })\n  .get('/:actor', ({ params }) => read(params.actor));"
+    },
+    {
+      "id": "k18",
+      "rule": "D9",
+      "breaks": true,
+      "subject": "export const profile = new Elysia({ prefix: '/profile' })\n  .use(auth)\n  .get('/:actor', ({ params }) => read(params.actor));"
+    },
+    {
+      "id": "k19",
+      "rule": "D10",
+      "breaks": false,
+      "subject": "new Elysia().get('/pages/:id', ({ params: { id } }) => read(id), {\n  params: t.Object({ id: t.String({ minLength: 1 }) }),\n});"
+    },
+    {
+      "id": "k20",
+      "rule": "D10",
+      "breaks": true,
+      "subject": "new Elysia().get('/pages/:id', ({ params, status }) => {\n  if (typeof params.id !== 'string' || params.id.length === 0) return status(400);\n  return read(params.id);\n});"
+    },
+    {
+      "id": "k21",
+      "rule": "D11",
+      "breaks": false,
+      "subject": "await db.transaction(async (tx) => {\n  await tx.insert(documents).values(doc);\n  await tx.insert(documentOwners).values({ documentId: doc.id, memberId });\n});"
+    },
+    {
+      "id": "k22",
+      "rule": "D11",
+      "breaks": true,
+      "subject": "// The document and its owner row must both exist or neither.\nawait db.insert(documents).values(doc);\nawait db.insert(documentOwners).values({ documentId: doc.id, memberId });"
+    },
+    {
+      "id": "k23",
+      "rule": "A1",
+      "breaks": false,
+      "subject": "File: apps/api/src/domains/page/page.ts\nimport type { Access } from '../access/ports.ts';\nexport async function publish(access: Access, memberId: string, pageId: string) {\n  if (!(await access.may(memberId, 'edit', pageId))) throw new Refused();\n}"
+    },
+    {
+      "id": "k24",
+      "rule": "A1",
+      "breaks": true,
+      "subject": "File: apps/api/src/domains/page/page.ts\nimport { OpenFGAClient } from '@openfga/sdk';\nexport async function publish(fga: OpenFGAClient, memberId: string, pageId: string) {\n  const { allowed } = await fga.check({ user: `member:${memberId}`, relation: 'editor', object: `page:${pageId}` });\n  if (!allowed) throw new Refused();\n}"
+    },
+    {
+      "id": "k25",
+      "rule": "A2",
+      "breaks": false,
+      "subject": "// Port in the domain\nexport interface ProfileStore {\n  read(actor: string): Promise<Profile | null>;\n  save(actor: string, profile: Profile): Promise<void>;\n}"
+    },
+    {
+      "id": "k26",
+      "rule": "A2",
+      "breaks": true,
+      "subject": "// Port in the domain\nexport interface ProfileStore {\n  getRecord(repo: string, collection: string, rkey: string): Promise<{ uri: string; cid: string; value: unknown }>;\n  putRecord(repo: string, collection: string, rkey: string, record: unknown, swapCommit?: string): Promise<{ uri: string; cid: string }>;\n  listRecords(repo: string, collection: string, limit?: number, cursor?: string, reverse?: boolean): Promise<unknown>;\n  deleteRecord(repo: string, collection: string, rkey: string): Promise<void>;\n  applyWrites(repo: string, writes: unknown[], validate?: boolean): Promise<unknown>;\n}"
+    },
+    {
+      "id": "k27",
+      "rule": "A3",
+      "breaks": false,
+      "subject": "// notifications/count.ts\nexport function unseenCount(entries: Entry[], seenAt: Date): number {\n  return entries.filter((e) => e.createdAt > seenAt).length;\n}"
+    },
+    {
+      "id": "k28",
+      "rule": "A3",
+      "breaks": true,
+      "subject": "// notifications/base-repository.ts (one implementation, no second planned)\nexport abstract class BaseRepository<T, K> {\n  abstract find(id: K): Promise<T | null>;\n  abstract save(item: T): Promise<void>;\n}\n// notifications/repository-factory.ts\nexport class RepositoryFactory { create<T, K>(kind: string): BaseRepository<T, K> { /* only 'notifications' exists */ } }"
+    },
+    {
+      "id": "k29",
+      "rule": "A4",
+      "breaks": false,
+      "subject": "domains/notifications/unseen-counter.ts exports interface UnseenCounter.\nadapters/valkey/valkey-unseen-counter.ts exports class ValkeyUnseenCounter implements UnseenCounter."
+    },
+    {
+      "id": "k30",
+      "rule": "A4",
+      "breaks": true,
+      "subject": "domains/notifications/redis-unseen-counter.ts exports class RedisUnseenCounter, which the notifications domain imports and calls directly."
+    },
+    {
+      "id": "k31",
+      "rule": "A5",
+      "breaks": false,
+      "subject": "// main.ts (composition root)\nconst access = createOpenFgaAccess(config.openfga);\nconst pages = createPageService({ access, store: createPostgresPageStore(db) });\nconst app = createApp({ pages });"
+    },
+    {
+      "id": "k32",
+      "rule": "A5",
+      "breaks": true,
+      "subject": "// every domain module\nimport { container } from '../container.ts';\nconst access = container.resolve('access');   // the same two fixed services in every process\nconst store = container.resolve('page-store');"
+    },
+    {
+      "id": "k33",
+      "rule": "A6",
+      "breaks": false,
+      "subject": "File: src/routes/(app)/notifications/+page.server.ts\nexport const load = async ({ locals }) => ({ entries: await locals.backend.notifications.list() });"
+    },
+    {
+      "id": "k34",
+      "rule": "A6",
+      "breaks": true,
+      "subject": "File: src/routes/(app)/notifications/+page.server.ts\nexport const load = async ({ fetch }) => {\n  const res = await fetch('http://api.internal:3000/internal/notifications');\n  const all = await res.json();\n  return { entries: all.filter((e) => !e.dismissed && e.createdAt > Date.now() - 30 * 864e5) };\n};"
+    }
+  ]
+}

@@ -6,6 +6,10 @@
 @import "@unset-sh/brand/shadcn.css";
 @import "@unset-sh/brand/tailwind.css";
 @import "@unset-sh/brand/recipes.css";
+/* Every class #lib/page-grid.ts cellClass can give a card on the page grid: built from numbers at run time, so Tailwind
+   does not find them in the source (https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities).
+   The rows match ROW_CLASSES and the spans MAX_SPAN there; page-grid.test.ts checks that they agree. */
+@source inline("lg:col-start-{1..5} lg:col-span-{1..5} lg:row-start-{1..100} lg:row-span-{1..12}");
 /* Brand's README: dark, and the system theme on a device that prefers dark. */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
@@ -27,6 +31,14 @@
     color: var(--ink);
     font-synthesis: none;
     scroll-padding-top: 2rem;
+    --shell-header-height: 4.5rem;
+  }
+
+  /* The signed-in shell's header is sticky, so anything scrolled into view (the skip link's target, a focused
+     control) must stop below it: WCAG 2.2 SC 2.4.11 Focus Not Obscured. Pages without that header keep the plain
+     padding. */
+  html:has([data-shell-header]) {
+    scroll-padding-top: calc(var(--shell-header-height) + 1rem);
   }
 
   body {

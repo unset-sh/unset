@@ -19,18 +19,39 @@ bun run db:check
 ```
 
 Edit the app schema in `packages/db/src/schema.ts`. For Better Auth changes, update its configuration and
-run `bun run auth:generate`; do not hand-edit its generated schema. Use `--custom` only for SQL that the
+run `bun run auth:generate`, then re-apply what the committed `src/adapters/auth/schema.ts` adds to the generated
+output (its header lists it: `timestamptz` columns, defaults, constraint and index names, the foreign keys and the
+checks). `bun run auth:check` does not see these; the catalog test below does. Use `--custom` only for SQL that the
 Drizzle schema cannot express.
 
 Kit writes `<timestamp>_<name>/migration.sql` and `snapshot.json` under
 `src/adapters/postgres/migrations`. Keep snapshots with their SQL and retain the complete history.
 Every SQL file begins with `-- phase: expand` or `-- phase: contract`. Expand migrations must remain
-compatible with the previous release: SQL lint rejects removal, renaming, type changes, new `NOT NULL`
-requirements and truncation. Each created index needs adjacent `-- query:` and `-- why:` comments.
+compatible with the previous release. SQL lint rejects in an expand file: any `DROP` of a table, column, schema,
+index, type, domain, routine, view, trigger, sequence, policy, extension or role, and `DROP CONSTRAINT`; renaming;
+type changes; `SET NOT NULL`; `ADD COLUMN ... NOT NULL` with no `DEFAULT` (`DEFAULT NULL` does not count); `ADD` of a
+foreign key, check, unique, primary key or exclusion constraint to a table this file does not create, unless it is
+`NOT VALID` or `USING INDEX` (those only avoid a scan of existing rows under a lock; a new rule can still break the
+previous release, so review it); `SET SCHEMA`; truncation; and
+`REVOKE` unless `PUBLIC` is its only grantee. A contract file may do these. The lint reads text, so a keyword inside a
+string also counts: it fails closed. Each created index needs adjacent `-- query:` and `-- why:` comments.
+
+`CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused in both phases: the runner applies all pending
+files in one transaction, where PostgreSQL rejects them (SQLSTATE 25001). A plain `CREATE INDEX` blocks writes to the
+table while it builds and gives up at the role's `lock_timeout`, so build one on a populated table only after
+agreeing how it is run. There is no non-transactional phase.
 Review generated SQL and test failure paths; generation does not apply it.
 
 `db:check` generates against a temporary copy and accepts only structured `no_changes` output with
-unchanged files. It never writes committed history. This checks schema drift, not a database's applied history.
+unchanged files. It never writes committed history. This compares the schemas with the latest snapshot, not with a
+database or its applied history.
+
+`schema-catalog.integration.test.ts` does compare them with a database: it migrates a disposable one and checks each
+table's columns (type, `NOT NULL`, whether a default exists), primary key, unique constraints, indexes, foreign keys
+and check names against the Drizzle schemas, in both directions. The hand-written migrations (0003 to 0008) are the
+source of truth for the auth tables and the `types.did`/`types.sealed` domains. The migration `align_schema_snapshot`
+changes no table; it only moves the snapshot baseline to the corrected schemas, so its SQL is `SELECT 1`. Do not
+copy that pattern for a real change.
 
 ## Apply through the existing runner
 

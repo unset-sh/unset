@@ -1,7 +1,10 @@
 // The profile routes' request and response schemas.
 import { t } from "elysia";
 import { FieldProblem, Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { closed, Layout } from "../../server/schema.ts";
+
+/** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
+export const ActorParam = closed({ actor: t.String({ minLength: 1, maxLength: 2048 }) });
 
 /** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
 export const ProfileBody = closed({
@@ -9,6 +12,19 @@ export const ProfileBody = closed({
   handle: t.Optional(t.String({ minLength: 1 })),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
+});
+/**
+ * A public profile plus the markdown cards on its main page, each with its layout there. The text is the document
+ * source, not HTML.
+ */
+export const PublicProfileBody = closed({
+  did: t.String({ minLength: 1 }),
+  handle: t.String({ minLength: 1 }),
+  displayName: t.Optional(t.String({ minLength: 1 })),
+  description: t.Optional(t.String({ minLength: 1 })),
+  documents: t.Array(closed({ text: t.String({ minLength: 1, maxLength: 80_000 }), layout: t.Optional(Layout) }), {
+    maxItems: 100,
+  }),
 });
 /**
  * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too

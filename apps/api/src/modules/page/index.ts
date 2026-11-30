@@ -2,26 +2,142 @@
 // org-0022); choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+import type { CardRepo } from "../../domains/profile/card-repo.ts";
+import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
-import { BadBody, PageBody, PageEditBody, PageRefused, ReadFailed, WriteConflict, WriteFailed } from "./model.ts";
+import {
+  BadBody,
+  DocumentEditBody,
+  OwnedDocumentsBody,
+  PageBody,
+  PageEditBody,
+  PageRefused,
+  ReadFailed,
+  SavedDocumentsBody,
+  WriteConflict,
+  WriteFailed,
+} from "./model.ts";
 import type { PagesPort } from "./service.ts";
 
 export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
+  readonly cards: CardRepo;
   readonly authorizer: Authorizer;
 };
 
 /** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
 export const PAGE_ACCESS = {
   "GET /me/page": { resource: "profile", action: "read" },
+  "GET /me/page/documents": { resource: "profile", action: "read" },
   "PATCH /me/page": { resource: "profile", action: "update" },
+  "PATCH /me/page/documents": { resource: "profile", action: "update" },
 } as const;
 
-export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
+export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
   return new Elysia({ name: "page" })
+    .get(
+      "/me/page/documents",
+      {
+        response: {
+          200: OwnedDocumentsBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          502: ReadFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The caller's markdown cards",
+          description:
+            "Reads the caller's main page and the markdown cards it lists, including a page that is not public. " +
+            "Each document carries the card's record key and the CID a later save must swap on.",
+          tags: ["page"],
+        },
+      },
+      async ({ request, status }) => {
+        const session = await sessions.current(request.headers);
+        if (session === null) return status(401, problem(401, "no_session"));
+        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
+        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (decision === "deny") return status(403, problem(403, "forbidden"));
+        const result = await readOwnedDocuments(cards, session.did);
+        if (result.ok) return { documents: result.documents.map((document) => ({ ...document })) };
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "pds_unreachable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .patch(
+      "/me/page/documents",
+      {
+        parse: "json",
+        body: DocumentEditBody,
+        response: {
+          200: SavedDocumentsBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          503: PageRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Save markdown the caller changed",
+          description:
+            "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
+            "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
+            "editor opened. A text or `surface` change updates that card. `delete: true` deletes it and removes its " +
+            "page entries. `place: true`, with a rkey, CID and an optional `layout`, places the card without writing its " +
+            "record, so a save that only moves cards does not send their text. An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
+            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
+            "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
+            "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
+            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, is a " +
+            "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
+            "carries the draft's index, and a new card's rkey stays empty until saved. A " +
+            "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
+            "reloads rather than creating cards twice. The commit is not retried.",
+          tags: ["page"],
+        },
+      },
+      async ({ request, body, status }) => {
+        const session = await sessions.current(request.headers);
+        if (session === null) return status(401, problem(401, "no_session"));
+        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
+        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (decision === "deny") return status(403, problem(403, "forbidden"));
+        const seen = new Set<string>();
+        // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
+        // never both edited and deleted.
+        for (const { rkey, cid } of body.documents) {
+          if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
+            return status(400, problem(400, "invalid_request"));
+          }
+          seen.add(rkey);
+        }
+        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString());
+        return {
+          saved: result.saved.map((document) => ({ ...document })),
+          deleted: result.deleted.map((document) => ({ ...document })),
+          conflicts: result.conflicts.map((document) => ({ ...document })),
+          refused: result.refused.map((document) => ({ ...document })),
+          unsaved: result.unsaved.map((document) => ({ ...document })),
+          ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
+        };
+      },
+    )
     .get(
       "/me/page",
       {
@@ -87,8 +203,8 @@ export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
             "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
-            "means trying again. The record is public on the network: the level is what Unset shows, not access " +
-            "control over the record.",
+            "means trying again. The record is public on the network and the level is advisory for " +
+            "now: Unset still shows the full public profile to signed-out visitors.",
           tags: ["page"],
         },
       },

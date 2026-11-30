@@ -84,7 +84,7 @@ Git revision or fresh registry integrity check is claimed.
 
 Paths in this paragraph are relative to the repository root. Codex discovers
 the canonical entries under `.agents/skills/`. Claude's `.claude/skills/` and
-Cursor's native `.cursor/skills/` each contain 57 relative links to those same
+Cursor's native `.cursor/skills/` each contain 58 relative links to those same
 entries; every entry resolves to its pinned vendor or custom source folder.
 [Cursor documents both project roots](https://cursor.com/docs/skills), as well
 as Claude/Codex compatibility paths. No skill body was copied or changed to add
@@ -99,14 +99,14 @@ Update the central definition and its native export together; the installation
 manifest records hashes for comparison. Release-managed organisation files keep their existing
 locations under `.claude/`.
 
-Codex discovery verified all 57 skills with zero repository errors. It exposes
+Codex discovery verified 57 skills with zero repository errors; `typesafe-ai`, added afterwards, has not been through a Codex discovery run. It exposes
 OWASP names as `code-security-skills:<name>` or `ai-security-skills:<name>`,
 Valkey as `valkey:valkey`, and MCP authoring as `mcp-server-dev:<name>`; exact discovered names are in the manifest.
 Claude paths and native specialist formats were checked statically; live
 Claude discovery and specialist dispatch have not been exercised. Cursor's
-57 native links, canonical targets and `SKILL.md` files were verified statically;
+58 native links, canonical targets and `SKILL.md` files were verified statically;
 a fresh Cursor session has not been checked. An earlier 55-skill session list
-does not verify this 57-skill catalogue. Verify discovery and duplicate-name
+does not verify this 58-skill catalogue. Verify discovery and duplicate-name
 handling after starting a fresh Cursor session; the files alone do not prove
 runtime selection. No Cursor specialist exports were installed.
 

@@ -148,6 +148,14 @@ describe("csp", () => {
     expect(answer.body).not.toContain("<script");
   });
 
+  test("a_profile_path_that_is_no_handle_or_did_is_a_404_before_any_backend_call", async () => {
+    // No backend runs here: a path the `actor` matcher accepts would answer 503, so a 404 shows the matcher refused it.
+    expect((await call("/@alice.example.com")).status).not.toBe(404);
+    for (const path of ["/@not-a-handle", "/@a%20b.example.com", "/@did:plc:short"]) {
+      expect((await call(path)).status, path).toBe(404);
+    }
+  });
+
   test("a_shell_page_runs_sveltekit's_client_under_its_hashed_policy", async () => {
     const answer = await call("/home");
     const csp = String(answer.headers["content-security-policy"]);
@@ -313,13 +321,20 @@ describe("requests", () => {
 
 describe("limits", () => {
   test("a_client_address_over_its_limit_gets_429", async () => {
+    // The default page policy holds 60 and refills 5 a second (http/limits/policies.ts), so the first 60 always pass.
+    // The bucket refills while the test runs, so a refusal is looked for over a few more requests rather than at
+    // exactly the 61st: a slow runner that takes over 200 ms for these calls earns a token back.
     const from = { "x-forwarded-for": "203.0.113.9" };
     const statuses = [];
-    for (let i = 0; i < 61; i += 1) statuses.push((await call("/", { headers: from })).status);
-    expect(statuses.slice(0, 60).every((status) => status === 200)).toBe(true);
-    const refused = await call("/", { headers: from });
-    expect(refused.status).toBe(429);
-    expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
+    for (let i = 0; i < 60; i += 1) statuses.push((await call("/", { headers: from })).status);
+    expect(statuses.every((status) => status === 200)).toBe(true);
+    let refused;
+    for (let i = 0; i < 40 && refused === undefined; i += 1) {
+      const answer = await call("/", { headers: from });
+      if (answer.status !== 200) refused = answer;
+    }
+    expect(refused?.status).toBe(429);
+    expect(Number(refused?.headers["retry-after"])).toBeGreaterThan(0);
   });
 
   test("health_is_never_rate_limited", async () => {

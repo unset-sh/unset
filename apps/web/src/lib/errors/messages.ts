@@ -1,5 +1,5 @@
 // English text for each public error code, until the i18n slice turns this into the EN/FR catalogs (P1.19).
-import { ERROR_CODES, type ErrorCode } from "./catalog.ts";
+import { ERROR_CODES, type ErrorCode, isErrorCode } from "./catalog.ts";
 
 type PublicCode = {
   [C in keyof typeof ERROR_CODES]: (typeof ERROR_CODES)[C]["public"] extends true ? C : never;
@@ -16,6 +16,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "http.rate_limited": "Too many tries. Wait a moment and try again.",
   "http.deadline": "That took too long. Try again.",
   "csrf.denied": "The form expired or came from another site. Reload the page and try again.",
+  "login.attempt_missing": "Open the sign-in page again, with cookies allowed, and try once more.",
   "internal.error": "Something went wrong on our side.",
   "service.unavailable": "This is unavailable right now. Try again soon.",
   // The old app's texts (shared/errors/messages.ts at 60228f5).
@@ -60,6 +61,10 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
 };
+
+/** What a page says for a code that arrives as a plain string (an error's message); an unknown one reads as the generic failure. */
+export const messageForString = (code: string): string =>
+  isErrorCode(code) ? messageOf(code) : ERROR_MESSAGES["internal.error"];
 
 /** What a page says for `code`; a code no page may show reads as the generic failure. */
 export const messageOf = (code: ErrorCode): string =>

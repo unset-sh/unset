@@ -43,6 +43,14 @@
       "dependencyPath": "workspace:@unset-sh/api > @atproto/api > zod@3.25.76; workspace:@unset-sh/api > @atproto/oauth-client > @atproto/jwk > zod@3.25.76; workspace:@unset-sh/api > @atproto/oauth-types > @atproto/jwk > zod@3.25.76; workspace:@unset-sh/api > @atproto/oauth-scopes > @atproto/did > zod@3.25.76; workspace:@unset-sh/api > @atproto/jwk-jose > @atproto/jwk > zod@3.25.76",
       "reason": "The vulnerable copy is zod 3.25.76, required by @atproto packages at ^3.23.8. The advisory covers every release below 4.6.6, so there is no patched zod 3. Better Auth resolves zod 4.6.7, which is outside that range. Zod 4 is not forced onto the v3 consumers. Reachability of the v3 copy is unverified.",
       "revisit": "when the parent releases a fix"
+    },
+    {
+      "advisory": "GHSA-238p-pmpm-9mq7",
+      "package": "katex",
+      "version": "0.19.1",
+      "dependencyPath": "workspace:@unset-sh/web > @milkdown/crepe@7.23.0 > katex@0.19.1",
+      "reason": "bun audit (Bun 1.4.4) reports it, but the advisory's vulnerable range is >=0.11.0 <0.18.2 and bun.lock resolves katex 0.19.1, so the installed version is outside it. The editor also turns Crepe's Latex feature off. Kept until the registry stops reporting it.",
+      "revisit": "2027-02-28"
     }
   ]
 }

@@ -1165,7 +1165,14 @@
     {
       "path": "src/lib/registry/ui/dropdown-menu/dropdown-menu-radio-group.svelte",
       "upstreamPath": "docs/src/lib/registry/ui/dropdown-menu/dropdown-menu-radio-group.svelte",
-      "sha256": "ac025c63e0ade7c26cef7db98de2fe217208fe9387eb8bfaf97730ab3f013da2"
+      "sha256": "ac025c63e0ade7c26cef7db98de2fe217208fe9387eb8bfaf97730ab3f013da2",
+      "adaptations": [
+        {
+          "from": "value = $bindable(),",
+          "to": "value = $bindable(\"\"),",
+          "reason": "Default the value to empty, as the context menu's radio group does: with no default, svelte-check on TypeScript 7 (--tsgo) fails the bound value as a union too complex to represent."
+        }
+      ]
     },
     {
       "path": "src/lib/registry/ui/dropdown-menu/dropdown-menu-radio-item.svelte",

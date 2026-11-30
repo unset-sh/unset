@@ -32,15 +32,75 @@ describe("expand lint", () => {
   test("expand_lint_allows_additions", () => {
     expect(expand("CREATE TABLE x (id int PRIMARY KEY);\nALTER TABLE x ADD COLUMN y text;")).toEqual([]);
     expect(expand("ALTER TABLE x ALTER COLUMN y DROP NOT NULL;")).toEqual([]);
-    expect(expand("ALTER TABLE x DROP CONSTRAINT x_check;\nALTER TABLE x ALTER COLUMN y DROP DEFAULT;")).toEqual([]);
+    expect(expand("ALTER TABLE x ALTER COLUMN y DROP DEFAULT;")).toEqual([]);
+    expect(expand("ALTER TABLE x ADD COLUMN y int NOT NULL DEFAULT 0;")).toEqual([]);
+    expect(expand("ALTER TABLE x ADD COLUMN y int GENERATED ALWAYS AS IDENTITY NOT NULL;")).toEqual([]);
+    expect(expand("ALTER TABLE x ADD COLUMN y numeric(10, 2) DEFAULT 0 NOT NULL;")).toEqual([]);
+    expect(expand("ALTER TABLE x ADD CONSTRAINT x_y FOREIGN KEY (y) REFERENCES z (id) NOT VALID;")).toEqual([]);
+    expect(expand("ALTER TABLE x ADD CONSTRAINT x_y CHECK (y > 0) NOT VALID;")).toEqual([]);
+    expect(expand("ALTER TABLE x ADD CONSTRAINT x_y UNIQUE USING INDEX x_y_idx;")).toEqual([]);
+    expect(expand("REVOKE ALL ON DATABASE d FROM PUBLIC;")).toEqual([]);
+    expect(expand("ALTER DEFAULT PRIVILEGES FOR ROLE m REVOKE EXECUTE ON ROUTINES FROM PUBLIC;")).toEqual([]);
+    expect(expand("-- REVOKE INSERT ON t FROM backend is only a comment\nSELECT 1;")).toEqual([]);
     expect(expand("-- DROP TABLE x is only a comment\nSELECT 1;")).toEqual([]);
   });
 
-  test("expand_lint_allows_dropping_its_own_index", () => {
-    const own = "-- query: domains/x/repo.ts\n-- why: speed\nCREATE INDEX CONCURRENTLY IF NOT EXISTS x_idx ON x (y);";
-    expect(expand(`DROP INDEX CONCURRENTLY IF EXISTS x_idx;\n${own}`)).toEqual([]);
-    expect(expand(`DROP INDEX CONCURRENTLY IF EXISTS other_idx;\n${own}`)).toEqual([{ line: 2, rule: "drop" }]);
-    expect(expand(`DROP INDEX x_idx;\n${own}`)).toEqual([{ line: 2, rule: "drop" }]);
+  test("expand_lint_refuses_what_the_previous_release_still_uses", () => {
+    expect(expand("ALTER TABLE x ADD COLUMN y text NOT NULL;")).toEqual([{ line: 2, rule: "add_not_null" }]);
+    expect(expand("ALTER TABLE x ADD COLUMN y text DEFAULT NULL NOT NULL;")).toEqual([
+      { line: 2, rule: "add_not_null" },
+    ]);
+    expect(expand("ALTER TABLE x ADD y text NOT NULL;")).toEqual([{ line: 2, rule: "add_not_null" }]);
+    expect(
+      expand("ALTER TABLE x ADD COLUMN a int DEFAULT 0 NOT NULL,\n  ADD COLUMN b numeric(10, 2) NOT NULL;"),
+    ).toEqual([{ line: 3, rule: "add_not_null" }]);
+    expect(expand("REVOKE INSERT ON x FROM backend;")).toEqual([{ line: 2, rule: "revoke" }]);
+    expect(expand("REVOKE ALL ON x FROM backend, PUBLIC;")).toEqual([{ line: 2, rule: "revoke" }]);
+    expect(expand("REVOKE SELECT ON app.notification FROM PUBLIC, backend;")).toEqual([{ line: 2, rule: "revoke" }]);
+    expect(expand("REVOKE SELECT ON x FROM backend, PUBLIC CASCADE;")).toEqual([{ line: 2, rule: "revoke" }]);
+    expect(expand("DO $$ BEGIN EXECUTE 'REVOKE ALL ON x FROM PUBLIC, backend'; END $$;")).toEqual([
+      { line: 2, rule: "revoke" },
+    ]);
+    expect(expand("REVOKE ALL ON x;")).toEqual([{ line: 2, rule: "revoke" }]);
+    for (const kind of ["TYPE", "DOMAIN", "FUNCTION", "VIEW", "TRIGGER", "SEQUENCE", "MATERIALIZED VIEW", "ROLE"]) {
+      expect(expand(`DROP ${kind} IF EXISTS s.n;`)).toEqual([{ line: 2, rule: "drop" }]);
+    }
+    expect(expand("ALTER TABLE x DROP CONSTRAINT x_fkey;")).toEqual([{ line: 2, rule: "drop_constraint" }]);
+    expect(expand("ALTER TABLE x ADD CONSTRAINT x_fkey FOREIGN KEY (y) REFERENCES z (id);")).toEqual([
+      { line: 2, rule: "add_constraint" },
+    ]);
+    expect(expand("ALTER TABLE x ADD FOREIGN KEY (y) REFERENCES z (id);")).toEqual([
+      { line: 2, rule: "add_constraint" },
+    ]);
+    expect(expand("ALTER TABLE x ADD CHECK (y > 0);")).toEqual([{ line: 2, rule: "add_constraint" }]);
+    expect(expand("ALTER TABLE x ADD CONSTRAINT x_u UNIQUE (y);")).toEqual([{ line: 2, rule: "add_constraint" }]);
+    expect(expand("ALTER TABLE x ADD PRIMARY KEY (y);")).toEqual([{ line: 2, rule: "add_constraint" }]);
+    expect(expand("ALTER TABLE x SET SCHEMA other;")).toEqual([{ line: 2, rule: "set_schema" }]);
+  });
+
+  test("constraints_on_a_table_this_file_creates_are_allowed", () => {
+    // What Drizzle Kit writes for a new table with a foreign key: the table, then a separate ALTER TABLE.
+    const created =
+      'CREATE TABLE "app"."child" ("id" uuid PRIMARY KEY, "parent" uuid NOT NULL);\n--> statement-breakpoint\n';
+    expect(
+      expand(
+        `${created}ALTER TABLE "app"."child" ADD CONSTRAINT "child_parent_fkey" FOREIGN KEY ("parent") REFERENCES "app"."p"("id");`,
+      ),
+    ).toEqual([]);
+    expect(expand(`${created}ALTER TABLE app.child ADD CONSTRAINT c_u UNIQUE (parent);`)).toEqual([]);
+    expect(expand(`${created}ALTER TABLE app.child ADD COLUMN extra text NOT NULL;`)).toEqual([]);
+    // Another table, or a constraint on the new table that follows an ALTER of a different one, is still refused.
+    expect(expand(`${created}ALTER TABLE app.other ADD CHECK (x > 0);`)).toEqual([{ line: 4, rule: "add_constraint" }]);
+    expect(expand(`${created}ALTER TABLE app.other ADD COLUMN extra text NOT NULL;`)).toEqual([
+      { line: 4, rule: "add_not_null" },
+    ]);
+  });
+
+  test("concurrently_is_refused_in_both_phases_because_the_runner_uses_one_transaction", () => {
+    const index = "-- query: domains/x/repo.ts\n-- why: speed\nCREATE INDEX CONCURRENTLY x_idx ON x (y);";
+    expect(expand(index)).toEqual([{ line: 4, rule: "concurrently" }]);
+    expect(contract(index)).toEqual([{ line: 4, rule: "concurrently" }]);
+    expect(expand("DROP INDEX CONCURRENTLY IF EXISTS x_idx;").map((p) => p.rule)).toEqual(["concurrently", "drop"]);
   });
 
   // P1.15x (architecture ruling 2026-10-06 23:10Z): TRUNCATE as a trigger event is protective, not a statement.
@@ -75,6 +135,8 @@ describe("expand lint", () => {
 
   test("contract_may_remove", () => {
     expect(contract("ALTER TABLE x DROP COLUMN y;\nDROP TABLE z;\nALTER TABLE x RENAME TO w;")).toEqual([]);
+    expect(contract("DROP TYPE t;\nALTER TABLE x DROP CONSTRAINT c;\nREVOKE ALL ON x FROM backend;")).toEqual([]);
+    expect(contract("ALTER TABLE x ADD COLUMN y text NOT NULL;\nALTER TABLE x SET SCHEMA s;")).toEqual([]);
   });
 });
 

@@ -15,10 +15,15 @@ type role
     define assignee: [member]
     define can_assign: admin from organization
 
+# A document belongs to the one organization it was created in, and that never changes. A grant (editor, viewer)
+# counts only for a member of that organization: no outside guests. So a role of another organization, or a member
+# who has left, gets nothing, and a document with no organization tuple is readable and editable by no one. The
+# model cannot tell whose role a grant names (OpenFGA checks each tuple alone), so the grant's writer must also
+# refuse a role from another organization; see packages/access/AGENTS.md.
 type org_document
   relations
     define organization: [organization]
     define editor: [member, role#assignee]
     define viewer: [member, role#assignee] or editor or member from organization
-    define can_read: viewer
-    define can_update: editor or admin from organization
+    define can_read: viewer and member from organization
+    define can_update: (editor and member from organization) or admin from organization

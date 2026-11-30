@@ -15,9 +15,11 @@ const PAGE_LIMIT = 50;
 
 export const load: LayoutServerLoad = async ({ locals, cookies, url }) => {
   const shell = shellFor(locals.member !== undefined);
-  if (locals.member === undefined) return { shell, bell: null, inbox: null };
+  if (locals.member === undefined) return { shell, ownActor: null, bell: null, inbox: null };
+  // The caller's DID, for links to their own page (`/me/@[actor=actor]`).
+  const ownActor = locals.member.did;
   const onInbox = url.pathname === "/notifications";
-  const unavailable = { shell, bell: { state: "unavailable" as const }, inbox: null };
+  const unavailable = { shell, ownActor, bell: { state: "unavailable" as const }, inbox: null };
   const read = await services()
     .accounts.notifications(locals.member.token, locals.deadline, onInbox ? PAGE_LIMIT : BELL_LIMIT)
     .catch((cause: unknown) => {
@@ -54,5 +56,5 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url }) => {
     count,
     more: read.list.more || entries.length > BELL_LIMIT,
   };
-  return { shell, bell, inbox: onInbox ? { entries, more: read.list.more, error: null } : null };
+  return { shell, ownActor, bell, inbox: onInbox ? { entries, more: read.list.more, error: null } : null };
 };

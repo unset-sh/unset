@@ -20,3 +20,18 @@ skills-lock.json                 @Undefined6799
 **/*.lock.json                   @Undefined6799
 **/lock.json                     @Undefined6799
 **/package-lock.json             @Undefined6799
+
+# Files that gate, build or deploy the product, and the security-sensitive API adapters.
+deploy/**                                @Undefined6799
+scripts/**                               @Undefined6799
+compose.yaml                             @Undefined6799
+apps/*/Dockerfile*                       @Undefined6799
+.bun-version                             @Undefined6799
+eslint.config.js                         @Undefined6799
+.dependency-cruiser.cjs                  @Undefined6799
+packages/access/model/**                 @Undefined6799
+apps/api/src/adapters/auth/**            @Undefined6799
+apps/api/src/adapters/egress/**          @Undefined6799
+apps/api/src/adapters/seal/**            @Undefined6799
+apps/api/src/adapters/postgres/sealed-columns.ts @Undefined6799
+apps/api/src/adapters/postgres/oauth-stores.ts   @Undefined6799

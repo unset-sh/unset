@@ -1,6 +1,7 @@
 // Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
 // it uses.
 import type { Authorizer } from "../domains/access/index.ts";
+import type { CardRepo } from "../domains/profile/card-repo.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
 import type { PasskeysPort } from "../modules/passkey/service.ts";
@@ -18,13 +19,14 @@ export function testDeps(
   overrides: Partial<
     Omit<
       InternalApiDeps,
-      "sessions" | "profiles" | "publicProfiles" | "pages" | "passkeys" | "notifications" | "authorizer"
+      "sessions" | "profiles" | "publicProfiles" | "pages" | "cards" | "passkeys" | "notifications" | "authorizer"
     >
   > & {
     sessions?: Partial<SessionsPort>;
     profiles?: Partial<ProfilesPort>;
     publicProfiles?: Partial<PublicProfilesPort>;
     pages?: Partial<PagesPort>;
+    cards?: Partial<CardRepo>;
     passkeys?: Partial<PasskeysPort>;
     notifications?: Partial<NotificationsPort>;
     authorizer?: Partial<Authorizer>;
@@ -52,6 +54,14 @@ export function testDeps(
     get: unused("pages.get"),
     set: unused("pages.set"),
     ...overrides.pages,
+  };
+  const cards: CardRepo = {
+    latestCommit: unused("cards.latestCommit"),
+    loadPage: unused("cards.loadPage"),
+    loadCard: unused("cards.loadCard"),
+    allocateRkey: unused("cards.allocateRkey"),
+    applyWrites: unused("cards.applyWrites"),
+    ...overrides.cards,
   };
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
@@ -83,6 +93,7 @@ export function testDeps(
     profiles,
     publicProfiles,
     pages,
+    cards,
     passkeys,
     notifications,
     authorizer,

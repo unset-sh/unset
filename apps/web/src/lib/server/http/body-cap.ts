@@ -4,7 +4,7 @@
 // none, and SvelteKit stops reading past the declared length (kit 3.2.0 src/exports/node/index.js get_raw_body), so no
 // route reads more than its own maxBody. The largest route is named here by a literal import, as the old app's
 // body-cap.ts does; body-cap.test.ts reads every policy.ts and fails if another route takes more.
-import { policy as profile } from "../../../routes/(app)/settings/profile/policy.ts";
+import { policy as ownPage } from "../../../routes/(app)/me/@[actor=actor]/policy.ts";
 
-/** The largest maxBody of any route: the profile form's. */
-export const BODY_CAP: number = profile.maxBody ?? 1;
+/** The largest maxBody of any route: the owner page's Save. */
+export const BODY_CAP: number = ownPage.maxBody ?? 1;
