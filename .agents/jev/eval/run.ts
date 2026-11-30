@@ -1,7 +1,7 @@
 // Router spike runner. Run it with Node, not Bun: @typesafe-ai/sdk 0.7.0 fails on Bun 1.4.4 with "Body already used"
 // (its bufferResponse reads a cloned body, which Bun counts as used). Node 22.18 or newer runs this file as it is.
 // `node eval/run.ts --baseline` scores the static table offline.
-// `node eval/run.ts --variant=long|short|per-role|jobs|ens|hints|ens-hints|atomic [--split=dev|test|all]` asks Jev the router questions for every labelled case and scores them against the same labels.
+// `node eval/run.ts --variant=long|short|per-role|jobs|ens|hints|ens-hints|atomic|clean [--split=dev|test|all]` asks Jev the router questions for every labelled case and scores them against the same labels.
 // The key is read from OPENROUTER_API_KEY and is never printed.
 import { choice, noul, score } from "@typesafe-ai/sdk";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { makeClient } from "./client.ts";
 import cases from "./cases.json" with { type: "json" };
 import questions from "../questions/router.json" with { type: "json" };
+import cleanRoles from "../questions/roles.json" with { type: "json" };
 import { readingFromFeatures } from "./atomic.ts";
 import { FEATURES } from "../questions/atomic.ts";
 import { baselinePick, evaluate, pickFromReading, THRESHOLDS, type Case, type Reading } from "./score.ts";
@@ -48,8 +49,18 @@ function jobs(): Record<string, string> {
   );
 }
 
-type Variant = "long" | "short" | "per-role" | "jobs" | "ens" | "hints" | "ens-hints" | "atomic";
-const VARIANTS: readonly Variant[] = ["long", "short", "per-role", "jobs", "ens", "hints", "ens-hints", "atomic"];
+type Variant = "long" | "short" | "per-role" | "jobs" | "ens" | "hints" | "ens-hints" | "atomic" | "clean";
+const VARIANTS: readonly Variant[] = [
+  "long",
+  "short",
+  "per-role",
+  "jobs",
+  "ens",
+  "hints",
+  "ens-hints",
+  "atomic",
+  "clean",
+];
 
 /** The first sentence of a role's description. */
 const firstSentence = (text: string) => text.split(/(?<=\.)\s/)[0] ?? text;
@@ -85,13 +96,18 @@ async function askJev(
   // The choice variants. `hints` adds each role's job from the root guide to its description; `ens` asks twice, with
   // the options in the opposite order, and averages the probabilities, because Jev leans to the first option.
   const options =
-    variant === "short"
-      ? short
-      : variant === "hints" || variant === "ens-hints"
-        ? Object.fromEntries(
-            Object.entries(roles).map(([name, text]) => [name, `${text} Typical jobs: ${job[name] ?? ""}`.trim()]),
-          )
-        : roles;
+    variant === "clean"
+      ? Object.fromEntries([
+          ...names.map((name) => [name, (cleanRoles as Record<string, string>)[name] ?? ""]),
+          ["none", roles.none],
+        ])
+      : variant === "short"
+        ? short
+        : variant === "hints" || variant === "ens-hints"
+          ? Object.fromEntries(
+              Object.entries(roles).map(([name, text]) => [name, `${text} Typical jobs: ${job[name] ?? ""}`.trim()]),
+            )
+          : roles;
   const orders = variant === "ens" || variant === "ens-hints" ? [false, true] : [false];
   const choose = (reversed: boolean) => {
     const entries = Object.entries(options);
