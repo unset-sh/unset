@@ -1,20 +1,15 @@
-// Production dependencies wait 72 hours. A younger package is allowed only when it
-// fixes an important vulnerability, or when it was already on staging before this
-// rule and its temporary exception has not expired.
-import { readdirSync, readFileSync } from "node:fs";
+// Every package in bun.lock (production, development and transitive) waits 72 hours. A younger
+// package is allowed only when it fixes an important vulnerability, or when it was already on
+// staging before this rule and its temporary exception has not expired.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const WAIT_MS = 72 * 60 * 60 * 1000;
 const EXCEPTIONS_NAME = "release-age-exceptions.json";
 
-type PackageJson = {
-  dependencies?: Record<string, string>;
-  workspaces?: { catalog?: Record<string, string>; packages?: string[] };
-};
-
 type AdoptedException = { name: string; version: string; removeAfter: string };
 type VulnerabilityException = { name: string; version: string; advisory: string };
-type Exceptions = { adoptedBeforeRule: AdoptedException[]; vulnerabilityFixes: VulnerabilityException[] };
+export type Exceptions = { adoptedBeforeRule: AdoptedException[]; vulnerabilityFixes: VulnerabilityException[] };
 
 export type AgeDecision = "ok" | "too-new" | "expired-exception";
 
@@ -36,40 +31,27 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8")) as unknown;
 
-const workspaceManifests = (root: string): string[] => {
-  const rootManifest = readJson(join(root, "package.json")) as PackageJson;
-  const patterns = rootManifest.workspaces?.packages ?? [];
-  const files = [join(root, "package.json")];
-  for (const pattern of patterns) {
-    if (!pattern.endsWith("/*")) continue;
-    const dir = join(root, pattern.slice(0, -2));
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const manifest = join(dir, entry.name, "package.json");
-      try {
-        readFileSync(manifest);
-        files.push(manifest);
-      } catch {
-        // A workspace glob can include a folder that is not a package.
-      }
-    }
-  }
-  return files;
-};
+export type LockedPackage = { name: string; version: string };
 
-const productionDependencies = (root: string): Map<string, string> => {
-  const rootManifest = readJson(join(root, "package.json")) as PackageJson;
-  const catalog = rootManifest.workspaces?.catalog ?? {};
-  const selected = new Map<string, string>();
-  for (const manifestPath of workspaceManifests(root)) {
-    const manifest = readJson(manifestPath) as PackageJson;
-    for (const [name, range] of Object.entries(manifest.dependencies ?? {})) {
-      const version = range === "catalog:" ? catalog[name] : range;
-      if (!version || version.startsWith("workspace:") || version.startsWith("catalog:")) continue;
-      selected.set(name, version);
-    }
+// Every resolved registry package in bun.lock: all workspaces, production and development, direct and
+// transitive. The first element of each `packages` entry is "name@version" (the real package, also for an
+// npm: alias). Workspace members and non-registry sources are not published on npm and are skipped.
+export const lockedPackages = (lockText: string): LockedPackage[] => {
+  const lock: unknown = Bun.JSONC.parse(lockText);
+  if (!isRecord(lock) || !isRecord(lock.packages)) throw new Error("bun.lock has no packages table");
+  const selected = new Map<string, LockedPackage>();
+  for (const [key, entry] of Object.entries(lock.packages)) {
+    const id = Array.isArray(entry) ? (entry[0] as unknown) : undefined;
+    if (typeof id !== "string") throw new Error(`bun.lock entry ${key} has no package id`);
+    const at = id.lastIndexOf("@");
+    if (at <= 0) throw new Error(`bun.lock entry ${key} has an id without a version: ${id}`);
+    const name = id.slice(0, at);
+    const version = id.slice(at + 1);
+    if (/^(workspace|link|file|github|git|git\+[a-z]+|https?|npm):/.test(version)) continue;
+    selected.set(id, { name, version });
   }
-  return selected;
+  if (selected.size === 0) throw new Error("bun.lock lists no registry packages");
+  return [...selected.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 };
 
 const loadExceptions = (root: string): Exceptions => {
@@ -107,46 +89,74 @@ const loadExceptions = (root: string): Exceptions => {
   };
 };
 
-const publishedAt = async (name: string, version: string): Promise<number> => {
-  const response = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2f")}`);
-  if (!response.ok) throw new Error(`npm returned ${response.status} for ${name}`);
-  const body: unknown = await response.json();
-  if (!isRecord(body) || !isRecord(body.time) || typeof body.time[version] !== "string") {
-    throw new Error(`npm has no publish time for ${name}@${version}`);
+type PublishTimes = (name: string) => Promise<Record<string, unknown>>;
+
+const registryTimes: PublishTimes = async (name) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2f")}`);
+      if (!response.ok) throw new Error(`npm returned ${response.status} for ${name}`);
+      const body: unknown = await response.json();
+      if (!isRecord(body) || !isRecord(body.time)) throw new Error(`npm has no publish times for ${name}`);
+      return body.time;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+    }
   }
-  const published = Date.parse(body.time[version]);
-  if (Number.isNaN(published)) throw new Error(`npm publish time for ${name}@${version} is not a date`);
-  return published;
+};
+
+export const findProblems = async (
+  packages: LockedPackage[],
+  exceptions: Exceptions,
+  now: number,
+  times: PublishTimes = registryTimes,
+  concurrency = 8,
+): Promise<string[]> => {
+  const byName = new Map<string, string[]>();
+  for (const { name, version } of packages) byName.set(name, [...(byName.get(name) ?? []), version]);
+  const queue = [...byName];
+  const problems: string[] = [];
+  const worker = async (): Promise<void> => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [name, versions] = next;
+      const time = await times(name);
+      for (const version of versions) {
+        const published = typeof time[version] === "string" ? Date.parse(time[version]) : Number.NaN;
+        // A version npm does not list, or lists without a date, cannot be shown to be old enough.
+        if (Number.isNaN(published)) {
+          problems.push(`${name}@${version} has no publish time on npm`);
+          continue;
+        }
+        const adopted = exceptions.adoptedBeforeRule.find((e) => e.name === name && e.version === version);
+        const vulnerability = exceptions.vulnerabilityFixes.find((e) => e.name === name && e.version === version);
+        const decision = ageDecision(published, now, adopted, vulnerability);
+        if (decision === "ok") continue;
+        const when = new Date(published).toISOString();
+        problems.push(
+          decision === "expired-exception"
+            ? `${name}@${version} was published ${when} and its temporary exception has expired`
+            : `${name}@${version} was published ${when}, which is under 72 hours`,
+        );
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  return problems.sort();
 };
 
 const main = async (): Promise<number> => {
   const root = join(import.meta.dir, "..");
   const exceptions = loadExceptions(root);
-  const problems: string[] = [];
-  const now = Date.now();
-  for (const [name, version] of productionDependencies(root)) {
-    const published = await publishedAt(name, version);
-    const adopted = exceptions.adoptedBeforeRule.find((entry) => entry.name === name && entry.version === version);
-    const vulnerability = exceptions.vulnerabilityFixes.find(
-      (entry) => entry.name === name && entry.version === version,
-    );
-    const decision = ageDecision(published, now, adopted, vulnerability);
-    if (decision === "ok") continue;
-    const when = new Date(published).toISOString();
-    problems.push(
-      decision === "expired-exception"
-        ? `${name}@${version} was published ${when} and its temporary exception has expired`
-        : `${name}@${version} was published ${when}, which is under 72 hours`,
-    );
-  }
+  const packages = lockedPackages(readFileSync(join(root, "bun.lock"), "utf8"));
+  const problems = await findProblems(packages, exceptions, Date.now());
   if (problems.length > 0) {
     process.stderr.write(`${problems.join("\n")}\n`);
     process.stderr.write(
-      "A production package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.\n",
+      "A locked package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.\n",
     );
     return 1;
   }
-  process.stdout.write("Production dependencies are at least 72 hours old, or are an allowed exception.\n");
+  process.stdout.write(`${packages.length} locked packages are at least 72 hours old, or are an allowed exception.\n`);
   return 0;
 };
 
