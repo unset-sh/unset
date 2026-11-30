@@ -1,8 +1,8 @@
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts
-// (agent-kit org-0018, org-0022).
+// (agent-kit org-0018, org-0022). Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
-import { ALWAYS, fieldProblem, problem } from "../../server/problem.ts";
+import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
@@ -10,15 +10,18 @@ import {
   ProfileBody,
   ProfileEditBody,
   ProfileRefused,
+  PublicMissing,
+  PublicUnavailable,
   ReadFailed,
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { ProfilesPort } from "./service.ts";
+import type { ProfilesPort, PublicProfilesPort } from "./service.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly profiles: ProfilesPort;
+  readonly publicProfiles: PublicProfilesPort;
   readonly authorizer: Authorizer;
 };
 
@@ -26,9 +29,11 @@ export type ProfileDeps = {
 export const PROFILE_ACCESS = {
   "GET /me/profile": { resource: "profile", action: "read" },
   "PATCH /me/profile": { resource: "profile", action: "update" },
+  // The record is public on the network. Unsigned callers read it; visibility tuples are not this route.
+  "GET /users/:actor/profile": "public",
 } as const;
 
-export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
+export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .get(
       "/me/profile",
@@ -124,6 +129,42 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
             return status(502, problem(502, reason));
           case "pds_unreachable":
             return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .get(
+      "/users/:actor/profile",
+      {
+        response: {
+          200: ProfileBody,
+          403: UNTRUSTED_ORIGIN,
+          404: PublicMissing,
+          502: ReadFailed,
+          503: PublicUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "A public profile by DID or handle",
+          description:
+            "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
+            "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
+            "An unknown actor and a missing record are both not_found. A lookup that could not finish is pds_unreachable.",
+          tags: ["profile"],
+        },
+      },
+      async ({ params, status }) => {
+        const result = await publicProfiles.read(params.actor);
+        if (result.ok) return result.profile;
+        const { reason } = result;
+        switch (reason) {
+          case "not_found":
+            return status(404, problem(404, reason));
+          case "unavailable":
+            return status(503, problem(503, "pds_unreachable"));
+          case "failed":
+            return status(502, problem(502, reason));
           default:
             return unreachable(reason);
         }
