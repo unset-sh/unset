@@ -24,11 +24,11 @@
     "db:check": "bun scripts/migrations-check.ts"
   },
   "dependencies": {
-    "@atproto/api": "0.30.3",
+    "@atproto/api": "0.32.7",
     "@atproto/jwk-jose": "0.2.4",
-    "@atproto/oauth-client": "0.9.3",
-    "@atproto/oauth-scopes": "0.5.14",
-    "@atproto/oauth-types": "0.7.7",
+    "@atproto/oauth-client": "0.9.8",
+    "@atproto/oauth-scopes": "0.5.16",
+    "@atproto/oauth-types": "0.8.0",
     "@better-auth/drizzle-adapter": "1.7.25",
     "@better-auth/passkey": "1.7.25",
     "@elysia/openapi": "2.0.0-rc.1",
