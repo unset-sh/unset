@@ -23,7 +23,7 @@
         <Button
           href={data.ownActor === null
             ? resolve("/(app)/settings/profile")
-            : resolve("/(app)/me/@[actor]", { actor: data.ownActor })}>Your profile</Button
+            : resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })}>Your profile</Button
         >
       {:else}
         <Button href="/login">Sign in</Button>

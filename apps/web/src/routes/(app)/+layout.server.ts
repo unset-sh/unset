@@ -16,7 +16,7 @@ const PAGE_LIMIT = 50;
 export const load: LayoutServerLoad = async ({ locals, cookies, url }) => {
   const shell = shellFor(locals.member !== undefined);
   if (locals.member === undefined) return { shell, ownActor: null, bell: null, inbox: null };
-  // The caller's DID, for links to their own page (`/me/@[actor]`).
+  // The caller's DID, for links to their own page (`/me/@[actor=actor]`).
   const ownActor = locals.member.did;
   const onInbox = url.pathname === "/notifications";
   const unavailable = { shell, ownActor, bell: { state: "unavailable" as const }, inbox: null };
