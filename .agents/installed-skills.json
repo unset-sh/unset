@@ -1248,6 +1248,20 @@
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
+      "name": "web-designer",
+      "source": "unset-custom",
+      "classification": "original-project-specialist",
+      "skills": ["shadcn-svelte", "ui-sdk", "svelte-core-bestpractices"],
+      "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
+      "claude_source_path": ".agents/specialists/claude/web-designer.md",
+      "codex_source_path": ".agents/specialists/codex/web-designer.toml",
+      "claude_path": ".claude/agents/web-designer.md",
+      "claude_sha256": "8ea474895a136e866560468d15a1a0c53f5e4a96f6894ba4e8d2dbd79a0cfc5f",
+      "codex_path": ".codex/agents/web-designer.toml",
+      "codex_sha256": "df93379001b3b61c875184b1f0386e49ecdb84546894864ae2204c2ebca33e9d",
+      "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
+    },
+    {
       "name": "documentation-engineer",
       "source": "unset-custom",
       "classification": "original-project-specialist",

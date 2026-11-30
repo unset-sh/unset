@@ -2,7 +2,7 @@
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
 There are 53 official upstream skills, three explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and 22 specialist definitions each for Codex and Claude (fifteen original engineering roles and seven upstream roles).
+community skills, one custom Unset architecture skill, and 23 specialist definitions each for Codex and Claude (sixteen original engineering roles and seven upstream roles).
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -65,7 +65,7 @@ been implemented by installing the skills.
 Microsoft PostgreSQL also supplies `postgresql-best-practices` and `pg-graph`,
 installed with a local read-only PostgreSQL profile. Apache AGE remains uninstalled.
 
-The [specialist routing guide](specialists/README.md) maps all 22 roles to their triggers, skills,
+The [specialist routing guide](specialists/README.md) maps all 23 roles to their triggers, skills,
 owning scopes and tools. Ten original roles cover architecture, API, authorization, data, git, AT Protocol,
 design systems, platform work, browser QA and agent tooling. The seven upstream Svelte/security roles
 are preserved. Mobile and AI-product reviews apply when those components exist; installing a role
