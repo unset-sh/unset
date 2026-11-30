@@ -3,7 +3,7 @@
 // Undefined6799/unset@8139537 apps/web/lib/notifications/reasons.ts. The sign-in alert's button opens Devices,
 // which already lists this member's browsers. This does not add a devices feature.
 import type { IconName } from "#lib/components/icon/index.js";
-import type { RouteId } from "$app/types";
+import type { StaticRoute } from "#lib/static-route.ts";
 
 export type ReasonScreen = {
   readonly title: string;
@@ -12,7 +12,7 @@ export type ReasonScreen = {
   readonly kind: string;
   readonly action: string;
   readonly icon: IconName;
-  readonly href: RouteId;
+  readonly href: StaticRoute;
 };
 
 export const REASON_SCREENS = {
