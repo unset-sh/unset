@@ -32,7 +32,8 @@
     | { readonly state: "unavailable" }
     | null;
 
-  let { shell, bell }: { shell: Shell; bell: Bell } = $props();
+  let { shell, ownActor = null, bell }: { shell: Shell; ownActor?: string | null; bell: Bell } = $props();
+  const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor]", { actor: ownActor }));
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
   // Opening the bell marks the server seen without reloading the page, which would close the panel.
@@ -186,7 +187,7 @@
             <Icon name={button.icon} size={20} label={button.id === "notifications-menu" ? bellLabel : button.label} />
             {#if button.id === "notifications-menu" && waiting > 0}
               <span
-                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
+                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground"
                 aria-hidden="true">{badgeText(waiting)}</span
               >
             {/if}
@@ -364,11 +365,17 @@
         <!-- Autofocus: focus belongs inside the menu it opens, so Escape returns it to the button. -->
         <!-- svelte-ignore a11y_autofocus -->
         <a
-          href={resolve("/(app)/settings/profile")}
+          href={ownActor === null
+            ? resolve("/(app)/settings/profile")
+            : resolve("/(app)/me/@[actor]", { actor: ownActor })}
           class={row}
           data-role="nav-link"
           autofocus
-          aria-current={current("/(app)/settings/profile")}
+          aria-current={ownPage !== null
+            ? page.url.pathname === ownPage
+              ? "page"
+              : undefined
+            : current("/(app)/settings/profile")}
         >
           <Icon name="profile" size={20} /><span>{T.yourProfile}</span>
         </a>

@@ -2,26 +2,126 @@
 // org-0022); choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+import type { CardRepo } from "../../domains/profile/card-repo.ts";
+import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
-import { BadBody, PageBody, PageEditBody, PageRefused, ReadFailed, WriteConflict, WriteFailed } from "./model.ts";
+import {
+  BadBody,
+  DocumentEditBody,
+  OwnedDocumentsBody,
+  PageBody,
+  PageEditBody,
+  PageRefused,
+  ReadFailed,
+  SavedDocumentsBody,
+  WriteConflict,
+  WriteFailed,
+} from "./model.ts";
 import type { PagesPort } from "./service.ts";
 
 export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
+  readonly cards: CardRepo;
   readonly authorizer: Authorizer;
 };
 
 /** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
 export const PAGE_ACCESS = {
   "GET /me/page": { resource: "profile", action: "read" },
+  "GET /me/page/documents": { resource: "profile", action: "read" },
   "PATCH /me/page": { resource: "profile", action: "update" },
+  "PATCH /me/page/documents": { resource: "profile", action: "update" },
 } as const;
 
-export function pageRoutes({ sessions, pages, authorizer }: PageDeps) {
+export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
   return new Elysia({ name: "page" })
+    .get(
+      "/me/page/documents",
+      {
+        response: {
+          200: OwnedDocumentsBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          502: ReadFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The caller's markdown cards",
+          description:
+            "Reads the caller's main page and the markdown cards it lists, including a page that is not public. " +
+            "Each document carries the card's record key and the CID a later save must swap on.",
+          tags: ["page"],
+        },
+      },
+      async ({ request, status }) => {
+        const session = await sessions.current(request.headers);
+        if (session === null) return status(401, problem(401, "no_session"));
+        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
+        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (decision === "deny") return status(403, problem(403, "forbidden"));
+        const result = await readOwnedDocuments(cards, session.did);
+        if (result.ok) return { documents: result.documents.map((document) => ({ ...document })) };
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "pds_unreachable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .patch(
+      "/me/page/documents",
+      {
+        parse: "json",
+        body: DocumentEditBody,
+        response: {
+          200: SavedDocumentsBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          503: PageRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Save markdown the caller changed",
+          description:
+            "Writes each named card only when its stored CID is still the one the editor opened. A different CID " +
+            "or a missing card is a conflict and is not created. Cards are written in order and never retried.",
+          tags: ["page"],
+        },
+      },
+      async ({ request, body, status }) => {
+        const session = await sessions.current(request.headers);
+        if (session === null) return status(401, problem(401, "no_session"));
+        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
+        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (decision === "deny") return status(403, problem(403, "forbidden"));
+        const seen = new Set<string>();
+        for (const document of body.documents) {
+          if (seen.has(document.rkey)) return status(400, problem(400, "invalid_request"));
+          seen.add(document.rkey);
+        }
+        const result = await saveOwnedDocuments(cards, session.did, body.documents);
+        return {
+          saved: result.saved.map((document) => ({ ...document })),
+          conflicts: [...result.conflicts],
+          refused: result.refused.map((document) => ({ ...document })),
+          unsaved: [...result.unsaved],
+          ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
+        };
+      },
+    )
     .get(
       "/me/page",
       {

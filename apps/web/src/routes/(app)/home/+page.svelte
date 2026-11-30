@@ -1,8 +1,8 @@
 <script lang="ts">
   // Home, for visitors and members alike, inside the app shell. The standalone welcome page lives at /.
-  import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -20,7 +20,11 @@
     </Card.Header>
     <Card.Footer class="gap-2">
       {#if data.shell.signedIn}
-        <Button href={resolve("/(app)/settings/profile")}>Your profile</Button>
+        <Button
+          href={data.ownActor === null
+            ? resolve("/(app)/settings/profile")
+            : resolve("/(app)/me/@[actor]", { actor: data.ownActor })}>Your profile</Button
+        >
       {:else}
         <Button href={resolve("/login")}>Sign in</Button>
       {/if}
