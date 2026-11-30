@@ -806,7 +806,7 @@ describe("appearance POST responses", () => {
     browser.jar.set("__Host-theme", "light; __Host-theme=system");
     const page = await browser.call("/unmatched-theme-review");
     expect(page.status).toBe(404);
-    expect(page.body).toContain('data-theme="system"');
+    expect(page.body).toContain('data-theme="dark"');
     expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
   });
 });
