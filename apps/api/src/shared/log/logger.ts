@@ -29,8 +29,10 @@ const EVENTS = [
   "lock.hold_exceeded",
   "lock.lost",
   // P2.04, the OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
-  // sealed with a key no longer in the keyring); the row is deleted. The kind is `state` or `session`, never the key.
+  // damaged); the row is deleted. The kind is `state` or `session`, never the key.
   "oauth.unseal_failed",
+  // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
+  "oauth.unseal_key_missing",
   // API-owned expired-state housekeeping: aggregate count/duration and fixed failure reasons only.
   "oauth.state_sweep_done",
   "oauth.state_sweep_failed",
