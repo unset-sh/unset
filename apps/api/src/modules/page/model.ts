@@ -1,7 +1,8 @@
 // The page routes' request and response schemas.
 import { t } from "elysia";
+import { SURFACES } from "../../domains/profile/save-document.ts";
 import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { closed, Layout } from "../../server/schema.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json). */
 const Level = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
@@ -16,13 +17,8 @@ const RkeyOrNew = t.String({ maxLength: 512, pattern: "^[A-Za-z0-9._:~-]*$" });
 const Cid = t.String({ minLength: 1, maxLength: 256 });
 const CidOrNew = t.String({ maxLength: 256 });
 const Index = t.Number({ minimum: 0, maximum: 99 });
-/** sh.unset.actor.page#gridPlace: a card's cell on the page's grid. Clamping and overlaps are the reader's. */
-const Layout = closed({
-  x: t.Integer({ minimum: 0 }),
-  y: t.Integer({ minimum: 0 }),
-  w: t.Integer({ minimum: 1 }),
-  h: t.Integer({ minimum: 1 }),
-});
+/** The surfaces sh.unset.card `surface` knows, as the domain lists them. */
+const Surface = t.UnionEnum(SURFACES);
 const RefusalCode = t.Union([
   t.Literal("document_invalid"),
   t.Literal("image_address"),
@@ -31,27 +27,48 @@ const RefusalCode = t.Union([
   t.Literal("not_listed"),
   t.Literal("page_full"),
   t.Literal("page_invalid"),
+  t.Literal("card_repeated"),
 ]);
 /** A draft by its place in the request; a new card's rkey stays empty. */
 const DraftRef = closed({ rkey: RkeyOrNew, index: Index });
 
-/** The caller's markdown cards, each with the CID the editor must swap on and its layout on the page. */
+const Text = t.String({ minLength: 1, maxLength: 80_000 });
+
+/**
+ * The caller's markdown cards in page order, each with the CID the editor must swap on, its layout on the page and
+ * its surface when it is one this version knows.
+ */
 export const OwnedDocumentsBody = closed({
   documents: t.Array(
-    closed({ rkey: Rkey, cid: Cid, text: t.String({ minLength: 1, maxLength: 80_000 }), layout: t.Optional(Layout) }),
+    closed({ rkey: Rkey, cid: Cid, text: Text, layout: t.Optional(Layout), surface: t.Optional(Surface) }),
     { maxItems: 100 },
   ),
 });
 
-/** One Save. An empty rkey creates a card; a rkey and CID replace that card. */
+/**
+ * One Save, in the order the editor shows the cards. An empty rkey creates a card; a rkey and CID replace that card's
+ * text and surface and place it; `layout: null` removes its layout, and an absent layout or surface keeps the stored
+ * one. `delete: true` deletes the card it names.
+ */
 export const DocumentEditBody = closed({
-  documents: t.Array(closed({ rkey: RkeyOrNew, cid: CidOrNew, text: t.String({ minLength: 1, maxLength: 80_000 }) }), {
-    maxItems: 100,
-  }),
+  documents: t.Array(
+    t.Union([
+      closed({
+        rkey: RkeyOrNew,
+        cid: CidOrNew,
+        text: Text,
+        layout: t.Optional(t.Nullable(Layout)),
+        surface: t.Optional(Surface),
+      }),
+      closed({ rkey: Rkey, cid: Cid, delete: t.Literal(true) }),
+    ]),
+    { maxItems: 100 },
+  ),
 });
 
 export const SavedDocumentsBody = closed({
   saved: t.Array(closed({ rkey: Rkey, cid: Cid, index: Index })),
+  deleted: t.Array(closed({ rkey: Rkey, index: Index })),
   /** Changed since the editor opened it, or a commit that may have landed: reload before saving again. */
   conflicts: t.Array(DraftRef),
   refused: t.Array(closed({ rkey: RkeyOrNew, code: RefusalCode, index: Index })),

@@ -872,6 +872,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     w: number;
                                     h: number;
                                 };
+                                surface?: "filled" | "outlined" | "plain";
                             }[];
                         };
                         400: {
@@ -936,11 +937,22 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                 };
                 patch: {
                     body: {
-                        documents: {
+                        documents: ({
                             rkey: string;
                             cid: string;
                             text: string;
-                        }[];
+                            layout?: {
+                                x: number;
+                                y: number;
+                                w: number;
+                                h: number;
+                            } | null;
+                            surface?: "filled" | "outlined" | "plain";
+                        } | {
+                            rkey: string;
+                            cid: string;
+                            delete: true;
+                        })[];
                     };
                     params: {};
                     query: unknown;
@@ -952,13 +964,17 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                 cid: string;
                                 index: number;
                             }[];
+                            deleted: {
+                                rkey: string;
+                                index: number;
+                            }[];
                             conflicts: {
                                 rkey: string;
                                 index: number;
                             }[];
                             refused: {
                                 rkey: string;
-                                code: "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "not_listed" | "page_full" | "page_invalid";
+                                code: "card_repeated" | "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "not_listed" | "page_full" | "page_invalid";
                                 index: number;
                             }[];
                             unsaved: {
