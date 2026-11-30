@@ -9,6 +9,7 @@
   buttons open a plain panel that says search is coming instead.
 -->
 <script lang="ts">
+  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
@@ -102,7 +103,7 @@
     <button type="button" disabled class="{row} w-full text-muted-foreground opacity-60">
       <!-- One string for assistive technology, since a gap between two flex items reads as a space. -->
       <Icon name={item.icon} size={20} /><span aria-hidden="true">{item.label}</span>
-      <span class="ml-auto text-xs" aria-hidden="true">{T.comingSoon}</span><span class="sr-only"
+      <Badge variant="outline" class="ml-auto" aria-hidden="true">{T.soon}</Badge><span class="sr-only"
         >{item.label}, {T.comingSoon}</span
       >
     </button>

@@ -60,6 +60,7 @@ export const SHELL_TEXT = {
   mainNav: "Main",
   close: "Close",
   comingSoon: "coming soon",
+  soon: "Soon",
 } as const;
 
 const TABS: readonly Destination[] = [

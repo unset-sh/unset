@@ -115,6 +115,16 @@
       "sha256": "28eb51f1c28bc903091a8282b754448a7529ba4bd2894a520a85ec13e3895dc5"
     },
     {
+      "path": "src/lib/components/ui/badge/badge.svelte",
+      "from": "site/gallery/src/lib/registry/ui/badge/badge.svelte",
+      "sha256": "197f4dbe650f8b97de66085a41a6f90f136890179d4d4264b090092ad9350b8a"
+    },
+    {
+      "path": "src/lib/components/ui/badge/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/badge/index.ts",
+      "sha256": "1dc9eba432869188db370b8e984ca8ff97430c609746a8274a0edecc0d55b765"
+    },
+    {
       "path": "src/lib/components/ui/button/button.svelte",
       "from": "site/gallery/src/lib/registry/ui/button/button.svelte",
       "sha256": "836d6b14108ce6f20ed88c6500d981c412e1d9cc8bbde02c2f64552b1c0b195c"

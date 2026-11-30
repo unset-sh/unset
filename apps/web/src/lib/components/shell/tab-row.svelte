@@ -4,6 +4,7 @@
   app's core shell ("Clean tabs", Alex 2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte).
 -->
 <script lang="ts">
+  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Icon } from "#lib/components/icon/index.js";
   import { type Destination, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
@@ -32,9 +33,10 @@
     {:else}
       <!-- Muted text with no extra fading: unlike a disabled button, plain text is held to 4.5:1 (WCAG 1.4.3). -->
       <span class="flex items-center gap-2 px-3 text-sm whitespace-nowrap text-muted-foreground max-sm:px-2.5"
-        ><Icon name={item.icon} size={16} /><span aria-hidden="true">{item.label}</span><span class="sr-only"
-          >{item.label}, {T.comingSoon}</span
-        ></span
+        ><Icon name={item.icon} size={16} /><span aria-hidden="true">{item.label}</span><Badge
+          variant="outline"
+          aria-hidden="true">{T.soon}</Badge
+        ><span class="sr-only">{item.label}, {T.comingSoon}</span></span
       >
     {/if}
   {/each}
