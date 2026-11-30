@@ -389,6 +389,17 @@
     gap: 1.5rem;
     font-size: 0.875rem;
   }
+  /* A target at least 24px tall (WCAG 2.5.8), and 44px for a finger. */
+  .site-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem;
+  }
+  @media (pointer: coarse) {
+    .site-footer a {
+      min-height: 2.75rem;
+    }
+  }
   .protocol-credit {
     font-size: 0.75rem;
     color: var(--ink-muted);
