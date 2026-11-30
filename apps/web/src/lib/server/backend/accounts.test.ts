@@ -277,8 +277,9 @@ describe("backend accounts", () => {
 
   test("a public profile is read with no session", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "handle.invalid", displayName: "Ada" };
-    const { accounts, seen } = over(200, profile);
-    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile });
+    const documents = [{ text: "A day on the coast." }];
+    const { accounts, seen } = over(200, { ...profile, documents });
+    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, documents });
     expect(seen[0]?.headers.has("authorization")).toBe(false);
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
     const missing = over(404, problem(404, "not_found")).accounts;

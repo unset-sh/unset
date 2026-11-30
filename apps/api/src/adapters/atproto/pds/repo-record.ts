@@ -92,3 +92,44 @@ export async function saveRecord<C extends string>(
     { idempotent: false },
   );
 }
+
+export type ReplaceOutcome = { readonly kind: "saved"; readonly cid: string } | { readonly kind: "conflict" };
+
+/**
+ * Writes `record` only when the stored CID is still `expected`. A missing record or a different CID is `conflict`
+ * and calls no put. Profile and page saves keep `saveRecord`, which swaps on a fresh read.
+ */
+export async function replaceRecord(
+  pdsCall: PdsCall,
+  ctx: PdsContext | null,
+  did: Did,
+  at: RecordAddress,
+  expected: string,
+  record: Readonly<Record<string, unknown>>,
+): Promise<PdsResult<ReplaceOutcome>> {
+  const stored = await loadRecord(pdsCall, ctx, did, at);
+  if (stored.kind !== "ok") return stored;
+  if (stored.value === null || stored.value.cid !== expected) return { kind: "ok", value: { kind: "conflict" } };
+  return pdsCall(
+    ctx,
+    did,
+    async (agent): Promise<ReplaceOutcome> => {
+      try {
+        const { data } = await agent.com.atproto.repo.putRecord({
+          repo: did,
+          collection: at.collection,
+          rkey: at.rkey,
+          record: { ...record },
+          swapRecord: expected,
+        });
+        return typeof data.cid === "string" && data.cid !== ""
+          ? { kind: "saved", cid: data.cid }
+          : { kind: "conflict" };
+      } catch (error: unknown) {
+        if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };
+        throw error;
+      }
+    },
+    { idempotent: false },
+  );
+}

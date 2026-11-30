@@ -43,6 +43,14 @@ const state = {
   displayName: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
+  documents: [
+    {
+      rkey: "3jzfcijpj2z2a",
+      cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+      text: "A day on the coast.",
+    },
+  ],
+  documentWrites: [] as unknown[],
   calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
   issued: 0,
   callbackResult: undefined as Record<string, unknown> | undefined,
@@ -128,6 +136,21 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
+  if (method === "GET" && path === "/me/page/documents") return json(200, { documents: state.documents });
+  if (method === "PATCH" && path === "/me/page/documents") {
+    const documents = (body as { documents?: unknown }).documents;
+    state.documentWrites.push(documents);
+    const saved = Array.isArray(documents)
+      ? documents.flatMap((item: unknown) => {
+          if (typeof item !== "object" || item === null) return [];
+          const record = item as { rkey?: unknown };
+          return typeof record.rkey === "string"
+            ? [{ rkey: record.rkey, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }]
+            : [];
+        })
+      : [];
+    return json(200, { saved, conflicts: [], refused: [], unsaved: [] });
+  }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
     return json(200, { visibility: state.visibility });
@@ -845,5 +868,40 @@ describe("rejected profile drafts", () => {
     expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*>Keep this draft<\/textarea>/);
     expect(state.displayName).toBe("Original name");
     expect(state.description).toBe("Original description");
+  });
+});
+
+describe("the owner's page", () => {
+  const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+
+  test("a visitor is sent to sign in, and another account is not this page", async () => {
+    expect((await new Browser().call(`/me/@${DID}`)).status).toBe(303);
+    const browser = await signedIn();
+    state.displayName = "Ada";
+    const own = await browser.call(`/me/@${DID}`);
+    expect(own.status).toBe(200);
+    expect(own.body).toContain("Ada");
+    expect(own.body).toContain("alice.example.com");
+    expect(own.body).toContain('data-slot="markdown-editor"');
+    expect(own.body).toContain("About Ada");
+    const handle = await browser.call("/me/@alice.example.com");
+    expect(handle.status).toBe(200);
+    expect((await browser.call("/me/@did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")).status).toBe(404);
+  });
+
+  test("save posts only the changed markdown and stays on the page", async () => {
+    const browser = await signedIn();
+    state.displayName = "Ada";
+    const saved = await browser.call(`/me/@${DID}?/save`, {
+      form: new URLSearchParams([
+        ["rkey", "3jzfcijpj2z2a"],
+        ["cid", CID],
+        ["text", "The light goes."],
+      ]),
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.headers.location).toBeUndefined();
+    expect(saved.body).toContain("Ada");
+    expect(state.documentWrites).toEqual([[{ rkey: "3jzfcijpj2z2a", cid: CID, text: "The light goes." }]]);
   });
 });

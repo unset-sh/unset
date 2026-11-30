@@ -32,6 +32,7 @@ type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
+type DocumentCodes = CodesOf<Api["me"]["page"]["documents"]["get"]> | CodesOf<Api["me"]["page"]["documents"]["patch"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
   | CodesOf<Api["me"]["passkeys"]["post"]>
@@ -102,6 +103,16 @@ const PAGE = {
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
 } as const satisfies Record<PageCodes, ErrorCode>;
+const DOCUMENT = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "login.scope_insufficient",
+  forbidden: "profile.forbidden",
+  authorization_unavailable: "service.unavailable",
+  pds_unreachable: "profile.pds_unavailable",
+  failed: "profile.pds_unavailable",
+  invalid_request: "profile.invalid",
+} as const satisfies Record<DocumentCodes, ErrorCode>;
 const PASSKEY = {
   no_session: "login.session_ended",
   forbidden: "security.forbidden",
@@ -257,7 +268,9 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.users({ actor }).profile.get({ fetch: { signal: deadline } });
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        return { ok: true, profile: result.data };
+        const { documents, ...profile } = result.data;
+        if (!documents.every((document) => document.text.trim() !== "")) throw new AppError("service.unavailable");
+        return { ok: true, profile, documents };
       }),
 
     profile: (token, deadline) =>
@@ -290,6 +303,20 @@ export function createBackendAccounts(options: {
         const result = await api.me.page.patch({ visibility }, as(token, deadline));
         if (result.error) return mapped(result.error, PAGE);
         return { ok: true, visibility: result.data.visibility };
+      }),
+
+    ownDocuments: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.page.documents.get(as(token, deadline));
+        if (result.error) return mapped(result.error, DOCUMENT);
+        return { ok: true, documents: result.data.documents };
+      }),
+
+    saveDocuments: (token, documents, deadline) =>
+      call(async () => {
+        const result = await api.me.page.documents.patch({ documents: [...documents] }, as(token, deadline));
+        if (result.error) return mapped(result.error, DOCUMENT);
+        return { ok: true, save: result.data };
       }),
 
     passkeys: (token, deadline) =>
