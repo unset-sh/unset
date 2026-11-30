@@ -90,3 +90,17 @@ Rule checks, 34 cases (17 rules, each with a subject that follows it and one tha
 At 0.5 Jev with the doc text misses one case (k12, a misspelt `+server` file name) and at 0.7 four; it raised no
 false alarm at any threshold. The quoted doc text helped at every threshold. Input was 14,330 tokens for the
 evidence run, about 0.06 cents. Jev answered all 72 + 72 + 72 + 72 + 34 + 34 calls with no error.
+
+## Router with several specialists per task (tuning rounds 1 and 2)
+
+A task can need more than one specialist, so labels in `eval/cases.json` list a lead role first and helper roles after it (empty: none needed). Scores are lead hit (the labelled lead is among the suggestions), exact set, and precision and recall over every role named. The same labels and scoring apply to Jev, blind Sonnet and the keyword table. There are 72 dev cases and 39 held-out test cases, labelled before any Jev run on them. The test cases are clear tasks written by the assistant, so they flatter every method; the dev cases are the harder, more honest number. All labels are the assistant's drafts and need a person's review.
+
+Settings were chosen on dev only: the `hints` variant (one choice question, each role described with its job from the root guide), a role counts at probability 0.2 or more, the top role always stays as lead, and the tier rule is Haiku below difficulty 1.8, Opus from 2.3 or when `sensitive` is 0.3 or more.
+
+|                          | dev lead hit | dev exact set | dev recall | dev tier | test lead hit | test exact set | test recall | test tier |
+| ------------------------ | ------------ | ------------- | ---------- | -------- | ------------- | -------------- | ----------- | --------- |
+| Jev (`hints`, dev-tuned) | 76%          | 54%           | 69%        | 69%      | 92%           | 62%            | 69%         | 72%       |
+| Blind Sonnet (no tuning) | 92%          | 64%           | 87%        | 71%      | 100%          | 80%            | 91%         | 80%       |
+| Keyword table            | 72%          | 42%           | 58%        | 49%      | 72%           | 41%            | 57%         | 49%       |
+
+Findings: one yes/no per role over-selects roles (exact set under 35%); asking twice with the options reversed costs 1.6 to 1.9 times the tokens and does not beat `hints`; Jev's lead hit on dev stays about 15 points below Sonnet and it misses helper roles. The tier rule tuned on dev reaches Sonnet's level on dev but is tuned on the same cases it is scored on.
