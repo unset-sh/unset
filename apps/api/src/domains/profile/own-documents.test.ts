@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { DocumentWrite } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { saveOwnedDocuments } from "./own-documents.ts";
+import { readOwnedDocuments, saveOwnedDocuments } from "./own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -35,6 +35,20 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
     ...overrides,
   };
 }
+
+describe("readOwnedDocuments", () => {
+  test("each card carries its layout on the page", async () => {
+    const placed = { ...page, cards: [{ uri: NOTE, layout: { x: 0, y: 0, w: 3, h: 2 } }] };
+    expect(await readOwnedDocuments(repo({ loadPage: async () => ({ ok: true, value: placed }) }), DID)).toEqual({
+      ok: true,
+      documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", layout: { x: 0, y: 0, w: 3, h: 2 } }],
+    });
+    expect(await readOwnedDocuments(repo(), DID)).toEqual({
+      ok: true,
+      documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore" }],
+    });
+  });
+});
 
 describe("saveOwnedDocuments", () => {
   test("an unlisted card is refused and a stale CID conflicts, with no write", async () => {
@@ -101,6 +115,32 @@ describe("saveOwnedDocuments", () => {
     expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: NEXT, index: 0 }]);
   });
 
+  test("a save that appends a card keeps the layout of the cards already listed", async () => {
+    const writes: DocumentWrite[][] = [];
+    await saveOwnedDocuments(
+      repo({
+        loadPage: async () => ({
+          ok: true,
+          value: { ...page, cards: [{ uri: NOTE, layout: { x: 0, y: 0, w: 3, h: 2 } }] },
+        }),
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore, edited" },
+        { rkey: "", cid: "", text: "A new shore" },
+      ],
+      NOW,
+    );
+    expect(writes[0]?.find((write) => write.collection === "sh.unset.actor.page")?.record.cards).toEqual([
+      { uri: NOTE, layout: { x: 0, y: 0, w: 3, h: 2 } },
+      { uri: `at://${DID}/sh.unset.card/${NEW}` },
+    ]);
+  });
+
   test("a new card and the page that lists it are one commit", async () => {
     const writes: DocumentWrite[][] = [];
     const result = await saveOwnedDocuments(
@@ -119,7 +159,6 @@ describe("saveOwnedDocuments", () => {
       { op: "create", collection: "sh.unset.card", rkey: NEW },
       { op: "update", collection: "sh.unset.actor.page", rkey: "self" },
     ]);
-    expect(writes[0]?.[0]?.record).not.toHaveProperty("width");
     expect(writes[0]?.[0]?.record).not.toHaveProperty("surface");
     expect(writes[0]?.[1]?.record).toMatchObject({
       visibility: "signed-in",

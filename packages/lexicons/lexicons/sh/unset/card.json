@@ -22,17 +22,11 @@
             ],
             "description": "What the card holds: a markdown document, pictures from the library, links, buttons, or a showcase. The links, buttons, and showcase names are sh.unset.card.* and may be revised before these lexicons are published."
           },
-          "width": {
-            "type": "string",
-            "maxLength": 32,
-            "knownValues": ["full", "half"],
-            "description": "Width on wide screens. Absent or unknown means full."
-          },
           "surface": {
             "type": "string",
             "maxLength": 32,
             "knownValues": ["filled", "outlined", "plain"],
-            "description": "How the card's outer surface is drawn. Absent or unknown means filled."
+            "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled."
           },
           "createdAt": {
             "type": "string",

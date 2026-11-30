@@ -16,6 +16,13 @@ const RkeyOrNew = t.String({ maxLength: 512, pattern: "^[A-Za-z0-9._:~-]*$" });
 const Cid = t.String({ minLength: 1, maxLength: 256 });
 const CidOrNew = t.String({ maxLength: 256 });
 const Index = t.Number({ minimum: 0, maximum: 99 });
+/** sh.unset.actor.page#gridPlace: a card's cell on the page's grid. Clamping and overlaps are the reader's. */
+const Layout = closed({
+  x: t.Integer({ minimum: 0 }),
+  y: t.Integer({ minimum: 0 }),
+  w: t.Integer({ minimum: 1 }),
+  h: t.Integer({ minimum: 1 }),
+});
 const RefusalCode = t.Union([
   t.Literal("document_invalid"),
   t.Literal("image_address"),
@@ -28,11 +35,12 @@ const RefusalCode = t.Union([
 /** A draft by its place in the request; a new card's rkey stays empty. */
 const DraftRef = closed({ rkey: RkeyOrNew, index: Index });
 
-/** The caller's markdown cards, each with the CID the editor must swap on. */
+/** The caller's markdown cards, each with the CID the editor must swap on and its layout on the page. */
 export const OwnedDocumentsBody = closed({
-  documents: t.Array(closed({ rkey: Rkey, cid: Cid, text: t.String({ minLength: 1, maxLength: 80_000 }) }), {
-    maxItems: 100,
-  }),
+  documents: t.Array(
+    closed({ rkey: Rkey, cid: Cid, text: t.String({ minLength: 1, maxLength: 80_000 }), layout: t.Optional(Layout) }),
+    { maxItems: 100 },
+  ),
 });
 
 /** One Save. An empty rkey creates a card; a rkey and CID replace that card. */

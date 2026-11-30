@@ -62,8 +62,38 @@ test("a new card appends its uri on the same commit and keeps the page's other f
       $type: PAGE_COLLECTION,
     },
   });
-  expect(commit.writes[0]?.record).not.toHaveProperty("width");
   expect(commit.writes[0]?.record).not.toHaveProperty("surface");
+});
+
+test("a new card keeps every stored entry's layout and extra fields, and is appended with none", () => {
+  const stored = [
+    { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2a` },
+    { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2b`, layout: { x: 0, y: 0, w: 3, h: 2 } },
+    { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2d`, layout: { x: 3, y: 0, w: 2, h: 1 } },
+    { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2e`, layout: { x: 0, y: 2, w: 5, h: 1 }, later: "kept" },
+  ];
+  const commit = documentCommit({
+    did: DID,
+    existingPage: { $type: PAGE_COLLECTION, cards: stored, createdAt: KEPT },
+    cards: [{ op: "create", rkey: "3jzfcijpj2z2c", record: CARD }],
+    now: NOW,
+  });
+  expect(commit.ok).toBe(true);
+  if (!commit.ok) return;
+  expect(commit.writes[1]?.record.cards).toEqual([...stored, { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2c` }]);
+});
+
+test("a page whose layout breaks the lexicon is invalid and not rewritten", () => {
+  const commit = documentCommit({
+    did: DID,
+    existingPage: {
+      $type: PAGE_COLLECTION,
+      cards: [{ uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2a`, layout: { x: -1, y: 0, w: 0, h: 1 } }],
+    },
+    cards: [{ op: "create", rkey: "3jzfcijpj2z2c", record: CARD }],
+    now: NOW,
+  });
+  expect(commit).toEqual({ ok: false, code: "page_invalid" });
 });
 
 test("a first page is created with the new uri and createdAt", () => {

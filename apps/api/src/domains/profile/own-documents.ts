@@ -10,11 +10,16 @@
 import { documentCommit, type CardWrite, type PageRefusal } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { cardRefs } from "./public-page.ts";
+import { type CardLayout, cardRefs } from "./public-page.ts";
 import { createDocument, saveDocument, type SaveDocumentCode } from "./save-document.ts";
 import type { StoreFailure } from "./store.ts";
 
-export type OwnerDocument = { readonly rkey: string; readonly cid: string; readonly text: string };
+export type OwnerDocument = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly text: string;
+  readonly layout?: CardLayout;
+};
 export type DocumentEdit = { readonly rkey: string; readonly cid: string; readonly text: string };
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
@@ -54,7 +59,12 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
     if (!saved.ok) continue;
     const text = textOf(card.value);
     if (text.trim() === "") continue;
-    documents.push({ rkey: ref.rkey, cid: card.cid, text });
+    documents.push({
+      rkey: ref.rkey,
+      cid: card.cid,
+      text,
+      ...(ref.layout === undefined ? {} : { layout: ref.layout }),
+    });
   }
   return { ok: true, documents };
 }
