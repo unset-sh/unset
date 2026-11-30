@@ -393,3 +393,18 @@ enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
 enabled_tools = ["lint-files"]
+
+[mcp_servers.docs-index]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "docs-index",
+]
+env_vars = ["OPENROUTER_API_KEY"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = ["search_docs", "list_libraries", "find_version", "list_pages", "read_page"]
+disabled_tools = ["fetch_url"]

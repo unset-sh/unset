@@ -1,0 +1,8 @@
+{
+  "name": "unset-docs-index",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@arabold/docs-mcp-server": "3.5.0"
+  }
+}

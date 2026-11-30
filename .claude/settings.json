@@ -194,7 +194,12 @@
       "mcp__better-auth-docs__search_docs",
       "mcp__better-auth-docs__get_doc",
       "mcp__openfga-docs__search_open_fga_knowledge_sources",
-      "mcp__eslint__lint-files"
+      "mcp__eslint__lint-files",
+      "mcp__docs-index__search_docs",
+      "mcp__docs-index__list_libraries",
+      "mcp__docs-index__find_version",
+      "mcp__docs-index__list_pages",
+      "mcp__docs-index__read_page"
     ],
     "ask": [
       "Bash(playwright-cli:*)",
@@ -234,6 +239,7 @@
       "mcp__langfuse-docs__submitFeedback",
       "mcp__vercel__*",
       "mcp__openfga-docs__give_feedback",
+      "mcp__docs-index__fetch_url",
       "Bash(curl:*)",
       "Bash(npx:*)",
       "Bash(pnpm dlx:*)",

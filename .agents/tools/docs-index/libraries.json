@@ -1,0 +1,97 @@
+[
+  {
+    "name": "svelte",
+    "version": "5.57.3",
+    "repo": "sveltejs/svelte",
+    "ref": "RESOLVE tag svelte@5.57.3",
+    "path": "documentation/docs",
+    "include": ["**/*.md"]
+  },
+  {
+    "name": "sveltekit",
+    "version": "3.2.0",
+    "repo": "sveltejs/kit",
+    "ref": "RESOLVE tag @sveltejs/kit@3.2.0",
+    "path": "documentation/docs",
+    "include": ["**/*.md"]
+  },
+  {
+    "name": "bun",
+    "version": "1.4.5",
+    "repo": "oven-sh/bun",
+    "ref": "RESOLVE tag bun-v1.4.5",
+    "path": "docs",
+    "include": ["**/*.md", "**/*.mdx"]
+  },
+  {
+    "name": "elysia",
+    "version": "2.0.0-rc.6",
+    "repo": "elysiajs/documentation",
+    "ref": "RESOLVE v2 docs",
+    "path": "docs",
+    "include": ["**/*.md"]
+  },
+  {
+    "name": "drizzle",
+    "version": "1.0.0-rc.6",
+    "repo": "drizzle-team/drizzle-orm-docs",
+    "ref": "RESOLVE v1 docs",
+    "path": "src/content/docs",
+    "include": ["**/*.md", "**/*.mdx"]
+  },
+  {
+    "name": "better-auth",
+    "version": "1.7.25",
+    "repo": "better-auth/better-auth",
+    "ref": "RESOLVE tag v1.7.25",
+    "path": "docs/content/docs",
+    "include": ["**/*.md", "**/*.mdx"]
+  },
+  {
+    "name": "bits-ui",
+    "version": "2.20.6",
+    "repo": "huntabyte/bits-ui",
+    "ref": "RESOLVE tag bits-ui@2.20.6",
+    "path": "docs/content",
+    "include": ["**/*.md", "**/*.mdx"]
+  },
+  {
+    "name": "shadcn-svelte",
+    "repo": "huntabyte/shadcn-svelte",
+    "ref": "23daf0e26e65e247e49a18b9757b19c4f95437e0",
+    "path": "docs/content",
+    "include": ["**/*.md", "**/*.mdx"]
+  },
+  {
+    "name": "openfga",
+    "repo": "openfga/openfga.dev",
+    "ref": "RESOLVE main",
+    "path": "docs/content",
+    "include": ["**/*.md", "**/*.mdx"]
+  },
+  {
+    "name": "atproto",
+    "repo": "bluesky-social/atproto-website",
+    "ref": "RESOLVE main",
+    "path": "src/app/[locale]",
+    "include": ["**/en.mdx"]
+  },
+  {
+    "name": "unset",
+    "repo": "unset-sh/unset",
+    "ref": "staging",
+    "path": "",
+    "include": [
+      "AGENTS.md",
+      "**/AGENTS.md",
+      "docs/**/*.md",
+      "apps/*/docs/**/*.md",
+      "packages/*/docs/**/*.md",
+      "deploy/**/*.md",
+      ".claude/rules/org/*.md",
+      ".claude/skills/org-principles/**/*.md",
+      ".claude/skills/org-documentation/**/*.md"
+    ],
+    "exclude": [".agents/vendor/**", "**/node_modules/**"]
+  }
+]

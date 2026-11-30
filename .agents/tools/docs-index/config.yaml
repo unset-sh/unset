@@ -1,0 +1,10 @@
+# docs-mcp-server 3.5.0 settings for the local docs index. Reference:
+# https://github.com/arabold/docs-mcp-server/blob/v3.5.0/docs/setup/configuration.md
+# The launcher (launchers.json) sets the store path, embedding model and endpoint.
+app:
+  telemetryEnabled: false
+scraper:
+  security:
+    # Sources are public GitHub repositories only; never read local files.
+    fileAccess:
+      mode: disabled

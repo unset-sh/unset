@@ -462,6 +462,24 @@
       "requires_env": [],
       "default_enabled": false,
       "enabled_tools": ["lint-files"]
+    },
+    "docs-index": {
+      "command": "@ROOT@/.agents/tools/.runtime/docs-index/node_modules/.bin/docs-mcp-server",
+      "args": ["mcp", "--protocol", "stdio", "--read-only"],
+      "env": {
+        "DOCS_MCP_CONFIG": "@ROOT@/.agents/tools/docs-index/config.yaml",
+        "DOCS_MCP_STORE_PATH": "@ROOT@/.agents/tools/.state/docs-index",
+        "DOCS_MCP_TELEMETRY": "false",
+        "DOCS_MCP_EMBEDDING_MODEL": "nvidia/nemotron-3.5-embed-1b:free",
+        "OPENAI_API_BASE": "https://openrouter.ai/api/v1",
+        "OPENAI_API_KEY": "${OPENROUTER_API_KEY}",
+        "GH_CONFIG_DIR": "@ROOT@/.agents/tools/.state/docs-index/no-github-login"
+      },
+      "requires_env": ["OPENROUTER_API_KEY"],
+      "forward_env": [],
+      "default_enabled": false,
+      "enabled_tools": ["search_docs", "list_libraries", "find_version", "list_pages", "read_page"],
+      "disabled_tools": ["fetch_url"]
     }
   },
   "cli": {
@@ -580,6 +598,20 @@
       "requires_env": ["LANGFUSE_HOST"],
       "default_enabled": false,
       "forward_env": ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]
+    },
+    "docs-index-cli": {
+      "command": "@ROOT@/.agents/tools/.runtime/docs-index/node_modules/.bin/docs-mcp-server",
+      "args": [],
+      "env": {
+        "DOCS_MCP_CONFIG": "@ROOT@/.agents/tools/docs-index/config.yaml",
+        "DOCS_MCP_STORE_PATH": "@ROOT@/.agents/tools/.state/docs-index",
+        "DOCS_MCP_TELEMETRY": "false",
+        "DOCS_MCP_EMBEDDING_MODEL": "nvidia/nemotron-3.5-embed-1b:free",
+        "OPENAI_API_BASE": "https://openrouter.ai/api/v1",
+        "OPENAI_API_KEY": "${OPENROUTER_API_KEY}",
+        "GH_CONFIG_DIR": "@ROOT@/.agents/tools/.state/docs-index/no-github-login"
+      },
+      "requires_env": ["OPENROUTER_API_KEY"]
     }
   }
 }

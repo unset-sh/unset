@@ -11,6 +11,16 @@
     "langfuse-docs": {
       "type": "http",
       "url": "https://langfuse.com/api/mcp"
+    },
+    "docs-index": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+        "unset-mcp",
+        "docs-index"
+      ]
     }
   }
 }

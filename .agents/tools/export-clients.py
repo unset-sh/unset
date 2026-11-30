@@ -14,7 +14,7 @@ PROFILES = {
     "browser-debug": ["chrome-devtools"],
     "security": ["semgrep", "trivy-mcp", "ast-grep-mcp"],
     "refactor": ["context7", "graphify", "serena-refactor", "ast-grep-mcp"],
-    "docs": ["deepwiki", "better-auth-docs", "langfuse-docs"],
+    "docs": ["deepwiki", "better-auth-docs", "langfuse-docs", "docs-index"],
     "packaging": ["repomix"],
     "github": ["github"],
     "storage": ["rustfs"],
