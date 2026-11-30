@@ -42,6 +42,11 @@ work and obtain scope before editing or publishing there. `Undefined6799/unset` 
 
 ## Specialist delegation
 
+Every session, including a thread started for one task, checks the table below before it works and delegates each
+part a specialist owns: reviews to `code-reviewer`, PR upkeep and queueing to `pr-shepherd`, tests to
+`test-engineer` or `e2e-engineer`, page design to `web-designer`, docs to `documentation-engineer`. Only trivial
+edits stay with the main agent. If no specialist fits, say so in the report.
+
 The coordinator passes each bounded job to one specialist and keeps one writer per file. Pick the specialist
 whose job matches the table; the description in `.claude/agents/` names its neighbours, so a job that touches
 two owners goes to the owner of the files that change, with the other as a handoff. Routine edits, one-line
