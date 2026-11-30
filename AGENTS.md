@@ -191,7 +191,7 @@ rebase, switch or force-push someone else's branch. Changes normally land throug
 review does not authorize merging, approving or enabling auto-merge. Package publication retains its
 existing release owner until an approved migration moves it here.
 
-Keep commit subjects short and imperative in the existing style. Preserve the repository's author identity.
+Keep commit and pull request titles short, capitalised and imperative, with no Conventional Commits prefix such as `fix(web):`. Preserve the repository's author identity.
 Alex remains the author. No session trailer, AI/Codex attribution, `Co-authored-by`,
 or "Generated with" lines, as the managed organisation rules say. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
 
