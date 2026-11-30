@@ -6,6 +6,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -44,12 +45,14 @@
               name="displayName"
               type="text"
               value={form?.values?.displayName ?? data.profile?.displayName ?? ""}
-              maxlength={640}
+              maxlength={PROFILE_LIMITS.displayName.units}
               autocomplete="nickname"
               aria-invalid={nameError !== null ? true : undefined}
               aria-describedby={nameError !== null ? "name-error" : "name-hint"}
             />
-            <Field.Description id="name-hint">Leave it empty to remove it.</Field.Description>
+            <Field.Description id="name-hint"
+              >Up to {PROFILE_LIMITS.displayName.graphemes} characters. Leave it empty to remove it.</Field.Description
+            >
             {#if nameError !== null}<Field.Error id="name-error">{nameError}</Field.Error>{/if}
           </Field.Field>
           <Field.Field data-invalid={descriptionError !== null ? true : undefined}>
@@ -58,12 +61,14 @@
               id="description"
               name="description"
               value={form?.values?.description ?? data.profile?.description ?? ""}
-              maxlength={2560}
+              maxlength={PROFILE_LIMITS.description.units}
               rows={4}
               aria-invalid={descriptionError !== null ? true : undefined}
               aria-describedby={descriptionError !== null ? "description-error" : "description-hint"}
             />
-            <Field.Description id="description-hint">Up to 256 characters. Line breaks are kept.</Field.Description>
+            <Field.Description id="description-hint"
+              >Up to {PROFILE_LIMITS.description.graphemes} characters. Line breaks are kept.</Field.Description
+            >
             {#if descriptionError !== null}<Field.Error id="description-error">{descriptionError}</Field.Error>{/if}
           </Field.Field>
           {#if formError !== null}<p role="alert">{formError}</p>{/if}
