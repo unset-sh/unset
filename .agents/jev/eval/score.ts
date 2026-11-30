@@ -20,12 +20,39 @@ export interface Pick {
   review: number;
 }
 
-export const THRESHOLDS = { specialist: 0.6, sensitive: 0.7, review: 0.7, haikuBelow: 1.5, opusFrom: 2.5 } as const;
+export interface Thresholds {
+  specialist: number;
+  sensitive: number;
+  review: number;
+}
+
+/** Starting values from the plan. The sweep script tries others. */
+export const THRESHOLDS: Thresholds = { specialist: 0.6, sensitive: 0.7, review: 0.7 };
+const TIER = { haikuBelow: 1.5, opusFrom: 2.5 } as const;
+
+/** What Jev said for one task: each role's probability, the difficulty score and the two yes/no probabilities. */
+export interface Reading {
+  specialist: Record<string, number>;
+  difficulty: number;
+  sensitive: number;
+  review: number;
+}
+
+/** A pick from a reading: the most likely role if it reaches the threshold, otherwise no suggestion. */
+export function pickFromReading(r: Reading, minProbability: number): Pick {
+  const [top, probability] = Object.entries(r.specialist).sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+  return {
+    specialist: probability >= minProbability ? top : null,
+    difficulty: r.difficulty,
+    sensitive: r.sensitive,
+    review: r.review,
+  };
+}
 
 /** The plan's mapping: easy work goes to Haiku, hard or sensitive work to Opus, the rest to Sonnet. */
-export function tierFor(difficulty: number, sensitive: number): Tier {
-  if (difficulty >= THRESHOLDS.opusFrom || sensitive >= THRESHOLDS.sensitive) return "opus";
-  return difficulty < THRESHOLDS.haikuBelow ? "haiku" : "sonnet";
+export function tierFor(difficulty: number, sensitive: number, sensitiveThreshold = THRESHOLDS.sensitive): Tier {
+  if (difficulty >= TIER.opusFrom || sensitive >= sensitiveThreshold) return "opus";
+  return difficulty < TIER.haikuBelow ? "haiku" : "sonnet";
 }
 
 export function labelPick(c: Case): Pick {
@@ -73,13 +100,13 @@ function precisionRecall(pairs: readonly (readonly [boolean, boolean])[]) {
 
 const rank: Record<Tier, number> = { haiku: 0, sonnet: 1, opus: 2 };
 
-export function evaluate(cases: readonly Case[], picks: readonly Pick[]): Metrics {
+export function evaluate(cases: readonly Case[], picks: readonly Pick[], at: Thresholds = THRESHOLDS): Metrics {
   const rows = cases.map((c, i) => ({ c, p: picks[i] as Pick }));
   const suggested = rows.filter(({ p }) => p.specialist !== null);
   const right = (r: (typeof rows)[number]) => r.p.specialist === r.c.specialist;
   const tiers = rows.map(({ c, p }) => ({
-    want: tierFor(c.difficulty, c.sensitive ? 1 : 0),
-    got: tierFor(p.difficulty, p.sensitive),
+    want: tierFor(c.difficulty, c.sensitive ? 1 : 0, at.sensitive),
+    got: tierFor(p.difficulty, p.sensitive, at.sensitive),
   }));
   return {
     cases: rows.length,
@@ -89,7 +116,7 @@ export function evaluate(cases: readonly Case[], picks: readonly Pick[]): Metric
     tierAgreement: ratio(tiers.filter((t) => t.want === t.got).length, tiers.length),
     tierTooLow: ratio(tiers.filter((t) => rank[t.got] < rank[t.want]).length, tiers.length),
     tierTooHigh: ratio(tiers.filter((t) => rank[t.got] > rank[t.want]).length, tiers.length),
-    sensitive: precisionRecall(rows.map(({ c, p }) => [c.sensitive, p.sensitive >= THRESHOLDS.sensitive] as const)),
-    review: precisionRecall(rows.map(({ c, p }) => [c.review, p.review >= THRESHOLDS.review] as const)),
+    sensitive: precisionRecall(rows.map(({ c, p }) => [c.sensitive, p.sensitive >= at.sensitive] as const)),
+    review: precisionRecall(rows.map(({ c, p }) => [c.review, p.review >= at.review] as const)),
   };
 }

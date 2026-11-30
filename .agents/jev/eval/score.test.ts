@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import cases from "./cases.json" with { type: "json" };
-import { baselinePick, evaluate, labelPick, tierFor, type Case } from "./score";
+import { baselinePick, evaluate, labelPick, pickFromReading, tierFor, type Case } from "./score";
 
 describe("tierFor", () => {
   test("easy work goes to Haiku, ordinary work to Sonnet, hard work to Opus", () => {
@@ -46,5 +46,24 @@ describe("baselinePick", () => {
   test("matches the first row whose words appear, and falls back to none", () => {
     expect(baselinePick("Add a new lexicon for galleries").specialist).toBe("atproto-engineer");
     expect(baselinePick("Rename one local variable in a single file.").specialist).toBe("none");
+  });
+});
+
+describe("pickFromReading", () => {
+  const reading = {
+    specialist: { "api-engineer": 0.55, "data-engineer": 0.2 },
+    difficulty: 2,
+    sensitive: 0.1,
+    review: 0.1,
+  };
+
+  test("suggests the most likely role only when it reaches the threshold", () => {
+    expect(pickFromReading(reading, 0.5).specialist).toBe("api-engineer");
+    expect(pickFromReading(reading, 0.6).specialist).toBeNull();
+  });
+
+  test("a lower sensitive threshold raises the tier", () => {
+    expect(tierFor(2, 0.4, 0.7)).toBe("sonnet");
+    expect(tierFor(2, 0.4, 0.3)).toBe("opus");
   });
 });
