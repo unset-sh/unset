@@ -25,8 +25,17 @@ Drizzle schema cannot express.
 Kit writes `<timestamp>_<name>/migration.sql` and `snapshot.json` under
 `src/adapters/postgres/migrations`. Keep snapshots with their SQL and retain the complete history.
 Every SQL file begins with `-- phase: expand` or `-- phase: contract`. Expand migrations must remain
-compatible with the previous release: SQL lint rejects removal, renaming, type changes, new `NOT NULL`
-requirements and truncation. Each created index needs adjacent `-- query:` and `-- why:` comments.
+compatible with the previous release. SQL lint rejects in an expand file: any `DROP` of a table, column, schema,
+index, type, domain, routine, view, trigger, sequence, policy, extension or role, and `DROP CONSTRAINT`; renaming;
+type changes; `SET NOT NULL`; `ADD COLUMN ... NOT NULL` with no `DEFAULT`; `ADD` of a foreign key, check, unique,
+primary key or exclusion constraint unless it is `NOT VALID` or `USING INDEX`; `SET SCHEMA`; truncation; and
+`REVOKE` unless it revokes from `PUBLIC`. A contract file may do these. The lint reads text, so a keyword inside a
+string also counts: it fails closed. Each created index needs adjacent `-- query:` and `-- why:` comments.
+
+`CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused in both phases: the runner applies all pending
+files in one transaction, where PostgreSQL rejects them (SQLSTATE 25001). A plain `CREATE INDEX` blocks writes to the
+table while it builds and gives up at the role's `lock_timeout`, so build one on a populated table only after
+agreeing how it is run. There is no non-transactional phase.
 Review generated SQL and test failure paths; generation does not apply it.
 
 `db:check` generates against a temporary copy and accepts only structured `no_changes` output with
