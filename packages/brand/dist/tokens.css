@@ -42,7 +42,7 @@
   --destructive: var(--danger);
   --border: var(--line);
   --input: var(--line-strong);
-  --ring: var(--ink);
+  --ring: var(--link);
   --sidebar: var(--surface-sunken);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
@@ -69,7 +69,7 @@
   --code-foreground: var(--ink);
   --code-highlight: var(--surface-raised);
   --code-number: var(--ink-muted);
-  --selection: var(--primary);
+  --selection: var(--link);
   --selection-foreground: var(--primary-foreground);
   --control-thumb: var(--primary);
   --overlay: rgb(0 0 0 / .6);
@@ -180,7 +180,7 @@
   --destructive: var(--danger);
   --border: var(--line);
   --input: var(--line-strong);
-  --ring: var(--ink);
+  --ring: var(--link);
   --sidebar: var(--surface-sunken);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
@@ -207,7 +207,7 @@
   --code-foreground: var(--ink);
   --code-highlight: var(--surface-raised);
   --code-number: var(--ink-muted);
-  --selection: var(--primary);
+  --selection: var(--link);
   --selection-foreground: var(--primary-foreground);
   --control-thumb: var(--primary);
   --overlay: rgb(0 0 0 / .35);
@@ -319,7 +319,7 @@
   --destructive: var(--danger);
   --border: var(--line);
   --input: var(--line-strong);
-  --ring: var(--ink);
+  --ring: var(--link);
   --sidebar: var(--surface-sunken);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
@@ -346,7 +346,7 @@
   --code-foreground: var(--ink);
   --code-highlight: var(--surface-raised);
   --code-number: var(--ink-muted);
-  --selection: var(--primary);
+  --selection: var(--link);
   --selection-foreground: var(--primary-foreground);
   --control-thumb: var(--primary);
   --overlay: rgb(0 0 0 / .35);

@@ -845,11 +845,11 @@
       "kind": "semantic",
       "status": "working",
       "cssVariable": "--ring",
-      "usage": "Shared ring role; consume through this semantic alias.",
+      "usage": "Focus ring colour: the Pacific accent (Alex, 2026-11-30).",
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.ink"
+      "ref": "color.link"
     },
     {
       "id": "color.sidebar",
@@ -1261,11 +1261,11 @@
       "kind": "semantic",
       "status": "working",
       "cssVariable": "--selection",
-      "usage": "Neutral selected fill.",
+      "usage": "Selected fill, drawn as the Pacific accent (Alex, 2026-11-30); the editor tints it.",
       "sourceIds": [
         "extensions"
       ],
-      "ref": "color.primary"
+      "ref": "color.link"
     },
     {
       "id": "color.selection-foreground",
@@ -2480,7 +2480,7 @@
       "id": "colour.neutral-actions",
       "kind": "authoring-rule",
       "status": "selected",
-      "text": "Primary actions, selection, focus and informational messages use neutral roles. The shadcn token named accent is a neutral interaction role, not permission to introduce a brand hue.",
+      "text": "Primary actions and informational messages use neutral roles. Focus and selection use the Pacific accent, the one hue the interface adds to graphite (Alex, 2026-11-30, from the accent variants page). The shadcn token named accent stays a neutral interaction role, not permission to introduce another brand hue.",
       "sourceIds": [
         "link-decision",
         "theme",
