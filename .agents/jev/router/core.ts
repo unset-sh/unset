@@ -37,6 +37,11 @@ export function parseFallback(text: string, roles: readonly string[]): { special
   }
 }
 
+/** A note that says "no specialist, haiku" tells the session nothing, so it is skipped. */
+export function worthSaying(s: Suggestion): boolean {
+  return !(s.specialists.length === 0 && s.tier === "haiku");
+}
+
 /** The advisory note the prompt hook adds to the session. */
 export function renderContext(s: Suggestion): string {
   const roles =
@@ -51,7 +56,7 @@ export function renderContext(s: Suggestion): string {
             : ""
         }`;
   return [
-    `Router suggestion (advisory, ${s.source}, confidence roles ${s.roleConf.toFixed(2)} / tier ${s.tierConf.toFixed(2)}): ${roles}; model tier ${s.tier}.`,
+    `Router suggestion (advisory, ${s.source}${s.source === "fallback" ? "" : `, confidence roles ${s.roleConf.toFixed(2)} / tier ${s.tierConf.toFixed(2)}`}): ${roles}; model tier ${s.tier}.`,
     "Ignore it when it looks wrong. If you pass a job to a specialist, tell it to reply `HANDBACK: <role> — <reason>` and stop when the job is not its role.",
   ].join(" ");
 }
