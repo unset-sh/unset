@@ -1,0 +1,49 @@
+# Traefik's routes for the DeepWiki tunnel (compose.yaml, service `proxy`). It replaces a hand-written proxy (Alex,
+# 2026-11-30: "use traefik over writing code"). Headers and BasicAuth middlewares:
+# https://doc.traefik.io/traefik/middlewares/http/headers/ and https://doc.traefik.io/traefik/middlewares/http/basicauth/
+#
+# Web (13010): the operator's password, through the browser's own Basic sign-in prompt.
+# API (18001 on the host, 8001 through the tunnel): the browser page calls it directly from http://127.0.0.1:13010
+# (README: the frontend derives the address from its hostname), so it carries no password. It answers only requests
+# whose Origin is that page. A web page elsewhere cannot set Origin, so it cannot drive the API through an open tunnel.
+# Both routes match only a loopback Host, so a rebound DNS name does not reach them.
+http:
+  routers:
+    web:
+      entryPoints: [web]
+      rule: "Host(`127.0.0.1`) || Host(`localhost`)"
+      middlewares: [operator-password, no-upstream-cors]
+      service: web
+    api:
+      entryPoints: [api]
+      rule: "(Host(`127.0.0.1`) || Host(`localhost`)) && Header(`Origin`, `http://127.0.0.1:13010`)"
+      middlewares: [tunnel-cors]
+      service: api
+
+  middlewares:
+    operator-password:
+      basicAuth:
+        # htpasswd lines (bcrypt) in an operator-owned file. Never written to this repository.
+        usersFile: /run/deepwiki-proxy/users
+        removeHeader: true
+    # Drops the image's wildcard CORS header. The web page is same-origin and needs none.
+    no-upstream-cors:
+      headers:
+        customResponseHeaders:
+          Access-Control-Allow-Origin: ""
+          Access-Control-Allow-Credentials: ""
+    tunnel-cors:
+      headers:
+        accessControlAllowOriginList: ["http://127.0.0.1:13010"]
+        accessControlAllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        accessControlAllowHeaders: [Content-Type, Accept]
+        accessControlMaxAge: 600
+        addVaryHeader: true
+
+  services:
+    web:
+      loadBalancer:
+        servers: [{ url: "http://deepwiki:3000" }]
+    api:
+      loadBalancer:
+        servers: [{ url: "http://deepwiki:8001" }]

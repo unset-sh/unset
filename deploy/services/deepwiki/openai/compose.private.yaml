@@ -5,6 +5,11 @@ services:
     environment:
       DEEPWIKI_OPENAI_PROFILE: private
       DEEPWIKI_OPENAI_ENABLED: ${DEEPWIKI_OPENAI_ENABLED:-no}
+      DEEPWIKI_PRIVATE_SOURCE_ROOT: ${DEEPWIKI_PRIVATE_SOURCE_ROOT:?Set the exact source_root from approval.json}
+  openai-broker:
+    environment:
+      DEEPWIKI_OPENAI_PROFILE: private
+      DEEPWIKI_OPENAI_ENABLED: ${DEEPWIKI_OPENAI_ENABLED:-no}
     volumes:
       - type: bind
         source: ${DEEPWIKI_PRIVATE_SNAPSHOT_DIR:?Set the reviewed filtered snapshot files directory}

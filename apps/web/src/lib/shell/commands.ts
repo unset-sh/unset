@@ -22,6 +22,14 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
   if (!signedIn) return [home, { id: "sign-in", group: "goto", label: "Sign in", icon: "profile", route: "/login" }];
   return [
     home,
+    {
+      id: "notifications",
+      group: "goto",
+      label: "Notifications",
+      icon: "notifications",
+      keywords: ["inbox", "alerts"],
+      route: "/(app)/notifications",
+    },
     ...SETTINGS_PAGES.map((page): GoTo => ({
       id: `settings-${page.label.toLowerCase()}`,
       group: "goto",

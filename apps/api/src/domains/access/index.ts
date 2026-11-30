@@ -11,8 +11,11 @@ export type Principal = { readonly kind: "member"; readonly did: Did } | { reado
 /** Each kind of resource and its actions. A new kind comes with the model and tests that use it (packages/access). */
 export type Resources = {
   readonly profile: { readonly actions: "read" | "update" };
-  /** A member's unset.sh account; its id is the owner's DID. `manage_security`: their passkeys, later their codes. */
-  readonly account: { readonly actions: "manage_security" };
+  /**
+   * A member's unset.sh account; its id is the owner's DID. `manage_security`: their passkeys and signed-in browsers.
+   * `read_notifications` and `manage_notifications`: their inbox. The inbox is not the devices list.
+   */
+  readonly account: { readonly actions: "manage_security" | "read_notifications" | "manage_notifications" };
 };
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {

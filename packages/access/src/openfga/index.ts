@@ -22,6 +22,12 @@ export type OpenFgaSettings = {
 export const encodeDid = (did: string): string => did.replaceAll("%", "%25").replaceAll(":", "%3A");
 
 /**
+ * The URL the SDK joins its paths onto. `new URL(origin).href` adds a trailing slash, and the SDK then requests
+ * `//stores/...`, which OpenFGA answers 404. One slash at the end is removed; a path is left as given.
+ */
+export const openFgaApiUrl = (url: string): string => (url.endsWith("/") ? url.slice(0, -1) : url);
+
+/**
  * The user a check asks about. A caller with no session is the one visitor, never `member:*`, so a grant to every
  * signed-in member (`member:*`) does not reach them (model/core.fga, `type visitor`).
  */
@@ -29,9 +35,7 @@ const user = (p: Principal): string => (p.kind === "member" ? `member:${encodeDi
 
 export const openFgaClient = (s: OpenFgaSettings): OpenFgaClient =>
   new OpenFgaClient({
-    // The SDK joins this to a path that already begins with `/`. A normalised URL ends in `/`,
-    // and `http://openfga:8080//stores/...` is not found.
-    apiUrl: s.url.endsWith("/") ? s.url.slice(0, -1) : s.url,
+    apiUrl: openFgaApiUrl(s.url),
     storeId: s.storeId,
     authorizationModelId: s.modelId,
     credentials: { method: CredentialsMethod.ApiToken, config: { token: s.key } },

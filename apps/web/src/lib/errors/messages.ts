@@ -57,6 +57,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.not_found": "That browser is already signed out. Reload to see your devices.",
   "devices.forbidden": "Your account is not allowed to see its devices.",
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
+  "notifications.forbidden": "Your account is not allowed to see its notifications.",
+  "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
 };
 
 /** What a page says for `code`; a code no page may show reads as the generic failure. */

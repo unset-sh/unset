@@ -13,14 +13,41 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
   import SearchDialog from "./search-dialog.svelte";
+  import { enhance } from "$app/forms";
+  import { badgeText, timeText } from "#lib/notifications/view.ts";
+  import type { NotificationView } from "#lib/notifications/view.ts";
   import { type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import type { RouteId } from "$app/types";
 
-  let { shell, ownActor = null }: { shell: Shell; ownActor?: string | null } = $props();
+  type Bell =
+    | {
+        readonly state: "ready";
+        readonly entries: readonly NotificationView[];
+        readonly count: number;
+        readonly more: boolean;
+      }
+    | { readonly state: "unavailable" }
+    | null;
+
+  let { shell, ownActor = null, bell }: { shell: Shell; ownActor?: string | null; bell: Bell } = $props();
   const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor]", { actor: ownActor }));
+
+  const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
+  // Opening the bell marks the server seen without reloading the page, which would close the panel.
+  let hiddenCount = $state<number | null>(null);
+  const waiting = $derived(hiddenCount === serverCount ? 0 : serverCount);
+  const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
+  const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
+  let seenForm = $state<HTMLFormElement | undefined>();
+  function holdForm(node: HTMLFormElement) {
+    seenForm = node;
+    return () => {
+      if (seenForm === node) seenForm = undefined;
+    };
+  }
 
   // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in, as the old
   // app's shell did (its Navigation.tsx, hidePopover on navigation).
@@ -155,9 +182,15 @@
             size="icon-sm"
             popovertarget={button.id}
             popovertargetaction="toggle"
-            class="{control} max-sm:hidden"
+            class="{control} relative max-sm:hidden"
           >
-            <Icon name={button.icon} size={20} label={button.label} />
+            <Icon name={button.icon} size={20} label={button.id === "notifications-menu" ? bellLabel : button.label} />
+            {#if button.id === "notifications-menu" && waiting > 0}
+              <span
+                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground"
+                aria-hidden="true">{badgeText(waiting)}</span
+              >
+            {/if}
           </Button>
         {/each}
         <!-- On a phone, Create, Messages and Notifications fold into one menu. -->
@@ -228,16 +261,76 @@
     </ul>
   </section>
   {#each shell.panels as button (button.id)}
-    <section
-      id={button.id}
-      popover="auto"
-      aria-labelledby="{button.id}-title"
-      class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
-    >
-      {@render panelTitle(button.id, button.label, true)}
-      <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
-      <ul class="flex flex-col gap-1 border-t pt-1">{@render soonRow({ label: button.all, icon: "next" })}</ul>
-    </section>
+    {#if button.id === "notifications-menu"}
+      <section
+        id={button.id}
+        popover="auto"
+        aria-labelledby="{button.id}-title"
+        class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
+        ontoggle={(event) => {
+          if (event.newState !== "open" || newest === undefined) return;
+          hiddenCount = serverCount;
+          seenForm?.requestSubmit();
+        }}
+      >
+        {@render panelTitle(button.id, button.label, true)}
+        {#if bell === null || bell.state === "unavailable"}
+          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">Notifications could not be loaded right now.</p>
+        {:else if bell.entries.length === 0}
+          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">No notifications.</p>
+        {:else}
+          <ul class="m-0 flex list-none flex-col gap-1 p-0">
+            {#each bell.entries as entry (entry.id)}
+              <li>
+                <a class="{row} no-underline" href="{resolve('/(app)/notifications')}?n={entry.id}">
+                  <Icon name={entry.icon} size={20} />
+                  <span class="min-w-0">
+                    <span class="block truncate {entry.seen ? 'text-muted-foreground' : 'font-medium'}"
+                      >{entry.title}</span
+                    >
+                    <span class="block truncate text-xs text-muted-foreground">{entry.hint}</span>
+                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+                  </span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <ul class="flex flex-col gap-1 border-t pt-1">
+          <li>
+            <a class={row} href={resolve("/(app)/notifications")} data-role="nav-link">
+              <Icon name="next" size={20} /><span>{button.all}</span>
+            </a>
+          </li>
+        </ul>
+        {#if newest !== undefined}
+          <form
+            method="POST"
+            action="{resolve('/(app)/notifications')}?/seen"
+            hidden
+            {@attach holdForm}
+            use:enhance={() => {
+              return async ({ result }) => {
+                if (result.type !== "success") hiddenCount = null;
+              };
+            }}
+          >
+            <input type="hidden" name="upTo" value={newest.id} />
+          </form>
+        {/if}
+      </section>
+    {:else}
+      <section
+        id={button.id}
+        popover="auto"
+        aria-labelledby="{button.id}-title"
+        class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
+      >
+        {@render panelTitle(button.id, button.label, true)}
+        <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
+        <ul class="flex flex-col gap-1 border-t pt-1">{@render soonRow({ label: button.all, icon: "next" })}</ul>
+      </section>
+    {/if}
   {/each}
   <section id={ACTIONS} popover="auto" aria-labelledby="{ACTIONS}-title" class="{panel} right-2 left-2 w-auto">
     {@render panelTitle(ACTIONS, T.moreActions, false)}
@@ -252,7 +345,9 @@
       {#each shell.panels as button (button.id)}
         <li>
           <button type="button" popovertarget={button.id} popovertargetaction="show" class="{row} w-full">
-            <Icon name={button.icon} size={20} /><span>{button.label}</span>
+            <Icon name={button.icon} size={20} /><span
+              >{button.id === "notifications-menu" ? bellLabel : button.label}</span
+            >
           </button>
         </li>
       {/each}

@@ -1,5 +1,5 @@
 # Required for the reviewed Docker 26 homelab target. Compose 2.24.4+ supports !reset.
-# Reach the private container address through an authenticated SSH tunnel instead.
+# Reach the proxy container, not DeepWiki, through an authenticated SSH tunnel.
 services:
-  deepwiki:
+  proxy:
     ports: !reset []
