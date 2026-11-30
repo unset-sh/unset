@@ -138,7 +138,8 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 - Use pinned Bun, one workspace install and root lockfile. Preserve exact versions, shared catalog entries,
   isolated linking and disabled lifecycle scripts. Preserve the
   intentional TypeScript 6 compiler-API / TypeScript 7 checker split. Guidance installation does not authorize
-  application dependencies, a release candidate or another runtime/toolchain.
+  application dependencies, a release candidate or another runtime/toolchain. Alex chose
+  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` (2026-11-30); keep them. Any other release candidate needs his approval.
 - Keep TypeScript strict: preserve inference/narrowing, validate unknown values and expose precise contracts.
   Fix types rather than adding `any`, unchecked assertions or verification bypasses.
 - Fail closed on authentication/authorization errors. Preserve process/database roles, mTLS, browser/server
@@ -190,10 +191,9 @@ rebase, switch or force-push someone else's branch. Changes normally land throug
 review does not authorize merging, approving or enabling auto-merge. Package publication retains its
 existing release owner until an approved migration moves it here.
 
-Keep commit subjects short and imperative in the existing style. Preserve the repository's author identity.
-Alex remains the author. An agent commit includes the trailer line `Agent-Session: cursor`. That trailer
-supersedes the managed organisation ban on a session trailer. No AI/Codex attribution, `Co-authored-by`,
-or "Generated with" lines. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
+Keep commit and pull request titles short, capitalised and imperative, with no Conventional Commits prefix such as `fix(web):`. Preserve the repository's author identity.
+Alex remains the author. No session trailer, AI/Codex attribution, `Co-authored-by`,
+or "Generated with" lines, as the managed organisation rules say. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
 
 The copies in `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/`
 are release-managed. Use [org-kit-update](.claude/skills/org-kit-update/SKILL.md) for an authorized update;

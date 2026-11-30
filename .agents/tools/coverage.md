@@ -69,7 +69,7 @@ The setup remains in root `.agents/`. Langfuse and the explicitly authorized com
 DeepWiki-Open service are deployed privately from `deploy/services/`;
 no repository split is planned. DeepWiki-Open has no verified native MCP interface and uses local Ollama for inference.
 Matrix remains a planned integration requiring a selected homeserver,
-identity and encryption design. Garage, MinIO and celld remain alternatives or
+identity and encryption design. MinIO and celld remain alternatives or
 historical context for product storage; Langfuse's independent stack retains its upstream MinIO dependency. Celld is not an
 object store. These areas use official product documentation until a concrete
 integration establishes its runtime and credential needs.
