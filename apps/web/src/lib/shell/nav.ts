@@ -17,10 +17,10 @@
 // - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
 // - Community and Explore (tabs): a page each with its route and policy; then the entry gets its `route`.
 import type { IconName } from "#lib/components/icon/index.js";
-import type { RouteId } from "$app/types";
+import type { StaticRoute } from "#lib/static-route.ts";
 
 /** One place the shell offers: a link to its route when it runs today, drawn disabled as coming soon without one. */
-export type Destination = Readonly<{ label: string; icon: IconName; route?: RouteId }>;
+export type Destination = Readonly<{ label: string; icon: IconName; route?: StaticRoute }>;
 
 /** A header button that opens a panel saying what is coming there. */
 export type Panel = Readonly<{ id: string; label: string; icon: IconName; empty: string; all: string }>;

@@ -102,6 +102,8 @@ export type Accounts = {
    * cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** A public profile for a DID or handle. No session. `handle` may be `handle.invalid`. */
+  publicProfile(actor: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,

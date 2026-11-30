@@ -30,6 +30,7 @@ type Api = App["~Routes"];
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
+type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
@@ -83,6 +84,12 @@ const PROFILE = {
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
 } as const satisfies Record<ProfileCodes, ErrorCode>;
+const PUBLIC_PROFILE = {
+  not_found: "http.not_found",
+  pds_unreachable: "service.unavailable",
+  failed: "service.unavailable",
+  invalid_request: "service.unavailable",
+} as const satisfies Record<PublicProfileCodes, ErrorCode>;
 const PAGE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
@@ -244,6 +251,13 @@ export function createBackendAccounts(options: {
         }
         if (result.error.status === 401) return null;
         throw new AppError("service.unavailable");
+      }),
+
+    publicProfile: (actor, deadline) =>
+      call(async () => {
+        const result = await api.users({ actor }).profile.get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, PUBLIC_PROFILE);
+        return { ok: true, profile: result.data };
       }),
 
     profile: (token, deadline) =>

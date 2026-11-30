@@ -40,7 +40,7 @@
         "uri": {
           "type": "string",
           "format": "at-uri",
-          "description": "at:// address of an sh.unset.actor.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record)."
+          "description": "at:// address of an sh.unset.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record)."
         }
       }
     }
