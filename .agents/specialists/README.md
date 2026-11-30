@@ -89,6 +89,22 @@ command allowlist. The security reviewers run without worktree isolation because
 start the five reviewers, but a subagent cannot start subagents: run it as the main session agent
 (`claude --agent security-team-lead`), unverified until exercised in a fresh session.
 
+## Skills with no role of their own
+
+Four installed skills are not listed under any role above. Read each one when its condition matches;
+the owner named is the role that normally has the matching task, and no role's definition lists them.
+
+| Skill | Read when | Usually with |
+| --- | --- | --- |
+| `agentic-ai-risk-assess` | Reviewing an autonomous agent application against the OWASP agentic risks | `ai-security-assessor` |
+| `ai-security-verification` | Verifying an AI system against the OWASP AI Security Verification Standard | `ai-security-assessor` |
+| `securability-engineering` | Writing or refactoring code so it has the FIASSE securability qualities by default | The role changing that code |
+| `prd-securability-enhancement` | Adding security requirements to a specification, user story or product brief | The coordinator, before implementation |
+
+`multi-agentic-threat-model`, `typescript-project-setup` and `typescript-update` are routed in
+[`.agents/AGENTS.md`](../AGENTS.md) and the root `AGENTS.md`. `openspec` and `pg-graph` stay deferred, as
+the [agent asset guide](../README.md) records.
+
 ## Client discovery and maintenance
 
 Canonical definitions live in `claude/` and `codex/`. Native `.claude/agents/*.md` and
