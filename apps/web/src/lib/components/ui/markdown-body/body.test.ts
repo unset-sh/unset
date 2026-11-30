@@ -54,7 +54,7 @@ describe("markdown body", () => {
       expect(text, file).not.toContain("markdown-editor");
       expect(text, file).not.toContain("@milkdown");
       const ownerPage = file.includes("(app)/me/@[actor=actor]/");
-      const publicProfile = file.includes("(public)/@[actor=actor]/");
+      const publicProfile = file.includes("(app)/@[actor=actor]/");
       if (!ownerPage && !publicProfile) expect(text, file).not.toContain("markdown-body");
       if (!ownerPage) expect(text, file).not.toContain("text-card");
     }
