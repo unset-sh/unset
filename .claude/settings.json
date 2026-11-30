@@ -13,6 +13,21 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/handbacks.ts",
+              "log"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
     ]
   },
   "permissions": {
