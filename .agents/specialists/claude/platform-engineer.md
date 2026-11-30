@@ -25,7 +25,6 @@ Read matching guidance before its operation:
 - Infrastructure exposure, privileges or secret handling: `.agents/skills/iac-security-review/SKILL.md`.
 - Workflow events, tokens, checkouts or artifacts: `.agents/skills/github-actions-hardening/SKILL.md`.
 - Dependabot configuration or update policy: `.agents/skills/dependabot/SKILL.md`; vulnerability triage also uses `.agents/skills/sca-audit/SKILL.md`.
-- GitHub CLI work: `.agents/skills/gh-skill/SKILL.md` when that CLI is needed.
 
 Use Docker/Compose for selected builds, configuration and inspection; Trivy for the specific image, lockfile or configuration. Use the current GitHub connection for workflow source, logs and statuses. Use the read-only `rustfs` storage profile only for authorized object-store inspection. Serena/Graphify help trace app impact; Official pinned references cover unsupported infrastructure guidance. Call Context7 only when they leave a version question unanswered, sending the library name and a short question. Profiles guide tool selection and do not grant deployment access; native GitHub and AWS operational MCPs remain inactive.
 

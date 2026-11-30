@@ -1028,6 +1028,7 @@
       "classification": "original-project-specialist",
       "skills": [
         "writing-for-agents",
+        "gh-skill",
         "build-mcp-server",
         "build-mcp-app",
         "build-mcpb",
@@ -1041,9 +1042,9 @@
       "claude_source_path": ".agents/specialists/claude/agent-tooling-engineer.md",
       "codex_source_path": ".agents/specialists/codex/agent-tooling-engineer.toml",
       "claude_path": ".claude/agents/agent-tooling-engineer.md",
-      "claude_sha256": "59f6105cab751168993e1d0a44d76130410f0096445fe607ab0cf3ad214f77f9",
+      "claude_sha256": "55e4af7fe0b74d053f2ce595a0093c21a741a69d3e94390603fa54f97eb5b6bf",
       "codex_path": ".codex/agents/agent-tooling-engineer.toml",
-      "codex_sha256": "61b781327cf44d5bdb3a5bef74708739fe590c0b73c0bb91da1aac93902c9b85",
+      "codex_sha256": "a249951ed0dc2a907675030062862fbb24310a1ebbe15186a2627b795420ded3",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1273,16 +1274,15 @@
         "iac-security-review",
         "github-actions-hardening",
         "dependabot",
-        "sca-audit",
-        "gh-skill"
+        "sca-audit"
       ],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/platform-engineer.md",
       "codex_source_path": ".agents/specialists/codex/platform-engineer.toml",
       "claude_path": ".claude/agents/platform-engineer.md",
-      "claude_sha256": "475e8d41c8273fdd1ae3445ff43d7b140e1945d10f0b0b95e032c37996ed1025",
+      "claude_sha256": "872d80498d2bb1f5c7fdc485eef98252bfa3e6adc7e39b8d6d56778fb1ad0c0d",
       "codex_path": ".codex/agents/platform-engineer.toml",
-      "codex_sha256": "926a89e488f76061a254865965a26b13f144cc354b125b434fd08c1ba004fa6e",
+      "codex_sha256": "0c230e18bd73d820f250b859a9c7f9ecd324715ade8d8f826cfe8ebdbc48dc04",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
