@@ -37,10 +37,11 @@
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
   // Opening the bell marks the server seen without reloading the page, which would close the panel.
-  let hiddenCount = $state<number | null>(null);
-  const waiting = $derived(hiddenCount === serverCount ? 0 : serverCount);
-  const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
+  // The hidden marker names the newest entry too, so a later batch with the same count shows its badge again.
+  let hidden = $state<{ count: number; newestId: string } | null>(null);
   const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
+  const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
+  const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -271,7 +272,7 @@
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
         ontoggle={(event) => {
           if (event.newState !== "open" || newest === undefined) return;
-          hiddenCount = serverCount;
+          hidden = { count: serverCount, newestId: newest.id };
           seenForm?.requestSubmit();
         }}
       >
@@ -313,7 +314,7 @@
             {@attach holdForm}
             use:enhance={() => {
               return async ({ result }) => {
-                if (result.type !== "success") hiddenCount = null;
+                if (result.type !== "success") hidden = null;
               };
             }}
           >
