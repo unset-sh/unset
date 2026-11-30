@@ -217,14 +217,6 @@
     --prosemirror-virtual-cursor-color: var(--foreground);
   }
 
-  /* Crepe paints selected words with its selected colour (reset.css), which is accent here: within a shade of the card's
-     own fill, so a selection barely showed. The words take brand's selection role instead, the same fill and text the
-     page's inputs select with (shadcn's selection:bg-primary). The selected colour stays on menus and selected blocks. */
-  .markdown-editor-host :global(.milkdown .ProseMirror *::selection) {
-    background: var(--selection);
-    color: var(--selection-foreground);
-  }
-
   .markdown-editor-host :global(.milkdown .ProseMirror) {
     width: 100%;
     max-width: none;
