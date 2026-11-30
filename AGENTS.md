@@ -108,8 +108,8 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.
-  Expired OAuth-state housekeeping at API startup/hourly is the accepted exception;
-  expiry stays enforced while cleanup is paused.
+  Two narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state, and
+  notification entries past the inbox's 30-day keep window. Expiry stays enforced while cleanup is paused.
 
 ## Runtime, privacy and operations
 
@@ -175,10 +175,9 @@ rebase, switch or force-push someone else's branch. Changes normally land throug
 review does not authorize merging, approving or enabling auto-merge. Package publication retains its
 existing release owner until an approved migration moves it here.
 
-Keep commit subjects short and imperative in the existing style. Preserve the repository's author identity.
-Alex remains the author. An agent commit includes the trailer line `Agent-Session: cursor`. That trailer
-supersedes the managed organisation ban on a session trailer. No AI/Codex attribution, `Co-authored-by`,
-or "Generated with" lines. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
+Keep commit and pull request titles short, capitalised and imperative, with no Conventional Commits prefix such as `fix(web):`. Preserve the repository's author identity.
+Alex remains the author. No session trailer, AI/Codex attribution, `Co-authored-by`,
+or "Generated with" lines, as the managed organisation rules say. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
 
 The copies in `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/`
 are release-managed. Use [org-kit-update](.claude/skills/org-kit-update/SKILL.md) for an authorized update;

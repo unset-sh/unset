@@ -3,8 +3,8 @@
 Unset's product server: domain rules, the internal API, database migrations and the server image. This folder is
 `apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
-The process serves health, AT Protocol sign-in, the caller's session and the caller's profile. Web is the only
-caller, on the private network. Further operations still move across from
+The process serves health, AT Protocol sign-in, the caller's session, the caller's profile and the caller's
+notification inbox. Web is the only caller, on the private network. Further operations still move across from
 [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
 
 ## Responsibility

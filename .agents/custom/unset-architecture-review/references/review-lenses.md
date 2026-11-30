@@ -19,7 +19,7 @@ cloud scale. Failure exercises and live measurements are separate authorized wor
 ## Decision traps to check against current evidence
 
 - **Provider choice:** root instructions leave long-term object storage unresolved. RustFS in a test or
-  deployment file establishes current use, not final acceptance over Garage or other viable choices.
+  deployment file establishes current use, not final acceptance over other viable choices.
 - **Historical paths:** org-0020 records the monorepo decision, but names such as `apps/server`, old test-runner
   choices and publication details must be reconciled with the current tree and later instructions.
 - **Framework names:** `adapter-node` running under Bun is an explicitly documented supported integration.
