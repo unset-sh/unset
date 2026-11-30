@@ -946,11 +946,15 @@
       "source": "pbakaus--impeccable",
       "canonical_path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable",
       "status": "installed",
-      "runtime_dependencies": [],
+      "runtime_dependencies": [
+        "Pinned engine binary 0.1.31, installed by `python3 .agents/tools/impeccable/install.py` into .agents/tools/.runtime/impeccable (gitignored); SHA-256 checked against the vendored engine-checksums.txt"
+      ],
       "caveats": [
-        "Partial installation by decision: only SKILL.md, the 46 reference files, LICENSE and NOTICE.md are vendored. scripts/ (a launcher that downloads an engine binary on first run, browser-injection live mode, a design-detector hook), hooks, agents and the extension were reviewed as a supply-chain surface and left out. Run none of its `impeccable` commands; SKILL.md's own 'Launcher unavailable' path (read existing PRODUCT.md and DESIGN.md directly) applies.",
-        "Commands that write project files (init, document, extract, hooks, pin, live, generate, doctor) are not for the web designer, which is read-only on repository files. Use critique, audit, polish, layout, typeset, clarify and adapt as review guidance. Brand tokens override its colour, type and motion suggestions.",
-        "Pinned at the newest upstream commit older than the 72-hour tool-install cutoff; later upstream commits are not reviewed."
+        "Full installation at the owner's request (2026-11-30): the whole plugin/skills/impeccable folder, byte for byte, pinned at ace7227. Upstream plugin hooks and agents are not installed. Upstream's popularity (about 119,000 stars) is not evidence of safety.",
+        "Run the engine only through `python3 .agents/tools/run.py impeccable`: .agents/tools/impeccable/launch.sh fails closed when the engine is not installed, forces telemetry, update and staleness checks off, pins IMPECCABLE_BIN and IMPECCABLE_HOME to the repository runtime folder (the stale ~/.impeccable/bin binary of upstream issue 1704 and the launcher's download fallback are never reached), and the allow policy permits only --version, context and detect <path>. .impeccable/config.json also turns telemetry, the update check and the hook off for anyone who runs the skill's launcher directly.",
+        "Checked on Linux with strace: through the launcher entry, `context` and `detect` open no network socket and write no ~/.impeccable file. Without the opt-outs, `context` writes ~/.impeccable/update-check.json and opens a socket (upstream issue 1452 reproduced). The roll and choice-ping requests belong to commands the policy does not allow and were not exercised.",
+        "Live mode, hooks, init/document/extract, pin, update, login and account sync are not allowed through the launcher and stay off. Directly running scripts/impeccable bypasses the allow policy; only the config file then limits it.",
+        "Brand tokens override its colour, type and motion suggestions."
       ],
       "codex_discovered_name": "impeccable"
     },
@@ -1355,9 +1359,9 @@
       "claude_source_path": ".agents/specialists/claude/web-designer.md",
       "codex_source_path": ".agents/specialists/codex/web-designer.toml",
       "claude_path": ".claude/agents/web-designer.md",
-      "claude_sha256": "69ab0b1ace11121472c86ffae0cb663e7c7eebfdafbfe7f8f09e4aab4988bc49",
+      "claude_sha256": "a1222296e4a1121ead0df9d90da71768a73c9b1b43557ea189820d7906ea70fd",
       "codex_path": ".codex/agents/web-designer.toml",
-      "codex_sha256": "83e09aae5279b01b019ce78441ae924a399b4cf1a5662ee0267cbc2ba43aee90",
+      "codex_sha256": "2b0afad5ffeb6a21e3f62a4ce90ff43d851b1797a46d8f64a1ce2190aa8a6eb3",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -8608,6 +8612,456 @@
       "git_blob_sha": "3eb3a212b7b89493922ea418489d4c6f67ae8bd5"
     },
     {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/LICENSE",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": "LICENSE",
+      "type": "file",
+      "sha256": "738f69dfa83db5c347c678fb9d90e560877059f0de93a327c39001bff92dc014",
+      "bytes": 1075,
+      "git_blob_sha": "1e71cbf26660f31903807d099fe902c098fc7e4c"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "type": "file",
+      "sha256": "341d1ba28898f32eae0c9c3f17e0fc2c6c9710c34b3bd7aaf093f1447fe1c65f",
+      "bytes": 18640,
+      "git_blob_sha": "6da4287ff0e40bd7ce2ffa14fdc8a8e10fcc4036"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/references/pro-rules.md",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/references/pro-rules.md",
+      "type": "file",
+      "sha256": "d28442d61c310b49c054a4ea736f89fb3008beebdbbc38c4b3a540b8f7fadf23",
+      "bytes": 10909,
+      "git_blob_sha": "b2ce233287e37ec9ca13476c4014b922e9d5a0e9"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/references/quick-reference.md",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/references/quick-reference.md",
+      "type": "file",
+      "sha256": "ede37ffbdd543eb56c4ca328155d395fef979b3bf3e9c25581123c5cb46fdb65",
+      "bytes": 27369,
+      "git_blob_sha": "1f275503013b8ff829506c7de2dcea033667d83a"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/app-interface.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/app-interface.csv",
+      "type": "file",
+      "sha256": "331e7cf2c0b222d80c566c5f255c63cb339f65bfd02e471a720f28e4864a9f08",
+      "bytes": 11046,
+      "git_blob_sha": "95e328c807a23be02c9c32c736d0fa19109c6076"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/catalog-summary.json",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/catalog-summary.json",
+      "type": "file",
+      "sha256": "d4ca4bdd69182bd45a55a4689ea85a5e64cec2db24de7b179c9463fb01717314",
+      "bytes": 2392,
+      "git_blob_sha": "3ce6510fdc6575335951233bd9387ca2d7c17f3d"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/charts.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/charts.csv",
+      "type": "file",
+      "sha256": "80045f5793cbeca3b1373831851c992444a38967960cbba900c1472f1420e978",
+      "bytes": 23682,
+      "git_blob_sha": "f1fafd7cf16093a7cf496e0de39ff4982932636b"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/colors.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/colors.csv",
+      "type": "file",
+      "sha256": "f14cc97bc4c3527e6181b2ec3231704271249ca4ad56dcaa9bf562ab795a3dd7",
+      "bytes": 38488,
+      "git_blob_sha": "316d3c36d349f6702f4cd071356c14edd14610b9"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/data-provenance.json",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/data-provenance.json",
+      "type": "file",
+      "sha256": "4b5069b0956d5c8148c1d575f1cb6a50ebaaa8b04289429a057a51e68d35b861",
+      "bytes": 47776,
+      "git_blob_sha": "906ac0224f1e3f2c40e2570df68c072921dd9626"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/google-font-licenses.json",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/google-font-licenses.json",
+      "type": "file",
+      "sha256": "35688523f2955795caa1a47c53b83099e60c1708461476f9cc3a050cf3b0148a",
+      "bytes": 433127,
+      "git_blob_sha": "3ac2c34e80665bc902e265c52ab6c27b1654524c"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/google-fonts.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/google-fonts.csv",
+      "type": "file",
+      "sha256": "1c8c3b2ea1faf6a1012da463756def8b3889db33f2226f0343bb4daa80307d03",
+      "bytes": 747241,
+      "git_blob_sha": "d7f87e3e0159b1caba083b9954793d9852256aa0"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/icons.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/icons.csv",
+      "type": "file",
+      "sha256": "50816c6012030178195a16ee481ebf58b47bd985d70e8ec58886cc83f6eddafc",
+      "bytes": 57945,
+      "git_blob_sha": "cfc3f1eccd7e5aee15d8d70f86d8fa17ba737958"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/landing.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/landing.csv",
+      "type": "file",
+      "sha256": "9a2edd3bb676c2a58f00ade7a062e285222d4297bfd847c8d5b056f0dbbf52d0",
+      "bytes": 25449,
+      "git_blob_sha": "34858160aa2789c49dca274d48bb116d51dd3f0a"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/motion.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/motion.csv",
+      "type": "file",
+      "sha256": "be9a538ffc34027019f0da77a64395d53520d17a43d3591a4a4d5d069b1ccffa",
+      "bytes": 21235,
+      "git_blob_sha": "b1775b5caaf59a0a05ce1488b177e33c1f9a4fe5"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/phosphor-icons-upstream.json",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/phosphor-icons-upstream.json",
+      "type": "file",
+      "sha256": "2399325233b277b5c97a80e6a5e8941154f5d057beee4e7613db87c87d700236",
+      "bytes": 823933,
+      "git_blob_sha": "ec1d76b8117ccbfdce5df214bf0d993e41a75318"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/products.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/products.csv",
+      "type": "file",
+      "sha256": "2b78d254f0fe0cc137ee811df280215c257868df24d2041264624d01f747f511",
+      "bytes": 78382,
+      "git_blob_sha": "3027460b7fed97c978bd5157cafe945de37a296a"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/react-performance.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/react-performance.csv",
+      "type": "file",
+      "sha256": "3d925802539abac5afeb63ae8aa1960b7229ad271b3a47caed40ab2d97ad0734",
+      "bytes": 15080,
+      "git_blob_sha": "425a8e76c6b3bae40e8c633ffbf7ad6222c9f73a"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/angular.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/angular.csv",
+      "type": "file",
+      "sha256": "704be83f2bad30c7e6de01afb113ffa01e0c458762f48b7102f31ba2367b5553",
+      "bytes": 19863,
+      "git_blob_sha": "5a1878dbee2b3c55c6468cbb18699b84d1a8c4d2"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/astro.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/astro.csv",
+      "type": "file",
+      "sha256": "2c2f55fadaafc05e04cc321c8194a1a28b656e6757fe2ba316f41b16428299c6",
+      "bytes": 14591,
+      "git_blob_sha": "1fd2492420b20a0b311295ab883597fadb8245a6"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/avalonia.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/avalonia.csv",
+      "type": "file",
+      "sha256": "442fca14675a020683473e7e49f08abb27b9df0765c80efe54aef61f1a4ac258",
+      "bytes": 27327,
+      "git_blob_sha": "c67f4117105865587eda9020c57d8c209f3a929a"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/flutter.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/flutter.csv",
+      "type": "file",
+      "sha256": "64dba0ac17349f28bce517a0f5f48c54d9ed2e487ec0c0258303463b382f41a0",
+      "bytes": 14192,
+      "git_blob_sha": "731805c4076bd9f2755ca4bd7def5be6f6df7e9c"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/html-tailwind.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/html-tailwind.csv",
+      "type": "file",
+      "sha256": "d05a581d20af57b8ca0104a6d31d90a07c437d500662a96c3029fc2f9a4678ee",
+      "bytes": 16551,
+      "git_blob_sha": "9089eb0fc821ff0c8d135f8ee503be345e8fcb84"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/javafx.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/javafx.csv",
+      "type": "file",
+      "sha256": "2e819b8d5abdd23ad4dae0991650fdb57af497aabd68b37463aa9c442944c869",
+      "bytes": 33577,
+      "git_blob_sha": "744bd80f437f12bfb5bb9c84630a58022604675a"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/jetpack-compose.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/jetpack-compose.csv",
+      "type": "file",
+      "sha256": "699de218b286948eaec7d15767b6e1350ee299167e49bf476d82e3ff58724e0a",
+      "bytes": 12295,
+      "git_blob_sha": "8daa0b8f9a2ca3f0f1711664d9d677cd1c38dd9e"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/laravel.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/laravel.csv",
+      "type": "file",
+      "sha256": "854ea4daa5fc61292d22235ad33b49ba3fe22423c3de8d3cb03758ffed3b59f9",
+      "bytes": 20163,
+      "git_blob_sha": "ed11b0fba457e02857f996d1542fb0b8e1271756"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/nextjs.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/nextjs.csv",
+      "type": "file",
+      "sha256": "ecd2c27b2ea0127d203ae726060efcdd7335b5e83f96b99e4f3befbbfeebd5a4",
+      "bytes": 18687,
+      "git_blob_sha": "acdaf097dff26ba0d3b22ab4544bf6169c87afd4"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv",
+      "type": "file",
+      "sha256": "9c0179d559abe39ad63b958b54cb29c82be1dd20706430476096ea8967bfa328",
+      "bytes": 32292,
+      "git_blob_sha": "f6b8000e106aaf421a61da45134e35c8f03e18c6"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/nuxtjs.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/nuxtjs.csv",
+      "type": "file",
+      "sha256": "3d9b54ed2d151bd9c86e9e5609b8a6f88a00c4c52fa601a30af96c49b2c4d176",
+      "bytes": 23014,
+      "git_blob_sha": "ceab9cf3358d2788af0bd7dc14cb3fab769740d0"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/pyside6-qss.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/pyside6-qss.csv",
+      "type": "file",
+      "sha256": "95c9f067dc6b250ea0b0eb6175ec41fc1e366524d6971202a4b71267518ea238",
+      "bytes": 32178,
+      "git_blob_sha": "8aec73cff5887e4dde02b7d1c9a49c65edb55f53"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/react-native.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/react-native.csv",
+      "type": "file",
+      "sha256": "ba31dd9c0c04da6bc02a74448bf121f9c0728ae5ba3b4d47b487778b0a1135b5",
+      "bytes": 14049,
+      "git_blob_sha": "a5aea45dc1d0341b11ee42076a86db842d4d2a19"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/react.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/react.csv",
+      "type": "file",
+      "sha256": "4dd176a9787e5c6306b5df94158d75955adcdc6edab41ce5286641a5842303c1",
+      "bytes": 21166,
+      "git_blob_sha": "fe8f001e695a978733449e04e99d7135af0f1bf3"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/shadcn.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/shadcn.csv",
+      "type": "file",
+      "sha256": "e56cfde5b74907836ac3582a4779d5b7f3d206a702ab81b8669a1b668c3eeb51",
+      "bytes": 23184,
+      "git_blob_sha": "0e8bedf3084e7a40d6310bcd3011c437efcb1700"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/svelte.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/svelte.csv",
+      "type": "file",
+      "sha256": "f6e379ba802941ba26b01d4ffbe3cd39120f2587659a1d93851c707f66bc13db",
+      "bytes": 15078,
+      "git_blob_sha": "51684fe70448e15333cd16207db7da8aea0508e6"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/swiftui.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/swiftui.csv",
+      "type": "file",
+      "sha256": "bdd9231ff3ad658f4e7c063e1eb49df2fd09ac8d90631a86df899b39833b9623",
+      "bytes": 15323,
+      "git_blob_sha": "ea9b95e8922e663b2adf27a7346e2c2f44c7a215"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/threejs.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/threejs.csv",
+      "type": "file",
+      "sha256": "155d583b9c64da0df4b6c6cb060c02eab222505e0734d6353da02c9e2b5d982b",
+      "bytes": 46769,
+      "git_blob_sha": "f62286320038beabbdc5e11e07ca2818d8e959a4"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/uno.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/uno.csv",
+      "type": "file",
+      "sha256": "a0474363e4225b5367214d5675fd3e075f137026f9500f0d04357882ef4f6d48",
+      "bytes": 30091,
+      "git_blob_sha": "9cab32326b4ad3a3cf43451a3c24553a41126cc1"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/uwp.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/uwp.csv",
+      "type": "file",
+      "sha256": "c409f08c1fbba1f1029f1acaa554e7b4471cc85517a5751c9f2e62465badcd5c",
+      "bytes": 24692,
+      "git_blob_sha": "04a84ea092a7657fef11e5daa97982be52dc6f59"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/vue.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/vue.csv",
+      "type": "file",
+      "sha256": "b655f1ebb9dff2652d15981f31b1784c8a6d4759efd2815a14f3088257569f95",
+      "bytes": 12813,
+      "git_blob_sha": "83997c515775170f22b638635aae0a67a46dfc87"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/winui.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/winui.csv",
+      "type": "file",
+      "sha256": "e676dc1c13ee6c205c40b0746f1335150a346c7a49a0616d2545bc3d2c930c85",
+      "bytes": 27890,
+      "git_blob_sha": "107ecead11728a83ec0ea10d815a9d1f43a35792"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/wpf.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/wpf.csv",
+      "type": "file",
+      "sha256": "9781a9950b20333637b30a02e498b7efca21b618a3eeb8665836f3ac6e974da7",
+      "bytes": 24158,
+      "git_blob_sha": "4e88d6750833a74f85ba487cf2b8f4ff6ebd2f4a"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/styles.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/styles.csv",
+      "type": "file",
+      "sha256": "a9b6cadbd1cb9e7cb8398a3b445e0691d01e42ed5e5efa60a5d0c08c99c8100d",
+      "bytes": 152958,
+      "git_blob_sha": "7ed18d6ef06557b9a6f2285b87b458fd71e4722f"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/typography.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/typography.csv",
+      "type": "file",
+      "sha256": "321fc446e89024488ebae96dda93efc4d2307bd8bddb240857ad51364f6782c8",
+      "bytes": 49997,
+      "git_blob_sha": "70d107d107de30150863c965767320ec33ef29ad"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/ui-reasoning.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/ui-reasoning.csv",
+      "type": "file",
+      "sha256": "60b8b1a0fc426d65c8d536fbd348e89e6c6484ab9cb54ddbcfe85b4339d960f9",
+      "bytes": 78979,
+      "git_blob_sha": "d29b5be1be8cbbd57e0f379b8f29febf3850c03b"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/ux-guidelines.csv",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/data/ux-guidelines.csv",
+      "type": "file",
+      "sha256": "03b89ae5e237ab2f23a2e9a7ecebd5d70e42776341d0d7eb7302393fbd79c26a",
+      "bytes": 41929,
+      "git_blob_sha": "5c03eb6c1edee94b02aabdffb5c705b583778ad5"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/core.py",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/scripts/core.py",
+      "type": "file",
+      "sha256": "c8cbb05e1156e61e6cf3f9974f58a81e9bbe502147d6bda11d3213c5fab07e13",
+      "bytes": 46654,
+      "git_blob_sha": "1b3f1b019a24431ff1222f4d82ef362d6415078d"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/design_system.py",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/scripts/design_system.py",
+      "type": "file",
+      "sha256": "b2beb2379832e98f744e81ca4322d523e78f12ac899ea9991a394e16a15ee71d",
+      "bytes": 81908,
+      "git_blob_sha": "3991a6b20ebc5222a3164d800b3cbf8c3561136b"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/preview.py",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/scripts/preview.py",
+      "type": "file",
+      "sha256": "ca34658b15afea5eeabeb19d09a6d7a11f3067ef43a6cc27deaa6f48f1b271fc",
+      "bytes": 20012,
+      "git_blob_sha": "796870d616d70c0c59c025966848b43a0af655dc"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/reasoning_contract.py",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/scripts/reasoning_contract.py",
+      "type": "file",
+      "sha256": "b8bac1af82aa280d3e06f00aabaeac4337e632996b07fed874e2b6ee6e9c5913",
+      "bytes": 5824,
+      "git_blob_sha": "63652a666b130c249ea1e2954316f1ac8a5a73d5"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/search.py",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/scripts/search.py",
+      "type": "file",
+      "sha256": "d6ae5b3421ff9fb7fde20c817d83b0b89feb557ebb9201d9effe2b3e3e8d89fc",
+      "bytes": 14207,
+      "git_blob_sha": "e11ee8af1d856cfb3e655b38ac777bd5372f5159"
+    },
+    {
+      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/validate_data.py",
+      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
+      "source_path": ".claude/skills/ui-ux-pro-max/scripts/validate_data.py",
+      "type": "file",
+      "sha256": "78afcf554f71644cf6c2c5201fba6fded1c77c4a8e362376cf4826720374ae65",
+      "bytes": 52683,
+      "git_blob_sha": "52fb33287cc1d47ada6be124afd29281a3d465c0"
+    },
+    {
       "path": ".agents/vendor/pbakaus--impeccable/LICENSE",
       "source": "pbakaus--impeccable",
       "source_path": "LICENSE",
@@ -9085,454 +9539,112 @@
       "git_blob_sha": "9d10e39a341acf9304e3c50798608235b9c60560"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/LICENSE",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": "LICENSE",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/VERSION",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/VERSION",
       "type": "file",
-      "sha256": "738f69dfa83db5c347c678fb9d90e560877059f0de93a327c39001bff92dc014",
-      "bytes": 1075,
-      "git_blob_sha": "1e71cbf26660f31903807d099fe902c098fc7e4c"
+      "sha256": "52be6f5d9d6c95e7f5bf4ec77caa5aa5971caabeb3296aa66fe9e82dd07da6f8",
+      "bytes": 7,
+      "git_blob_sha": "db7a480479e8c5b6b8dfd95a485a19a005a5cb67"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/SKILL.md",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/command-metadata.json",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/command-metadata.json",
       "type": "file",
-      "sha256": "341d1ba28898f32eae0c9c3f17e0fc2c6c9710c34b3bd7aaf093f1447fe1c65f",
-      "bytes": 18640,
-      "git_blob_sha": "6da4287ff0e40bd7ce2ffa14fdc8a8e10fcc4036"
+      "sha256": "c6dcbeed7f13152205ca022c8f24d08683770835083f0a7325261c1c2d5f215c",
+      "bytes": 8318,
+      "git_blob_sha": "4686bb6deea643493198bff1369bc2958b3909a7"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/references/pro-rules.md",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/references/pro-rules.md",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/data/font-index-failures.json",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/data/font-index-failures.json",
       "type": "file",
-      "sha256": "d28442d61c310b49c054a4ea736f89fb3008beebdbbc38c4b3a540b8f7fadf23",
-      "bytes": 10909,
-      "git_blob_sha": "b2ce233287e37ec9ca13476c4014b922e9d5a0e9"
+      "sha256": "835f19a0a3812f3652dd6979a2ce5597f654fd01f26e1b420b92d5f42b997ce4",
+      "bytes": 2437,
+      "git_blob_sha": "1aca67220413ef163570c75405b444d7a27a32be"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/references/quick-reference.md",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/references/quick-reference.md",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/data/font-index.json",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/data/font-index.json",
       "type": "file",
-      "sha256": "ede37ffbdd543eb56c4ca328155d395fef979b3bf3e9c25581123c5cb46fdb65",
-      "bytes": 27369,
-      "git_blob_sha": "1f275503013b8ff829506c7de2dcea033667d83a"
+      "sha256": "47edbdfaf27073c47033d1ac7dfee881be49e2dcbda7671d1157300481dde6da",
+      "bytes": 1100013,
+      "git_blob_sha": "9d2029971df232a72ff6584d264c104490521742"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/app-interface.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/app-interface.csv",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/engine-checksums.txt",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/engine-checksums.txt",
       "type": "file",
-      "sha256": "331e7cf2c0b222d80c566c5f255c63cb339f65bfd02e471a720f28e4864a9f08",
-      "bytes": 11046,
-      "git_blob_sha": "95e328c807a23be02c9c32c736d0fa19109c6076"
+      "sha256": "e514889a77d22ff8e7e5bea929fb1d8d69a3a0aded0be673a672b4317c99cc95",
+      "bytes": 787,
+      "git_blob_sha": "7502a231eb37ef27444f75d962014d7bcdf1322f"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/catalog-summary.json",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/catalog-summary.json",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/impeccable",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/impeccable",
       "type": "file",
-      "sha256": "d4ca4bdd69182bd45a55a4689ea85a5e64cec2db24de7b179c9463fb01717314",
-      "bytes": 2392,
-      "git_blob_sha": "3ce6510fdc6575335951233bd9387ca2d7c17f3d"
+      "sha256": "4d405a06b9f13f0f92d08d4aa82cd66106a131b7d3dd5855531d09a6430db910",
+      "bytes": 14821,
+      "git_blob_sha": "16086b9047568fba26d45f02c123494b4c9a845e"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/charts.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/charts.csv",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/impeccable.cmd",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/impeccable.cmd",
       "type": "file",
-      "sha256": "80045f5793cbeca3b1373831851c992444a38967960cbba900c1472f1420e978",
-      "bytes": 23682,
-      "git_blob_sha": "f1fafd7cf16093a7cf496e0de39ff4982932636b"
+      "sha256": "7d575cecda58de038b5e9a6ca0ae0ec99f09514171ae3a51a36b1177ca1832b0",
+      "bytes": 15701,
+      "git_blob_sha": "622a52217e32f42d5ac79fb39ee15d054b1a357a"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/colors.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/colors.csv",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/live-browser-dom.js",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/live-browser-dom.js",
       "type": "file",
-      "sha256": "f14cc97bc4c3527e6181b2ec3231704271249ca4ad56dcaa9bf562ab795a3dd7",
-      "bytes": 38488,
-      "git_blob_sha": "316d3c36d349f6702f4cd071356c14edd14610b9"
+      "sha256": "4b379aff87ce0f485008a2b6a0dc711d00a869f5cf0ec2459279d6364fbf0c9e",
+      "bytes": 12283,
+      "git_blob_sha": "ef1ca8928111080ddb923da14c7827b7396a9e62"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/data-provenance.json",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/data-provenance.json",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/live-browser-ignores.js",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/live-browser-ignores.js",
       "type": "file",
-      "sha256": "4b5069b0956d5c8148c1d575f1cb6a50ebaaa8b04289429a057a51e68d35b861",
-      "bytes": 47776,
-      "git_blob_sha": "906ac0224f1e3f2c40e2570df68c072921dd9626"
+      "sha256": "ba8905ab865fde5162e34fc17eb80eba26cc990b319b14a6eed6ca89fd491897",
+      "bytes": 10423,
+      "git_blob_sha": "1a2912e57a3b2b10a0d961b5dfe568253133fe53"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/google-font-licenses.json",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/google-font-licenses.json",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/live-browser-session.js",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/live-browser-session.js",
       "type": "file",
-      "sha256": "35688523f2955795caa1a47c53b83099e60c1708461476f9cc3a050cf3b0148a",
-      "bytes": 433127,
-      "git_blob_sha": "3ac2c34e80665bc902e265c52ab6c27b1654524c"
+      "sha256": "e042339a54d4521fc47555b602013ed5b51410ec9d7d8878d99a526f5f237f68",
+      "bytes": 5838,
+      "git_blob_sha": "6871770720d3dd7a284c545e20b97b613635f36f"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/google-fonts.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/google-fonts.csv",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/live-browser.js",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/live-browser.js",
       "type": "file",
-      "sha256": "1c8c3b2ea1faf6a1012da463756def8b3889db33f2226f0343bb4daa80307d03",
-      "bytes": 747241,
-      "git_blob_sha": "d7f87e3e0159b1caba083b9954793d9852256aa0"
+      "sha256": "3d2a723589f9d4caeca2a96ea1d0f5a4a595a35426dbd0ea1688d78159cd099a",
+      "bytes": 566850,
+      "git_blob_sha": "49e3b94b72a7e6ae4f13eef246eb25c8d62764c5"
     },
     {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/icons.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/icons.csv",
+      "path": ".agents/vendor/pbakaus--impeccable/plugin/skills/impeccable/scripts/modern-screenshot.umd.js",
+      "source": "pbakaus--impeccable",
+      "source_path": "plugin/skills/impeccable/scripts/modern-screenshot.umd.js",
       "type": "file",
-      "sha256": "50816c6012030178195a16ee481ebf58b47bd985d70e8ec58886cc83f6eddafc",
-      "bytes": 57945,
-      "git_blob_sha": "cfc3f1eccd7e5aee15d8d70f86d8fa17ba737958"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/landing.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/landing.csv",
-      "type": "file",
-      "sha256": "9a2edd3bb676c2a58f00ade7a062e285222d4297bfd847c8d5b056f0dbbf52d0",
-      "bytes": 25449,
-      "git_blob_sha": "34858160aa2789c49dca274d48bb116d51dd3f0a"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/motion.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/motion.csv",
-      "type": "file",
-      "sha256": "be9a538ffc34027019f0da77a64395d53520d17a43d3591a4a4d5d069b1ccffa",
-      "bytes": 21235,
-      "git_blob_sha": "b1775b5caaf59a0a05ce1488b177e33c1f9a4fe5"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/phosphor-icons-upstream.json",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/phosphor-icons-upstream.json",
-      "type": "file",
-      "sha256": "2399325233b277b5c97a80e6a5e8941154f5d057beee4e7613db87c87d700236",
-      "bytes": 823933,
-      "git_blob_sha": "ec1d76b8117ccbfdce5df214bf0d993e41a75318"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/products.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/products.csv",
-      "type": "file",
-      "sha256": "2b78d254f0fe0cc137ee811df280215c257868df24d2041264624d01f747f511",
-      "bytes": 78382,
-      "git_blob_sha": "3027460b7fed97c978bd5157cafe945de37a296a"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/react-performance.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/react-performance.csv",
-      "type": "file",
-      "sha256": "3d925802539abac5afeb63ae8aa1960b7229ad271b3a47caed40ab2d97ad0734",
-      "bytes": 15080,
-      "git_blob_sha": "425a8e76c6b3bae40e8c633ffbf7ad6222c9f73a"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/angular.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/angular.csv",
-      "type": "file",
-      "sha256": "704be83f2bad30c7e6de01afb113ffa01e0c458762f48b7102f31ba2367b5553",
-      "bytes": 19863,
-      "git_blob_sha": "5a1878dbee2b3c55c6468cbb18699b84d1a8c4d2"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/astro.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/astro.csv",
-      "type": "file",
-      "sha256": "2c2f55fadaafc05e04cc321c8194a1a28b656e6757fe2ba316f41b16428299c6",
-      "bytes": 14591,
-      "git_blob_sha": "1fd2492420b20a0b311295ab883597fadb8245a6"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/avalonia.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/avalonia.csv",
-      "type": "file",
-      "sha256": "442fca14675a020683473e7e49f08abb27b9df0765c80efe54aef61f1a4ac258",
-      "bytes": 27327,
-      "git_blob_sha": "c67f4117105865587eda9020c57d8c209f3a929a"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/flutter.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/flutter.csv",
-      "type": "file",
-      "sha256": "64dba0ac17349f28bce517a0f5f48c54d9ed2e487ec0c0258303463b382f41a0",
-      "bytes": 14192,
-      "git_blob_sha": "731805c4076bd9f2755ca4bd7def5be6f6df7e9c"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/html-tailwind.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/html-tailwind.csv",
-      "type": "file",
-      "sha256": "d05a581d20af57b8ca0104a6d31d90a07c437d500662a96c3029fc2f9a4678ee",
-      "bytes": 16551,
-      "git_blob_sha": "9089eb0fc821ff0c8d135f8ee503be345e8fcb84"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/javafx.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/javafx.csv",
-      "type": "file",
-      "sha256": "2e819b8d5abdd23ad4dae0991650fdb57af497aabd68b37463aa9c442944c869",
-      "bytes": 33577,
-      "git_blob_sha": "744bd80f437f12bfb5bb9c84630a58022604675a"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/jetpack-compose.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/jetpack-compose.csv",
-      "type": "file",
-      "sha256": "699de218b286948eaec7d15767b6e1350ee299167e49bf476d82e3ff58724e0a",
-      "bytes": 12295,
-      "git_blob_sha": "8daa0b8f9a2ca3f0f1711664d9d677cd1c38dd9e"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/laravel.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/laravel.csv",
-      "type": "file",
-      "sha256": "854ea4daa5fc61292d22235ad33b49ba3fe22423c3de8d3cb03758ffed3b59f9",
-      "bytes": 20163,
-      "git_blob_sha": "ed11b0fba457e02857f996d1542fb0b8e1271756"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/nextjs.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/nextjs.csv",
-      "type": "file",
-      "sha256": "ecd2c27b2ea0127d203ae726060efcdd7335b5e83f96b99e4f3befbbfeebd5a4",
-      "bytes": 18687,
-      "git_blob_sha": "acdaf097dff26ba0d3b22ab4544bf6169c87afd4"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv",
-      "type": "file",
-      "sha256": "9c0179d559abe39ad63b958b54cb29c82be1dd20706430476096ea8967bfa328",
-      "bytes": 32292,
-      "git_blob_sha": "f6b8000e106aaf421a61da45134e35c8f03e18c6"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/nuxtjs.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/nuxtjs.csv",
-      "type": "file",
-      "sha256": "3d9b54ed2d151bd9c86e9e5609b8a6f88a00c4c52fa601a30af96c49b2c4d176",
-      "bytes": 23014,
-      "git_blob_sha": "ceab9cf3358d2788af0bd7dc14cb3fab769740d0"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/pyside6-qss.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/pyside6-qss.csv",
-      "type": "file",
-      "sha256": "95c9f067dc6b250ea0b0eb6175ec41fc1e366524d6971202a4b71267518ea238",
-      "bytes": 32178,
-      "git_blob_sha": "8aec73cff5887e4dde02b7d1c9a49c65edb55f53"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/react-native.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/react-native.csv",
-      "type": "file",
-      "sha256": "ba31dd9c0c04da6bc02a74448bf121f9c0728ae5ba3b4d47b487778b0a1135b5",
-      "bytes": 14049,
-      "git_blob_sha": "a5aea45dc1d0341b11ee42076a86db842d4d2a19"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/react.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/react.csv",
-      "type": "file",
-      "sha256": "4dd176a9787e5c6306b5df94158d75955adcdc6edab41ce5286641a5842303c1",
-      "bytes": 21166,
-      "git_blob_sha": "fe8f001e695a978733449e04e99d7135af0f1bf3"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/shadcn.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/shadcn.csv",
-      "type": "file",
-      "sha256": "e56cfde5b74907836ac3582a4779d5b7f3d206a702ab81b8669a1b668c3eeb51",
-      "bytes": 23184,
-      "git_blob_sha": "0e8bedf3084e7a40d6310bcd3011c437efcb1700"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/svelte.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/svelte.csv",
-      "type": "file",
-      "sha256": "f6e379ba802941ba26b01d4ffbe3cd39120f2587659a1d93851c707f66bc13db",
-      "bytes": 15078,
-      "git_blob_sha": "51684fe70448e15333cd16207db7da8aea0508e6"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/swiftui.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/swiftui.csv",
-      "type": "file",
-      "sha256": "bdd9231ff3ad658f4e7c063e1eb49df2fd09ac8d90631a86df899b39833b9623",
-      "bytes": 15323,
-      "git_blob_sha": "ea9b95e8922e663b2adf27a7346e2c2f44c7a215"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/threejs.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/threejs.csv",
-      "type": "file",
-      "sha256": "155d583b9c64da0df4b6c6cb060c02eab222505e0734d6353da02c9e2b5d982b",
-      "bytes": 46769,
-      "git_blob_sha": "f62286320038beabbdc5e11e07ca2818d8e959a4"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/uno.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/uno.csv",
-      "type": "file",
-      "sha256": "a0474363e4225b5367214d5675fd3e075f137026f9500f0d04357882ef4f6d48",
-      "bytes": 30091,
-      "git_blob_sha": "9cab32326b4ad3a3cf43451a3c24553a41126cc1"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/uwp.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/uwp.csv",
-      "type": "file",
-      "sha256": "c409f08c1fbba1f1029f1acaa554e7b4471cc85517a5751c9f2e62465badcd5c",
-      "bytes": 24692,
-      "git_blob_sha": "04a84ea092a7657fef11e5daa97982be52dc6f59"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/vue.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/vue.csv",
-      "type": "file",
-      "sha256": "b655f1ebb9dff2652d15981f31b1784c8a6d4759efd2815a14f3088257569f95",
-      "bytes": 12813,
-      "git_blob_sha": "83997c515775170f22b638635aae0a67a46dfc87"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/winui.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/winui.csv",
-      "type": "file",
-      "sha256": "e676dc1c13ee6c205c40b0746f1335150a346c7a49a0616d2545bc3d2c930c85",
-      "bytes": 27890,
-      "git_blob_sha": "107ecead11728a83ec0ea10d815a9d1f43a35792"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/stacks/wpf.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/stacks/wpf.csv",
-      "type": "file",
-      "sha256": "9781a9950b20333637b30a02e498b7efca21b618a3eeb8665836f3ac6e974da7",
-      "bytes": 24158,
-      "git_blob_sha": "4e88d6750833a74f85ba487cf2b8f4ff6ebd2f4a"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/styles.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/styles.csv",
-      "type": "file",
-      "sha256": "a9b6cadbd1cb9e7cb8398a3b445e0691d01e42ed5e5efa60a5d0c08c99c8100d",
-      "bytes": 152958,
-      "git_blob_sha": "7ed18d6ef06557b9a6f2285b87b458fd71e4722f"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/typography.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/typography.csv",
-      "type": "file",
-      "sha256": "321fc446e89024488ebae96dda93efc4d2307bd8bddb240857ad51364f6782c8",
-      "bytes": 49997,
-      "git_blob_sha": "70d107d107de30150863c965767320ec33ef29ad"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/ui-reasoning.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/ui-reasoning.csv",
-      "type": "file",
-      "sha256": "60b8b1a0fc426d65c8d536fbd348e89e6c6484ab9cb54ddbcfe85b4339d960f9",
-      "bytes": 78979,
-      "git_blob_sha": "d29b5be1be8cbbd57e0f379b8f29febf3850c03b"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/data/ux-guidelines.csv",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/data/ux-guidelines.csv",
-      "type": "file",
-      "sha256": "03b89ae5e237ab2f23a2e9a7ecebd5d70e42776341d0d7eb7302393fbd79c26a",
-      "bytes": 41929,
-      "git_blob_sha": "5c03eb6c1edee94b02aabdffb5c705b583778ad5"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/core.py",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/scripts/core.py",
-      "type": "file",
-      "sha256": "c8cbb05e1156e61e6cf3f9974f58a81e9bbe502147d6bda11d3213c5fab07e13",
-      "bytes": 46654,
-      "git_blob_sha": "1b3f1b019a24431ff1222f4d82ef362d6415078d"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/design_system.py",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/scripts/design_system.py",
-      "type": "file",
-      "sha256": "b2beb2379832e98f744e81ca4322d523e78f12ac899ea9991a394e16a15ee71d",
-      "bytes": 81908,
-      "git_blob_sha": "3991a6b20ebc5222a3164d800b3cbf8c3561136b"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/preview.py",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/scripts/preview.py",
-      "type": "file",
-      "sha256": "ca34658b15afea5eeabeb19d09a6d7a11f3067ef43a6cc27deaa6f48f1b271fc",
-      "bytes": 20012,
-      "git_blob_sha": "796870d616d70c0c59c025966848b43a0af655dc"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/reasoning_contract.py",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/scripts/reasoning_contract.py",
-      "type": "file",
-      "sha256": "b8bac1af82aa280d3e06f00aabaeac4337e632996b07fed874e2b6ee6e9c5913",
-      "bytes": 5824,
-      "git_blob_sha": "63652a666b130c249ea1e2954316f1ac8a5a73d5"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/search.py",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/scripts/search.py",
-      "type": "file",
-      "sha256": "d6ae5b3421ff9fb7fde20c817d83b0b89feb557ebb9201d9effe2b3e3e8d89fc",
-      "bytes": 14207,
-      "git_blob_sha": "e11ee8af1d856cfb3e655b38ac777bd5372f5159"
-    },
-    {
-      "path": ".agents/vendor/nextlevelbuilder--ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max/scripts/validate_data.py",
-      "source": "nextlevelbuilder--ui-ux-pro-max-skill",
-      "source_path": ".claude/skills/ui-ux-pro-max/scripts/validate_data.py",
-      "type": "file",
-      "sha256": "78afcf554f71644cf6c2c5201fba6fded1c77c4a8e362376cf4826720374ae65",
-      "bytes": 52683,
-      "git_blob_sha": "52fb33287cc1d47ada6be124afd29281a3d465c0"
+      "sha256": "bb36665889124a0b6e15f16045265737449c3bdcf2712cdb08af3cfa01563e2b",
+      "bytes": 29290,
+      "git_blob_sha": "a9c5208f6b141d3bafdb8eb843d6fcbdcf23e370"
     }
   ],
   "links": [

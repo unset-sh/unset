@@ -71,6 +71,17 @@ class RefusalTests(unittest.TestCase):
         self.assertIn("command not allowed", verdict("semgrep-cli", "login"))
         self.assertIn("URL", verdict("semgrep-cli", "scan", "--config", "https://example.invalid/rules"))
 
+    def test_impeccable_runs_only_the_read_only_commands(self):
+        self.assertIsNone(verdict("impeccable", "--version"))
+        self.assertIsNone(verdict("impeccable", "context"))
+        self.assertIsNone(verdict("impeccable", "context", "--target", "apps/web"))
+        self.assertIsNone(verdict("impeccable", "detect", "apps/web/src", "--json"))
+        for command in ("live", "generate", "hooks", "init", "update", "install", "login", "telemetry", "health", "pin"):
+            self.assertIn("command not allowed", verdict("impeccable", command), command)
+        self.assertIn("flag not allowed", verdict("impeccable", "context", "--write"))
+        self.assertIn("URL", verdict("impeccable", "detect", "https://example.com"))
+        self.assertIn("leaves the repository", verdict("impeccable", "detect", "/etc"))
+
     def test_malformed_values(self):
         self.assertIn("needs a value", verdict("trivy", "fs", "--severity"))
         self.assertIn("takes no value", verdict("trivy", "fs", "--quiet=1"))
