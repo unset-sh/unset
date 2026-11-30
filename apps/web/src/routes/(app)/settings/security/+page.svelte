@@ -125,9 +125,10 @@
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
-    {#if form?.added}<p role="status" class="mt-4">Passkey added.</p>{/if}
-    {#if form?.renamed}<p role="status" class="mt-4">Renamed.</p>{/if}
-    {#if form?.removed}<p role="status" class="mt-4">Passkey removed.</p>{/if}
+    <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
+    <p role="status" class="empty:hidden mt-4">
+      {form?.added ? "Passkey added." : form?.renamed ? "Renamed." : form?.removed ? "Passkey removed." : ""}
+    </p>
     {#if form?.options && !supported}
       <p role="alert" class="mt-4">Adding a passkey needs JavaScript and a browser that supports passkeys.</p>
     {/if}
