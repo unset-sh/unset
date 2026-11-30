@@ -8,12 +8,12 @@
   import { type Destination, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import type { RouteId } from "$app/types";
+  import type { StaticRoute } from "#lib/static-route.ts";
 
   let { tabs }: { tabs: readonly Destination[] } = $props();
 
   /** The route a link points to is the page's own. */
-  const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
+  const current = (route: StaticRoute) => (page.route.id === route ? "page" : undefined);
 
   // The current page is bold and underlined in the primary colour.
   const tab =
