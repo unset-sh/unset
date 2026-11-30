@@ -1,5 +1,16 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { arrange, type CardLayout, layoutField, moved, parseLayoutField } from "./page-grid.ts";
+import {
+  arrange,
+  type CardLayout,
+  cellClass,
+  layoutField,
+  MAX_SPAN,
+  moved,
+  parseLayoutField,
+  ROW_CLASSES,
+} from "./page-grid.ts";
 
 const at = (x: number, y: number, w: number, h = 1): CardLayout => ({ x, y, w, h });
 const placesOf = (layouts: readonly (CardLayout | null)[]) =>
@@ -79,6 +90,20 @@ describe("moved", () => {
   test("a card the moved one lands on is pushed down, and so is every card it then lands on", () => {
     const side = [at(0, 0, 2), at(2, 0, 3), at(0, 1, 5)];
     expect(moved(side, 0, "wider")).toEqual([at(0, 0, 3), at(2, 1, 3), at(0, 2, 5)]);
+  });
+});
+
+describe("cellClass", () => {
+  test("names the cell's column, span and row, and leaves a row past the listed classes to flow", () => {
+    expect(cellClass(at(1, 0, 3, 2))).toBe("lg:col-start-2 lg:col-span-3 lg:row-start-1 lg:row-span-2");
+    expect(cellClass(at(0, ROW_CLASSES, 5))).toBe("lg:col-start-1 lg:col-span-5 lg:row-span-1");
+  });
+
+  test("app.css lists every class it can give", () => {
+    const css = readFileSync(join(import.meta.dirname, "..", "app.css"), "utf8");
+    expect(css).toContain(
+      `@source inline("lg:col-start-{1..5} lg:col-span-{1..5} lg:row-start-{1..${ROW_CLASSES}} lg:row-span-{1..${MAX_SPAN}}");`,
+    );
   });
 });
 

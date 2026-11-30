@@ -9,7 +9,7 @@ export type CardLayout = { readonly x: number; readonly y: number; readonly w: n
 
 export const COLUMNS = 5;
 /** The most rows one card covers here. The lexicon sets no limit; this keeps a stored value from drawing a wall. */
-const MAX_SPAN = 12;
+export const MAX_SPAN = 12;
 
 export type Placed<T> = { readonly item: T; readonly index: number; readonly place: CardLayout };
 
@@ -72,6 +72,19 @@ export function arrange<T>(items: readonly T[], layoutOf: (item: T) => CardLayou
   return items
     .map((item, index) => ({ item, index, place: shown[index] as CardLayout }))
     .sort((a, b) => byPlace(a.place, b.place) || a.index - b.index);
+}
+
+/** The rows a cell can start on by class; a card further down (a page of many tall cards) flows into the next free row. */
+export const ROW_CLASSES = 100;
+
+/**
+ * The Tailwind classes that put a cell at `place` on a wide screen. Classes rather than a style attribute: the page's
+ * Content-Security-Policy refuses inline styles (vite.config.ts, `style-src-attr`), and SvelteKit 3.2.0 hashes only
+ * the inline styles it writes itself. src/app.css lists every one of these for Tailwind (`@source inline`).
+ */
+export function cellClass(place: CardLayout): string {
+  const row = place.y + 1 <= ROW_CLASSES ? ` lg:row-start-${place.y + 1}` : "";
+  return `lg:col-start-${place.x + 1} lg:col-span-${place.w}${row} lg:row-span-${place.h}`;
 }
 
 export type Move = "left" | "right" | "up" | "down" | "wider" | "narrower";
