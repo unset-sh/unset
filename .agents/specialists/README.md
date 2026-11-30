@@ -1,6 +1,6 @@
 # Specialist routing
 
-Seventeen specialist definitions are available for Codex and Claude: ten original Unset engineering roles
+Twenty-three specialist definitions are available for Codex and Claude: sixteen original Unset engineering roles
 and seven preserved upstream roles. Select the role whose trigger matches the assigned responsibility.
 The main agent coordinates the task and integrates the results.
 
@@ -13,8 +13,8 @@ The main agent coordinates the task and integrates the results.
 3. Use the smallest relevant tool set from the [launcher catalog](../tools/launchers.json) and
    [profiles](../tools/profiles/). Tool preferences in a prompt are routing guidance, not enforced isolation.
    Optional profiles need client activation and their stated target/access; report unavailable capabilities.
-4. Models are set in each Claude definition: Haiku for `git-engineer`; Sonnet for `atproto-engineer`,
-   `design-system-engineer`, `platform-engineer`, `browser-qa`, `agent-tooling-engineer` and the security
+4. Models are set in each Claude definition: Haiku for `git-engineer` and `pr-shepherd`; Sonnet for `atproto-engineer`,
+   `design-system-engineer`, `platform-engineer`, `browser-qa`, `agent-tooling-engineer`, `code-reviewer`, `test-engineer`, `e2e-engineer`, `documentation-engineer`, `web-designer` and the security
    reviewers; Opus for `api-engineer`, `data-engineer`, `authorization-engineer` and `architecture-reviewer`.
    Codex roles inherit the parent model. No definition activates services, provisions access, spends
    provider budgets or authorizes a deployment.
@@ -45,10 +45,16 @@ Read the role body for conditional skill paths and completion checks.
 | [data-engineer](claude/data-engineer.md)                   | Schema, queries, migration mechanics, transactions and cache consistency                  | `drizzle`, `postgresql-best-practices`; `valkey` for caching                                          | Drizzle check/export, read-only PostgreSQL profile, disposable fixtures              |
 | [git-engineer](claude/git-engineer.md)                     | Branches, commits, pull requests, merges, and cleanup of merged branches                 | Repository git rules in `AGENTS.md` and `working.md`. No general git skill pack is installed.         | `git` and `gh`. Delete a remote branch only after its pull request is merged.        |
 | [atproto-engineer](claude/atproto-engineer.md)             | Lexicons, XRPC, identifiers, PDS records and protocol compatibility                       | `lex-setup`, `lex-schema`, `lex-data`, `lex-client`                                                   | Package generators/checks, adapter tests. Context7 only after official protocol references leave a version question unanswered. No AT Protocol MCP is configured |
-| [design-system-engineer](claude/design-system-engineer.md) | Shared visual/component contracts, tokens, themes and approved brand/UI SDK work          | `shadcn-svelte`, `ui-sdk`, Svelte skills; TanStack for relevant tables                                | Svelte analyzer, shadcn CLI, one browser controller                                  |
+| [design-system-engineer](claude/design-system-engineer.md) | Shared visual/component contracts, tokens, themes and approved brand/UI SDK work          | `shadcn-svelte`, `ui-sdk`, Svelte skills, `ui-ux-pro-max` (persists only into `packages/brand`); TanStack for relevant tables                                | Svelte analyzer, shadcn CLI, one browser controller                                  |
 | [platform-engineer](claude/platform-engineer.md)           | Images, Compose, service topology, health and repository CI callers                       | Docker skills, `typescript-project-setup`, `typescript-update`, `iac-security-review`, `github-actions-hardening`; relevant GitHub/Dependabot guidance | Docker/Compose, Trivy, current GitHub app, scoped storage inspection                 |
 | [browser-qa](claude/browser-qa.md)                         | Reproduction and acceptance of user flows, responsive states, keyboard/focus and failures | `playwright-cli`; applicable Svelte/security guidance                                                 | Playwright or Chrome DevTools, existing checks; one controller per session           |
 | [agent-tooling-engineer](claude/agent-tooling-engineer.md) | First-party instructions, specialists, MCP adapters, discovery and evaluation plumbing    | `writing-for-agents`, applicable MCP build/review skills; `langfuse` for its integration              | Export/integrity checks, scoped handshakes, Langfuse read tools                      |
+| [pr-shepherd](claude/pr-shepherd.md)                       | Keep open PRs current with staging, fix housekeeping failures, order and enqueue ready PRs | None; AGENTS.md and `working.md` branch rules                                                         | `git`, GitHub tools. Merges only through the merge queue, never into `main`           |
+| [code-reviewer](claude/code-reviewer.md)                   | Read-only review of a PR or diff; loads the framework skill for each touched area         | Svelte, shadcn-svelte, `elysiajs`, `drizzle`, `openfga`, `lex-*`, `typescript-*`, OWASP skills       | Serena research, `git diff`. Edit, Write and NotebookEdit are disallowed              |
+| [test-engineer](claude/test-engineer.md)                   | Unit and integration tests on the disposable Postgres, OpenFGA, Valkey and RustFS stack   | `openfga`, `drizzle`, `postgresql-best-practices`, `valkey`, `elysiajs`, `typescript-strict`         | Bun and Vitest, `fga` read-only wrapper, root `compose.yaml`                          |
+| [e2e-engineer](claude/e2e-engineer.md)                     | Repeatable Playwright tests of web flows; asks before adding the dependency               | `playwright-cli`, Svelte, `shadcn-svelte`, `web-security-review`                                      | Playwright MCP or CLI, local stack. One controller per session                        |
+| [web-designer](claude/web-designer.md)                     | Page and flow design, UX and WCAG 2.2 AA review; read-only, hands brand gaps to design-system-engineer | `shadcn-svelte`, `ui-sdk`; design stack `frontend-design`, `impeccable`, `ui-ux-pro-max`, `writing-guidelines`, `web-design-guidelines` | Playwright or Chrome DevTools to observe; Figma MCP and the design skills where the client has them |
+| [documentation-engineer](claude/documentation-engineer.md)| READMEs, guides, `docs/`, docs-site pages, the Starlight site and its deployment, and the DeepWiki generator            | `.claude/skills/org-documentation`, `writing-guidelines`, `writing-for-agents`                                            | Format and link checks, Serena; self-hosted DeepWiki only, through the tunnel with `DEEPWIKI_PROXY_PASSWORD` including its local-model Ask (the hosted `deepwiki` MCP is disallowed). No external generation without Alex's approval |
 
 API owns the operation; authorization owns permission semantics; data owns persistence mechanics.
 Each changed API route still follows OpenFGA guidance. Design-system engineering owns shared contracts;

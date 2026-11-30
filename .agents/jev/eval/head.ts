@@ -3,11 +3,23 @@
 // each role's Jev probabilities, a second one for "no role needed" and two for the model tier. It is fitted on dev
 // only: the ridge strength, the helper threshold and the confidence gate are chosen on out-of-fold dev predictions.
 // A decision below the gate falls back to Sonnet's pick. The test split is scored only with --test, once.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import cases from "./cases.json" with { type: "json" };
 import sonnetPicks from "./sonnet.json" with { type: "json" };
-import { FEATURES } from "../questions/atomic.ts";
+import {
+  choose,
+  fit,
+  noneRow,
+  noul,
+  predict,
+  roleRow,
+  score,
+  tierRow,
+  type Answers,
+  type Head,
+  type Out,
+} from "./head-model.ts";
 import { baselinePick, evaluate, pickFromReading, tierFor, type Case, type Metrics, type Pick } from "./score.ts";
 
 const all = cases.cases as Case[];
@@ -25,62 +37,10 @@ const data = JSON.parse(readFileSync(join(dataDir, file), "utf8")) as {
   }[];
 };
 
-const logit = (p: number) => Math.log(Math.min(Math.max(p, 0.01), 0.99) / (1 - Math.min(Math.max(p, 0.01), 0.99)));
-const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
 const roles = Object.keys(data.cases[0]?.answers ?? {})
   .filter((k) => k.startsWith("role_"))
   .map((k) => k.slice(5));
 
-/** Ridge logistic regression by Newton steps; the intercept (last column of ones) is not penalised. */
-function fit(x: number[][], y: number[], lambda: number): number[] {
-  const d = x[0]?.length ?? 0;
-  let w = new Array<number>(d).fill(0);
-  for (let it = 0; it < 30; it++) {
-    const g = new Array<number>(d).fill(0);
-    const h = Array.from({ length: d }, () => new Array<number>(d).fill(0));
-    x.forEach((row, i) => {
-      const p = sigmoid(row.reduce((s, v, j) => s + v * (w[j] as number), 0));
-      for (let j = 0; j < d; j++) {
-        g[j] = (g[j] as number) + (p - (y[i] as number)) * (row[j] as number);
-        for (let k = 0; k < d; k++)
-          (h[j] as number[])[k] =
-            ((h[j] as number[])[k] as number) + p * (1 - p) * (row[j] as number) * (row[k] as number);
-      }
-    });
-    for (let j = 0; j < d - 1; j++) {
-      g[j] = (g[j] as number) + lambda * (w[j] as number);
-      (h[j] as number[])[j] = ((h[j] as number[])[j] as number) + lambda;
-    }
-    const step = solve(h, g);
-    w = w.map((v, j) => v - (step[j] as number));
-    if (Math.max(...step.map(Math.abs)) < 1e-6) break;
-  }
-  return w;
-}
-
-/** Gaussian elimination with partial pivoting. */
-function solve(a: number[][], b: number[]): number[] {
-  const n = b.length;
-  const m = a.map((row, i) => [...row, b[i] as number]);
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++)
-      if (Math.abs((m[r] as number[])[c] as number) > Math.abs((m[p] as number[])[c] as number)) p = r;
-    [m[c], m[p]] = [m[p] as number[], m[c] as number[]];
-    const pivot = ((m[c] as number[])[c] as number) || 1e-9;
-    for (let r = 0; r < n; r++) {
-      if (r === c) continue;
-      const f = ((m[r] as number[])[c] as number) / pivot;
-      for (let k = c; k <= n; k++)
-        (m[r] as number[])[k] = ((m[r] as number[])[k] as number) - f * ((m[c] as number[])[k] as number);
-    }
-  }
-  return m.map((row, i) => (row[n] as number) / ((row[i] as number) || 1e-9));
-}
-const predict = (w: number[], row: number[]) => sigmoid(row.reduce((s, v, j) => s + v * (w[j] as number), 0));
-
-type Answers = (typeof data.cases)[number]["answers"];
-const noul = (a: Answers, k: string) => a[k]?.noul ?? 0;
 const byId = new Map(data.cases.map((c) => [c.id, c.answers]));
 const sonnet = new Map(
   (sonnetPicks as { id: string; specialists: string[]; difficulty: number; sensitive: boolean; review: boolean }[]).map(
@@ -88,41 +48,8 @@ const sonnet = new Map(
   ),
 );
 
-/** The inputs for one role: Jev's yes/no, its choice probability and the strongest feature question that maps to the role. */
-function roleRow(a: Answers, role: string): number[] {
-  const mapped = FEATURES.filter((f) => f.roles.includes(role)).map((f) => noul(a, `f_${f.id}`));
-  return [
-    logit(noul(a, `role_${role}`)),
-    logit(a.lead?.probabilities?.[role] ?? 0),
-    mapped.length ? logit(Math.max(...mapped)) : -4.6,
-    1,
-  ];
-}
-const noneRow = (a: Answers, top: number) => [
-  logit(noul(a, "none")),
-  logit(a.lead?.probabilities?.none ?? 0),
-  logit(noul(a, "insufficient")),
-  logit(top),
-  1,
-];
-const tierRow = (a: Answers) => [
-  (a.difficulty?.score ?? 0) / 4,
-  logit(noul(a, "sensitive")),
-  logit(noul(a, "review")),
-  logit(noul(a, "f_multi_area")),
-  logit(noul(a, "f_new_capability")),
-  logit(noul(a, "f_trivial")),
-  logit(noul(a, "f_question")),
-  1,
-];
 const wantTier = (c: Case) => tierFor(c.difficulty, c.sensitive ? 1 : 0);
 
-interface Head {
-  role: number[];
-  none: number[];
-  opus: number[];
-  haiku: number[];
-}
 interface Params {
   lambda: number;
 }
@@ -159,22 +86,7 @@ function train(rows: Case[], p: Params): Head {
   };
 }
 
-interface Out {
-  probs: Record<string, number>;
-  none: number;
-  opus: number;
-  haiku: number;
-}
-function apply(h: Head, c: Case): Out {
-  const a = byId.get(c.id) as Answers;
-  const probs = Object.fromEntries(roles.map((r) => [r, predict(h.role, roleRow(a, r))]));
-  return {
-    probs,
-    none: predict(h.none, noneRow(a, Math.max(...Object.values(probs)))),
-    opus: predict(h.opus, tierRow(a)),
-    haiku: predict(h.haiku, tierRow(a)),
-  };
-}
+const apply = (h: Head, c: Case): Out => score(h, byId.get(c.id) as Answers, roles);
 
 const TIER_DIFFICULTY = { haiku: 1, sonnet: 2, opus: 3.5 } as const;
 function decide(
@@ -184,18 +96,13 @@ function decide(
   c: Case,
 ): Pick & { fell: { role: boolean; tier: boolean } } {
   const s = sonnet.get(c.id) as { specialists: string[]; difficulty: number; sensitive: boolean; review: boolean };
-  const ranked = Object.entries(o.probs).sort((x, y) => y[1] - x[1]);
-  const wantsNone = o.none >= 0.5;
-  const roleConf = wantsNone ? o.none : (ranked[0]?.[1] ?? 0);
-  const roleFell = roleConf < gate.role;
-  const picked = wantsNone ? [] : ranked.filter(([, p], i) => i === 0 || p >= help).map(([n]) => n);
-  const tier = o.opus >= 0.5 ? "opus" : o.haiku >= 0.5 ? "haiku" : "sonnet";
-  const tierConf = tier === "opus" ? o.opus : tier === "haiku" ? o.haiku : 1 - Math.max(o.opus, o.haiku);
-  const tierFell = tierConf < gate.tier;
+  const h = choose(o, help);
+  const roleFell = h.roleConf < gate.role;
+  const tierFell = h.tierConf < gate.tier;
   const sonnetTier = tierFor(s.difficulty, s.sensitive ? 1 : 0);
   return {
-    specialists: roleFell ? s.specialists : picked,
-    difficulty: TIER_DIFFICULTY[tierFell ? sonnetTier : tier],
+    specialists: roleFell ? s.specialists : h.specialists,
+    difficulty: TIER_DIFFICULTY[tierFell ? sonnetTier : h.tier],
     sensitive: 0,
     review: 0,
     fell: { role: roleFell, tier: tierFell },
@@ -360,3 +267,13 @@ if (process.argv.includes("--test")) {
   };
 }
 process.stdout.write(`${JSON.stringify(report, null, 1)}\n`);
+// `--export` writes the head the prompt router uses, fitted on every labelled case (dev and test) with the settings
+// chosen on dev. Its scores above are the honest numbers; this fit has no held-out data, so it has none of its own.
+if (process.argv.includes("--export")) {
+  const head = train(all, best);
+  writeFileSync(
+    join(dataDir, "head-weights.json"),
+    `${JSON.stringify({ model: data.reportedModel, roles, helperThreshold: help.h, gate: chosen?.gate ?? 0.9, head })}\n`,
+  );
+  process.stderr.write("Wrote data/head-weights.json\n");
+}

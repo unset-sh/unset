@@ -73,22 +73,28 @@
           <span class="welcome-mark">{@render mark()}</span>
           <Card.Title class="welcome-title"><h2 id="welcome-title">Make yourself at home.</h2></Card.Title>
           <Card.Description>Your own space starts here.</Card.Description>
-          <Button class="signin-button" href={resolve("/login")} data-sveltekit-reload size="lg"
-            >Sign in to unset</Button
-          >
-          <Button
-            class="visitor-button"
-            variant="outline"
-            size="lg"
-            href={resolve("/(app)/home")}
-            data-sveltekit-reload
-            aria-describedby="visitor-note">Continue as a visitor</Button
-          >
-          <p class="visitor-note" id="visitor-note">Take a look around. No account needed.</p>
-          <div class="invite-note">
-            <span>Already on AT Protocol?</span>
-            <p>Sign in with your existing handle.<br /> Your account’s server handles your password.</p>
-          </div>
+          {#if data.signedIn}
+            <Button class="signin-button" href={resolve("/(app)/home")} data-sveltekit-reload size="lg"
+              >Go to your home</Button
+            >
+          {:else}
+            <Button class="signin-button" href={resolve("/login")} data-sveltekit-reload size="lg"
+              >Sign in to unset</Button
+            >
+            <Button
+              class="visitor-button"
+              variant="outline"
+              size="lg"
+              href={resolve("/(app)/home")}
+              data-sveltekit-reload
+              aria-describedby="visitor-note">Continue as a visitor</Button
+            >
+            <p class="visitor-note" id="visitor-note">Take a look around. No account needed.</p>
+            <div class="invite-note">
+              <span>Already on AT Protocol?</span>
+              <p>Sign in with your existing handle.<br /> Your account’s server handles your password.</p>
+            </div>
+          {/if}
         </Card.Content>
         <Card.Footer class="development-note"
           ><span class="development-label">In development</span>

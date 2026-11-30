@@ -1,0 +1,62 @@
+// The pure parts of the prompt router, kept free of the SDK so Bun can test them.
+
+export type Tier = "haiku" | "sonnet" | "opus";
+
+export interface Suggestion {
+  /** Where the suggestion came from: the fitted Jev head, or the Sonnet fallback below the gate. */
+  source: "jev" | "fallback" | "jev-low-confidence";
+  specialists: string[];
+  tier: Tier;
+  /** The head's own confidence in the roles and in the tier. */
+  roleConf: number;
+  tierConf: number;
+}
+
+const SECRET =
+  /(-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{16,}|\bpassword\s*[:=]\s*\S+|\bBearer\s+[A-Za-z0-9._-]{20,})/i;
+
+/** Whether a prompt is worth routing: a real task, not a command, a notification or something holding a secret. */
+export function shouldRoute(prompt: string): boolean {
+  const text = prompt.trim();
+  if (text.length < 20 || text.startsWith("/") || text.startsWith("<")) return false;
+  return !SECRET.test(text);
+}
+
+/** Reads the fallback model's one-line JSON answer, or null when it is not a valid pick from the known roles. */
+export function parseFallback(text: string, roles: readonly string[]): { specialists: string[]; tier: Tier } | null {
+  const json = /\{[^{}]*\}/.exec(text)?.[0];
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as { specialists?: unknown; tier?: unknown };
+    if (!Array.isArray(v.specialists) || !v.specialists.every((r) => typeof r === "string" && roles.includes(r)))
+      return null;
+    if (v.tier !== "haiku" && v.tier !== "sonnet" && v.tier !== "opus") return null;
+    return { specialists: v.specialists as string[], tier: v.tier };
+  } catch {
+    return null;
+  }
+}
+
+/** A note that says "no specialist, haiku" tells the session nothing, so it is skipped. */
+export function worthSaying(s: Suggestion): boolean {
+  return !(s.specialists.length === 0 && s.tier === "haiku");
+}
+
+/** The advisory note the prompt hook adds to the session. */
+export function renderContext(s: Suggestion): string {
+  const roles =
+    s.specialists.length === 0
+      ? "no specialist needed"
+      : `lead \`${s.specialists[0]}\`${
+          s.specialists.length > 1
+            ? `, helpers ${s.specialists
+                .slice(1)
+                .map((r) => `\`${r}\``)
+                .join(", ")}`
+            : ""
+        }`;
+  return [
+    `Router suggestion (advisory, ${s.source}${s.source === "fallback" ? "" : `, confidence roles ${s.roleConf.toFixed(2)} / tier ${s.tierConf.toFixed(2)}`}): ${roles}; model tier ${s.tier}.`,
+    "Ignore it when it looks wrong. If you pass a job to a specialist, tell it to reply `HANDBACK: <role> — <reason>` and stop when the job is not its role.",
+  ].join(" ");
+}

@@ -15,24 +15,10 @@
   is brand's tokens through the shadcn-svelte classes.
 -->
 <script lang="ts">
-  import TabRow from "#lib/components/shell/tab-row.svelte";
-  import TopBar from "#lib/components/shell/top-bar.svelte";
-  import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import ShellFrame from "#lib/components/shell/shell-frame.svelte";
   import type { LayoutProps } from "./$types";
 
   let { data, children }: LayoutProps = $props();
 </script>
 
-<a
-  href="#main"
-  class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2"
-  >{T.skip}</a
->
-
-<div class="flex min-h-svh flex-col">
-  <TopBar shell={data.shell} ownActor={data.ownActor} bell={data.bell} />
-  <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
-    <TabRow tabs={data.shell.tabs} />
-    <div class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</div>
-  </main>
-</div>
+<ShellFrame shell={data.shell} ownActor={data.ownActor} bell={data.bell}>{@render children()}</ShellFrame>
