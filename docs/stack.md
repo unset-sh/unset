@@ -21,7 +21,7 @@ and its linked feature pages. Verify their guidance against the pinned package v
 | OpenFGA      | server v1.23.0, SDK 0.9.8 | `packages/access` and `compose.yaml`         | Checks go through `may()`                                                                                                            |
 | Postgres     | 18                        | `compose.yaml`, server migrations and tests  | Tests only; environments are in `deploy/`                                                                                            |
 
-**Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and a catalog for the versions those packages share. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits seven days before taking a third-party release. A workspace depends on another with `workspace:*`.
+**Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and a catalog for the versions those packages share. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits seven days before taking a third-party release. A workspace depends on another with `workspace:*`. The [`bun` skill](../.agents/skills/bun/SKILL.md) records the official command rules for this pin, including when `bun check` and `bun fmt` run a `package.json` script instead.
 
 **TypeScript** is split on purpose. `apps/web` keeps 6.0.3 because SvelteKit and `svelte-check` load that compiler API. The web type check itself is TypeScript 7, through `svelte-check --tsgo` and `@typescript/native`. `apps/api` and `packages/rendering` type-check with 7.0.2. The catalog copy, used by `packages/access` and `packages/lexicons`, is 6.0.3.
 

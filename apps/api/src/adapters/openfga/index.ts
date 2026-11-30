@@ -68,11 +68,20 @@ export function createOpenFgaAccess(options: OpenFgaOptions): { authorizer: Auth
   });
   const decide = openFgaAuthorizer(client);
   const writer = openFgaFactWriter(client);
+  const record = async (write: () => Promise<void>): Promise<void> => {
+    try {
+      await write();
+    } catch (error) {
+      // The class only. The SDK message can carry the request URL.
+      options.log.warn("openfga.fact_failed", { kind: error instanceof Error ? error.name : "unknown" });
+      throw error;
+    }
+  };
   return {
     authorizer: {
       async may(principal, action, resource) {
         const decision = await decide.may(principal, action, resource);
-        // packages/access swallows the error so no allow can come of it; the line says only that it happened.
+        // packages/access swallows the SDK error so no allow can come of it; the line says only that it happened.
         if (decision === "unavailable") options.log.logError(new Error("openfga: no decision"));
         return decision;
       },
@@ -80,9 +89,10 @@ export function createOpenFgaAccess(options: OpenFgaOptions): { authorizer: Auth
     },
     facts: {
       // Owner only: who else sees the profile is the member's choice, recorded when they make it.
-      recordProfileOwner: (did) => writer.record({ kind: "profile-owner", did }),
-      recordAccountOwner: (did) => writer.record({ kind: "account-owner", did }),
-      recordProfileVisibility: (did, visibility) => writer.record({ kind: "profile-visibility", did, visibility }),
+      recordProfileOwner: (did) => record(() => writer.record({ kind: "profile-owner", did })),
+      recordAccountOwner: (did) => record(() => writer.record({ kind: "account-owner", did })),
+      recordProfileVisibility: (did, visibility) =>
+        record(() => writer.record({ kind: "profile-visibility", did, visibility })),
     },
   };
 }

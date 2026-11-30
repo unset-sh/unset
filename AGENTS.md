@@ -52,7 +52,8 @@ approved code migrations. The original `Undefined6799/unset` remains read-only.
 - TypeScript is strict: preserve inference and narrowing, validate untrusted runtime values and expose precise
   capability contracts. Avoid `any`, unchecked assertions and provider types crossing application boundaries.
 - Bun is the application runtime, workspace package manager and default test runner. Use `.bun-version`;
-  one root lockfile and install serve all workspaces. Preserve the intentional TypeScript 6 compiler-API /
+  one root lockfile and install serve all workspaces. Read [the Bun skill](.agents/skills/bun/SKILL.md) before
+  Bun commands, installs, tests, or a native Bun API. Preserve the intentional TypeScript 6 compiler-API /
   TypeScript 7 checker split documented in `docs/stack.md`.
 - Keep exact versions, shared catalog entries, isolated linking, disabled lifecycle scripts and the seven-day
   third-party release age. A dependency needs a concrete purpose and the correct owning workspace.

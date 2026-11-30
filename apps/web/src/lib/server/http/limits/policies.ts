@@ -19,6 +19,12 @@ export const policies = definePolicies({
     { capacity: 30, refillPerSec: 30 / 60, scope: "did" },
   ],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
+  // Dismissing and marking the inbox seen: the page limits, and 120 a minute for one member.
+  notifications: [
+    { capacity: 60, refillPerSec: 300 / 60, scope: "ip" },
+    SITE_CEILING,
+    { capacity: 120, refillPerSec: 120 / 60, scope: "did" },
+  ],
 });
 
 export type PolicyName = keyof typeof policies & string;

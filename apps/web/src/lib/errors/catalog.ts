@@ -56,6 +56,9 @@ export const ERROR_CODES = {
   "devices.not_found": { status: 404, public: true },
   "devices.forbidden": { status: 403, public: true },
   "devices.unavailable": { status: 503, public: true },
+  // The notification inbox.
+  "notifications.forbidden": { status: 403, public: true },
+  "notifications.unavailable": { status: 503, public: true },
 } as const satisfies Record<string, { status: Status; public: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -2,7 +2,7 @@
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
 There are 52 official upstream skills, two explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and seven specialist definitions for each client.
+community skills, two custom Unset skills, and seven specialist definitions for each client.
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -51,6 +51,7 @@ no AWS account or operational MCP. Further app-specific instruction refinement r
 | Official MCP development           | `build-mcp-server`, `build-mcp-app`, `build-mcpb`                                                                                                                                                                                                                  |
 | Official UI SDK                    | `ui-sdk`                                                                                                                                                                                                                                                           |
 | GitHub-hosted community collection | `github-actions-hardening`, `dependabot`                                                                                                                                                                                                                           |
+| Unset                              | `unset-architecture-review`, `bun`                                                                                                                                                                                                                                 |
 
 The official `shadcn-svelte` skill is installed unchanged and is the selected
 guidance for the brand rework. AT Protocol provides `lex-setup`, `lex-schema`,
@@ -148,7 +149,8 @@ in the client. Installation alone does not prove either.
   host permission settings.
 - Better Auth, historical Elysia and Vercel guidance remain deferred for unresolved
   skill licensing. The Ansible collection has no verified distributable official
-  skill artifact. Community Bun/OpenTofu skills remain deferred; the original Unset architecture skill is installed.
+  skill artifact. OpenTofu has no official skill. The custom `bun` skill follows Bun's
+  published docs for the 1.4.5 pin. The original Unset architecture skill is installed.
 
 Source examples mentioning auto-update, package installs, migration commands,
 CDNs, publishing, auto-merge or remote analysis do not change repository rules.

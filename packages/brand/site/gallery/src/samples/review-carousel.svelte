@@ -5,7 +5,7 @@
 
 <Carousel.Root aria-label="Example slides" class="w-full max-w-[12rem] sm:max-w-xs">
 	<Carousel.Content>
-		{#each Array(5), i}
+		{#each Array(5) as _, i (i + 1)}
 			<Carousel.Item aria-label={`${i + 1} of 5`}>
 				<div class="p-1">
 					<Card.Root>

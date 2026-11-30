@@ -1,2 +1,2 @@
 <script>import { Icon } from "../icon";let {class:className=""}=$props();</script>
-<Icon name="tabler:rotate" size={16} class={className}/>
+<Icon name="tabler:rotate" size="inline" class={className}/>

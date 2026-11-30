@@ -10,7 +10,7 @@
  <div class="flex w-full max-w-lg flex-col gap-3">
   <div class="h-80 overflow-hidden rounded-lg border bg-card">
    <MessageScroller.Root><MessageScroller.Viewport><MessageScroller.Content class="space-y-5 p-4" aria-label="Local example conversation">
-    {#each messages as message,index (index)}<MessageScroller.Item><Message.Root align={index%2===0?'start':'end'}><Message.Content><Bubble.Root variant={index%2===0?'muted':'default'}><Bubble.Content>{message}</Bubble.Content></Bubble.Root><Message.Footer>Example message {index+1}</Message.Footer></Message.Content></Message.Root></MessageScroller.Item>{/each}
+    {#each messages as message, index (message)}<MessageScroller.Item><Message.Root align={index%2===0?'start':'end'}><Message.Content><Bubble.Root variant={index%2===0?'muted':'default'}><Bubble.Content>{message}</Bubble.Content></Bubble.Root><Message.Footer>Example message {index+1}</Message.Footer></Message.Content></Message.Root></MessageScroller.Item>{/each}
    </MessageScroller.Content></MessageScroller.Viewport><MessageScroller.Button/></MessageScroller.Root>
   </div>
   <Button variant="outline" onclick={append}>Add local message</Button>

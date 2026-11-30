@@ -591,6 +591,8 @@ describe("route access", () => {
     "PATCH /me/page": { visibility: "public" },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
+    "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
+    "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
@@ -678,6 +680,8 @@ describe("route access", () => {
       "PATCH /me/page": { visibility: "public" },
       "POST /me/passkeys": { ceremony: "c", response: {} },
       "PATCH /me/passkeys/:id": { name: "Key" },
+      "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
+      "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
     };
     const app = internalApi(testDeps());
     for (const route of Object.keys(ROUTE_ACCESS)) {

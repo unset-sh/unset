@@ -8,7 +8,17 @@
 @source "./lib/registry/examples";
 @source "./samples";
 @source "./App.svelte";
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Same dark variant the package README gives consumers. Vega `dark:` classes follow it. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) {
+      @slot;
+    }
+  }
+}
 
 /* Gallery framing only; reusable component rules live in the package. */
 .specimen [data-slot="input"]{min-height:var(--component-input-minimum-height);font-size:var(--component-input-font-size)}

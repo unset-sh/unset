@@ -11,6 +11,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  // Brand fonts are imported from packages/brand. Vite's dev server otherwise refuses that path.
+  server: { fs: { allow: ["../.."] } },
   // Never inline an imported file as a data: URL (Vite 8 build.assetsInlineLimit, default 4096 bytes): no policy here
   // allows data:. Every file is emitted under /_app/ instead.
   build: { assetsInlineLimit: 0 },
@@ -48,7 +50,9 @@ export default defineConfig({
           "object-src": ["none"],
           "manifest-src": ["self"],
           "require-trusted-types-for": ["script"],
-          "trusted-types": ["svelte-trusted-html", "sveltekit-trusted-url"],
+          // ProseMirrorClipboard is the policy prosemirror-view creates to read pasted HTML
+          // (Crepe's editor). It passes the clipboard string through; the page still escapes stored markdown.
+          "trusted-types": ["svelte-trusted-html", "sveltekit-trusted-url", "ProseMirrorClipboard"],
         },
       },
     }),

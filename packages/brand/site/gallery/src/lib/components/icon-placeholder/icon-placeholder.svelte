@@ -7,7 +7,7 @@
  const icon=$derived(tabler ? tablerMap[tabler as keyof typeof tablerMap] : fallback[key as keyof typeof fallback]);
  const name=$derived(`tabler:${icon}` as IconName);
 </script>
-<Icon {...restProps} {name} size={16} class={className}/>
+<Icon {...restProps} {name} size="inline" class={className}/>
 {#if ariaLabel && ariaHidden!==true && ariaHidden!=='true'}
  <span class="sr-only" role={role==='status'?'status':undefined}>{ariaLabel}</span>
 {/if}

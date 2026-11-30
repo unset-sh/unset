@@ -10,15 +10,18 @@ import {
   ProfileBody,
   ProfileEditBody,
   ProfileRefused,
+  PublicMissing,
+  PublicUnavailable,
   ReadFailed,
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { ProfilesPort } from "./service.ts";
+import type { ProfilesPort, PublicProfilesPort } from "./service.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly profiles: ProfilesPort;
+  readonly publicProfiles: PublicProfilesPort;
   readonly authorizer: Authorizer;
 };
 
@@ -26,9 +29,11 @@ export type ProfileDeps = {
 export const PROFILE_ACCESS = {
   "GET /me/profile": { resource: "profile", action: "read" },
   "PATCH /me/profile": { resource: "profile", action: "update" },
+  // The record is public on the network. Unsigned callers read it; visibility tuples are not this route.
+  "GET /users/:actor/profile": "public",
 } as const;
 
-export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
+export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .get(
       "/me/profile",
@@ -124,6 +129,34 @@ export function profileRoutes({ sessions, profiles, authorizer }: ProfileDeps) {
             "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
             "Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not " +
             "written back under the caller's name.",
+          tags: ["profile"],
+        },
+      },
+    )
+    .get(
+      "/users/:actor/profile",
+      async ({ params, status }) => {
+        const result = await publicProfiles.read(params.actor);
+        if (result.ok) return result.profile;
+        if (result.reason === "not_found") return status(404, problem(404, "not_found"));
+        if (result.reason === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        return status(502, problem(502, "failed"));
+      },
+      {
+        response: {
+          200: ProfileBody,
+          403: ProfileRefused[403],
+          404: PublicMissing,
+          502: ReadFailed,
+          503: PublicUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "A public profile by DID or handle",
+          description:
+            "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
+            "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
+            "An unknown actor and a missing record are both not_found. A lookup that could not finish is pds_unreachable.",
           tags: ["profile"],
         },
       },

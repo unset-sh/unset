@@ -1,0 +1,166 @@
+// The notification inbox's rows. Every statement names the member's user id, and every read or delete a browser
+// makes also names when that browser's session began, so an id a form sends never reaches another member's row and
+// an entry marked older-sessions-only stays out of reach of any browser signed in after it was sent.
+// Adapted from Undefined6799/unset@8139537 infrastructure/postgres/notificationStore.ts. The old `app.inbox` view
+// joined `app.session`; this app's sessions live in `auth`, which the backend role cannot read, so the session id
+// and its start time arrive as parameters from the auth adapter.
+import { AppError } from "../../shared/errors/index.ts";
+import {
+  type Entry,
+  KEEP_DAYS,
+  type NotificationId,
+  type Reason,
+  REASONS,
+} from "../../domains/notifications/notifications.ts";
+import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
+import type { Pool } from "./pool.ts";
+
+type Row = { id: string; reason: string; topic: string | null; created_at: Date; seen: boolean };
+
+const entryOf = (row: Row): Entry | null => {
+  if (!(REASONS as readonly string[]).includes(row.reason)) return null;
+  return {
+    id: row.id as NotificationId,
+    reason: row.reason as Reason,
+    topic: row.topic,
+    sentAt: row.created_at,
+    seen: row.seen,
+  };
+};
+
+const rowsOf = (rows: readonly Row[]): Entry[] =>
+  rows.flatMap((row) => {
+    const entry = entryOf(row);
+    return entry === null ? [] : [entry];
+  });
+
+async function untilAbort<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {
+  if (signal === undefined) return await query;
+  if (signal.aborted) {
+    query.cancel();
+    throw new AppError("http.deadline");
+  }
+  const onAbort = () => {
+    query.cancel();
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    return await query;
+  } catch (error) {
+    throw signal.aborted ? new AppError("http.deadline", { cause: error }) : error;
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+export function createNotificationStore(pool: Pool) {
+  return {
+    /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
+    async insert(userId, notification, sentAt): Promise<void> {
+      const at = sentAt?.toISOString() ?? null;
+      await pool`
+        INSERT INTO app.notification (user_id, reason, topic, dedupe_key, older_sessions_only, created_at)
+        VALUES (
+          ${userId}::uuid,
+          ${notification.reason},
+          ${notification.topic ?? null},
+          ${notification.dedupeKey ?? null},
+          ${notification.olderSessionsOnly ?? false},
+          COALESCE(${at}::timestamptz, now())
+        )
+        ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      `;
+    },
+
+    async list(viewer: NotificationViewer, limit: number): Promise<Entry[]> {
+      const rows = await pool<Row[]>`
+        SELECT n.id, n.reason, n.topic, n.created_at,
+               coalesce(n.created_at <= ss.seen_at, false)
+                 OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
+                 OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
+          FROM app.notification n
+          LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
+          LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
+         WHERE n.user_id = ${viewer.userId}::uuid
+           AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+         ORDER BY n.created_at DESC, n.id
+         LIMIT ${limit}::int
+      `;
+      return rowsOf(rows);
+    },
+
+    async dismiss(viewer, ids): Promise<Entry[]> {
+      if (ids.length === 0) return [];
+      const rows = await pool<Row[]>`
+        DELETE FROM app.notification n
+         WHERE n.user_id = ${viewer.userId}::uuid
+           AND n.id = ANY(${ids}::uuid[])
+           AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+        RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
+      `;
+      return rowsOf(rows);
+    },
+
+    async dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]> {
+      const at = viewer.sessionCreatedAt.toISOString();
+      const rows = await pool<Row[]>`
+        DELETE FROM app.notification n
+         WHERE n.user_id = ${viewer.userId}::uuid
+           AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
+           AND n.created_at <= (
+             SELECT u.created_at FROM app.notification u
+              WHERE u.id = ${upTo}::uuid AND u.user_id = ${viewer.userId}::uuid
+                AND (NOT u.older_sessions_only OR u.created_at > ${at}::timestamptz)
+           )
+        RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
+      `;
+      return rowsOf(rows);
+    },
+
+    /**
+     * Moves the seen marks forward to `upTo`, an entry this browser may see, and never back. An id this browser
+     * may not see matches no row, so no mark moves. One statement, so two browsers marking at once take row locks
+     * in the statement's order.
+     */
+    async markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void> {
+      const at = viewer.sessionCreatedAt.toISOString();
+      await pool`
+        WITH shown AS (
+          SELECT n.created_at FROM app.notification n
+           WHERE n.user_id = ${viewer.userId}::uuid AND n.id = ${upTo}::uuid
+             AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
+        ), session_mark AS (
+          INSERT INTO app.notification_session_seen (session_id, seen_at)
+          SELECT ${viewer.sessionId}::uuid, shown.created_at FROM shown
+          ON CONFLICT (session_id) DO UPDATE
+            SET seen_at = greatest(app.notification_session_seen.seen_at, excluded.seen_at)
+        ), alerts AS (
+          UPDATE app.notification n SET seen_at = now()
+            FROM shown
+           WHERE n.user_id = ${viewer.userId}::uuid AND n.older_sessions_only AND n.seen_at IS NULL
+             AND n.created_at <= shown.created_at
+             AND n.created_at > ${at}::timestamptz
+        )
+        INSERT INTO app.notification_account_seen (user_id, seen_at)
+        SELECT ${viewer.userId}::uuid, shown.created_at FROM shown
+        ON CONFLICT (user_id) DO UPDATE
+          SET seen_at = greatest(app.notification_account_seen.seen_at, excluded.seen_at)
+      `;
+    },
+
+    /** Deletes every entry sent more than KEEP_DAYS ago. One fixed statement, safe to run twice. */
+    async sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number> {
+      const days = options?.keepDays ?? KEEP_DAYS;
+      const query = pool<{ count: number }[]>`
+        WITH deleted AS (
+          DELETE FROM app.notification
+           WHERE created_at <= now() - make_interval(days => ${days}::int)
+          RETURNING 1
+        )
+        SELECT count(*)::int AS count FROM deleted
+      `;
+      const rows = await untilAbort(query, options?.signal);
+      return rows[0]?.count ?? 0;
+    },
+  } satisfies NotificationStore;
+}

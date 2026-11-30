@@ -11,6 +11,8 @@ const SDK_HOMES = [
   { sdk: "@elysia/[^/]+", home: "^src/lib/server/backend/" },
   { sdk: "elysia", home: "^src/lib/server/backend/" },
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
+  // Milkdown stays in the markdown editor. The text card composes that component and does not import Crepe.
+  { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
 ];
 
 /**

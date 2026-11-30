@@ -14,11 +14,23 @@ export { createPasskeys } from "./passkeys.ts";
 
 export type SignOutOutcome = "ok" | "no_session" | "failed";
 
+/** This browser, for the notification inbox. The user id and session id stay inside the API. */
+export type SessionViewer = {
+  readonly userId: string;
+  readonly sessionId: string;
+  readonly sessionCreatedAt: Date;
+  readonly did: Did;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export type Sessions = {
   start(handle: string, nonce: string): Promise<StartResult>;
   complete(query: string, nonce: string, userAgent: string | undefined): Promise<CompleteResult>;
   /** The caller's session, from its `Authorization: Bearer` token; null when there is none or it ended. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
+  /** The same session, with the ids the inbox stores against. Null when there is none or it ended. */
+  viewer(headers: Headers): Promise<SessionViewer | null>;
   signOut(headers: Headers): Promise<SignOutOutcome>;
   list(
     headers: Headers,
@@ -33,7 +45,20 @@ const notFresh = (error: unknown): boolean =>
 /** The longest browser description kept: a real one is a few hundred characters at most. */
 export const USER_AGENT_MAX = 512;
 
+function viewerOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>): SessionViewer | null {
+  const did = parseDid(found.session.did);
+  const userId = found.user.id.toLowerCase();
+  const sessionId = found.session.id.toLowerCase();
+  const created = found.session.createdAt;
+  const sessionCreatedAt = created instanceof Date ? created : new Date(created);
+  if (did === null || !UUID.test(userId) || !UUID.test(sessionId) || Number.isNaN(sessionCreatedAt.getTime())) {
+    return null;
+  }
+  return { userId, sessionId, sessionCreatedAt, did };
+}
+
 export function createSessions(auth: Auth): Sessions {
+  const get = (headers: Headers) => auth.api.getSession({ headers, query: { disableCookieCache: true } });
   return {
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
     // Better Auth keeps the request's User-Agent with the session it creates (better-auth 1.7.25
@@ -45,9 +70,13 @@ export function createSessions(auth: Auth): Sessions {
         ...(userAgent ? { headers: new Headers({ "user-agent": userAgent.slice(0, USER_AGENT_MAX) }) } : {}),
       }),
     async current(headers) {
-      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const found = await get(headers);
       const did = found === null ? null : parseDid(found.session.did);
       return did === null || found === null ? null : { did, expiresAt: new Date(found.session.expiresAt) };
+    },
+    async viewer(headers) {
+      const found = await get(headers);
+      return found === null ? null : viewerOf(found);
     },
     async signOut(headers) {
       try {

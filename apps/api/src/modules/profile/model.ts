@@ -29,6 +29,9 @@ export const ProfileRefused = {
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
+/** A public profile was not found, or the lookup could not be completed. */
+export const PublicMissing = Problem(404, ["not_found"]);
+export const PublicUnavailable = Problem(503, ["pds_unreachable"]);
 /** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
 export const EditRefused = t.Union([
   FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),

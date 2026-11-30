@@ -815,6 +815,19 @@
       ]
     },
     {
+      "name": "bun",
+      "source": "unset-custom",
+      "canonical_path": ".agents/custom/bun",
+      "status": "installed",
+      "runtime_dependencies": ["Bun 1.4.5, matching .bun-version"],
+      "caveats": [
+        "Original guidance. Behaviour is taken from Bun's published docs read on 2026-11-27, not from a community skill.",
+        "https://bun.com/llms.txt is the index. The linked feature page wins when this skill does not state a behaviour.",
+        "bun check and bun fmt run a package.json script of the same name when one exists. This repository's check script is full validation; it has no fmt script.",
+        "Does not authorize bun upgrade, bun update, bun add, or bun audit fix."
+      ]
+    },
+    {
       "name": "unset-architecture-review",
       "source": "unset-custom",
       "canonical_path": ".agents/custom/unset-architecture-review",
@@ -7837,6 +7850,30 @@
       "git_blob_sha": "eba7ed6c7b4c1550e1167ddd335abfdcb7bd820a"
     },
     {
+      "path": ".agents/custom/bun/SKILL.md",
+      "source": "unset-custom",
+      "source_path": "SKILL.md",
+      "type": "file",
+      "sha256": "1f68d7116bca8f7d3663b06b52d50e72c2841e45c880cf8783fd1cb0f12c8634",
+      "bytes": 4372
+    },
+    {
+      "path": ".agents/custom/bun/references/commands.md",
+      "source": "unset-custom",
+      "source_path": "references/commands.md",
+      "type": "file",
+      "sha256": "4f13389b35a30af627964d6c63e3fe3677384c7a8448a95a7bdd5052d3374608",
+      "bytes": 2458
+    },
+    {
+      "path": ".agents/custom/bun/references/apis.md",
+      "source": "unset-custom",
+      "source_path": "references/apis.md",
+      "type": "file",
+      "sha256": "cf68279354c653aace7018f055701293873370cea418a43242e24b91680f2cb1",
+      "bytes": 2453
+    },
+    {
       "path": ".agents/custom/unset-architecture-review/SKILL.md",
       "source": "unset-custom",
       "source_path": "SKILL.md",
@@ -8540,6 +8577,16 @@
       "purpose": "Claude skill discovery"
     },
     {
+      "path": ".agents/skills/bun",
+      "target": "../custom/bun",
+      "purpose": "Canonical custom skill entry"
+    },
+    {
+      "path": ".claude/skills/bun",
+      "target": "../../.agents/skills/bun",
+      "purpose": "Claude skill discovery"
+    },
+    {
       "path": ".agents/skills/unset-architecture-review",
       "target": "../custom/unset-architecture-review",
       "purpose": "Canonical custom skill entry"
@@ -8560,7 +8607,7 @@
     "Vercel web-design-guidelines: component licensing only partially verified",
     "Ansible: no verified distributable official skill artifact",
     "AWS operational skills: not enabled because the current stack does not use AWS; architecture review methodology only",
-    "community Bun",
+    "community Bun skills: reviewed and not installed; the repository bun skill follows Bun's published docs",
     "Terramate/OpenTofu"
   ],
   "validation": {
@@ -8570,7 +8617,8 @@
     "specialist_dispatch": "Not exercised. Native files remain real-file exports; central/export hashes, native formats and upstream prompt preservation were verified after relocation.",
     "source_integrity": "New GitHub source files and legal notices verified with Git blob SHA-1 and SHA-256; exact installed TanStack 9.0.0 package files verified with SHA-256. Official MCP development plugin files also verified with Git blob SHA-1 and SHA-256. UI SDK skill, all references and licence verified with Git blob SHA-1 and SHA-256.",
     "reference_catalog": "27 TanStack skills retained as reference-only; all 30 package skills and their declared requirements resolve locally. Three Svelte entrypoints have native discovery links.",
-    "custom_architecture_review": "Skill validator and14local links passed; targeted behavioral review preserved documented adapter-node/Bun integration and unresolved storage provider choice. Native discovery55skills/0errors; automatic dispatch not claimed."
+    "custom_architecture_review": "Skill validator and14local links passed; targeted behavioral review preserved documented adapter-node/Bun integration and unresolved storage provider choice. Native discovery55skills/0errors; automatic dispatch not claimed.",
+    "bun_skill": "Added 2026-11-27 from live Bun docs (typescript, typescript-6, runtime/check, format, pm/cli/install, pm/isolated-installs, guides/util/upgrade, test/index, runtime/sql, runtime/http/server, runtime/s3, runtime/redis, runtime/sqlite). Native Codex discovery was not re-run after this addition."
   },
   "layout": {
     "root": ".agents",

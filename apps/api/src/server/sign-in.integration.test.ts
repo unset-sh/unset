@@ -589,16 +589,20 @@ describe("sign-in and session", () => {
     expect(accountOwners).toEqual([DID_B]);
   });
 
-  test("a sign-in the authorization engine cannot record makes no session, and the next one does", async () => {
+  test("a sign-in the authorization engine cannot record makes no session, and its grant ends", async () => {
+    const fresh = "did:plc:cccccccccccccccccccccccc" as Did;
     const before = await admin("SELECT count(*) FROM auth.session");
+    ended.length = 0;
     engineDown = true;
     try {
       const response = await call("POST", "/auth/sign-in/atproto/callback", {
-        body: { query: `code=c&state=s&sub=${DID_B}`, nonce: NONCE },
+        body: { query: `code=c&state=s&sub=${fresh}`, nonce: NONCE },
       });
       expect(response.status).toBe(502);
       expect(((await response.json()) as { code: string }).code).toBe("failed");
       expect(await admin("SELECT count(*) FROM auth.session")).toBe(before);
+      expect(await oauthSessionExists(backend, fresh)).toBe(false);
+      expect(ended).toEqual([fresh]);
     } finally {
       engineDown = false;
     }

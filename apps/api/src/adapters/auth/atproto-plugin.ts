@@ -90,7 +90,9 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
           const outcome = await grant.signingIn(
-            async (): Promise<CompleteResult | Exclude<FinishResult, { ok: true }>> => {
+            async (): Promise<
+              CompleteResult | Exclude<FinishResult, { ok: true }> | { ok: false; reason: "failed"; stray: Did }
+            > => {
               const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce);
               if (!finished.ok) return finished;
               const { did } = finished;
@@ -116,7 +118,8 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                 await facts.recordProfileOwner(did);
                 await facts.recordAccountOwner(did);
               } catch {
-                return { ok: false, reason: "failed" };
+                // The grant is already stored. End it after this scope when no other session rides on it.
+                return { ok: false, reason: "failed", stray: did };
               }
               const session = await adapter.createSession(userId, false, { did });
               return {

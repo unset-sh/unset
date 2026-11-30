@@ -1,36 +1,39 @@
 <script lang="ts">
- import { onMount } from 'svelte';
  import * as Sidebar from '$lib/registry/ui/sidebar/index.js';
  import { Icon } from '$lib/components/icon';
  import { Button } from '$lib/registry/ui/button/index.js';
  let active=$state('Profile');
  let query=$state('');
  let responsive=$state(true);
- let container: HTMLDivElement | undefined=$state();
  let open=$state(true);
  let compact=$state(false);
  const pages=[{name:'Profile',icon:'profile'},{name:'Appearance',icon:'settings'},{name:'Notifications',icon:'notifications'}] as const;
- onMount(()=>{
-  if(!container) return;
-  let initialized=false;
-  const fit=(width:number)=>{
-   const next=width<480;
-   if(!initialized || next!==compact){compact=next;open=!next;initialized=true;}
+ function fitSidebar(node: HTMLElement) {
+  let last: boolean | undefined;
+  const fit = (width: number) => {
+   const next = width < 480;
+   if (last === undefined || next !== last) {
+    last = next;
+    compact = next;
+    open = !next;
+   }
   };
-  fit(container.getBoundingClientRect().width);
-  const observer=new ResizeObserver(([entry])=>fit(entry.contentRect.width));
-  observer.observe(container);
-  return ()=>observer.disconnect();
- });
+  fit(node.getBoundingClientRect().width);
+  const observer = new ResizeObserver(([entry]) => {
+   if (entry) fit(entry.contentRect.width);
+  });
+  observer.observe(node);
+  return () => observer.disconnect();
+ }
 </script>
 <div class="w-full space-y-3">
  <Button variant="outline" size="sm" onclick={()=>responsive=!responsive}>{responsive?'Show embedded sidebar':'Test responsive sidebar'}</Button>
- <div bind:this={container} data-compact={compact && responsive} class="sidebar-demo relative w-full overflow-hidden rounded-lg border">
+ <div {@attach fitSidebar} data-compact={compact && responsive} class="sidebar-demo relative w-full overflow-hidden rounded-lg border">
  <Sidebar.Provider bind:open class="min-h-0! h-96!" style="--sidebar-width: 13rem; --sidebar-width-icon: 3.5rem;">
   <Sidebar.Root collapsible={responsive?'icon':'none'} class="border-r">
    <Sidebar.Header><div class="flex items-center justify-between group-data-[collapsible=icon]:hidden"><p class="px-2 py-1 font-semibold">unset.sh</p>{#if responsive}<Sidebar.Trigger class={compact?'':'md:hidden'} aria-label="Close sidebar" />{/if}</div><Sidebar.Input class="group-data-[collapsible=icon]:hidden" aria-label="Find settings" placeholder="Find settings…" bind:value={query}/></Sidebar.Header>
    <Sidebar.Content><Sidebar.Group><Sidebar.GroupLabel>Your account</Sidebar.GroupLabel><Sidebar.GroupContent><Sidebar.Menu>
-    {#each pages.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())) as page}<Sidebar.MenuItem><Sidebar.MenuButton isActive={active===page.name} aria-current={active===page.name ? "page" : undefined} tooltipContent={page.name} onclick={()=>active=page.name}><Icon name={page.icon}/><span>{page.name}</span></Sidebar.MenuButton>{#if page.name==='Notifications'}<Sidebar.MenuBadge>3</Sidebar.MenuBadge>{/if}</Sidebar.MenuItem>{/each}
+    {#each pages.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())) as page (page.name)}<Sidebar.MenuItem><Sidebar.MenuButton isActive={active===page.name} aria-current={active===page.name ? "page" : undefined} tooltipContent={page.name} onclick={()=>active=page.name}><Icon name={page.icon}/><span>{page.name}</span></Sidebar.MenuButton>{#if page.name==='Notifications'}<Sidebar.MenuBadge>3</Sidebar.MenuBadge>{/if}</Sidebar.MenuItem>{/each}
     {#if !pages.some(p=>p.name.toLowerCase().includes(query.toLowerCase()))}<p class="px-2 py-3 text-sm text-muted-foreground">No matching sections.</p>{/if}<Sidebar.MenuItem><Sidebar.MenuButton disabled tooltipContent="Team settings"><Icon name="private"/><span>Team settings</span></Sidebar.MenuButton></Sidebar.MenuItem>
    </Sidebar.Menu></Sidebar.GroupContent></Sidebar.Group></Sidebar.Content>
    <Sidebar.Separator/><Sidebar.Footer><Sidebar.Menu><Sidebar.MenuItem><Sidebar.MenuButton isActive={active==='Help'} aria-current={active==='Help' ? "page" : undefined} tooltipContent="Help and support" onclick={()=>active='Help'}><Icon name="help"/><span>Help and support</span></Sidebar.MenuButton></Sidebar.MenuItem></Sidebar.Menu></Sidebar.Footer>

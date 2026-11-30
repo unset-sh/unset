@@ -32,6 +32,11 @@ const EVENTS = [
   // API-owned expired-state housekeeping: aggregate count/duration and fixed failure reasons only.
   "oauth.state_sweep_done",
   "oauth.state_sweep_failed",
+  // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
+  "notification.sweep_done",
+  "notification.sweep_failed",
+  // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
+  "notification.sign_in_failed",
   // P2.04, the OAuth client: the library dropped a token set (on every callback, on sign-out, or a failed refresh),
   // with one reason word: revoked, refresh_failed, invalid or other. It ends no app session.
   "oauth.session_deleted",
@@ -49,6 +54,8 @@ const EVENTS = [
   // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
+  // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
+  "openfga.fact_failed",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",

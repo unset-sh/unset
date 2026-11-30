@@ -579,6 +579,65 @@ declare function routes(): import("elysia").default<"", {
         };
     };
 } & {
+    users: {
+        ":actor": {
+            profile: {
+                get: {
+                    body: unknown;
+                    params: {
+                        actor: string;
+                    } & {};
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        200: {
+                            did: string;
+                            handle?: string;
+                            displayName?: string;
+                            description?: string;
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "scope_missing" | "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        };
+                        502: {
+                            type: "about:blank";
+                            title: "Bad Gateway";
+                            status: 502;
+                            code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "pds_unreachable";
+                        };
+                    };
+                };
+            };
+        };
+    };
+} & {
     me: {
         page: {
             get: {
@@ -951,6 +1010,160 @@ declare function routes(): import("elysia").default<"", {
                             title: "Not Found";
                             status: 404;
                             code: "not_found";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable";
+                        };
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        notifications: {
+            get: {
+                body: unknown;
+                params: {};
+                query: {
+                    limit?: number;
+                };
+                headers: unknown;
+                response: {
+                    200: {
+                        data: {
+                            id: string;
+                            reason: string;
+                            topic: string | null;
+                            sentAt: string;
+                            seen: boolean;
+                        }[];
+                        count: number;
+                        cursor?: string;
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable";
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        notifications: {
+            seen: {
+                post: {
+                    body: {
+                        upTo: string;
+                    };
+                    params: {};
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        204: undefined;
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "untrusted_origin";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable";
+                        };
+                    };
+                };
+            };
+        };
+    };
+} & {
+    me: {
+        notifications: {
+            dismissals: {
+                post: {
+                    body: {
+                        ids: string[];
+                    } | {
+                        upTo: string;
+                    };
+                    params: {};
+                    query: unknown;
+                    headers: unknown;
+                    response: {
+                        204: undefined;
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "untrusted_origin";
                         };
                         422: {
                             type: "about:blank";
