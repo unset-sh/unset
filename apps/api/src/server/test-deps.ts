@@ -53,7 +53,8 @@ export function testDeps(
   const cards: CardRepo = {
     loadPage: unused("cards.loadPage"),
     loadCard: unused("cards.loadCard"),
-    replaceCard: unused("cards.replaceCard"),
+    allocateRkey: unused("cards.allocateRkey"),
+    applyWrites: unused("cards.applyWrites"),
     ...overrides.cards,
   };
   const passkeys: PasskeysPort = {

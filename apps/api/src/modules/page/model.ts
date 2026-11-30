@@ -11,7 +11,11 @@ export const PageBody = closed({ visibility: Level });
 export const PageEditBody = closed({ visibility: Level });
 
 const Rkey = t.String({ minLength: 1, maxLength: 512, pattern: "^[A-Za-z0-9._:~-]+$" });
+/** An rkey, or empty when the editor is creating a card and has no key yet. */
+const RkeyOrNew = t.String({ maxLength: 512, pattern: "^[A-Za-z0-9._:~-]*$" });
 const Cid = t.String({ minLength: 1, maxLength: 256 });
+const CidOrNew = t.String({ maxLength: 256 });
+const Index = t.Number({ minimum: 0, maximum: 99 });
 const RefusalCode = t.Union([
   t.Literal("document_invalid"),
   t.Literal("image_address"),
@@ -27,18 +31,19 @@ export const OwnedDocumentsBody = closed({
   }),
 });
 
-/** One Save of the cards the editor changed. */
+/** One Save. An empty rkey creates a card; a rkey and CID replace that card. */
 export const DocumentEditBody = closed({
-  documents: t.Array(closed({ rkey: Rkey, cid: Cid, text: t.String({ minLength: 1, maxLength: 80_000 }) }), {
-    maxItems: 100,
-  }),
+  documents: t.Array(
+    closed({ rkey: RkeyOrNew, cid: CidOrNew, text: t.String({ minLength: 1, maxLength: 80_000 }) }),
+    { maxItems: 100 },
+  ),
 });
 
 export const SavedDocumentsBody = closed({
-  saved: t.Array(closed({ rkey: Rkey, cid: Cid })),
-  conflicts: t.Array(Rkey),
-  refused: t.Array(closed({ rkey: Rkey, code: RefusalCode })),
-  unsaved: t.Array(Rkey),
+  saved: t.Array(closed({ rkey: Rkey, cid: Cid, index: Index })),
+  conflicts: t.Array(RkeyOrNew),
+  refused: t.Array(closed({ rkey: RkeyOrNew, code: RefusalCode, index: Index })),
+  unsaved: t.Array(RkeyOrNew),
   stopped: t.Optional(
     t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")]),
   ),

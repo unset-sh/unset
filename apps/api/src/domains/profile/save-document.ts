@@ -30,6 +30,25 @@ export function saveDocument(
   return { ok: true, record: { ...stored, content: { ...content, text } } };
 }
 
+/** A new markdown card. Width and surface stay absent; the page lists the card, it does not style it. */
+export function createDocument(
+  text: string,
+  now: string,
+): { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | { readonly ok: false; readonly code: SaveDocumentCode } {
+  if (text.trim() === "") return { ok: false, code: "document_empty" };
+  const record = { $type: CARD_COLLECTION, content: { $type: DOCUMENT_TYPE, text }, createdAt: now };
+  let parsed: ReturnType<typeof card.$safeParse>;
+  try {
+    parsed = card.$safeParse(fromJson(record));
+  } catch {
+    return { ok: false, code: "document_invalid" };
+  }
+  if (!parsed.success || parsed.value.content.$type !== DOCUMENT_TYPE) return { ok: false, code: "document_invalid" };
+  const document = parseDocument(parsed.value.content);
+  if (!document.ok) return { ok: false, code: document.code };
+  return { ok: true, record };
+}
+
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)

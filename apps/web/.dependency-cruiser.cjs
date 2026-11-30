@@ -13,6 +13,9 @@ const SDK_HOMES = [
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
   // Crepe and the rest of Milkdown. Replacing the editor replaces this folder.
   { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
+  // Reading a stored page. The editor does not import it.
+  { sdk: "svelte-streamdown", home: "^src/lib/components/ui/markdown-body/" },
+  { sdk: "shiki", home: "^src/lib/highlight/" },
 ];
 
 /**

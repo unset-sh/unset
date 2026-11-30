@@ -13,6 +13,7 @@
     "generate": "bun scripts/generate.ts"
   },
   "dependencies": {
+    "@atproto/common-web": "0.5.17",
     "@atproto/lex-json": "0.1.9",
     "@atproto/lex-schema": "0.2.11"
   },

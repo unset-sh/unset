@@ -23,9 +23,9 @@ export type PublicDocument = { readonly text: string };
 export type OwnedDocument = { readonly rkey: string; readonly cid: string; readonly text: string };
 
 export type DocumentSave = {
-  readonly saved: readonly { readonly rkey: string; readonly cid: string }[];
+  readonly saved: readonly { readonly rkey: string; readonly cid: string; readonly index?: number }[];
   readonly conflicts: readonly string[];
-  readonly refused: readonly { readonly rkey: string; readonly code: string }[];
+  readonly refused: readonly { readonly rkey: string; readonly code: string; readonly index?: number }[];
   readonly unsaved: readonly string[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
@@ -115,7 +115,7 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; documents: readonly OwnedDocument[] } | Refusal>;
-  /** Writes the cards whose text changed, each swapped on the CID the editor opened. */
+  /** Writes changed cards, and new cards (an empty rkey), in one commit. The answer's rkey and CID replace the draft's. */
   saveDocuments(
     token: string,
     documents: readonly OwnedDocument[],

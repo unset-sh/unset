@@ -25,6 +25,31 @@
       "sha256": "230594c9dedb06fb0759381a520b449c1b47b0f63b95fc88ef9d7e851e2540a9"
     },
     {
+      "path": "src/lib/components/ui/alert/alert-action.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert/alert-action.svelte",
+      "sha256": "bafb9d17cdb268bb9ffb5d7d575369ab20c375a802455e956f2f4b0d53003bb0"
+    },
+    {
+      "path": "src/lib/components/ui/alert/alert-description.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert/alert-description.svelte",
+      "sha256": "ce72eb65289243d49f7669b44d80d77fe00d9015bdd1b54172382bbf4e4155a5"
+    },
+    {
+      "path": "src/lib/components/ui/alert/alert-title.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert/alert-title.svelte",
+      "sha256": "09d17af3e4aa3b73839a362ebfc431db0a551165aaa60fceaa1a877da63242d3"
+    },
+    {
+      "path": "src/lib/components/ui/alert/alert.svelte",
+      "from": "site/gallery/src/lib/registry/ui/alert/alert.svelte",
+      "sha256": "89a7a37ea2394da5416059ec34c197277131d1303c231536633822dcf0ae4d37"
+    },
+    {
+      "path": "src/lib/components/ui/alert/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/alert/index.ts",
+      "sha256": "28eb51f1c28bc903091a8282b754448a7529ba4bd2894a520a85ec13e3895dc5"
+    },
+    {
       "path": "src/lib/components/ui/button/button.svelte",
       "from": "site/gallery/src/lib/registry/ui/button/button.svelte",
       "sha256": "836d6b14108ce6f20ed88c6500d981c412e1d9cc8bbde02c2f64552b1c0b195c"
@@ -75,6 +100,51 @@
       "sha256": "41b4e0bf782f5e2bbed1863de169ad9f623b47a73f9fc57ba6776779e4be9edb"
     },
     {
+      "path": "src/lib/components/ui/code-block/code-block-actions.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block-actions.svelte",
+      "sha256": "5d8aa8585f51e06899f0d7e5e57c424b109f9b6d2b495aba7ca4c01e827eac44"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/code-block-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block-content.svelte",
+      "sha256": "7e935f521f321b94e83c4a30e3ab7ab67f22e59bd8494be9e05bac618000c7b5"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/code-block-copy-button.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block-copy-button.svelte",
+      "sha256": "a0bf759d50e744a407af8daa24cb3b8fe8a3edccd300ec9e2be8fa2ca80cc061"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/code-block-footer.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block-footer.svelte",
+      "sha256": "b6427b60acad491fcca8744d9856045baa19b3b044c7bbd1b40a82865af60d55"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/code-block-header.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block-header.svelte",
+      "sha256": "e8c3134aedbb3ce20c059fba350cac36a7c6b351053a2675bded5d30deb0d948"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/code-block-line.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block-line.svelte",
+      "sha256": "5b4aea8825511850c6308ca23a7444892c545da57bb3c3c0ab2e7b5d4142a230"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/code-block-title.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block-title.svelte",
+      "sha256": "db6af42cc5b61d14adbf3cc15a129bdbd7a8d956cc958529a2fb250cd9f00cb6"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/code-block.svelte",
+      "from": "site/gallery/src/lib/registry/ui/code-block/code-block.svelte",
+      "sha256": "777d56b522e16bb35f7b1444b103e55ee857e3aa945233a67655845643532c46"
+    },
+    {
+      "path": "src/lib/components/ui/code-block/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/code-block/index.ts",
+      "sha256": "1a7e7af13524a63ebd7014e5099cd26ba31c391797b5f7cec1458bf023279451"
+    },
+    {
       "path": "src/lib/components/ui/command/command-empty.svelte",
       "from": "site/gallery/src/lib/registry/ui/command/command-empty.svelte",
       "sha256": "2ecd09ff0c5067f2827def87793484763d9c7a4ec97fdbd43346ba778239a3ec"
@@ -113,6 +183,91 @@
       "path": "src/lib/components/ui/command/command.svelte",
       "from": "site/gallery/src/lib/registry/ui/command/command.svelte",
       "sha256": "c3f8934ae1d5fb89ecbea0ce696a4e3cc953b52b61a489047ce19778573e6499"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-checkbox-item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-checkbox-item.svelte",
+      "sha256": "fa662d44e295b9ad2386720ed8855db13f2f13278c3486903264c46f48e5b8a1"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-content.svelte",
+      "sha256": "b026c562e0e61a4f1100c59b0c143c9266ee3107a7250ddf4e450667e26984fe"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-group-heading.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-group-heading.svelte",
+      "sha256": "207e17cb69f097616bbbfd547581533a88d566c1b8755c746b0687d965e2a306"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-group.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-group.svelte",
+      "sha256": "0b45789d7c5122e189a3439b26058689e80903b082c42e36c4f4c20df78e5077"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-item.svelte",
+      "sha256": "46832365883a415f7fccd7d488ee014acc294799f2fa9c7e8607fad558598ada"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-label.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-label.svelte",
+      "sha256": "d63b79a8e0d25ada510f229ef57bb0f6e04b22093d1a443031fac51a2987d711"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-portal.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-portal.svelte",
+      "sha256": "e9adbaa372be1c37bb66e1cd71234964297f29773f6e9d73e2c7bf4528c289ef"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-radio-group.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-radio-group.svelte",
+      "sha256": "e7c64034148c15ec226fdd0f28b445c041b1defca18e5ac608a899db65bf5c0f"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-radio-item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-radio-item.svelte",
+      "sha256": "a1eb6a0052347e85a4ce910bea03d88e5b896446ebc4c27639ec8bab622766f7"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-separator.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-separator.svelte",
+      "sha256": "d185e143a0d25114c67bffc4054e6e41eeb1e11c8e590e3653f7ca8d4b3e3ad1"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-shortcut.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-shortcut.svelte",
+      "sha256": "614f9f424c940da5f1680d8e8831beccd8270234ad006e60ac93bdc9933dc940"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-sub-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-sub-content.svelte",
+      "sha256": "2a7f578996631208fe55da822ee203983e62ffdaf2c1ec8719cb6429fe971e9f"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-sub-trigger.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-sub-trigger.svelte",
+      "sha256": "f9440a7036a69141478bb09064ca5d70f9f5a1bce73d8ed2225c47df48d4ea50"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-sub.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-sub.svelte",
+      "sha256": "3efb4787da299f9a01097e779ba794c9cc18d62cd1ab71718a5def0568c1a0e8"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu-trigger.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu-trigger.svelte",
+      "sha256": "30dbe86267be2262d86df54d9688860171d48d5f0005d3dbbe9949f96d9b2728"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/context-menu.svelte",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/context-menu.svelte",
+      "sha256": "00d205bc97aac4ddd81ca701b1b40c0cbcbf59b4a28b616eb117e92e1cd7f48e"
+    },
+    {
+      "path": "src/lib/components/ui/context-menu/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/context-menu/index.ts",
+      "sha256": "8b27e1f341d527394302b20931b929d46a17976888f60c3550fbdb76c2a0e235"
     },
     {
       "path": "src/lib/components/ui/dialog/dialog-close.svelte",

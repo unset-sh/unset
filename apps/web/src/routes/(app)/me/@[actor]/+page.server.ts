@@ -1,5 +1,5 @@
-// GET and POST /me/@<actor>: the signed-in member's page. Save writes changed markdown, swapping on the CID the
-// editor opened. A session that ended stays on the page so the drafts are not dropped.
+// GET and POST /me/@<actor>: the signed-in member's page. Save sends changed cards, and new cards with an empty
+// rkey. The answer's rkey and CID are what the editor stores. A session that ended stays on the page.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import type { DocumentSave, OwnedDocument } from "#lib/server/accounts/index.ts";
@@ -16,18 +16,40 @@ function memberOf(locals: App.Locals): Member {
   return locals.member;
 }
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, url, locals }) => {
   const actor = params.actor;
   if (actor === undefined || actor === "") error(404, "http.not_found");
   const member = memberOf(locals);
   const read = await services().accounts.profile(member.token, locals.deadline);
-  if (!read.ok) return { profile: null, name: "", documents: [], error: messageOf(read.code) };
+  if (!read.ok)
+    return {
+      profile: null,
+      name: "",
+      documents: [],
+      publicDocuments: [],
+      asPublic: false,
+      error: messageOf(read.code),
+    };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
+  const asPublic = url.searchParams.get("view") === "public";
+  if (asPublic) {
+    const shown = await services().accounts.publicProfile(read.profile.did, locals.deadline);
+    return {
+      profile: read.profile,
+      name: profileName(read.profile),
+      documents: [],
+      publicDocuments: shown.ok ? shown.documents.map((document) => document.text) : [],
+      asPublic: true,
+      error: shown.ok ? null : messageOf(shown.code),
+    };
+  }
   const page = await services().accounts.ownDocuments(member.token, locals.deadline);
   return {
     profile: read.profile,
     name: profileName(read.profile),
     documents: page.ok ? page.documents : [],
+    publicDocuments: [],
+    asPublic: false,
     error: page.ok ? null : messageOf(page.code),
   };
 };
@@ -50,6 +72,7 @@ export const actions = {
       if (typeof rkey !== "string" || typeof cid !== "string" || typeof text !== "string" || text.trim() === "") {
         return fail(400, { error: messageOf("profile.invalid"), save: null });
       }
+      if (rkey !== "" && cid === "") return fail(400, { error: messageOf("profile.invalid"), save: null });
       documents.push({ rkey, cid, text: text.replaceAll("\r\n", "\n").replaceAll("\r", "\n") });
     }
     const body = new URLSearchParams();

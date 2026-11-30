@@ -4,6 +4,17 @@
 import { jsonToLex } from "@atproto/lex-json";
 
 export * as sh from "./generated/sh.ts";
+export {
+  CARD_COLLECTION,
+  cardUri,
+  documentCommit,
+  MAIN_PAGE,
+  nextCardRkey,
+  PAGE_COLLECTION,
+  type CardWrite,
+  type DocumentCommit,
+  type DocumentWrite,
+} from "./document-writes.ts";
 
 /**
  * A record as an XRPC response carries it (JSON), in the data model the generated validators read: a blob's

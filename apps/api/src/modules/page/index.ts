@@ -96,8 +96,10 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         detail: {
           summary: "Save markdown the caller changed",
           description:
-            "Writes each named card only when its stored CID is still the one the editor opened. A different CID " +
-            "or a missing card is a conflict and is not created. Cards are written in order and never retried.",
+            "One com.atproto.repo.applyWrites commit of the records that changed. A text edit updates that card " +
+            "when its stored CID is still the one the editor opened, and does not rewrite the page. An empty rkey " +
+            "creates a card and appends it to the page in that same commit. Empty text is refused and omitted. A " +
+            "missing card is a conflict and is not created. The commit is not retried.",
           tags: ["page"],
         },
       },
@@ -109,10 +111,12 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         if (decision === "deny") return status(403, problem(403, "forbidden"));
         const seen = new Set<string>();
         for (const document of body.documents) {
+          if (document.rkey === "") continue;
+          if (document.cid === "") return status(400, problem(400, "invalid_request"));
           if (seen.has(document.rkey)) return status(400, problem(400, "invalid_request"));
           seen.add(document.rkey);
         }
-        const result = await saveOwnedDocuments(cards, session.did, body.documents);
+        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString());
         return {
           saved: result.saved.map((document) => ({ ...document })),
           conflicts: [...result.conflicts],

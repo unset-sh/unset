@@ -51,9 +51,10 @@ describe("markdown body", () => {
     for (const file of files) {
       const text = readFileSync(join(routes, file), "utf8");
       expect(text, file).not.toContain("markdown-editor");
-      expect(text, file).not.toContain("markdown-body");
       expect(text, file).not.toContain("@milkdown");
       const ownerPage = file.includes("(app)/me/@[actor]/");
+      const publicProfile = file.includes("(public)/@[actor]/");
+      if (!ownerPage && !publicProfile) expect(text, file).not.toContain("markdown-body");
       if (!ownerPage) expect(text, file).not.toContain("text-card");
     }
   });

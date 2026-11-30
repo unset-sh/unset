@@ -2,7 +2,8 @@
 // (card-records.ts). A repo without the record answers RecordNotFound (@atproto/api 0.30.3 com.atproto.repo.getRecord,
 // RecordNotFoundError), which is not a failure. Values are returned unparsed; the owning domain reads them.
 // Copied from Undefined6799/unset@60228f5 infrastructure/pds/repo-record.ts; the record pair reader is left out.
-import type { Agent } from "@atproto/api";
+import type { Agent, ComAtprotoRepoApplyWrites } from "@atproto/api";
+import type { DocumentWrite } from "@unset-sh/lexicons";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 
@@ -132,4 +133,67 @@ export async function replaceRecord(
     },
     { idempotent: false },
   );
+}
+
+export type ApplyRecords = readonly { readonly rkey: string; readonly cid: string }[];
+export type ApplyOutcome = { readonly kind: "saved"; readonly records: ApplyRecords } | { readonly kind: "conflict" };
+
+/**
+ * One `com.atproto.repo.applyWrites` (@atproto/api 0.30.3). The `writes` array is the commit: each entry is a whole
+ * record, and records that are not listed are unchanged. That revision's update operation has no `swapRecord` (only
+ * `putRecord` does, and the batch's `swapCommit` is the repo commit, not the card the editor opened). Callers compare
+ * the editor's CID before building the list. `InvalidSwap` still means the commit was refused and nothing in it landed.
+ * The call is not retried.
+ */
+export function applyRecordWrites(
+  pdsCall: PdsCall,
+  ctx: PdsContext | null,
+  did: Did,
+  writes: readonly DocumentWrite[],
+): Promise<PdsResult<ApplyOutcome>> {
+  if (writes.length === 0) return Promise.resolve({ kind: "ok", value: { kind: "saved", records: [] } });
+  return pdsCall(
+    ctx,
+    did,
+    async (agent): Promise<ApplyOutcome> => {
+      try {
+        const { data } = await agent.com.atproto.repo.applyWrites({
+          repo: did,
+          writes: writes.map(applyWrite),
+        });
+        const records = recordsOf(data.results, writes);
+        if (records === undefined) throw new Error("applyWrites results");
+        return { kind: "saved", records };
+      } catch (error: unknown) {
+        if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };
+        throw error;
+      }
+    },
+    { idempotent: false },
+  );
+}
+
+function applyWrite(write: DocumentWrite): ComAtprotoRepoApplyWrites.Create | ComAtprotoRepoApplyWrites.Update {
+  const value = { ...write.record };
+  if (write.op === "create") {
+    return { $type: "com.atproto.repo.applyWrites#create", collection: write.collection, rkey: write.rkey, value };
+  }
+  return { $type: "com.atproto.repo.applyWrites#update", collection: write.collection, rkey: write.rkey, value };
+}
+
+function recordsOf(
+  results: ComAtprotoRepoApplyWrites.OutputSchema["results"],
+  writes: readonly DocumentWrite[],
+): ApplyRecords | undefined {
+  if (results === undefined || results.length !== writes.length) return undefined;
+  const records: { rkey: string; cid: string }[] = [];
+  for (let index = 0; index < writes.length; index += 1) {
+    const write = writes[index];
+    const result = results[index];
+    if (write === undefined || result === undefined) return undefined;
+    if (!("cid" in result) || typeof result.cid !== "string" || result.cid === "") return undefined;
+    if (!("uri" in result) || typeof result.uri !== "string" || !result.uri.endsWith(`/${write.rkey}`)) return undefined;
+    records.push({ rkey: write.rkey, cid: result.cid });
+  }
+  return records;
 }

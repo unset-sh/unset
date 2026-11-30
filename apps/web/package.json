@@ -50,6 +50,8 @@
     "vitest": "5.1.0"
   },
   "dependencies": {
-    "@milkdown/crepe": "7.23.0"
+    "@milkdown/crepe": "7.23.0",
+    "shiki": "3.20.0",
+    "svelte-streamdown": "5.1.1"
   }
 }
