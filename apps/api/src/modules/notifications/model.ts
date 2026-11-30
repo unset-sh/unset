@@ -1,0 +1,43 @@
+// The notification routes' request and response schemas. The reason list is the domain's, so a new reason fails
+// this schema's type until it is named here too.
+import { t } from "elysia";
+import { PAGE_LIMIT, REASONS } from "../../domains/notifications/notifications.ts";
+import { Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
+
+const reasons = [REASONS[0], ...REASONS.slice(1)] as [string, ...string[]];
+
+export const NotificationEntry = closed({
+  id: t.String({ format: "uuid" }),
+  reason: t.UnionEnum(reasons),
+  topic: t.Nullable(t.String({ minLength: 1, maxLength: 64 })),
+  sentAt: t.String({ format: "date-time" }),
+  seen: t.Boolean(),
+});
+
+/** The newest page. `cursor` is present when older entries exist; this route does not read a later page. */
+export const NotificationList = closed({
+  data: t.Array(NotificationEntry),
+  count: t.Integer({ minimum: 0, maximum: 10 }),
+  cursor: t.Optional(t.String({ format: "uuid" })),
+});
+
+export const NotificationQuery = t.Object({
+  limit: t.Optional(t.Numeric({ minimum: 1, maximum: PAGE_LIMIT })),
+});
+
+const uuid = t.String({ format: "uuid" });
+
+export const SeenBody = closed({ upTo: uuid });
+/** Named ids, or every visible entry up to one id. The two shapes do not combine. */
+export const DismissBody = t.Union([
+  closed({ ids: t.Array(uuid, { minItems: 1, maxItems: PAGE_LIMIT }) }),
+  closed({ upTo: uuid }),
+]);
+
+export const NotificationRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden"]),
+  422: Problem(422, ["invalid_request"]),
+  503: Problem(503, ["authorization_unavailable"]),
+} as const;

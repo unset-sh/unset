@@ -34,6 +34,11 @@ const EVENTS = [
   // API-owned expired-state housekeeping: aggregate count/duration and fixed failure reasons only.
   "oauth.state_sweep_done",
   "oauth.state_sweep_failed",
+  // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
+  "notification.sweep_done",
+  "notification.sweep_failed",
+  // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
+  "notification.sign_in_failed",
   // P2.04, the OAuth client: the library dropped a token set (on every callback, on sign-out, or a failed refresh),
   // with one reason word: revoked, refresh_failed, invalid or other. It ends no app session.
   "oauth.session_deleted",

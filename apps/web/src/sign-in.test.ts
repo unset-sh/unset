@@ -54,6 +54,10 @@ const state = {
   profileReadBroken: false,
   profileWriteDropped: false,
   profileReadDropped: false,
+  /** The member's inbox, newest first, as `/me/notifications` lists it. */
+  notifications: [] as { id: string; reason: string; topic: null; sentAt: string; seen: boolean }[],
+  /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
+  notificationsMissing: false,
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -108,6 +112,20 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (body.displayName !== undefined) state.displayName = body.displayName || undefined;
     if (body.description !== undefined) state.description = body.description || undefined;
     return json(200, profile());
+  }
+  if (path.startsWith("/me/notifications") && state.notificationsMissing) return problem(404, "not_found");
+  if (method === "GET" && path === "/me/notifications") {
+    const count = Math.min(state.notifications.filter((entry) => !entry.seen).length, 10);
+    return json(200, { data: state.notifications, count });
+  }
+  if (method === "POST" && path === "/me/notifications/seen") {
+    state.notifications = state.notifications.map((entry) => ({ ...entry, seen: true }));
+    return { status: 204, body: undefined, type: "" };
+  }
+  if (method === "POST" && path === "/me/notifications/dismissals") {
+    const ids = (body as { ids?: string[] }).ids ?? [];
+    state.notifications = state.notifications.filter((entry) => !ids.includes(entry.id));
+    return { status: 204, body: undefined, type: "" };
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   if (method === "PATCH" && path === "/me/page") {
@@ -262,6 +280,8 @@ beforeEach(() => {
   state.profileReadBroken = false;
   state.profileWriteDropped = false;
   state.profileReadDropped = false;
+  state.notifications = [];
+  state.notificationsMissing = false;
   state.calls.length = 0;
 });
 
@@ -612,6 +632,39 @@ describe("the app shell", () => {
     const refused = await browser.call("/settings/appearance", { form: { theme: "blue" } });
     expect(refused.status).toBe(400);
     expect(browser.jar.get("__Host-theme")).toBe("light");
+  });
+
+  test("the_bell_lists_the_inbox_and_the_notifications_page_marks_it_seen", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    state.notifications = [{ id, reason: "sign_in", topic: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false }];
+    const browser = await signedIn();
+    const home = await browser.call("/home");
+    expect(home.status).toBe(200);
+    expect(home.body).toContain("Notifications, 1 waiting");
+    expect(home.body).toContain("New sign-in to your account");
+    const inbox = await browser.call("/notifications");
+    expect(inbox.status).toBe(200);
+    expect(inbox.body).toContain("New sign-in to your account");
+    const marked = state.calls.filter((call) => call.path === "/me/notifications/seen");
+    expect(marked.map((call) => [call.body, call.authorization?.startsWith("Bearer ")])).toEqual([
+      [{ upTo: id }, true],
+    ]);
+    expect((await browser.call("/home")).body).not.toContain("waiting");
+    const dismissed = await browser.call("/notifications?/dismiss", { form: { id } });
+    expect([dismissed.status, dismissed.headers.location]).toEqual([303, "/notifications"]);
+    expect(state.notifications).toEqual([]);
+    expect((await browser.call("/notifications")).body).toContain("No notifications.");
+  });
+
+  test("an_inbox_backend_cannot_answer_leaves_every_page_drawn", async () => {
+    state.notificationsMissing = true;
+    const browser = await signedIn();
+    const home = await browser.call("/home");
+    expect(home.status).toBe(200);
+    expect(home.body).toContain("Notifications could not be loaded right now.");
+    const inbox = await browser.call("/notifications");
+    expect(inbox.status).toBe(200);
+    expect(inbox.body).toContain("Your notifications could not be loaded right now.");
   });
 
   test("after_signing_out_the_shell_is_a_visitor's", async () => {
