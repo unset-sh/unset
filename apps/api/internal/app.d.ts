@@ -1584,6 +1584,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                 params: {};
                 query: {
                     limit?: string | number;
+                    cursor?: string;
                 };
                 headers: unknown;
                 response: {
