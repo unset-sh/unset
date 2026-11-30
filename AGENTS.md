@@ -69,6 +69,13 @@ change needs one.
 | ai-security-assessor     | A review of agent permissions, MCP servers, or an LLM integration             |
 | security-team-lead       | A broad security assessment that needs several reviewers consolidated         |
 | mobile-security-reviewer | A review of native Android or iOS source, when that code exists               |
+| svelte-file-editor       | A Svelte component or module to create, edit, or review                       |
+| code-security-reviewer   | A review of code and web trust boundaries                                     |
+| api-security-reviewer    | An independent review of API authentication, authorization, and exposure      |
+| dependency-auditor       | An advisory, lockfile, or supply-chain assessment                             |
+| ai-security-assessor     | A review of agent permissions, MCP servers, or an LLM integration             |
+| security-team-lead       | A broad security assessment that needs several reviewers consolidated         |
+| mobile-security-reviewer | A review of native Android or iOS source, when that code exists               |
 
 ## Shared skill routing
 
