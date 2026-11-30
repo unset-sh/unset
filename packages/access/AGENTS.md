@@ -43,8 +43,10 @@ outside guests for now), and an object's or role's organisation is fixed once cr
   `communities.fga` still accepts any `role#assignee` as moderator, so leave community moderator grants
   unwritten until he decides.
 
-A model change gets a new model id: run `bun run write-model` against the authorised store (the staging
-`openfga-model` job) and set the API's `OPENFGA_MODEL_ID` to the printed id. Keep the old id for rollback.
+A model change gets a new model id. On staging, rebuild the API image first, because the model is written
+from the image the API will run: `dc run --rm --no-deps openfga-model`
+([staging guide](../../deploy/environments/staging/README.md)). Locally, `bun run write-model` does the same
+against the selected store. Set the API's `OPENFGA_MODEL_ID` to the printed id, and keep the old id for rollback.
 
 ## Completion checks
 
