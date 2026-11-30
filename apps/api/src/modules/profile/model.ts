@@ -10,6 +10,14 @@ export const ProfileBody = closed({
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
 });
+/** A public profile plus the markdown cards on its main page. The text is the document source, not HTML. */
+export const PublicProfileBody = closed({
+  did: t.String({ minLength: 1 }),
+  handle: t.String({ minLength: 1 }),
+  displayName: t.Optional(t.String({ minLength: 1 })),
+  description: t.Optional(t.String({ minLength: 1 })),
+  documents: t.Array(closed({ text: t.String({ minLength: 1, maxLength: 80_000 }) }), { maxItems: 100 }),
+});
 /**
  * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too
  * (sh.unset.actor.profile: displayName 640, description 2560); the grapheme and byte limits are the domain's to check.
