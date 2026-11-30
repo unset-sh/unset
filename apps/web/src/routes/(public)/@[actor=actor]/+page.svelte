@@ -13,6 +13,7 @@
     const [first] = segments;
     return (first?.segment ?? "?").toLocaleUpperCase("en");
   });
+  const placed = $derived(arrange(data.documents, (document) => document.layout ?? null));
 </script>
 
 <a
@@ -29,7 +30,7 @@
     description={data.profile.description}
   />
   <CardGrid>
-    {#each arrange(data.documents, (document) => document.layout ?? null) as { item, index, place } (index)}
+    {#each placed as { item, index, place } (index)}
       <CardCell {place}>
         <Card.Root class="flex-1">
           <Card.Content>

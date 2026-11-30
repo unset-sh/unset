@@ -76,6 +76,9 @@
   let sessionEnded = $derived(form?.save?.stopped === "session_ended");
   let failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
   const showNotice = $derived(!data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty));
+  /** The cards on the grid, each with its place. */
+  const placed = $derived(shown(documents));
+  const publicPlaced = $derived(arrange(data.publicDocuments, (document) => document.layout ?? null));
 
   // Leaving the page loses unsaved words, so it asks first. The public preview is the same page, and its drafts stay.
   // The view toggle names the page by DID while the address may hold the handle, so the route id is what matches.
@@ -252,7 +255,7 @@
     {#if data.asPublic}
       {#if data.publicDocuments.length > 0}
         <CardGrid>
-          {#each arrange(data.publicDocuments, (document) => document.layout ?? null) as { item, index, place } (index)}
+          {#each publicPlaced as { item, index, place } (index)}
             <CardCell {place}>
               <Card.Root class="flex-1">
                 <Card.Content>
@@ -280,7 +283,7 @@
       {/each}
       <p class="sr-only" role="status">{announcement}</p>
       <CardGrid>
-        {#each shown(documents) as { item: draft, place }, position (draft.id)}
+        {#each placed as { item: draft, place }, position (draft.id)}
           {@const name = `Card ${position + 1}`}
           <CardCell {place}>
             {#if draft.deleted}

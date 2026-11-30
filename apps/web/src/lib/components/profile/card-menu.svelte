@@ -58,6 +58,32 @@
   }
 </script>
 
+<!-- The rows both menus hold, drawn with either menu's parts. -->
+{#snippet rows(Menu: typeof ContextMenu | typeof DropdownMenu)}
+  <Menu.Group>
+    {#each MOVES as { move, label: name, icon } (move)}
+      <Menu.Item disabled={!canMove(move)} onSelect={() => onmove(move)}>
+        {#if icon}<Icon name={icon} size={16} />{/if}
+        {name}
+      </Menu.Item>
+    {/each}
+  </Menu.Group>
+  <Menu.Separator />
+  <Menu.RadioGroup bind:value={() => surface, (value) => isSurface(value) && (surface = value)}>
+    <Menu.GroupHeading>Style</Menu.GroupHeading>
+    {#each SURFACES as value (value)}
+      <Menu.RadioItem {value}>{NAMES[value]}</Menu.RadioItem>
+    {/each}
+  </Menu.RadioGroup>
+  <Menu.Separator />
+  <Menu.Group>
+    <Menu.Item variant="destructive" onSelect={ondelete}>
+      <Icon name="delete" size={16} />
+      Delete
+    </Menu.Item>
+  </Menu.Group>
+{/snippet}
+
 <ContextMenu.Root>
   <ContextMenu.Trigger>
     {#snippet child({ props })}
@@ -80,55 +106,13 @@
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content class="w-56" align="end" onCloseAutoFocus={closeFocus}>
-            <DropdownMenu.Group>
-              {#each MOVES as { move, label: name, icon } (move)}
-                <DropdownMenu.Item disabled={!canMove(move)} onSelect={() => onmove(move)}>
-                  {#if icon}<Icon name={icon} size={16} />{/if}
-                  {name}
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Group>
-            <DropdownMenu.Separator />
-            <DropdownMenu.RadioGroup bind:value={() => surface, (value) => isSurface(value) && (surface = value)}>
-              <DropdownMenu.GroupHeading>Style</DropdownMenu.GroupHeading>
-              {#each SURFACES as value (value)}
-                <DropdownMenu.RadioItem {value}>{NAMES[value]}</DropdownMenu.RadioItem>
-              {/each}
-            </DropdownMenu.RadioGroup>
-            <DropdownMenu.Separator />
-            <DropdownMenu.Group>
-              <DropdownMenu.Item variant="destructive" onSelect={ondelete}>
-                <Icon name="delete" size={16} />
-                Delete
-              </DropdownMenu.Item>
-            </DropdownMenu.Group>
+            {@render rows(DropdownMenu)}
           </DropdownMenu.Content>
         </DropdownMenu.Root>
       </div>
     {/snippet}
   </ContextMenu.Trigger>
   <ContextMenu.Content class="w-56" onCloseAutoFocus={closeFocus}>
-    <ContextMenu.Group>
-      {#each MOVES as { move, label: name, icon } (move)}
-        <ContextMenu.Item disabled={!canMove(move)} onSelect={() => onmove(move)}>
-          {#if icon}<Icon name={icon} size={16} />{/if}
-          {name}
-        </ContextMenu.Item>
-      {/each}
-    </ContextMenu.Group>
-    <ContextMenu.Separator />
-    <ContextMenu.RadioGroup bind:value={() => surface, (value) => isSurface(value) && (surface = value)}>
-      <ContextMenu.GroupHeading>Style</ContextMenu.GroupHeading>
-      {#each SURFACES as value (value)}
-        <ContextMenu.RadioItem {value}>{NAMES[value]}</ContextMenu.RadioItem>
-      {/each}
-    </ContextMenu.RadioGroup>
-    <ContextMenu.Separator />
-    <ContextMenu.Group>
-      <ContextMenu.Item variant="destructive" onSelect={ondelete}>
-        <Icon name="delete" size={16} />
-        Delete
-      </ContextMenu.Item>
-    </ContextMenu.Group>
+    {@render rows(ContextMenu)}
   </ContextMenu.Content>
 </ContextMenu.Root>
