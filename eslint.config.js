@@ -78,6 +78,8 @@ export default defineConfig(
       ".agents/jev/eval/run-checks.ts",
       ".agents/jev/eval/run-full.ts",
       ".agents/jev/eval/client.ts",
+      ".agents/jev/questions/full.ts",
+      ".agents/jev/router/route.ts",
     ],
     extends: [ts.configs.disableTypeChecked],
   },

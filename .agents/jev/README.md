@@ -131,3 +131,25 @@ Sonnet's, but on the roles it stays below Sonnet even where it is confident, and
 about nearly everything, so the fallback seldom fires. It does not reach Sonnet. Use Sonnet or Haiku for routing; keep
 Jev for the narrow yes/no checks. Full numbers: `data/head-report-2026-11-30.json`. Sonnet's picks and the labels are
 drafts; the labels still need a person's review.
+
+## Prompt router (advisory hook)
+
+`.claude/settings.json` runs `node .agents/jev/router/route.ts` on every prompt (UserPromptSubmit, 30 s limit). It adds
+one advisory note: the lead specialist, helpers and model tier, with the confidence, and a reminder to tell any
+specialist it hands a job to to reply `HANDBACK: <role> — <reason>` when the job is not its role (see the fit check in
+the specialist guide). It never blocks or changes the prompt.
+
+- **Flow.** Jev (one call, `questions/full.ts`) answers; `data/head-weights.json` (the head of round 3, refitted on
+  all 111 labelled cases by `bun eval/head.ts --export`) decides. When the head's confidence in the roles or the tier is
+  under the gate (0.9), Sonnet decides through `claude -p --model sonnet` with hooks switched off for that run
+  (`JEV_ROUTER_FALLBACK_MODEL` changes the model). If that fails the head's own pick is used and marked low-confidence.
+- **Data flow.** The prompt text (first 4000 characters) goes to TypeSafe's Jev through OpenRouter, and to Sonnet below
+  the gate. Prompts that look like they hold a secret, commands, notifications and very short prompts are skipped. Alex
+  approved sending code snippets to TypeSafe on 2026-11-30; whether whole prompts may go is for him to confirm.
+- **Off by default without a key.** It needs `OPENROUTER_API_KEY` in the environment and Node 22.18 or newer; with no key,
+  no SDK install or any error it prints nothing and exits 0.
+- **Log.** `.agents/artifacts/router-log.jsonl` (gitignored): time, session, source, roles, tier and confidences, never the
+  prompt. With `bun scripts/handbacks.ts report` (handback log) it shows how often a suggestion was wrong.
+- **Retuning.** Rerun `node eval/run-full.ts` for new Jev answers, `bun eval/head.ts` for the honest dev and test numbers,
+  and `bun eval/head.ts --export` for new weights. Round 3 found the head below Sonnet on roles by itself; the gate and the
+  handback are what keep a wrong pick cheap.
