@@ -1,10 +1,5 @@
 {
-  "adoptedBeforeRule": [
-    {
-      "name": "elysia",
-      "version": "2.0.0-rc.6",
-      "removeAfter": "2026-11-28T12:55:38.349Z"
-    }
-  ],
-  "vulnerabilityFixes": []
+  "adoptedBeforeRule": [],
+  "vulnerabilityFixes": [],
+  "nonRegistry": []
 }

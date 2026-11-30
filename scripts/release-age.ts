@@ -1,20 +1,21 @@
-// Production dependencies wait 72 hours. A younger package is allowed only when it
-// fixes an important vulnerability, or when it was already on staging before this
-// rule and its temporary exception has not expired.
-import { readdirSync, readFileSync } from "node:fs";
+// Every package in bun.lock (production, development and transitive) waits 72 hours. A younger
+// package is allowed only when it fixes an important vulnerability, or when it was already on
+// staging before this rule and its temporary exception has not expired.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const WAIT_MS = 72 * 60 * 60 * 1000;
 const EXCEPTIONS_NAME = "release-age-exceptions.json";
 
-type PackageJson = {
-  dependencies?: Record<string, string>;
-  workspaces?: { catalog?: Record<string, string>; packages?: string[] };
-};
-
 type AdoptedException = { name: string; version: string; removeAfter: string };
 type VulnerabilityException = { name: string; version: string; advisory: string };
-type Exceptions = { adoptedBeforeRule: AdoptedException[]; vulnerabilityFixes: VulnerabilityException[] };
+// A dependency that does not come from the npm registry (git, tarball, file, link), by its exact lockfile source.
+type NonRegistryException = { name: string; source: string; reason: string };
+export type Exceptions = {
+  adoptedBeforeRule: AdoptedException[];
+  vulnerabilityFixes: VulnerabilityException[];
+  nonRegistry: NonRegistryException[];
+};
 
 export type AgeDecision = "ok" | "too-new" | "expired-exception";
 
@@ -36,49 +37,59 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8")) as unknown;
 
-const workspaceManifests = (root: string): string[] => {
-  const rootManifest = readJson(join(root, "package.json")) as PackageJson;
-  const patterns = rootManifest.workspaces?.packages ?? [];
-  const files = [join(root, "package.json")];
-  for (const pattern of patterns) {
-    if (!pattern.endsWith("/*")) continue;
-    const dir = join(root, pattern.slice(0, -2));
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const manifest = join(dir, entry.name, "package.json");
-      try {
-        readFileSync(manifest);
-        files.push(manifest);
-      } catch {
-        // A workspace glob can include a folder that is not a package.
-      }
-    }
+export type LockedPackage = { name: string; version: string };
+export type Locked = { registry: LockedPackage[]; nonRegistry: LockedPackage[] };
+
+// A registry version is a semver version. Every other source (github:, git+ssh:, https:, file:, link:, npm:, a bare
+// tag or path) is not, so an unknown form fails closed instead of passing unchecked.
+const isRegistryVersion = (version: string): boolean =>
+  /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.test(version);
+
+// Every resolved package in bun.lock: all workspaces, production and development, direct and transitive. The
+// first element of each `packages` entry is "name@version" (the real package, also for an npm: alias). Registry
+// packages get the age check. A workspace member is this repository's own code and is skipped. Anything else
+// (git, tarball, http, file, link) has no npm publish time, so it is returned separately and fails unless an
+// exception names it with a reason.
+export const lockedPackages = (lockText: string): Locked => {
+  const lock: unknown = Bun.JSONC.parse(lockText);
+  if (!isRecord(lock) || !isRecord(lock.packages)) throw new Error("bun.lock has no packages table");
+  const registry = new Map<string, LockedPackage>();
+  const nonRegistry = new Map<string, LockedPackage>();
+  for (const [key, entry] of Object.entries(lock.packages)) {
+    const id = Array.isArray(entry) ? (entry[0] as unknown) : undefined;
+    if (typeof id !== "string") throw new Error(`bun.lock entry ${key} has no package id`);
+    // The first "@" after the scope, because a git source such as git+ssh://git@host/repo has later ones.
+    const at = id.indexOf("@", 1);
+    if (at <= 0) throw new Error(`bun.lock entry ${key} has an id without a version: ${id}`);
+    const name = id.slice(0, at);
+    const version = id.slice(at + 1);
+    if (version.startsWith("workspace:")) continue;
+    if (isRegistryVersion(version)) registry.set(id, { name, version });
+    else nonRegistry.set(id, { name, version });
   }
-  return files;
+  if (registry.size === 0) throw new Error("bun.lock lists no registry packages");
+  const order = (a: LockedPackage, b: LockedPackage) =>
+    a.name.localeCompare(b.name) || a.version.localeCompare(b.version);
+  return { registry: [...registry.values()].sort(order), nonRegistry: [...nonRegistry.values()].sort(order) };
 };
 
-const productionDependencies = (root: string): Map<string, string> => {
-  const rootManifest = readJson(join(root, "package.json")) as PackageJson;
-  const catalog = rootManifest.workspaces?.catalog ?? {};
-  const selected = new Map<string, string>();
-  for (const manifestPath of workspaceManifests(root)) {
-    const manifest = readJson(manifestPath) as PackageJson;
-    for (const [name, range] of Object.entries(manifest.dependencies ?? {})) {
-      const version = range === "catalog:" ? catalog[name] : range;
-      if (!version || version.startsWith("workspace:") || version.startsWith("catalog:")) continue;
-      selected.set(name, version);
-    }
-  }
-  return selected;
-};
+export const nonRegistryProblems = (nonRegistry: LockedPackage[], exceptions: Exceptions): string[] =>
+  nonRegistry
+    .filter((pkg) => !exceptions.nonRegistry.some((e) => e.name === pkg.name && e.source === pkg.version))
+    .map(
+      (pkg) =>
+        `${pkg.name}@${pkg.version} does not come from the npm registry, so its age cannot be checked, and ${EXCEPTIONS_NAME} has no nonRegistry entry with a reason for it`,
+    )
+    .sort();
 
 const loadExceptions = (root: string): Exceptions => {
   const parsed = readJson(join(root, "scripts", EXCEPTIONS_NAME));
   if (!isRecord(parsed)) throw new Error(`${EXCEPTIONS_NAME} is not a JSON object`);
   const adopted = parsed.adoptedBeforeRule;
   const fixes = parsed.vulnerabilityFixes;
-  if (!Array.isArray(adopted) || !Array.isArray(fixes)) {
-    throw new Error(`${EXCEPTIONS_NAME} is missing adoptedBeforeRule or vulnerabilityFixes`);
+  const sources = parsed.nonRegistry;
+  if (!Array.isArray(adopted) || !Array.isArray(fixes) || !Array.isArray(sources)) {
+    throw new Error(`${EXCEPTIONS_NAME} is missing adoptedBeforeRule, vulnerabilityFixes or nonRegistry`);
   }
   return {
     adoptedBeforeRule: adopted.map((entry) => {
@@ -104,49 +115,93 @@ const loadExceptions = (root: string): Exceptions => {
       }
       return { name: entry.name, version: entry.version, advisory: entry.advisory };
     }),
+    nonRegistry: sources.map((entry) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry.name !== "string" ||
+        typeof entry.source !== "string" ||
+        typeof entry.reason !== "string" ||
+        entry.reason.trim() === ""
+      ) {
+        throw new Error(`${EXCEPTIONS_NAME} nonRegistry entry needs name, source, and a reason`);
+      }
+      return { name: entry.name, source: entry.source, reason: entry.reason };
+    }),
   };
 };
 
-const publishedAt = async (name: string, version: string): Promise<number> => {
-  const response = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2f")}`);
-  if (!response.ok) throw new Error(`npm returned ${response.status} for ${name}`);
-  const body: unknown = await response.json();
-  if (!isRecord(body) || !isRecord(body.time) || typeof body.time[version] !== "string") {
-    throw new Error(`npm has no publish time for ${name}@${version}`);
+type PublishTimes = (name: string) => Promise<Record<string, unknown>>;
+
+const registryTimes: PublishTimes = async (name) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2f")}`);
+      if (!response.ok) throw new Error(`npm returned ${response.status} for ${name}`);
+      const body: unknown = await response.json();
+      if (!isRecord(body) || !isRecord(body.time)) throw new Error(`npm has no publish times for ${name}`);
+      return body.time;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+    }
   }
-  const published = Date.parse(body.time[version]);
-  if (Number.isNaN(published)) throw new Error(`npm publish time for ${name}@${version} is not a date`);
-  return published;
+};
+
+export const findProblems = async (
+  packages: LockedPackage[],
+  exceptions: Exceptions,
+  now: number,
+  times: PublishTimes = registryTimes,
+  concurrency = 8,
+): Promise<string[]> => {
+  const byName = new Map<string, string[]>();
+  for (const { name, version } of packages) byName.set(name, [...(byName.get(name) ?? []), version]);
+  const queue = [...byName];
+  const problems: string[] = [];
+  const worker = async (): Promise<void> => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [name, versions] = next;
+      const time = await times(name);
+      for (const version of versions) {
+        const published = typeof time[version] === "string" ? Date.parse(time[version]) : Number.NaN;
+        // A version npm does not list, or lists without a date, cannot be shown to be old enough.
+        if (Number.isNaN(published)) {
+          problems.push(`${name}@${version} has no publish time on npm`);
+          continue;
+        }
+        const adopted = exceptions.adoptedBeforeRule.find((e) => e.name === name && e.version === version);
+        const vulnerability = exceptions.vulnerabilityFixes.find((e) => e.name === name && e.version === version);
+        const decision = ageDecision(published, now, adopted, vulnerability);
+        if (decision === "ok") continue;
+        const when = new Date(published).toISOString();
+        problems.push(
+          decision === "expired-exception"
+            ? `${name}@${version} was published ${when} and its temporary exception has expired`
+            : `${name}@${version} was published ${when}, which is under 72 hours`,
+        );
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  return problems.sort();
 };
 
 const main = async (): Promise<number> => {
   const root = join(import.meta.dir, "..");
   const exceptions = loadExceptions(root);
-  const problems: string[] = [];
-  const now = Date.now();
-  for (const [name, version] of productionDependencies(root)) {
-    const published = await publishedAt(name, version);
-    const adopted = exceptions.adoptedBeforeRule.find((entry) => entry.name === name && entry.version === version);
-    const vulnerability = exceptions.vulnerabilityFixes.find(
-      (entry) => entry.name === name && entry.version === version,
-    );
-    const decision = ageDecision(published, now, adopted, vulnerability);
-    if (decision === "ok") continue;
-    const when = new Date(published).toISOString();
-    problems.push(
-      decision === "expired-exception"
-        ? `${name}@${version} was published ${when} and its temporary exception has expired`
-        : `${name}@${version} was published ${when}, which is under 72 hours`,
-    );
-  }
+  const { registry: packages, nonRegistry } = lockedPackages(readFileSync(join(root, "bun.lock"), "utf8"));
+  const problems = [
+    ...nonRegistryProblems(nonRegistry, exceptions),
+    ...(await findProblems(packages, exceptions, Date.now())),
+  ];
   if (problems.length > 0) {
     process.stderr.write(`${problems.join("\n")}\n`);
     process.stderr.write(
-      "A production package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.\n",
+      "A locked package waits 72 hours unless scripts/release-age-exceptions.json names the GHSA or CVE it fixes.\n" +
+        "A package from git, a tarball, a URL or a file needs a nonRegistry entry with a reason.\n",
     );
     return 1;
   }
-  process.stdout.write("Production dependencies are at least 72 hours old, or are an allowed exception.\n");
+  process.stdout.write(`${packages.length} locked packages are at least 72 hours old, or are an allowed exception.\n`);
   return 0;
 };
 
