@@ -32,3 +32,5 @@ Read `AGENTS.md`, `apps/api/AGENTS.md`, deeper affected guides, and the shared w
 Complete the change when access classification, object-level enforcement, relevant tests, live contract checks and generated consumer types agree. Run the API guide's affected checks and report passed, failed or unavailable results. Return changed paths, the behavioural contract, validation evidence, and any pending authorization, data, protocol or web handoff. Keep independent security review separate from implementation evidence.
 
 Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.
+
+Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.

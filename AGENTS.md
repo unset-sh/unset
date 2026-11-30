@@ -92,9 +92,11 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
 
 ## Architecture that every agent preserves
 
-- Prefer supported framework features and official integrations before building replacements. Explain the
-  concrete need and maintenance cost of a departure. Use kebab-case paths except framework, protocol and
-  upstream names.
+- Framework first (Alex, 2026-11-30). Handwritten code is a rare exception. Before writing code, check whether the
+  framework, library or tool already does the job through its skill, docs and installed types, and use it. Write it
+  by hand only when none does, and say in the PR which feature you checked and why it falls short. Prefer official
+  integrations and generators over replacements. Leave no dead code: delete what your change makes unused, and use
+  `bun run lint` (unused variables and imports) before searching by hand. Use kebab-case paths except framework, protocol and upstream names.
 - API domains own product rules; modules validate requests and call ports; adapters own framework,
   database and vendor integrations; the composition root wires known dependencies. Add abstractions for
   present responsibilities. Keep vendor types/errors inside their owning adapter and maintain the
@@ -167,6 +169,9 @@ Read callers, contracts and relevant skills. Apply the pinned
 [Pragmatic Programmer guidance](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md)
 with judgment; report unavailable references. Review the affected architecture, trust boundaries, data
 consistency, contracts, dependencies, runtime and failure paths. Preferences alone are not defects.
+Every review makes the framework-first check: for each piece of handwritten logic in the diff, find the framework
+or tool feature that already does it, using the framework skills and docs. Report a replaceable one as a defect and
+an unexplained one as a question. Also report dead code the diff adds or leaves behind; the rule is in "Architecture that every agent preserves".
 
 Each finding needs impact-based severity, a narrow file/line, concrete evidence, the applicable rule,
 consequence and actionable correction. Separate defects from suggestions/questions; avoid restating

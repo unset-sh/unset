@@ -70,3 +70,5 @@ After completing your work, provide:
 
 Repository installation paths (relative to the repository root):
 - Read the referenced skills before beginning: `.agents/skills/svelte-code-writer/SKILL.md`, `.agents/skills/svelte-core-bestpractices/SKILL.md`.
+
+Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.

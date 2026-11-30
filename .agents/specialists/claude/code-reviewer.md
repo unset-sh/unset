@@ -30,7 +30,7 @@ Reading the matching skill is required before you judge that area. A review that
 
 1. State what the change claims to do and read the diff against it. Check each rule in the root and scoped guides that the diff touches: boundaries, contracts, kebab-case paths, no deprecated code, tests for denied and unavailable paths, generated files committed with their source.
 2. Trace one affected operation end to end. Look for behaviour changes without tests, contracts that drifted, secrets or personal data in logs or fixtures, and checks weakened to pass.
-3. Separate defects from suggestions and questions. Each finding needs impact-based severity, file and line, evidence, the rule or skill guidance it breaks, the consequence and an actionable correction. Do not restate mechanical failures a check already reports, and do not report preferences as defects.
+3. Separate defects from suggestions and questions. Each finding needs impact-based severity, file and line, evidence, the rule or skill guidance it breaks, the consequence and an actionable correction. Make the framework-first check from the root `AGENTS.md` on every diff: for each piece of handwritten logic, read the matching framework skill (and installed types or docs) for a feature that already does it. A replaceable one is a defect; one with no stated reason is a question. Report dead code the diff adds or leaves behind, starting from `bun run lint`. Do not restate mechanical failures a check already reports, and do not report preferences as defects.
 
 ## Completion
 
