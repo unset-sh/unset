@@ -104,3 +104,30 @@ Settings were chosen on dev only: the `hints` variant (one choice question, each
 | Keyword table            | 72%          | 42%           | 58%        | 49%      | 72%           | 41%            | 57%         | 49%       |
 
 Findings: one yes/no per role over-selects roles (exact set under 35%); asking twice with the options reversed costs 1.6 to 1.9 times the tokens and does not beat `hints`; Jev's lead hit on dev stays about 15 points below Sonnet and it misses helper roles. The tier rule tuned on dev reaches Sonnet's level on dev but is tuned on the same cases it is scored on.
+
+## Round 3: a fitted decision head with a Sonnet fallback
+
+Following TypeSafe's guidance and Alex's notes: one call per task with only the task text as state, 46 atomic answers
+(a yes/no per role, two escape answers `none` and `insufficient`, one choice with `none` and `insufficient_evidence`
+options, 23 feature questions, difficulty, sensitive and review), and every probability logged in
+`data/jev-full-2026-11-30.json` with the model Jev reports (`typesafe/jev-1.14-20261014`). Counting and the decision
+are code. `eval/head.ts` fits a small pooled logistic regression (one weight set shared by all roles, three inputs per
+role, plus small ones for "no role" and the tier) on dev only. Ridge strength and helper threshold come from 5-fold
+out-of-fold dev predictions. The gate is fixed by rule before test: the smallest confidence at which the combined pick
+is within three points of blind Sonnet on dev (lead hit, exact set, tier); below the gate the pick is Sonnet's
+(`eval/sonnet.json`, a fresh blind run). Test was scored once, and the whole curve is printed for reporting, not for choosing.
+
+|                                 | dev lead | dev exact | dev recall | dev tier | test lead | test exact | test recall | test tier |
+| ------------------------------- | -------- | --------- | ---------- | -------- | --------- | ---------- | ----------- | --------- |
+| Blind Sonnet                    | 0.89     | 0.63      | 0.78       | 0.78     | 0.95      | 0.80       | 0.83        | 0.69      |
+| Head alone                      | 0.76     | 0.60      | 0.65       | 0.69     | 0.92      | 0.64       | 0.69        | 0.59      |
+| Head, gate 0.9, Sonnet below it | 0.86     | 0.67      | 0.74       | 0.78     | 0.92      | 0.64       | 0.69        | 0.69      |
+| Keyword table                   | 0.72     | 0.42      | 0.58       | 0.49     | 0.72      | 0.41       | 0.57        | 0.49      |
+
+Dev figures for the head are out-of-fold. At gate 0.9 the head answers 54% of dev tasks and 79% of test tasks by role; on
+those, its lead hit is 0.90 on dev (Sonnet 0.95 on the same tasks) and 0.94 on test (Sonnet 0.97). Findings: the head
+beats the hand thresholds of earlier rounds (dev exact set 0.60 against 0.54) and the gate makes the tier as good as
+Sonnet's, but on the roles it stays below Sonnet even where it is confident, and on the clear test tasks it is confident
+about nearly everything, so the fallback seldom fires. It does not reach Sonnet. Use Sonnet or Haiku for routing; keep
+Jev for the narrow yes/no checks. Full numbers: `data/head-report-2026-11-30.json`. Sonnet's picks and the labels are
+drafts; the labels still need a person's review.

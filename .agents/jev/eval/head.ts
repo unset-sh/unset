@@ -274,11 +274,31 @@ const curve = grid.map((g) => {
     ...m(dev, picks),
   };
 });
-const chosen =
-  curve.find(
-    (r) =>
-      r.exactSet >= sonnetDev.exactSet && r.leadHit >= sonnetDev.leadHit && r.tierAgreement >= sonnetDev.tierAgreement,
-  ) ?? null;
+// Fixed before the test split was read: the smallest gate at which the combined pick is within three points of
+// blind Sonnet on dev on lead hit, exact set and tier agreement.
+const within = (r: Metrics) =>
+  r.leadHit >= sonnetDev.leadHit - 0.03 &&
+  r.exactSet >= sonnetDev.exactSet - 0.03 &&
+  r.tierAgreement >= sonnetDev.tierAgreement - 0.03;
+const chosen = curve.find(within) ?? null;
+
+/** Coverage and accuracy where the head answers on its own: the head's lead hit and Sonnet's on the same tasks. */
+function coverage(rows: Case[], heads: Out[], gate: number) {
+  const kept = rows.filter((c, i) => !decide(heads[i] as Out, help.h, { role: gate, tier: gate }, c).fell.role);
+  const ids = new Set(kept.map((c) => c.id));
+  const own = (picks: Pick[]) =>
+    m(
+      kept,
+      picks.filter((_, i) => ids.has((rows[i] as Case).id)),
+    ).leadHit;
+  const headPicks = rows.map((c, i) => decide(heads[i] as Out, help.h, { role: 0, tier: 0 }, c));
+  return {
+    gate,
+    covered: kept.length / rows.length,
+    headLeadHitWhereCovered: kept.length ? own(headPicks) : null,
+    sonnetLeadHitSameTasks: kept.length ? own(rows.map(sonnetPick)) : null,
+  };
+}
 
 const report: Record<string, unknown> = {
   model: data.reportedModel,
@@ -306,7 +326,8 @@ const report: Record<string, unknown> = {
     ),
   ),
   devCurveOutOfFold: curve,
-  chosenGate: chosen?.gate ?? "none reached Sonnet on dev",
+  devCoverage: grid.map((g) => coverage(dev, folds, g)),
+  chosenGate: chosen?.gate ?? "none within three points of Sonnet on dev",
 };
 if (process.argv.includes("--test")) {
   const head = train(dev, best);
@@ -325,6 +346,17 @@ if (process.argv.includes("--test")) {
     ),
     headWithSonnetFallback: m(test, picks),
     fellBackToSonnet: picks.filter((p) => p.fell.role).length / test.length,
+    curve: grid.map((g) => ({
+      ...coverage(
+        test,
+        test.map((c) => apply(head, c)),
+        g,
+      ),
+      ...m(
+        test,
+        test.map((c) => decide(apply(head, c), help.h, { role: g, tier: g }, c)),
+      ),
+    })),
   };
 }
 process.stdout.write(`${JSON.stringify(report, null, 1)}\n`);
