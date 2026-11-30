@@ -21,8 +21,9 @@
   "ignoreIssues": { "**/index.ts": ["types"] },
   // Tools the tests start or the host provides.
   "ignoreBinaries": ["openssl", "server.ts"],
-  // SvelteKit generates ./$types beside each route (`svelte-kit sync`).
-  "ignoreUnresolved": ["\\./\\$types"],
+  // SvelteKit generates ./$types beside each route (`svelte-kit sync`); `#kit/handler` and `#kit/manifest` are web's
+  // build output (apps/web/package.json imports). Neither exists in a checkout that has not run the build.
+  "ignoreUnresolved": ["\\./\\$types", "^#kit/"],
   "workspaces": {
     ".": {
       "entry": [
