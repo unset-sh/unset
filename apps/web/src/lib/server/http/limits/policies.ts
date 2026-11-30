@@ -38,7 +38,7 @@ const SIGN_IN_CEILING = { capacity: 600, refillPerSec: 10, scope: "global" } as 
 /**
  * Per-browser sign-in limit in socket mode. The peer address is the proxy for every visitor, so the per-IP entry
  * cannot be used, and a forwarding header is not a client. The key is the `__Host-login_attempt` cookie web mints
- * and checks (hooks.server.ts). Same size as the per-IP login entry: 10 at once, 10 a minute. The ceiling stays.
+ * on GET /login and checks (hooks.server.ts); a sign-in step without one is refused before the limiter. Same size as the per-IP login entry: 10 at once, 10 a minute. The ceiling stays.
  */
 const SIGN_IN_CLIENT = { capacity: 10, refillPerSec: 10 / 60, scope: "client" } as const;
 

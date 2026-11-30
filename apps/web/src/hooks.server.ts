@@ -99,19 +99,22 @@ const gate: Handle = async ({ event, resolve }) => {
   const problem = requestProblem(event.request, policy);
   if (problem) return problem;
   // Socket mode has no per-address key: the peer is the proxy, and a forwarding header is not a client. Sign-in
-  // counts a cookie web mints and checks. A new cookie is set only after the request is allowed, so dropping
-  // cookies stays on the shared bucket instead of collecting a new full bucket per try.
+  // counts a cookie web mints and checks. The sign-in form (GET /login, a page-limit request) hands one to a visitor
+  // that has none, so a person already holds a key when they post. A sign-in step with no valid cookie is refused here,
+  // before the limiter, so cookieless requests take nothing from the shared sign-in budget. Header mode keys by address.
   const name = limitOf(event.request, policy);
-  const signInClient = config.TRUSTED_PROXY_MODE === "socket" && name === "login";
+  const signInClient = config.TRUSTED_PROXY_MODE === "socket" && (name === "login" || policy.writeLimit === "login");
   const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
+  if (signInClient && name === "login" && client === null) return plain(403, "login.attempt_missing");
   const byIp = policy.probe
     ? undefined
     : await limited(name, {
         ip: clientIpOf(event.request.headers, event.getClientAddress()),
-        ...(client !== undefined ? { client } : {}),
+        ...(client !== undefined && name === "login" ? { client } : {}),
       });
   if (byIp) return byIp;
-  if (client === null) putCookie(event.cookies, "attempt", mintLoginAttempt(attemptKey()));
+  if (client === null && event.request.method === "GET" && policy.writeLimit === "login")
+    putCookie(event.cookies, "attempt", mintLoginAttempt(attemptKey()));
   return withDeadline(
     event,
     policy,

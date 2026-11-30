@@ -1,8 +1,7 @@
 // The sign-in rate-limit cookie (hooks.server.ts, socket mode). Web mints the value and checks it on the way back.
-// A client-supplied string is not a key: without the signature it shares the one bucket for callers who have no
-// cookie. When every copy of web shares a rate-limit store, they also share RATE_LIMIT_KEY, and that key signs the
+// A client-supplied string is not a key: without the signature a sign-in step is refused (hooks.server.ts). When every copy of web shares a rate-limit store, they also share RATE_LIMIT_KEY, and that key signs the
 // cookie so a browser is the same client on every copy. One process, with no store, signs with a key it keeps in
-// memory; a restart retires those cookies into the shared bucket until the next allowed sign-in sets a new one.
+// memory; a restart retires those cookies, and a browser gets a new one the next time it opens GET /login.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const ID_BYTES = 32;
