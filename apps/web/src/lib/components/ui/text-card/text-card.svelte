@@ -6,14 +6,19 @@
 		value = $bindable(""),
 		images,
 		title,
+		label = "Card text",
 		placeholder = "Write…",
 		readonly = false,
+		autofocus = false,
 	}: {
 		value?: string;
 		images?: readonly unknown[];
 		title?: string;
+		/** The text's accessible name when the card has no title. */
+		label?: string;
 		placeholder?: string;
 		readonly?: boolean;
+		autofocus?: boolean;
 	} = $props();
 
 	const titleId = $props.id();
@@ -31,7 +36,8 @@
 			{...(images === undefined ? {} : { images })}
 			{placeholder}
 			{readonly}
-			aria-labelledby={titleId}
+			{autofocus}
+			{...(title === undefined ? { label } : { labelledby: titleId })}
 		/>
 	</Card.Content>
 </Card.Root>

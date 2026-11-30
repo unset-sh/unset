@@ -1,17 +1,25 @@
 <script lang="ts">
 	import "@milkdown/crepe/theme/common/style.css";
 	import type { Crepe } from "@milkdown/crepe";
+	import type { replaceAll as ReplaceAll } from "@milkdown/kit/utils";
+	import { shift, size } from "@floating-ui/dom";
 	import { cn, type WithElementRef } from "#lib/utils.js";
 	import type { HTMLAttributes } from "svelte/elements";
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import DOMPurify from "dompurify";
 	import type {} from "trusted-types";
+	import { ValueSync } from "./value-sync.ts";
 
 	type MarkdownEditorProps = WithElementRef<HTMLAttributes<HTMLDivElement>> & {
 		value?: string;
 		images?: readonly unknown[];
 		placeholder?: string;
 		readonly?: boolean;
+		/** The editable text's accessible name, or the id of the element that names it. */
+		label?: string;
+		labelledby?: string;
+		/** Put the caret in the editor once it has been created, as for a card just added. */
+		autofocus?: boolean;
 	};
 
 	let {
@@ -21,25 +29,48 @@
 		images: _images,
 		placeholder = "Write…",
 		readonly = false,
+		label,
+		labelledby,
+		autofocus = false,
 		class: className,
 		"data-slot": dataSlot = "markdown-editor",
 		...restProps
 	}: MarkdownEditorProps = $props();
 
-	// The selection bar and the block handle draw their icons by assigning HTML, which the page's
-	// Trusted Types rule refuses as a plain string. The default policy below applies to every such
-	// assignment on the page, so it never passes markup through as given: DOMPurify's SVG profile
-	// keeps the drawing and drops scripts, event handlers and foreign HTML
-	// (https://github.com/cure53/DOMPurify/blob/3.5.0/README.md, "USE_PROFILES").
+	// The selection bar, the block handle and the slash menu draw their icons by assigning HTML (Vue's innerHTML,
+	// since Vue's own "vue" policy is not allowed below), which the page's Trusted Types rule refuses as a plain
+	// string. The default policy applies to every such assignment on the page, so it passes only an SVG drawing,
+	// through DOMPurify's SVG profile, which drops scripts, event handlers and foreign HTML
+	// (https://github.com/cure53/DOMPurify/blob/3.5.0/README.md, "USE_PROFILES"). Anything else is refused: the policy
+	// throws, so the assignment throws instead of passing markup through
+	// (https://w3c.github.io/trusted-types/dist/spec/#default-policy-hdr; the spec's other refusal, returning null, is
+	// outside @types/trusted-types 2.0.7's `createHTML(): string`). DOMPurify parses through its own
+	// "dompurify" policy (dompurify 3.5.0 dist/purify.es.mjs, _createTrustedTypesPolicy), allowed in vite.config.ts.
+	const svgIcon = /^\s*<svg[\s>][\s\S]*<\/svg>\s*$/i;
+
 	function allowEditorIcons(): void {
 		const trusted = window.trustedTypes;
 		if (trusted === undefined || trusted.defaultPolicy !== null) return;
 		trusted.createPolicy("default", {
 			createHTML(input: string): string {
+				if (!svgIcon.test(input)) throw new TypeError("Trusted Types: only an SVG icon may be assigned as HTML.");
 				return DOMPurify.sanitize(input, { USE_PROFILES: { svg: true }, RETURN_TRUSTED_TYPE: false });
 			},
 		});
 	}
+
+	// The editor once it has been created, and Milkdown's replaceAll (@milkdown/kit 7.23.0 utils), which writes a
+	// value the editor did not report into it.
+	let live = $state.raw<{ crepe: Crepe; replaceAll: typeof ReplaceAll } | null>(null);
+	const sync = new ValueSync(untrack(() => value));
+
+	$effect(() => {
+		const editor = live;
+		const next = value;
+		if (editor === null || !sync.needsWrite(next)) return;
+		editor.crepe.editor.action(editor.replaceAll(next));
+		sync.wrote(next, editor.crepe.getMarkdown());
+	});
 
 	onMount(() => {
 		let destroyed = false;
@@ -50,7 +81,11 @@
 			const root = ref;
 			if (!root) return;
 
-			const { Crepe } = await import("@milkdown/crepe");
+			const [{ Crepe }, { editorViewCtx, editorViewOptionsCtx }, { replaceAll }] = await Promise.all([
+				import("@milkdown/crepe"),
+				import("@milkdown/kit/core"),
+				import("@milkdown/kit/utils"),
+			]);
 			if (destroyed) return;
 
 			const crepe = new Crepe({
@@ -69,12 +104,44 @@
 						text: placeholder,
 						mode: "block",
 					},
+					// Crepe's own block handle (+ and drag) and slash menu. The menu opens above the caret when there
+					// is room; plugin-slash 7.23.0 runs flip() and offset() first and these after
+					// (src/slash-provider.ts, `middleware`), so it then slides back into the viewport and is no taller
+					// than the space left, 8px from each edge (@floating-ui/dom 1.8.0 shift, size).
+					[Crepe.Feature.BlockEdit]: {
+						slashMenu: {
+							floatingUIOptions: { placement: "top-start" },
+							middleware: [
+								shift({ padding: 8 }),
+								size({
+									padding: 8,
+									apply({ availableHeight, elements }) {
+										elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+									},
+								}),
+							],
+						},
+					},
 				},
+			});
+
+			// The editable element is a multi-line text box named by the card (ProseMirror's `attributes` prop).
+			crepe.editor.config((ctx) => {
+				ctx.update(editorViewOptionsCtx, (options) => ({
+					...options,
+					attributes: {
+						role: "textbox",
+						"aria-multiline": "true",
+						...(labelledby === undefined ? {} : { "aria-labelledby": labelledby }),
+						...(label === undefined ? {} : { "aria-label": label }),
+					},
+				}));
 			});
 
 			crepe.on((listener) => {
 				listener.markdownUpdated((_ctx, markdown) => {
-					value = markdown;
+					const next = sync.fromEditor(markdown);
+					if (next !== null) value = next;
 				});
 			});
 
@@ -87,10 +154,13 @@
 				return;
 			}
 			instance = crepe;
+			live = { crepe, replaceAll };
+			if (autofocus) crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 		})();
 
 		return () => {
 			destroyed = true;
+			live = null;
 			const current = instance;
 			instance = undefined;
 			void current?.destroy();
@@ -110,6 +180,13 @@
      filled the card and used the page's own type, so the words run the width of the card.
      The caret, the selection bar and the slash menu read Crepe's color variables. Those
      stay on the page's own tokens, and the caret is not stretched with the paragraphs. */
+  /* Crepe hangs its block handle beside the text and its slash menu under the caret, both absolutely placed in the
+     editor. A brand card clips its overflow, which would cut them off; this stays until brand offers a card that
+     does not clip. */
+  :global([data-slot="card"]:has(.markdown-editor-host)) {
+    overflow: visible;
+  }
+
   .markdown-editor-host :global(.milkdown) {
     width: 100%;
     background: transparent;
@@ -144,6 +221,11 @@
     width: 100%;
     max-width: none;
     padding: 0;
+  }
+
+  .markdown-editor-host :global(.milkdown .milkdown-slash-menu) {
+    overflow: auto;
+    overscroll-behavior: contain;
   }
 
   .markdown-editor-host :global(.milkdown .ProseMirror-focused) {

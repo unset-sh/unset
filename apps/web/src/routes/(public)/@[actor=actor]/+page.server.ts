@@ -1,7 +1,6 @@
 // GET /@<actor>: the public profile from the AT Protocol identity resolver and the account's profile record.
 import { error, redirect } from "@sveltejs/kit";
 import { services } from "#lib/server/compose.ts";
-import { renderPublicMarkdown } from "#lib/server/markdown-html.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
 import type { PageServerLoad } from "./$types";
@@ -26,7 +25,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
   return {
     profile: read.profile,
     name,
-    documents: read.documents.map((document) => renderPublicMarkdown(document.text)),
+    documents: read.documents.map((document) => document.text),
     seo: publicPageSeo(
       {
         path,

@@ -240,31 +240,6 @@
       "sha256": "8357364bc114cc306188b2ed974986fa47d1c2018ae9b730b66e75ea7ae77753"
     },
     {
-      "path": "src/lib/components/ui/dropdown-menu/dropdown-menu-content.svelte",
-      "from": "site/gallery/src/lib/registry/ui/dropdown-menu/dropdown-menu-content.svelte",
-      "sha256": "010cd1521e8ccbd4a97d66e87bc4be2bb2019f91e2e185a1e7bed3e32db71296"
-    },
-    {
-      "path": "src/lib/components/ui/dropdown-menu/dropdown-menu-item.svelte",
-      "from": "site/gallery/src/lib/registry/ui/dropdown-menu/dropdown-menu-item.svelte",
-      "sha256": "ae38d8c7b057984645cdf21c2404c4405a2078490f006490c200981df2eeeb6f"
-    },
-    {
-      "path": "src/lib/components/ui/dropdown-menu/dropdown-menu-portal.svelte",
-      "from": "site/gallery/src/lib/registry/ui/dropdown-menu/dropdown-menu-portal.svelte",
-      "sha256": "38f6abf9c1d47d2ab4912556d05845ec9ba1ee6825405adb5f8831d6a30ac08b"
-    },
-    {
-      "path": "src/lib/components/ui/dropdown-menu/dropdown-menu-trigger.svelte",
-      "from": "site/gallery/src/lib/registry/ui/dropdown-menu/dropdown-menu-trigger.svelte",
-      "sha256": "bdad1ff46fd23466dec6d1212186e9ac4e34edf862987308821956c6b24f709c"
-    },
-    {
-      "path": "src/lib/components/ui/dropdown-menu/dropdown-menu.svelte",
-      "from": "site/gallery/src/lib/registry/ui/dropdown-menu/dropdown-menu.svelte",
-      "sha256": "d49b60f3d9832a870e5eed726d39f9c0e09abb2bc061deb1ef0dfec97aa319e5"
-    },
-    {
       "path": "src/lib/components/ui/field/field-content.svelte",
       "from": "site/gallery/src/lib/registry/ui/field/field-content.svelte",
       "sha256": "340d9cceb0e4ed43b24dd4bb4e29492e49975b750711baf119d13a26e7dcda6f"
