@@ -34,20 +34,24 @@ Do not trace a session that handles secrets, users' personal data or private mes
    [the deployment record](../../../deploy/services/langfuse/deployment.md)
    (`http://127.0.0.1:13000`). With it down the hook logs the failure and exits
    without slowing Claude Code.
-3. Have [`uv`](https://docs.astral.sh/uv/) on `PATH`. The plugin installs the
+3. Run `claude plugin list`. If an older copy such as `langfuse-observability@synced`
+   (synced from a claude.ai account) is installed, disable it first: both copies
+   would run on every turn, and its default base URL is Langfuse Cloud. Options set
+   for one plugin identity do not reach a copy loaded under another.
+4. Have [`uv`](https://docs.astral.sh/uv/) on `PATH`. The plugin installs the
    Langfuse SDK from PyPI on first run.
-4. Add the marketplace pinned to the reviewed tag, then install at user scope:
+5. Add the marketplace pinned to the reviewed tag, then install at user scope:
 
    ```sh
    claude plugin marketplace add langfuse/Claude-Observability-Plugin#v1.2.2
    claude plugin install langfuse-observability@langfuse-observability --scope user
    ```
 
-5. In a session run `/plugin configure langfuse-observability@langfuse-observability`
+6. In a session run `/plugin configure langfuse-observability@langfuse-observability`
    and enter the public key, the secret key (kept in the OS keychain) and
    `LANGFUSE_BASE_URL=http://127.0.0.1:13000`. Also set `CC_LANGFUSE_CAPTURE_IMAGES`
    to `false`: image upload needs the separate media tunnel on port 19090.
-6. Restart Claude Code. Check `~/.claude/state/langfuse_hook.log` (set
+7. Restart Claude Code. Check `~/.claude/state/langfuse_hook.log` (set
    `CC_LANGFUSE_DEBUG=true` for detail) and look for the trace in the Langfuse UI.
 
 Install at user scope only. Never add the plugin to the project's
