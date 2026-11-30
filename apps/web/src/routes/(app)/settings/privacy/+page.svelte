@@ -12,8 +12,16 @@
 
   const CHOICES = [
     { value: "public", label: "Everyone", hint: "Anyone can see your profile on unset.sh, signed in or not." },
-    { value: "signed-in", label: "Signed-in members", hint: "Only people signed in to unset.sh can see it." },
-    { value: "owner-only", label: "Only you", hint: "Unset shows your profile to you and no one else." },
+    {
+      value: "signed-in",
+      label: "Signed-in members",
+      hint: "Saved for later. The public page still shows your name and description to everyone.",
+    },
+    {
+      value: "owner-only",
+      label: "Only you",
+      hint: "Saved for later. The public page still shows your name and description to everyone.",
+    },
   ] as const;
 </script>
 
@@ -23,8 +31,8 @@
   <Card.Header>
     <Card.Title><h1 id="privacy-title">Who sees your profile</h1></Card.Title>
     <Card.Description>
-      Your profile is stored in your own account on the AT Protocol network, where it stays public. This choice decides
-      who Unset shows it to. Other apps can still read it and may not follow it.
+      Your name and description on your public page are shown to everyone. This choice is saved for the rest of your
+      profile. The record stays public on the AT Protocol network, and other apps can still read it.
     </Card.Description>
   </Card.Header>
   <Card.Content>

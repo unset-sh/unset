@@ -3,7 +3,7 @@
 import type { IconName } from "#lib/components/icon/index.js";
 import { THEMES, type Theme } from "#lib/theme.ts";
 import { SETTINGS_PAGES } from "./settings.ts";
-import type { RouteId } from "$app/types";
+import type { StaticRoute } from "#lib/static-route.ts";
 
 export const GROUPS = [
   { id: "goto", heading: "Go to" },
@@ -11,7 +11,7 @@ export const GROUPS = [
 ] as const;
 
 type Base = Readonly<{ id: string; label: string; icon: IconName; keywords?: string[] }>;
-export type GoTo = Base & Readonly<{ group: "goto"; route: RouteId }>;
+export type GoTo = Base & Readonly<{ group: "goto"; route: StaticRoute }>;
 export type Action = Base &
   Readonly<{ group: "do"; action: "/logout" } | { group: "do"; action: "/settings/appearance"; theme: Theme }>;
 export type Command = GoTo | Action;

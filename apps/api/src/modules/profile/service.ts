@@ -20,3 +20,11 @@ export type ProfilesPort = {
   get(did: Did): Promise<{ ok: true; profile: ProfileView } | { ok: false; reason: ProfileReadFailure }>;
   edit(did: Did, edit: ProfileEdit): Promise<{ ok: true; profile: ProfileView } | ({ ok: false } & EditRefusal)>;
 };
+
+/** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
+export type PublicProfileView = ProfileView & { readonly handle: string };
+export type PublicProfilesPort = {
+  read(
+    actor: string,
+  ): Promise<{ ok: true; profile: PublicProfileView } | { ok: false; reason: "not_found" | "unavailable" | "failed" }>;
+};
