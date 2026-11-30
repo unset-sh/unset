@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Who sees the member's profile, with no script: three choices and a save button. The records stay public on the
-  // AT Protocol network whatever is chosen, so the page says what the choice does and what it cannot do.
+  // Who sees the member's profile, with no script: three choices and a save button. The choice is advisory for now
+  // (Alex, 2026-11-30): it is saved but not enforced, and everything on the profile is public until AT Protocol
+  // private spaces arrive. The page says so plainly instead of promising a restriction it does not apply.
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -15,12 +16,12 @@
     {
       value: "signed-in",
       label: "Signed-in members",
-      hint: "Saved for later. The public page still shows your name and description to everyone.",
+      hint: "A preference only for now. Your profile stays public to everyone.",
     },
     {
       value: "owner-only",
       label: "Only you",
-      hint: "Saved for later. The public page still shows your name and description to everyone.",
+      hint: "A preference only for now. Your profile stays public to everyone.",
     },
   ] as const;
 </script>
@@ -31,8 +32,8 @@
   <Card.Header>
     <Card.Title><h1 id="privacy-title">Who sees your profile</h1></Card.Title>
     <Card.Description>
-      Your name and description on your public page are shown to everyone. This choice is saved for the rest of your
-      profile. The record stays public on the AT Protocol network, and other apps can still read it.
+      This is a preference. It is saved, but not enforced yet. Everything on your profile is public, to everyone on
+      unset.sh and on the AT Protocol network, until private spaces arrive. Your choice will apply then.
     </Card.Description>
   </Card.Header>
   <Card.Content>

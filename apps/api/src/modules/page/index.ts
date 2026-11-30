@@ -196,8 +196,8 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
             "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
-            "means trying again. The record is public on the network: the level is what Unset shows, not access " +
-            "control over the record.",
+            "means trying again. The record is public on the network and the level is advisory for " +
+            "now: Unset still shows the full public profile to signed-out visitors.",
           tags: ["page"],
         },
       },

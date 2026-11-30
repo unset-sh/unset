@@ -31,7 +31,8 @@ export type ProfileDeps = {
 export const PROFILE_ACCESS = {
   "GET /me/profile": { resource: "profile", action: "read" },
   "PATCH /me/profile": { resource: "profile", action: "update" },
-  // The record is public on the network. Unsigned callers read it; visibility tuples are not this route.
+  // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now
+  // (Alex, 2026-11-30), so this route intentionally does not check it.
   "GET /users/:actor/profile": "public",
 } as const;
 
@@ -153,8 +154,8 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
             "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
-            "`documents` are the markdown cards on sh.unset.actor.page/self when that page is public; other card " +
-            "kinds are omitted. An unknown actor and a missing profile record are both not_found. A lookup that " +
+            "`documents` are the markdown cards on sh.unset.actor.page/self, whatever the page's saved visibility; " +
+            "other card kinds are omitted. An unknown actor and a missing profile record are both not_found. A lookup that " +
             "could not finish is pds_unreachable.",
           tags: ["profile"],
         },
