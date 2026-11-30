@@ -110,6 +110,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="alert"][data-tone="warning"] {color:var(--component-alert-warning-foreground);background:var(--component-alert-warning-background);border-color:var(--component-alert-warning-foreground)}
 [data-recipes="true"] [data-slot="alert"][data-tone="danger"] {color:var(--component-alert-error-foreground);background:var(--component-alert-error-background);border-color:var(--component-alert-error-foreground)}
 [data-recipes="true"] [data-slot="alert-description"] {color:var(--ink-muted)}
+/* Card surfaces (sh.unset.card `surface`): filled is the card as drawn; outlined keeps an edge and drops the fill and
+   shadow; plain drops all three, so the words sit on the page. */
+[data-recipes="true"] [data-slot="card"][data-surface="outlined"] {background:transparent;box-shadow:inset 0 0 0 1px var(--border)}
+[data-recipes="true"] [data-slot="card"][data-surface="plain"] {background:transparent;box-shadow:none}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 @media(forced-colors:active){:focus-visible{outline:2px solid CanvasText!important;outline-offset:3px}}
 
