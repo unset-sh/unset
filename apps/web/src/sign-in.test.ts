@@ -155,16 +155,16 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
     state.documentWrites.push(documents);
-    const saved = Array.isArray(documents)
-      ? documents.flatMap((item: unknown) => {
-          if (typeof item !== "object" || item === null) return [];
-          const record = item as { rkey?: unknown };
-          return typeof record.rkey === "string"
-            ? [{ rkey: record.rkey, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }]
-            : [];
-        })
-      : [];
-    return json(200, { saved, conflicts: [], refused: [], unsaved: [] });
+    const entries = (Array.isArray(documents) ? documents : []).flatMap((item: unknown, index) => {
+      if (typeof item !== "object" || item === null) return [];
+      const record = item as { rkey?: unknown; delete?: unknown };
+      return typeof record.rkey === "string" ? [{ rkey: record.rkey, index, remove: record.delete === true }] : [];
+    });
+    const saved = entries
+      .filter((entry) => !entry.remove)
+      .map(({ rkey, index }) => ({ rkey, index, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }));
+    const deleted = entries.filter((entry) => entry.remove).map(({ rkey, index }) => ({ rkey, index }));
+    return json(200, { saved, deleted, conflicts: [], refused: [], unsaved: [] });
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
@@ -914,12 +914,49 @@ describe("the owner's page", () => {
         ["rkey", "3jzfcijpj2z2a"],
         ["cid", CID],
         ["text", "The light goes."],
+        ["layout", ""],
+        ["surface", ""],
+        ["delete", ""],
       ]),
     });
     expect(saved.status).toBe(200);
     expect(saved.headers.location).toBeUndefined();
     expect(saved.body).toContain("Ada");
     expect(state.documentWrites).toEqual([[{ rkey: "3jzfcijpj2z2a", cid: CID, text: "The light goes." }]]);
+  });
+
+  test("save posts a card's layout, surface and a delete in the order sent", async () => {
+    state.documentWrites.length = 0;
+    const browser = await signedIn();
+    const saved = await browser.call(`/me/@${DID}?/save`, {
+      form: new URLSearchParams([
+        ["rkey", "3jzfcijpj2z2a"],
+        ["cid", CID],
+        ["text", "The light goes."],
+        ["layout", "1,0,4,1"],
+        ["surface", "plain"],
+        ["delete", ""],
+        ["rkey", "3jzfcijpj2z2b"],
+        ["cid", CID],
+        ["text", ""],
+        ["layout", ""],
+        ["surface", ""],
+        ["delete", "1"],
+      ]),
+    });
+    expect(saved.status).toBe(200);
+    expect(state.documentWrites).toEqual([
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "The light goes.",
+          layout: { x: 1, y: 0, w: 4, h: 1 },
+          surface: "plain",
+        },
+        { rkey: "3jzfcijpj2z2b", cid: CID, delete: true },
+      ],
+    ]);
   });
 
   test("save posts a new card with an empty rkey", async () => {
@@ -931,6 +968,9 @@ describe("the owner's page", () => {
         ["rkey", ""],
         ["cid", ""],
         ["text", "A new shore"],
+        ["layout", ""],
+        ["surface", ""],
+        ["delete", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -949,6 +989,9 @@ describe("the owner's page", () => {
           ["rkey", rkey],
           ["cid", cid],
           ["text", "Later"],
+          ["layout", ""],
+          ["surface", ""],
+          ["delete", ""],
         ]),
       });
       expect(refused.status).toBe(400);

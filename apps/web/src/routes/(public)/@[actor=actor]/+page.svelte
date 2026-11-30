@@ -1,7 +1,10 @@
 <script lang="ts">
+  import CardCell from "#lib/components/profile/card-cell.svelte";
+  import CardGrid from "#lib/components/profile/card-grid.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
+  import { arrange } from "#lib/page-grid.ts";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -25,11 +28,15 @@
     did={data.profile.did}
     description={data.profile.description}
   />
-  {#each data.documents as document, index (index)}
-    <Card.Root>
-      <Card.Content>
-        <MarkdownDocument content={document} />
-      </Card.Content>
-    </Card.Root>
-  {/each}
+  <CardGrid>
+    {#each arrange(data.documents, (document) => document.layout ?? null) as { item, index, place } (index)}
+      <CardCell {place}>
+        <Card.Root class="flex-1">
+          <Card.Content>
+            <MarkdownDocument content={item.text} />
+          </Card.Content>
+        </Card.Root>
+      </CardCell>
+    {/each}
+  </CardGrid>
 </main>

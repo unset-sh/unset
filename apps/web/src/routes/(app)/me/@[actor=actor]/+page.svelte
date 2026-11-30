@@ -1,25 +1,34 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { Icon } from "#lib/components/icon/index.js";
+  import CardCell from "#lib/components/profile/card-cell.svelte";
+  import CardGrid from "#lib/components/profile/card-grid.svelte";
+  import CardMenu from "#lib/components/profile/card-menu.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
+  import { arrange, layoutField, type Move } from "#lib/page-grid.ts";
   import type { PageProps, SubmitFunction } from "./$types";
   import {
     type Draft,
     type SavedCard,
+    type Sent,
     draftsAfterReload,
     draftsAfterSave,
+    edited,
+    layoutsAfterMove,
+    newDraft,
     openedDraft,
     saveBytes,
-    sentText,
+    shown,
+    toSend,
   } from "./drafts.ts";
   import { MAX_SAVE_BYTES } from "./limits.ts";
 
@@ -33,16 +42,20 @@
 
   /** Plain counter for the ids of cards not saved yet; never read by the template. */
   let nextDraft = 0;
-  const blank = (): Draft => ({ id: `draft-${nextDraft++}`, rkey: "", cid: "", opened: "", text: "" });
+  const blank = (): Draft => newDraft(`draft-${nextDraft++}`);
   const opened = (cards: readonly SavedCard[]): Draft[] => (cards.length > 0 ? cards.map(openedDraft) : [blank()]);
 
   /** The cards as the member edits them. They outlive a reload of the page's data, which never drops typed words. */
   let documents = $state<Draft[]>(untrack(() => opened(data.documents)));
-  /** The words each card in the save that is out carried, by draft id; null when no save is out. */
-  let saving = $state.raw<ReadonlyMap<string, string> | null>(null);
+  /** What the save that is out sent for each card, by draft id; null when no save is out. */
+  let saving = $state.raw<ReadonlyMap<string, Sent> | null>(null);
   let tooLarge = $state(false);
   /** The card just added, which takes the caret once its editor exists. */
   let focusOn = $state<string | null>(null);
+  /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
+  let focusAfterMenu: string | null = null;
+  /** What the last card action did, read out by assistive technology. */
+  let announcement = $state("");
 
   // A reload that is not a save's (a theme change runs invalidateAll, and so does the way back from the public view)
   // merges in the reloaded cards for drafts with no edits. A save's own reload is reconciled once update() returns,
@@ -55,10 +68,9 @@
     });
   });
 
-  const changed = $derived(
-    documents.filter((document) => document.text.trim() !== "" && document.text !== document.opened),
-  );
-  const dirty = $derived(documents.some((document) => document.text !== document.opened));
+  /** What Save sends now, in the order the page shows the cards. */
+  const changed = $derived(toSend(documents));
+  const dirty = $derived(documents.some(edited));
   // Why the last save was not saved, from the action's answer. Both are written here too: Discard clears them, and an
   // answer that never reached the action sets them, until the next answer does.
   let sessionEnded = $derived(form?.save?.stopped === "session_ended");
@@ -81,7 +93,12 @@
   });
 
   function discard() {
-    for (const draft of documents) draft.text = draft.opened;
+    for (const draft of documents) {
+      draft.text = draft.opened;
+      draft.layout = draft.openedLayout;
+      draft.surface = draft.openedSurface;
+      draft.deleted = false;
+    }
     tooLarge = false;
     failure = "";
     sessionEnded = false;
@@ -101,7 +118,7 @@
       return;
     }
     // What this save sends, as the action will read it. The drafts can change while it is out.
-    const sent = new Map(changed.map((draft) => [draft.id, sentText(draft.text)]));
+    const sent = new Map(changed.map((entry) => [entry.id, entry]));
     saving = sent;
     return async ({ result, update }) => {
       try {
@@ -114,7 +131,8 @@
         }
         await update({ reset: false });
         if (result.type === "success") {
-          documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent);
+          const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
+          documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent, deleted);
         }
       } finally {
         saving = null;
@@ -126,6 +144,53 @@
     const draft = blank();
     documents.push(draft);
     focusOn = draft.id;
+  }
+
+  const moreId = (draft: Draft) => `card-actions-${draft.id}`;
+  const undoId = (draft: Draft) => `card-undo-${draft.id}`;
+  const MOVED: Record<Move, string> = {
+    left: "moved left",
+    right: "moved right",
+    up: "moved up",
+    down: "moved down",
+    wider: "made wider",
+    narrower: "made narrower",
+  };
+
+  function move(draft: Draft, how: Move, name: string) {
+    const next = layoutsAfterMove(documents, draft.id, how);
+    if (next === null) return;
+    for (const each of documents) each.layout = next.get(each.id) ?? each.layout;
+    // The card's node moves in the page, which drops focus, so its More button takes it back.
+    focusAfterMenu = moreId(draft);
+    const place = next.get(draft.id);
+    announcement = `${name} ${MOVED[how]}${place ? `: column ${place.x + 1}, row ${place.y + 1}, ${place.w} wide` : ""}. Not saved yet.`;
+  }
+
+  function remove(draft: Draft, name: string) {
+    if (draft.rkey === "") {
+      // A card never saved has nothing to delete: it just goes.
+      documents = documents.filter((each) => each.id !== draft.id);
+      focusAfterMenu = "add-card";
+      announcement = `${name} removed.`;
+      return;
+    }
+    draft.deleted = true;
+    focusAfterMenu = undoId(draft);
+    announcement = `${name} will be deleted when you save.`;
+  }
+
+  async function undo(draft: Draft, name: string) {
+    draft.deleted = false;
+    announcement = `${name} kept.`;
+    await tick();
+    document.getElementById(moreId(draft))?.focus();
+  }
+
+  function takeFocusAfterMenu(): string | null {
+    const next = focusAfterMenu;
+    focusAfterMenu = null;
+    return next;
   }
 </script>
 
@@ -185,32 +250,79 @@
       {/if}
     </ProfileHeader>
     {#if data.asPublic}
-      <div class="flex flex-col gap-6">
-        {#each data.publicDocuments as document, index (index)}
-          <Card.Root>
-            <Card.Content>
-              <MarkdownDocument content={document} />
-            </Card.Content>
-          </Card.Root>
-        {:else}
-          <p>Nothing on this page is public.</p>
-        {/each}
-      </div>
+      {#if data.publicDocuments.length > 0}
+        <CardGrid>
+          {#each arrange(data.publicDocuments, (document) => document.layout ?? null) as { item, index, place } (index)}
+            <CardCell {place}>
+              <Card.Root class="flex-1">
+                <Card.Content>
+                  <MarkdownDocument content={item.text} />
+                </Card.Content>
+              </Card.Root>
+            </CardCell>
+          {/each}
+        </CardGrid>
+      {:else}
+        <p>Nothing on this page is public.</p>
+      {/if}
     {:else}
-      {#each changed as draft (draft.id)}
-        <input type="hidden" name="rkey" value={draft.rkey} />
-        <input type="hidden" name="cid" value={draft.cid} />
-        <input type="hidden" name="text" value={draft.text} />
-      {/each}
-      {#each documents as draft, index (draft.id)}
-        <TextCard
-          bind:value={draft.text}
-          label="Card {index + 1}"
-          placeholder="Write…"
-          autofocus={draft.id === focusOn}
+      {#each changed as entry (entry.id)}
+        <input type="hidden" name="rkey" value={entry.rkey} />
+        <input type="hidden" name="cid" value={entry.cid} />
+        <input type="hidden" name="text" value={"text" in entry ? entry.text : ""} />
+        <input
+          type="hidden"
+          name="layout"
+          value={"layout" in entry && entry.layout !== undefined ? layoutField(entry.layout) : ""}
         />
+        <input type="hidden" name="surface" value={"surface" in entry ? (entry.surface ?? "") : ""} />
+        <input type="hidden" name="delete" value={"delete" in entry ? "1" : ""} />
       {/each}
-      <Button type="button" variant="outline" class="w-full" onclick={addCard}>
+      <p class="sr-only" role="status">{announcement}</p>
+      <CardGrid>
+        {#each shown(documents) as { item: draft, place }, position (draft.id)}
+          {@const name = `Card ${position + 1}`}
+          <CardCell {place}>
+            {#if draft.deleted}
+              <!-- Not an alert: the status line below has already said it. -->
+              <Alert.Root role="group" aria-label="{name} deleted" data-tone="info" class="flex-1">
+                <Alert.Title>{name} deleted</Alert.Title>
+                <Alert.Description>It goes when you save. Not saved yet.</Alert.Description>
+                <Alert.Action>
+                  <Button
+                    id={undoId(draft)}
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onclick={() => undo(draft, name)}
+                  >
+                    Undo
+                  </Button>
+                </Alert.Action>
+              </Alert.Root>
+            {:else}
+              <CardMenu
+                label={name}
+                bind:surface={draft.surface}
+                canMove={(how: Move) => layoutsAfterMove(documents, draft.id, how) !== null}
+                onmove={(how: Move) => move(draft, how, name)}
+                ondelete={() => remove(draft, name)}
+                onclosefocus={takeFocusAfterMenu}
+                moreId={moreId(draft)}
+              >
+                <TextCard
+                  bind:value={draft.text}
+                  surface={draft.surface}
+                  label={name}
+                  placeholder="Write…"
+                  autofocus={draft.id === focusOn}
+                />
+              </CardMenu>
+            {/if}
+          </CardCell>
+        {/each}
+      </CardGrid>
+      <Button id="add-card" type="button" variant="outline" class="w-full" onclick={addCard}>
         <Icon name="add" size={16} />
         Add a card
       </Button>

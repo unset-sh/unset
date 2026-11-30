@@ -2,6 +2,8 @@
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
+import type { Surface } from "../../card-surface.ts";
+import type { CardLayout } from "../../page-grid.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
  * This checks transport only; the API decides authenticity. */
@@ -16,14 +18,35 @@ export type Profile = {
   readonly description?: string;
 };
 
-/** One markdown card on a public page. The text is the document source. */
-export type PublicDocument = { readonly text: string };
+/** One markdown card on a public page. The text is the document source; `layout` is its place on the page's grid. */
+export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
 
-/** One markdown card the owner can save, with the CID the editor opened. */
-export type OwnedDocument = { readonly rkey: string; readonly cid: string; readonly text: string };
+/** One markdown card the owner can save, with the CID the editor opened, its place on the grid and its surface. */
+export type OwnedDocument = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly text: string;
+  readonly layout?: CardLayout;
+  readonly surface?: Surface;
+};
+
+/**
+ * One card in a save, in the order the editor shows them. An edit with an empty rkey and CID creates the card; `layout`
+ * null removes its layout, and an absent layout or surface keeps the stored one. A delete names the CID it opened.
+ */
+export type DocumentDraft =
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly text: string;
+      readonly layout?: CardLayout | null;
+      readonly surface?: Surface;
+    }
+  | { readonly rkey: string; readonly cid: string; readonly delete: true };
 
 export type DocumentSave = {
   readonly saved: readonly { readonly rkey: string; readonly cid: string; readonly index: number }[];
+  readonly deleted: readonly { readonly rkey: string; readonly index: number }[];
   /** Changed since the editor opened it, or a commit that may have landed: reload before saving again. */
   readonly conflicts: readonly { readonly rkey: string; readonly index: number }[];
   readonly refused: readonly { readonly rkey: string; readonly code: string; readonly index: number }[];
@@ -133,10 +156,13 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; documents: readonly OwnedDocument[] } | Refusal>;
-  /** Writes changed cards, and new cards (an empty rkey), in one commit. The answer's rkey and CID replace the draft's. */
+  /**
+   * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
+   * answer's rkey and CID replace the draft's.
+   */
   saveDocuments(
     token: string,
-    documents: readonly OwnedDocument[],
+    documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */

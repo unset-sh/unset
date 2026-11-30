@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Surface } from "#lib/card-surface.ts";
 	import * as Card from "#lib/components/ui/card/index.js";
 	import { MarkdownBody } from "#lib/components/ui/markdown-body/index.ts";
 
@@ -10,6 +11,7 @@
 		placeholder = "Write…",
 		readonly = false,
 		autofocus = false,
+		surface = "filled",
 	}: {
 		value?: string;
 		images?: readonly unknown[];
@@ -19,12 +21,14 @@
 		placeholder?: string;
 		readonly?: boolean;
 		autofocus?: boolean;
+		/** How the card's outer surface is drawn; brand styles each one. */
+		surface?: Surface;
 	} = $props();
 
 	const titleId = $props.id();
 </script>
 
-<Card.Root>
+<Card.Root data-surface={surface} class="flex-1">
 	{#if title !== undefined}
 		<Card.Header>
 			<Card.Title id={titleId}>{title}</Card.Title>

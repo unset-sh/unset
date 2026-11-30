@@ -1,15 +1,18 @@
-// GET and POST /me/@<actor>: the signed-in member's page. Save sends changed cards, and new cards with an empty
-// rkey. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor stores next. A save that
+// GET and POST /me/@<actor>: the signed-in member's page. Save sends changed cards, new cards with an empty rkey and
+// deleted cards, in the order the page shows them, with each card's place on the grid and surface when they changed.
+// A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor stores next. A save that
 // fails, or a session that ended, stays on the page with the words unsaved. `?view=public` previews the public read.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import type { DocumentSave, OwnedDocument } from "#lib/server/accounts/index.ts";
+import { layoutField } from "#lib/page-grid.ts";
+import type { DocumentSave } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { profileName } from "../../../(public)/@[actor=actor]/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
+import { draftsOfForm } from "./save-form.ts";
 
 function memberOf(locals: App.Locals): Member {
   if (locals.member === undefined) throw new Error("own page: reached without a session");
@@ -49,7 +52,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       profile: shown.profile,
       name: profileName(shown.profile),
       documents: [],
-      publicDocuments: shown.documents.map((document) => document.text),
+      publicDocuments: shown.documents,
       asPublic: true,
       error: null,
     };
@@ -68,30 +71,20 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 export const actions = {
   save: async ({ request, locals }) => {
     const member = memberOf(locals);
-    const data = await request.formData();
-    const rkeys = data.getAll("rkey");
-    const cids = data.getAll("cid");
-    const texts = data.getAll("text");
-    if (rkeys.length !== cids.length || rkeys.length !== texts.length) {
-      return fail(400, { error: messageOf("profile.invalid"), save: null });
-    }
-    const documents: OwnedDocument[] = [];
-    for (let index = 0; index < rkeys.length; index += 1) {
-      const rkey = rkeys[index];
-      const cid = cids[index];
-      const text = texts[index];
-      if (typeof rkey !== "string" || typeof cid !== "string" || typeof text !== "string" || text.trim() === "") {
-        return fail(400, { error: messageOf("profile.invalid"), save: null });
-      }
-      // A new card has no rkey and no CID yet; a known card names the CID the editor opened.
-      if ((rkey === "") !== (cid === "")) return fail(400, { error: messageOf("profile.invalid"), save: null });
-      documents.push({ rkey, cid, text: text.replaceAll("\r\n", "\n").replaceAll("\r", "\n") });
-    }
+    const documents = draftsOfForm(await request.formData());
+    if (documents === null) return fail(400, { error: messageOf("profile.invalid"), save: null });
+    // The body as the editor would send these entries, line ends already turned to `\n`.
     const body = new URLSearchParams();
     for (const document of documents) {
       body.append("rkey", document.rkey);
       body.append("cid", document.cid);
-      body.append("text", document.text);
+      body.append("text", "text" in document ? document.text : "");
+      body.append(
+        "layout",
+        !("layout" in document) || document.layout === undefined ? "" : layoutField(document.layout),
+      );
+      body.append("surface", "surface" in document && document.surface ? document.surface : "");
+      body.append("delete", "delete" in document ? "1" : "");
     }
     if (new TextEncoder().encode(body.toString()).length > MAX_SAVE_BYTES) {
       return fail(413, { error: messageOf("http.payload_too_large"), save: null });
@@ -101,6 +94,7 @@ export const actions = {
       const save: DocumentSave | null = saved.sessionEnded
         ? {
             saved: [],
+            deleted: [],
             conflicts: [],
             refused: [],
             unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
