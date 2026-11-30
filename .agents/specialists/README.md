@@ -89,6 +89,35 @@ command allowlist. The security reviewers run without worktree isolation because
 start the five reviewers, but a subagent cannot start subagents: run it as the main session agent
 (`claude --agent security-team-lead`), unverified until exercised in a fresh session.
 
+## Skills with no role of their own
+
+Four installed skills are not listed under any role above. Read each one when its condition matches;
+the owner named is the role that normally has the matching task, and no role's definition lists them.
+
+| Skill | Read when | Usually with |
+| --- | --- | --- |
+| `agentic-ai-risk-assess` | Reviewing an autonomous agent application against the OWASP agentic risks | `ai-security-assessor` |
+| `ai-security-verification` | Verifying an AI system against the OWASP AI Security Verification Standard | `ai-security-assessor` |
+| `securability-engineering` | Writing or refactoring code so it has the FIASSE securability qualities by default | The role changing that code |
+| `prd-securability-enhancement` | Adding security requirements to a specification, user story or product brief | The coordinator, before implementation |
+
+`multi-agentic-threat-model`, `typescript-project-setup` and `typescript-update` are routed in
+[`.agents/AGENTS.md`](../AGENTS.md) and the root `AGENTS.md`. `openspec` and `pg-graph` stay deferred, as
+the [agent asset guide](../README.md) records.
+
+## Overlapping roles: defaults
+
+Where two roles could take a task, start with the default below and add the second only when the task has
+that second part. Several roles on one task is normal: name a lead and the helpers, and keep one writer per file.
+
+| Task | Default | Add when |
+| --- | --- | --- |
+| Review changed code for security | `code-security-reviewer` | `api-security-reviewer` for routes, authentication or exposure; `ai-security-assessor` for agent, MCP or LLM code; `security-team-lead` only for a broad assessment that needs several reviewers consolidated |
+| Dependencies | `dependency-auditor` for advisories and supply chain | `platform-engineer` when the change is an image or CI pin |
+| Svelte or UI work | `svelte-file-editor` for the component code | `design-system-engineer` when a token, theme or shared component contract changes; `browser-qa` to verify the result in a browser |
+| Permission change | `authorization-engineer` | `api-engineer` for the route that enforces it; `api-security-reviewer` for an independent review |
+| Schema or query change | `data-engineer` | `api-engineer` when the response contract changes |
+
 ## Client discovery and maintenance
 
 Canonical definitions live in `claude/` and `codex/`. Native `.claude/agents/*.md` and

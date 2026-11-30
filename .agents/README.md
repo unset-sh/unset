@@ -71,6 +71,26 @@ design systems, platform work, browser QA and agent tooling. The seven upstream 
 are preserved. Mobile and AI-product reviews apply when those components exist; installing a role
 does not establish an application feature.
 
+## When to read a skill whose description has no trigger
+
+Vendor skill files stay unmodified, so these triggers live here instead of in the skill's own description.
+Every installed skill can be invoked by an agent: none sets `disable-model-invocation: true`, and
+`shadcn-svelte` sets only `user-invocable: false`, which stops a person typing it but not an agent loading it.
+
+| Skill                        | Read when                                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `playwright-cli`             | Driving a browser, reproducing a page flow or writing a Playwright test                                                                          |
+| `multi-agentic-threat-model` | Threat modeling a system of several cooperating agents                                                                                           |
+| `security-guidance`          | Writing or changing authentication, authorization, untrusted input or sensitive-data handling                                                    |
+| `postgresql-best-practices`  | Writing PostgreSQL SQL that Drizzle does not express: indexes, JSONB, partitioning, row-level security, full-text search, pooling or replication |
+| `drizzle`                    | Changing a Drizzle schema or query, or generating or applying a drizzle-kit migration                                                            |
+| `shadcn-svelte`              | Adding, updating, fixing or styling a shadcn-svelte component                                                                                    |
+| `getting-started`            | Creating a TanStack Table v9 table in Svelte (the name is TanStack's, not ours)                                                                  |
+| `table-state`                | Controlling or deriving state of a TanStack Table in Svelte                                                                                      |
+| `with-tanstack-virtual`      | Virtualizing the rows or columns of a TanStack Table in Svelte                                                                                   |
+| `typescript-project-setup`   | Starting a new TypeScript workspace or package                                                                                                   |
+| `pg-graph`                   | Apache AGE graph queries; deferred until a PostgreSQL database is selected                                                                       |
+
 ## Source, discovery and compatibility
 
 [installed-skills.json](installed-skills.json) records source repositories,

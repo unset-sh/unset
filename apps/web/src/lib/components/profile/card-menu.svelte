@@ -50,13 +50,13 @@
 
   // The grid has one column below Tailwind's lg breakpoint (card-grid.svelte), where only up and down change anything.
   const wide = new MediaQuery("min-width: 64rem");
-  const MOVES: readonly { move: Move; label: string; icon?: IconName; across?: true }[] = [
+  const MOVES: readonly { move: Move; label: string; icon: IconName; across?: true }[] = [
     { move: "left", label: "Move left", icon: "tabler:arrow-left", across: true },
     { move: "right", label: "Move right", icon: "tabler:arrow-right", across: true },
     { move: "up", label: "Move up", icon: "tabler:arrow-up" },
     { move: "down", label: "Move down", icon: "tabler:arrow-down" },
-    { move: "wider", label: "Wider", across: true },
-    { move: "narrower", label: "Narrower", across: true },
+    { move: "wider", label: "Wider", icon: "tabler:maximize", across: true },
+    { move: "narrower", label: "Narrower", icon: "tabler:minimize", across: true },
   ];
   const NAMES: Record<Surface, string> = { filled: "Filled", outlined: "Outlined", plain: "Plain" };
 
@@ -99,10 +99,13 @@
 {#snippet rows(Menu: typeof ContextMenu | typeof DropdownMenu)}
   <Menu.Group>
     {#each MOVES as { move, label: name, icon, across } (move)}
-      <Menu.Item disabled={(across && !wide.current) || !canMove(move)} onSelect={() => onmove(move)}>
-        {#if icon}<Icon name={icon} size={16} />{/if}
-        {name}
-      </Menu.Item>
+      <!-- A move that can never work at this width is left out; one that cannot work from here stays, disabled. -->
+      {#if !across || wide.current}
+        <Menu.Item disabled={!canMove(move)} onSelect={() => onmove(move)}>
+          <Icon name={icon} size={16} />
+          {name}
+        </Menu.Item>
+      {/if}
     {/each}
   </Menu.Group>
   <Menu.Separator />
