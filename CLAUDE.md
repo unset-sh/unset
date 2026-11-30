@@ -8,12 +8,11 @@ This is `unset-sh/unset`: the Unset product, its apps and the packages they shar
 - **Belongs here:** `apps/web` (SvelteKit: screens, SSR, web sessions), `apps/server` (Elysia: product operations,
   its API groups, Better Auth, migrations), `apps/worker` (every background job), later `apps/mobile`; and
   `packages/*` that two of them use: `access` (the OpenFGA model and `may()`), `db`, `brand` (still published),
-  `rendering`, `lexicons` (generated `sh.unset.*` code). Each app's image build.
+  `rendering`, `lexicons` (the `sh.unset.*` schemas and the generated code). Each app's image build.
 - **Does not belong here:** environments and rollout (that is `unset-sh/deployment`); the PDS image
-  (`unset-sh/pds`); protocol schemas (`unset-sh/lexicons`); shared CI and release automation (`unset-sh/tooling`);
+  (`unset-sh/pds`); shared CI and release automation (`unset-sh/tooling`);
   assistant rules (`unset-sh/agent-kit`).
-- **Uses:** `unset-sh/tooling` for CI at full commits; `unset-sh/lexicons` as a hashed copy from `main` at a full
-  commit (`packages/lexicons`); `unset-sh/agent-kit` as the copy under `.claude/`.
+- **Uses:** `unset-sh/tooling` for CI at full commits; `unset-sh/agent-kit` as the copy under `.claude/`.
   **Used by:** deployment, which selects each app's image by digest.
 - **Licence:** follows the organisation rule (AGPL-3.0-only); a package moved in keeps its own licence lines.
 

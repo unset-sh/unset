@@ -1,16 +1,16 @@
 # web
 
-Unset's complete SvelteKit web application: routes, server rendering, screens and web-specific integrations.
+Unset's SvelteKit application: routes, server rendering, screens, web sessions and the web image. This folder is
+`apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
-**Status: foundation.** A SvelteKit 3 application on Bun with its checks and a health route. Screens, sign-in and
-the image arrive step by step, reusing code from [Undefined6799/unset](https://github.com/Undefined6799/unset),
-which stays read-only.
+The process serves sign-in, the signed-in profile, logout and health. It keeps the session cookie and calls
+[the server](../server) over the internal API. Further screens still move across from
+[Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
 
 ## Responsibility
 
-Keep the complete web application together rather than splitting its views and framework entry points across
-repositories. Organize features around the product behavior a person uses, with small route entry points and
-local components, state and tests where appropriate.
+Keep the complete web application together. Routes decode a web request and present the result. Authoritative
+operations stay in `apps/server`.
 
 | Belongs here                                                      | Boundary                                         |
 | ----------------------------------------------------------------- | ------------------------------------------------ |
@@ -19,54 +19,36 @@ local components, state and tests where appropriate.
 | Web sessions, form decoding and web-specific edge adapters        | Validated web requests and responses             |
 | Client capability interfaces and their backend/device adapters    | Stable product concepts for components           |
 | Messaging screens and device-side protocol/encryption integration | Device responsibilities stay on the device       |
-| Web tests and producer image builds                               | Verifiable web behavior and releasable artifacts |
+| Web tests and the web image build                                 | Verifiable web behaviour and releasable artifacts |
 
-Web remains a product application: it owns interaction design and presentation decisions, not only API glue.
-Authoritative authorization, product operations and private data access belong in
-[backend](https://github.com/unset-sh/backend). Neither browser code nor SSR should import backend database
-drivers or administrative implementations; SSR calls supported backend operations.
+Browser code and server rendering do not import the server's database drivers or domain modules. Server rendering
+calls the internal API through Eden Treaty, against the type in `apps/server/api/internal/app.d.ts`.
 
-## Technology-independent screens
+## What it is built with
 
-Components depend on Unset capability interfaces rather than provider SDKs. Adapters translate provider
-concepts, errors and events at the appropriate boundary. Some adapters call backend APIs; others run on the
-device because the protocol requires local state, connectivity or encryption keys.
-
-Keep UI capability interfaces separate from published network APIs and private backend ports. Preserve
-explicit capability and failure states when providers differ; an interface cannot promise identical protocol
-behavior. The API schema format and generated-client mechanism are still to be selected against real use cases.
-
-Putting messaging code in this repository does not merge its origin, session or key-isolation boundary with
-the main application. Preserve the reviewed security boundary during migration, and document any deliberate
-replacement before implementation. Do not send device keys to the backend to simplify an adapter.
-
-## Shared capabilities
-
-- Consume [brand](https://github.com/unset-sh/brand)'s public semantic tokens, fonts and assets at pinned
-  versions. Do not maintain copies of shared brand values. Web owns interactions and accessible components.
-- Consume supported [backend](https://github.com/unset-sh/backend) APIs and authoritative
-  [lexicons](https://github.com/unset-sh/lexicons) artifacts when published; do not import server internals.
-- Use [rendering](https://github.com/unset-sh/rendering) for its supported rendering responsibility
-  when needed, without duplicating templates or assuming its implementation is browser-compatible.
-- Use [tooling](https://github.com/unset-sh/tooling) for reusable CI mechanisms and
-  [agent-kit](https://github.com/unset-sh/agent-kit) for shared agent instructions after explicit adoption.
-- Keep maintained guides here under `docs/` when needed; [docs](https://github.com/unset-sh/docs) publishes
-  source-owned documentation. Keep AI task notes and review artifacts in agent-kit.
-
-[Deployment](https://github.com/unset-sh/deployment) selects and runs released web images. This repository
-owns the image build and its configuration/health contract. Shared package releases, dependency updates and
-web delivery are separate steps; automatic propagation is not implemented by this bootstrap.
+SvelteKit 3.2.0 on Svelte 5.57.3 and Vite 8. Configuration lives in `vite.config.ts`, passed to `sveltekit()`.
+Shared modules are imported as `#lib`. Tailwind 4 comes from `@unset-sh/brand`'s stylesheets in `src/app.css`.
+The production entry is `server.ts`: adapter-node's handler, with this process owning listen, headers and the
+request log. Settings and the request path are in [docs/site/running.md](docs/site/running.md).
 
 ## Working here
 
-Read [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) and the
-[organisation map](https://github.com/unset-sh/.github/blob/main/MAP.md) first.
-No install, build, test or run command exists yet. Add supported commands, browser/server import protection
-and meaningful behavior checks with the first implementation slice. Do not add empty scaffold folders or
-placeholder workflows. Agent-kit installation, CI, releases and application migration remain pending.
+From the repository root, `bun install`. Then, in this folder:
+
+```sh
+bun run check   # svelte-check on TypeScript 7 (--tsgo), vite build, then Vitest under Bun
+bun run dev     # Vite's dev server
+bun run start   # bun server.ts, after bun run build
+```
+
+`typescript` in this package stays on 6.0.3 because SvelteKit loads that compiler API. The checker is TypeScript 7.
+
+The image is built from the repository root:
+`docker build -f apps/web/Dockerfile --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN .`.
+
+Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
+workspace.
 
 ## Licence
 
 Copyright (c) 2026 Alex (Undefined6799). First-party work is [AGPL-3.0-only](LICENSE).
-No outside code has been added, and outside code contributions are not accepted for now.
-Third-party work, if introduced under an approved dependency decision, retains its own licence.

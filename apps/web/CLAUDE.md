@@ -9,8 +9,8 @@ workspace holds and its shared rules; these add web's own.
 - **Belongs here:** routes, SSR, screens, components, interactions, web sessions, client capability interfaces,
   server/device adapters, messaging UI, web tests and the web image.
 - **Does not belong here:** authoritative server operations, private data adapters or migrations (`apps/server`);
-  environment topology (`unset-sh/deployment`); canonical brand values (`unset-sh/brand`), protocol schemas
-  (`unset-sh/lexicons`) or shared automation (`unset-sh/tooling`).
+  environment topology (`unset-sh/deployment`); canonical brand values (`unset-sh/brand`) or shared automation
+  (`unset-sh/tooling`).
 
 ## Rules
 

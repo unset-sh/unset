@@ -21,6 +21,7 @@ minimumReleaseAgeExcludes = [
   "@takumi-rs/core-win32-arm64-msvc@2.22.1",
   "@takumi-rs/core-win32-x64-msvc@2.22.1",
   "@takumi-rs/helpers@2.22.1",
+  "drizzle-orm@1.0.0-rc.6",
 ]
 
 # @unset-sh packages (brand) come from GitHub Packages, which needs a read token even to install.

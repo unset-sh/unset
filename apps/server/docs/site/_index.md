@@ -1,6 +1,6 @@
 ---
-title: "Backend"
-description: "The unset.sh backend: product operations, domain rules, published service contracts and server integrations."
+title: "Server"
+description: "The unset.sh server: product operations, domain rules, the internal API and server integrations."
 type: docs
 cascade:
   type: docs
@@ -11,32 +11,39 @@ params:
   doc_kind: overview
 ---
 
-`unset-sh/backend` is the product's server implementation, shared by the web app and future mobile clients. It holds
-product domains and operations, published service contracts, AppView query and indexing rules, AT Protocol,
-database and storage adapters, process entry points, database migrations and the backend image build.
+`apps/server` in [unset-sh/unset](https://github.com/unset-sh/unset) is the product's server, shared by the web app
+and future clients. It holds the domain rules, the internal API, AT Protocol sign-in, database migrations and the
+server image.
 
-**Status: early.** The repository has a type-checked Bun project with module boundaries, tests against a real
-Postgres and an internal API contract with a drift check. Most application code still moves in from
-[Undefined6799/unset](https://github.com/Undefined6799/unset).
+The running API serves health, sign-in, the caller's session and the caller's profile. Web is the only caller.
+Paths, status codes and the way each route wraps Better Auth are in
+[How the server's routes answer](https://github.com/unset-sh/unset/blob/main/apps/server/docs/api-conventions.md).
+
+Further operations still move across from [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays
+read-only.
 
 ## How it is shaped
 
-- Product rules live in domains and depend only on ports they define. Technology details, such as an S3 or
-  Postgres adapter, stay behind those ports and are wired explicitly.
-- Rebuildable projections stay separate from authoritative decisions such as moderation and account state.
-- Privileged processes keep their own roles and credentials, even when they share the repository.
-- Messaging server integrations live here; messaging screens and device-side encryption live in the clients.
+`src/main.ts` builds each dependency once and passes it in. Domain code depends on ports it defines. Postgres,
+OpenFGA, Better Auth and AT Protocol stay in `src/adapters/`.
+
+HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, its schemas, and the port it calls.
+`src/server/internal-api.ts` mounts those groups. A refusal is a problem document on every route, including a body
+that fails its schema and a path that matches nothing.
+
+Product queries use Bun's SQL client, with the connection given in code. Better Auth's tables use a separate
+Postgres role and a `pg` pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/access`,
+and a check that does not answer is refused.
 
 ## Contracts and consumers
 
-The [web app](https://github.com/unset-sh/web) and future mobile clients call supported backend operations and
-never import backend internals. Each public operation is defined from a real use case: inputs, results,
-authorisation, errors, compatibility and retry behaviour. The [lexicons](https://github.com/unset-sh/lexicons)
-repository is the authority for `sh.unset.*` protocol definitions.
+`apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.
+`api/internal/openapi.yaml` and `api/internal/app.d.ts` are generated from them, and the check fails when they
+drift. The server validates `sh.unset.*` records with `@unset-sh/lexicons`.
 
-[Deployment](https://github.com/unset-sh/deployment) runs the released images; backend defines its own migrations
-and builds its own image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; backend owns the
-integration with it.
+[Deployment](https://github.com/unset-sh/deployment) runs the released images. This folder defines its migrations
+and builds its image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; this server owns the
+integration with a member's PDS.
 
-The [repository README](https://github.com/unset-sh/backend#readme) has the full notes and the commands. This
-section is exported from `docs/site/` in `unset-sh/backend`; edit it there.
+The [folder README](https://github.com/unset-sh/unset/blob/main/apps/server/README.md) has the commands. This
+section is `apps/server/docs/site/` in unset-sh/unset; edit it there.

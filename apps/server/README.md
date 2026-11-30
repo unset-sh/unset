@@ -1,81 +1,52 @@
-# backend
+# server
 
-Unset's backend: product operations, domain rules, published service contracts and server integrations.
+Unset's product server: domain rules, the internal API, database migrations and the server image. This folder is
+`apps/server` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
-**Status: repository foundation only.** This repository contains ownership and contribution instructions,
-not a running backend. Application code, migrations, packages, images, checks and deployment automation have
-not been added. The application move from [Undefined6799/unset](https://github.com/Undefined6799/unset) is
-pending; that repository remains read-only during this foundation work.
+The process serves health, AT Protocol sign-in, the caller's session and the caller's profile. Web is the only
+caller, on the private network. Further operations still move across from
+[Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
 
 ## Responsibility
 
-Backend is the product's server implementation, shared by web and future mobile clients. It is not a generic
-utility kit. Keep cohesive capabilities together, with private implementations behind intentional interfaces.
+The server is the product's operations, shared by web and future clients. Private implementations stay behind
+ports. `src/main.ts` is the composition root: it builds each dependency once and hands it to the server.
 
 | Belongs here                                                                               | Boundary                                                                 |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| Product domains and operations, including identity, profiles and messaging server behavior | Product concepts, authorization and observable results                   |
-| Published service contracts and their compatibility checks                                 | Operations clients can call; no server implementation imports            |
-| AppView APIs, indexing rules, feature projections and query/visibility rules               | Read models served through supported APIs                                |
-| AT Protocol, database, storage and other server adapters                                   | Technology details behind domain-owned ports                             |
-| API, indexer, worker and privileged administration process entry points                    | Explicit composition, separate roles and credentials where needed        |
-| Database migrations and producer image builds                                              | Released artifacts with documented configuration and migration contracts |
+| Product domains and operations, including identity and profiles                            | Product concepts, authorization and observable results                   |
+| The internal service contract and its drift checks                                         | Operations web can call; web does not import this folder                |
+| AT Protocol, Postgres, OpenFGA and other server adapters                                   | Technology details behind domain-owned ports                             |
+| Process entry, database migrations and the server image                                    | Explicit composition, separate roles and credentials                     |
 
-An S3 adapter belongs behind a storage capability port here; SDK calls and provider details stay in that
-adapter. A shared storage capability can own `domains/assets/contract.ts`; profile operations use its
-public interface through explicit composition, without importing the S3 adapter. Bucket provisioning, IAM
-policies, lifecycle settings and environment wiring belong in deployment.
+Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg` pool through Drizzle, as the role
+`backend_auth`. Who may do what goes through `@unset-sh/access` (`may()`). Protocol records are validated with
+`@unset-sh/lexicons`.
 
-AppView is a backend responsibility spanning query APIs and indexing, not a separate database by definition.
-Keep rebuildable projections separate from authoritative decisions such as moderation and account state.
-Preserve privileged process isolation when code moves; sharing a repository does not combine credentials.
-
-Messaging server integrations belong here. Messaging screens and device-side encryption integrations belong
-in clients. A Matrix integration may have both server and device responsibilities; a common capability
-interface does not make different protocols interchangeable or move device keys onto the server.
-
-## Contracts and consumers
-
-[Web](https://github.com/unset-sh/web) and future mobile clients call supported backend operations. They do
-not import Postgres drivers, storage administration or private backend modules. Keep UI capability
-interfaces, published network APIs and private domain ports distinct.
-
-Define each public operation from a real use case: inputs, results, authorization, errors, compatibility and
-retry/concurrency behavior. The API schema format and client-generation mechanism are not selected by this
-bootstrap. Shared types alone do not prove wire compatibility or safe deployment.
-
-The [lexicons repository](https://github.com/unset-sh/lexicons) is the intended authority for `sh.unset.*`
-protocol definitions. The server reads them through `@unset-sh/lexicons` (`packages/lexicons`), a pinned
-copy with generated validators; do not maintain another schema source here. Keep internal ports private rather than publishing every function
-as a permanent protocol.
-
-## Related repositories
-
-- [web](https://github.com/unset-sh/web) owns SvelteKit routes, SSR, screens and client adapters.
-- [deployment](https://github.com/unset-sh/deployment) selects released images and orchestrates environments;
-  backend defines its migrations and builds its own images.
-- [pds](https://github.com/unset-sh/pds) owns maintained PDS packaging and customization; backend owns its
-  integration and privileged administrative process, not a copy of upstream PDS source.
-- [rendering](https://github.com/unset-sh/rendering) renders supplied data; backend retains decisions
-  about visibility, data selection and removal. [brand](https://github.com/unset-sh/brand) owns brand assets.
-- [tooling](https://github.com/unset-sh/tooling) owns reusable CI mechanisms, while backend owns meaningful
-  product checks. [agent-kit](https://github.com/unset-sh/agent-kit) owns shared agent instructions.
-- [docs](https://github.com/unset-sh/docs) publishes maintained documentation authored by its source owner.
+HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
+`service.ts` the port it calls. `src/server/internal-api.ts` mounts them. The route schemas are the contract;
+`api/internal/openapi.yaml` and `api/internal/app.d.ts` are generated from them. Naming, status codes and the
+Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
 
 ## Working here
 
-Read [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) and the
-[organisation map](https://github.com/unset-sh/.github/blob/main/MAP.md) before changing ownership.
-The commands are in [CLAUDE.md](CLAUDE.md#commands): `bun run check` runs the type check, module
-boundaries, tests and the internal API contract's drift check.
-Maintained guides belong under `docs/` when needed. AI task notes and review artifacts belong in agent-kit.
-CI runs tooling's Bun check. The image builds from the [`Dockerfile`](Dockerfile): one image for the server and the
-one-shot migration, with no secret in it. Each merge into `staging` pushes it by digest to
-`ghcr.io/unset-sh/staging/backend`, attested, through tooling's staging image workflow. Agent-kit installation,
-releases and automatic consumer adoption remain pending.
+From the repository root, `bun install`. Then, in this folder:
+
+```sh
+bun run check     # type check, dependency-cruiser boundaries, bun test, contract drift
+bun run openapi   # rewrite api/internal/openapi.yaml after changing a route's schema
+bun run app-types # rewrite api/internal/app.d.ts, web's Eden type, after the same change
+bun run migrate   # apply the migrations as migrator
+```
+
+Postgres tests need a server and fail without one. From the repository root, `docker compose up -d`, then
+`PGHOST=127.0.0.1`, `PGUSER=postgres` and `PGPASSWORD=local-only`.
+
+The image is built from the repository root: `docker build -f apps/server/Dockerfile .`.
+
+Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
+workspace.
 
 ## Licence
 
 Copyright (c) 2026 Alex (Undefined6799). First-party work is [AGPL-3.0-only](LICENSE).
-No outside code has been added, and outside code contributions are not accepted for now.
-Third-party work, if introduced under an approved dependency decision, retains its own licence.

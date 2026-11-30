@@ -11,33 +11,38 @@ params:
   doc_kind: overview
 ---
 
-`unset-sh/web` will hold the complete unset.sh SvelteKit application: routes, server rendering, layouts, feature
-screens, navigation, client state, web sessions and the web image build.
+`apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset) is Unset's SvelteKit application: routes, server
+rendering, layouts, screens, web sessions and the web image build.
 
-**Status: foundation.** A SvelteKit 3 application on Bun with its checks and a health route. Screens, sign-in and
-the image arrive step by step, reusing code from [Undefined6799/unset](https://github.com/Undefined6799/unset),
-which stays read-only.
+The running app serves sign-in, the signed-in profile, logout and health. The browser talks only to this process.
+This process calls the server's internal API and holds no account record of its own. How the process starts, which
+settings it reads, and what it does with a request is in [Running the web server](running.md).
+
+Further screens still move across from [Undefined6799/unset](https://github.com/Undefined6799/unset), which stays
+read-only.
 
 ## What belongs here
 
 - SvelteKit routes, server rendering and request and response presentation.
 - Feature screens, interactions and client state, organised around what a person does.
 - Web sessions, form decoding and web-specific edge adapters.
-- Client capability interfaces and their backend and device adapters, including messaging screens and the
+- Client capability interfaces and their server and device adapters, including messaging screens and the
   device-side protocol and encryption integration. Device keys stay on the device.
 - Web tests and the web image build.
 
-Authorisation, product operations and private data access belong in
-[backend](https://github.com/unset-sh/backend). Neither browser code nor server rendering imports backend database
-drivers or administrative code; server rendering calls supported backend operations.
+Authorisation, product operations and private data access belong in `apps/server` in the same workspace. Neither
+browser code nor server rendering imports that server's database drivers or domain modules. Server rendering calls
+the internal API through Eden Treaty, against the type the server generates.
 
 ## What it uses
 
-- [Brand](https://github.com/unset-sh/brand) tokens, fonts and assets, at pinned versions.
-- Supported [backend](https://github.com/unset-sh/backend) APIs and published
-  [lexicons](https://github.com/unset-sh/lexicons).
-- [Rendering](https://github.com/unset-sh/rendering) for images drawn from data.
+SvelteKit 3 on Svelte 5, Vite 8 and Tailwind 4. Configuration is the `sveltekit()` plugin in `vite.config.ts`.
+The production process is adapter-node's handler, started by `server.ts` on Bun 1.4.4.
+
+- `@unset-sh/brand` tokens, fonts and assets, from the workspace package.
+- `apps/server`'s internal API, and `@unset-sh/lexicons` when a screen needs a protocol record.
+- `@unset-sh/rendering` for images drawn from data.
 - [Deployment](https://github.com/unset-sh/deployment) selects and runs the released web image.
 
-The [repository README](https://github.com/unset-sh/web#readme) has the full ownership notes. This section is
-exported from `docs/site/` in `unset-sh/web`; edit it there.
+The [folder README](https://github.com/unset-sh/unset/blob/main/apps/web/README.md) has the commands. This section
+is `apps/web/docs/site/` in unset-sh/unset; edit it there.
