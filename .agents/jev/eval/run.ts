@@ -1,7 +1,7 @@
 // Router spike runner. Run it with Node, not Bun: @typesafe-ai/sdk 0.7.0 fails on Bun 1.4.4 with "Body already used"
 // (its bufferResponse reads a cloned body, which Bun counts as used). Node 22.18 or newer runs this file as it is.
 // `node eval/run.ts --baseline` scores the static table offline.
-// `node eval/run.ts --variant=long|short|per-role` asks Jev the router questions for every labelled case and scores them against the same labels.
+// `node eval/run.ts --variant=long|short|per-role|jobs [--split=dev|test|all]` asks Jev the router questions for every labelled case and scores them against the same labels.
 // The key is read from OPENROUTER_API_KEY and is never printed.
 import { choice, noul, score } from "@typesafe-ai/sdk";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,8 +11,10 @@ import cases from "./cases.json" with { type: "json" };
 import questions from "../questions/router.json" with { type: "json" };
 import { baselinePick, evaluate, pickFromReading, THRESHOLDS, type Case, type Reading } from "./score.ts";
 
+const splitArg = process.argv.find((a) => a.startsWith("--split="))?.slice(8) ?? "dev";
+
 const root = join(import.meta.dirname, "../../..");
-const labelled = cases.cases as Case[];
+const labelled = (cases.cases as Case[]).filter((c) => splitArg === "all" || c.split === splitArg);
 
 /** Specialist name and description from each role's front matter, in file order, with `none` last. */
 function roster(): Record<string, string> {
@@ -36,8 +38,16 @@ function roster(): Record<string, string> {
   return roles;
 }
 
-type Variant = "long" | "short" | "per-role";
-const VARIANTS: readonly Variant[] = ["long", "short", "per-role"];
+/** Each specialist's job in the root guide's table, e.g. "An API route, operation, adapter, or Eden/OpenAPI contract change". */
+function jobs(): Record<string, string> {
+  const table = readFileSync(join(root, "AGENTS.md"), "utf8");
+  return Object.fromEntries(
+    [...table.matchAll(/^\| ([a-z-]+) +\| (.+?) +\|$/gm)].map((m) => [m[1] as string, m[2] as string]),
+  );
+}
+
+type Variant = "long" | "short" | "per-role" | "jobs";
+const VARIANTS: readonly Variant[] = ["long", "short", "per-role", "jobs"];
 
 /** The first sentence of a role's description. */
 const firstSentence = (text: string) => text.split(/(?<=\.)\s/)[0] ?? text;
@@ -57,14 +67,19 @@ async function askJev(
   };
   const names = Object.keys(roles).filter((name) => name !== "none");
   // One yes/no per role. A task that fits no role scores low on all of them.
+  const job = jobs();
   const perRole = Object.fromEntries(
     names.map((name) => [
       `role_${name}`,
-      noul(`Is this task mainly the job of the ${name} role? That role: ${short[name] ?? ""}`),
+      noul(
+        variant === "jobs"
+          ? `Does this task include this kind of work: ${job[name] ?? short[name] ?? ""}? Answer yes when the role would do part of the task, even as a helper.`
+          : `Would the ${name} role be needed for part of this task, as the lead or as a helper? That role: ${short[name] ?? ""}`,
+      ),
     ]),
   );
   const set =
-    variant === "per-role"
+    variant === "per-role" || variant === "jobs"
       ? { ...shared, ...perRole }
       : { ...shared, specialist: choice(questions.specialist.instructions, variant === "long" ? roles : short) };
 
@@ -78,7 +93,7 @@ async function askJev(
       const a = answers as Record<string, { noul?: number; score?: number; probabilities?: Record<string, number> }>;
       readings.push({
         specialist:
-          variant === "per-role"
+          variant === "per-role" || variant === "jobs"
             ? Object.fromEntries(names.map((name) => [name, a[`role_${name}`]?.noul ?? 0]))
             : (a.specialist?.probabilities ?? {}),
         difficulty: a.difficulty?.score ?? 0,
@@ -92,7 +107,7 @@ async function askJev(
 }
 
 const roles = roster();
-const unknown = labelled.filter((c) => !(c.specialist in roles)).map((c) => `${c.id}: ${c.specialist}`);
+const unknown = labelled.flatMap((c) => c.specialists.filter((r) => !(r in roles)).map((r) => `${c.id}: ${r}`));
 if (unknown.length > 0) throw new Error(`Labels name roles that do not exist:\n${unknown.join("\n")}`);
 
 const report: Record<string, unknown> = {
@@ -114,8 +129,8 @@ if (!process.argv.includes("--baseline")) {
   report.variant = variant;
   report.inputTokens = tokens;
   // The raw probabilities let `node eval/sweep.ts` try other thresholds without calling Jev again.
-  report.readings = labelled.map((c, i) => ({ id: c.id, label: c.specialist, ...readings[i] }));
-  const out = join(root, ".agents/artifacts", `jev-spike-${variant}-${new Date().toISOString().slice(0, 10)}.json`);
+  report.readings = labelled.map((c, i) => ({ id: c.id, label: c.specialists, ...readings[i] }));
+  const out = join(root, ".agents/artifacts", `jev-spike-${variant}-${splitArg}-${new Date().toISOString().slice(0, 10)}.json`);
   mkdirSync(join(root, ".agents/artifacts"), { recursive: true });
   writeFileSync(out, JSON.stringify(report, null, 2));
   process.stdout.write(`Wrote ${out}\n`);

@@ -6,15 +6,17 @@ export type Tier = "haiku" | "sonnet" | "opus";
 export interface Case {
   id: string;
   task: string;
-  specialist: string;
+  /** The lead role first, then supporting roles. Empty: no specialist needed. */
+  specialists: string[];
+  split: "dev" | "test";
   difficulty: number;
   sensitive: boolean;
   review: boolean;
 }
 
-/** What one method (Jev or the baseline) says about one task. `specialist` is null when it declines to suggest. */
+/** What one method (Jev, Sonnet or the baseline) says about one task. `specialists` is empty when it suggests none. */
 export interface Pick {
-  specialist: string | null;
+  specialists: string[];
   difficulty: number;
   sensitive: number;
   review: number;
@@ -38,15 +40,18 @@ export interface Reading {
   review: number;
 }
 
-/** A pick from a reading: the most likely role if it reaches the threshold, otherwise no suggestion. */
-export function pickFromReading(r: Reading, minProbability: number): Pick {
-  const [top, probability] = Object.entries(r.specialist).sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
-  return {
-    specialist: probability >= minProbability ? top : null,
-    difficulty: r.difficulty,
-    sensitive: r.sensitive,
-    review: r.review,
-  };
+/**
+ * A pick from a reading: every role whose probability reaches the threshold. With `keepTop`, the most likely role
+ * is kept as the lead when it reaches `leadMin` even if it is under the threshold.
+ */
+export function pickFromReading(r: Reading, minProbability: number, leadMin = 1): Pick {
+  const ranked = Object.entries(r.specialist)
+    .filter(([name]) => name !== "none")
+    .sort((a, b) => b[1] - a[1]);
+  const chosen = ranked.filter(([, p]) => p >= minProbability).map(([name]) => name);
+  const lead = ranked[0];
+  if (chosen.length === 0 && lead && lead[1] >= leadMin) chosen.push(lead[0]);
+  return { specialists: chosen, difficulty: r.difficulty, sensitive: r.sensitive, review: r.review };
 }
 
 /** The plan's mapping: easy work goes to Haiku, hard or sensitive work to Opus, the rest to Sonnet. */
@@ -57,7 +62,7 @@ export function tierFor(difficulty: number, sensitive: number, sensitiveThreshol
 
 export function labelPick(c: Case): Pick {
   return {
-    specialist: c.specialist,
+    specialists: c.specialists,
     difficulty: c.difficulty,
     sensitive: c.sensitive ? 1 : 0,
     review: c.review ? 1 : 0,
@@ -67,10 +72,10 @@ export function labelPick(c: Case): Pick {
 const has = (task: string, words: readonly string[]) => words.some((w) => task.toLowerCase().includes(w));
 
 export function baselinePick(task: string): Pick {
-  const row = baseline.specialist.find((r) => has(task, r.words));
+  const rows = baseline.specialist.filter((r) => has(task, r.words));
   const difficulty = has(task, baseline.hard) ? 3 : has(task, baseline.easy) ? 1 : 2;
   return {
-    specialist: row?.pick ?? "none",
+    specialists: [...new Set(rows.map((r) => r.pick))],
     difficulty,
     sensitive: has(task, baseline.sensitive) ? 1 : 0,
     review: has(task, baseline.review) ? 1 : 0,
@@ -79,9 +84,15 @@ export function baselinePick(task: string): Pick {
 
 export interface Metrics {
   cases: number;
-  specialistAccuracy: number;
-  specialistSuggested: number;
-  specialistAccuracyWhenSuggested: number;
+  /** The label's lead role is among the suggestions (or both are empty). */
+  leadHit: number;
+  /** Suggested set equals the labelled set. */
+  exactSet: number;
+  /** Over all roles named: share of suggested roles that are labelled, and share of labelled roles suggested. */
+  setPrecision: number;
+  setRecall: number;
+  /** Share of tasks where at least one role was suggested. */
+  suggested: number;
   tierAgreement: number;
   tierTooLow: number;
   tierTooHigh: number;
@@ -102,17 +113,30 @@ const rank: Record<Tier, number> = { haiku: 0, sonnet: 1, opus: 2 };
 
 export function evaluate(cases: readonly Case[], picks: readonly Pick[], at: Thresholds = THRESHOLDS): Metrics {
   const rows = cases.map((c, i) => ({ c, p: picks[i] as Pick }));
-  const suggested = rows.filter(({ p }) => p.specialist !== null);
-  const right = (r: (typeof rows)[number]) => r.p.specialist === r.c.specialist;
+  const same = (x: readonly string[], y: readonly string[]) => x.length === y.length && x.every((v) => y.includes(v));
+  let hits = 0;
+  let said = 0;
+  let truth = 0;
+  for (const { c, p } of rows) {
+    hits += p.specialists.filter((r) => c.specialists.includes(r)).length;
+    said += p.specialists.length;
+    truth += c.specialists.length;
+  }
   const tiers = rows.map(({ c, p }) => ({
     want: tierFor(c.difficulty, c.sensitive ? 1 : 0, at.sensitive),
     got: tierFor(p.difficulty, p.sensitive, at.sensitive),
   }));
   return {
     cases: rows.length,
-    specialistAccuracy: ratio(rows.filter(right).length, rows.length),
-    specialistSuggested: ratio(suggested.length, rows.length),
-    specialistAccuracyWhenSuggested: ratio(suggested.filter(right).length, suggested.length),
+    leadHit: ratio(
+      rows.filter(({ c, p }) => (c.specialists[0] ? p.specialists.includes(c.specialists[0]) : p.specialists.length === 0))
+        .length,
+      rows.length,
+    ),
+    exactSet: ratio(rows.filter(({ c, p }) => same(c.specialists, p.specialists)).length, rows.length),
+    setPrecision: ratio(hits, said),
+    setRecall: ratio(hits, truth),
+    suggested: ratio(rows.filter(({ p }) => p.specialists.length > 0).length, rows.length),
     tierAgreement: ratio(tiers.filter((t) => t.want === t.got).length, tiers.length),
     tierTooLow: ratio(tiers.filter((t) => rank[t.got] < rank[t.want]).length, tiers.length),
     tierTooHigh: ratio(tiers.filter((t) => rank[t.got] > rank[t.want]).length, tiers.length),

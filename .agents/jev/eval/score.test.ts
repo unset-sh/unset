@@ -20,17 +20,29 @@ describe("evaluate", () => {
 
   test("the labels agree with themselves", () => {
     const m = evaluate(labelled, labelled.map(labelPick));
-    expect(m.specialistAccuracy).toBe(1);
+    expect(m.leadHit).toBe(1);
+    expect(m.exactSet).toBe(1);
     expect(m.tierAgreement).toBe(1);
     expect(m.sensitive).toEqual({ precision: 1, recall: 1 });
   });
 
-  test("a method that declines to suggest counts as wrong overall but not when it suggested", () => {
-    const picks = labelled.map((c, i) => ({ ...labelPick(c), specialist: i === 0 ? c.specialist : null }));
-    const m = evaluate(labelled, picks);
-    expect(m.specialistSuggested).toBeCloseTo(1 / labelled.length, 2);
-    expect(m.specialistAccuracyWhenSuggested).toBe(1);
-    expect(m.specialistAccuracy).toBeLessThan(0.05);
+  test("suggesting nothing misses every labelled lead but is right about tasks needing no role", () => {
+    const m = evaluate(labelled, labelled.map((c) => ({ ...labelPick(c), specialists: [] })));
+    expect(m.suggested).toBe(0);
+    expect(m.setRecall).toBe(0);
+    expect(m.leadHit).toBeCloseTo(labelled.filter((c) => c.specialists.length === 0).length / labelled.length, 2);
+  });
+
+  test("a supporting role that is missed lowers recall but not the lead hit", () => {
+    const [one, two] = [{ ...(labelled[0] as Case), specialists: ["a", "b"] }, { ...(labelled[1] as Case), specialists: ["c"] }];
+    const m = evaluate([one, two], [
+      { ...labelPick(one), specialists: ["a"] },
+      { ...labelPick(two), specialists: ["c", "x"] },
+    ]);
+    expect(m.leadHit).toBe(1);
+    expect(m.setRecall).toBeCloseTo(2 / 3, 2);
+    expect(m.setPrecision).toBeCloseTo(2 / 3, 2);
+    expect(m.exactSet).toBe(0);
   });
 
   test("every case has a label for each question", () => {
@@ -43,9 +55,9 @@ describe("evaluate", () => {
 });
 
 describe("baselinePick", () => {
-  test("matches the first row whose words appear, and falls back to none", () => {
-    expect(baselinePick("Add a new lexicon for galleries").specialist).toBe("atproto-engineer");
-    expect(baselinePick("Rename one local variable in a single file.").specialist).toBe("none");
+  test("names every row whose words appear, and none when no row matches", () => {
+    expect(baselinePick("Add a new lexicon for galleries").specialists).toEqual(["atproto-engineer"]);
+    expect(baselinePick("Rename one local variable in a single file.").specialists).toEqual([]);
   });
 });
 
@@ -57,9 +69,14 @@ describe("pickFromReading", () => {
     review: 0.1,
   };
 
-  test("suggests the most likely role only when it reaches the threshold", () => {
-    expect(pickFromReading(reading, 0.5).specialist).toBe("api-engineer");
-    expect(pickFromReading(reading, 0.6).specialist).toBeNull();
+  test("suggests every role at or above the threshold", () => {
+    expect(pickFromReading(reading, 0.5).specialists).toEqual(["api-engineer"]);
+    expect(pickFromReading(reading, 0.2).specialists).toEqual(["api-engineer", "data-engineer"]);
+    expect(pickFromReading(reading, 0.6).specialists).toEqual([]);
+  });
+
+  test("keeps the top role as lead when it is over the lead floor but under the threshold", () => {
+    expect(pickFromReading(reading, 0.6, 0.5).specialists).toEqual(["api-engineer"]);
   });
 
   test("a lower sensitive threshold raises the tier", () => {
