@@ -12,3 +12,12 @@ test("the launcher passes extra CLI arguments only as each tool's allow policy p
   expect(run.stderr.toString() + run.stdout.toString()).toContain("OK");
   expect(run.exitCode).toBe(0);
 });
+
+test("the Impeccable installer writes the engine only when its SHA-256 matches the recorded digest", () => {
+  const run = Bun.spawnSync(["python3", ".agents/tools/impeccable/install_test.py"], {
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  expect(run.stderr.toString() + run.stdout.toString()).toContain("OK");
+  expect(run.exitCode).toBe(0);
+});

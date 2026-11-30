@@ -667,6 +667,19 @@
       "requires_env": ["LANGFUSE_HOST"],
       "default_enabled": false,
       "forward_env": ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]
+    },
+    "impeccable": {
+      "command": "@ROOT@/.agents/tools/impeccable/launch.sh",
+      "allow": [
+        { "args": ["--version"] },
+        { "args": ["context"], "flags": { "--target": "path" } },
+        { "args": ["detect"], "flags": { "--json": "switch" }, "positional": "path" }
+      ],
+      "args": [],
+      "env": {},
+      "requires_env": [],
+      "default_enabled": false,
+      "forward_env": []
     }
   }
 }

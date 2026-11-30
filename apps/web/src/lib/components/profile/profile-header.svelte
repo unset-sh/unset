@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
   import { resolve } from "$app/paths";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -14,8 +13,6 @@
     /** Whether the public preview is showing rather than the editor. */
     previewing = false,
     ownPage,
-    aside = false,
-    children,
   }: {
     name: string;
     letter: string;
@@ -26,9 +23,6 @@
     previewing?: boolean;
     /** The member's own page (`/me/@<actor>`), to offer its other view: the public preview, or editing. */
     ownPage?: string;
-    /** The right half of the header, beside the name. */
-    aside?: boolean;
-    children?: Snippet;
   } = $props();
 
   const panelId = $props.id();
@@ -38,11 +32,7 @@
 </script>
 
 <div class="group/profile">
-  <header
-    class={aside
-      ? "grid grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-5"
-      : "flex flex-wrap items-center gap-4 md:gap-5"}
-  >
+  <header class="flex flex-wrap items-center gap-4 md:gap-5">
     <div class="flex min-w-0 items-center gap-4 md:gap-5">
       <!-- A native popover: the button toggles it, Esc and a click outside close it (HTML popover, "auto"). -->
       <button
@@ -86,11 +76,6 @@
         {/if}
       </div>
     </div>
-    {#if aside && children}
-      <div class="flex min-h-16 min-w-0 items-stretch md:min-h-20">
-        {@render children()}
-      </div>
-    {/if}
   </header>
   <section
     id={panelId}

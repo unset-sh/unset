@@ -16,28 +16,21 @@
   const placed = $derived(arrange(data.documents, (document) => document.layout ?? null));
 </script>
 
-<a
-  href="#main"
-  class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2"
-  >Skip to content</a
->
-<main id="main" tabindex="-1" class="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-10">
-  <ProfileHeader
-    name={data.name}
-    {letter}
-    handle={data.profile.handle}
-    did={data.profile.did}
-    description={data.profile.description}
-  />
-  <CardGrid>
-    {#each placed as { item, index, place } (index)}
-      <CardCell {place}>
-        <Card.Root class="flex-1">
-          <Card.Content>
-            <MarkdownDocument content={item.text} />
-          </Card.Content>
-        </Card.Root>
-      </CardCell>
-    {/each}
-  </CardGrid>
-</main>
+<ProfileHeader
+  name={data.name}
+  {letter}
+  handle={data.profile.handle}
+  did={data.profile.did}
+  description={data.profile.description}
+/>
+<CardGrid>
+  {#each placed as { item, index, place } (index)}
+    <CardCell {place}>
+      <Card.Root class="flex-1">
+        <Card.Content>
+          <MarkdownDocument content={item.text} />
+        </Card.Content>
+      </Card.Root>
+    </CardCell>
+  {/each}
+</CardGrid>

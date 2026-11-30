@@ -251,50 +251,8 @@
       description={data.profile.description}
       editHref={data.asPublic ? undefined : "/settings/profile"}
       previewing={data.asPublic}
-      aside={showNotice}
       ownPage={data.profile.did}
-    >
-      {#if tooLarge || sessionEnded || failure !== ""}
-        <Alert.Root id="save-notice" tabindex={-1} data-tone="danger">
-          <Alert.Title>Not saved</Alert.Title>
-          <Alert.Description>
-            {#if tooLarge}
-              That is too large to save at once. Shorten a card, then save again. Your words are still here.
-            {:else if sessionEnded}
-              That sign-in ended. <a href={resolve("/login")}>Sign in</a> again. Your words are still here.
-            {:else}
-              {failure}
-            {/if}
-          </Alert.Description>
-          <Alert.Action>
-            <Button type="submit" size="xs" disabled={changed.length === 0 || saving !== null}>Save</Button>
-            <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
-          </Alert.Action>
-        </Alert.Root>
-      {:else if changed.length > 0}
-        <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning">
-          <Alert.Title>Unsaved changes</Alert.Title>
-          <Alert.Description>This page has changes to save.</Alert.Description>
-          <Alert.Action>
-            <Button type="submit" size="xs" disabled={saving !== null}>Save</Button>
-            <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
-          </Alert.Action>
-        </Alert.Root>
-      {:else if dirty}
-        <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info">
-          <Alert.Title>Nothing to save</Alert.Title>
-          <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
-          <Alert.Action>
-            <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
-          </Alert.Action>
-        </Alert.Root>
-      {:else if saved}
-        <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success">
-          <Alert.Title>Saved</Alert.Title>
-          <Alert.Description>Your page is up to date.</Alert.Description>
-        </Alert.Root>
-      {/if}
-    </ProfileHeader>
+    />
     {#if data.asPublic}
       {#if data.publicDocuments.length > 0}
         <CardGrid>
@@ -370,6 +328,51 @@
         <Icon name="add" size={16} />
         Add a card
       </Button>
+    {/if}
+    {#if showNotice}
+      <!-- A bar that stays at the bottom of the window, so it is in view wherever the member is on the page. -->
+      <div class="sticky bottom-4 z-10 -mx-2 shadow-md">
+        {#if tooLarge || sessionEnded || failure !== ""}
+          <Alert.Root id="save-notice" tabindex={-1} data-tone="danger">
+            <Alert.Title>Not saved</Alert.Title>
+            <Alert.Description>
+              {#if tooLarge}
+                That is too large to save at once. Shorten a card, then save again. Your words are still here.
+              {:else if sessionEnded}
+                That sign-in ended. <a href={resolve("/login")}>Sign in</a> again. Your words are still here.
+              {:else}
+                {failure}
+              {/if}
+            </Alert.Description>
+            <Alert.Action>
+              <Button type="submit" size="xs" disabled={changed.length === 0 || saving !== null}>Save</Button>
+              <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
+            </Alert.Action>
+          </Alert.Root>
+        {:else if changed.length > 0}
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning">
+            <Alert.Title>Unsaved changes</Alert.Title>
+            <Alert.Description>This page has changes to save.</Alert.Description>
+            <Alert.Action>
+              <Button type="submit" size="xs" disabled={saving !== null}>Save</Button>
+              <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
+            </Alert.Action>
+          </Alert.Root>
+        {:else if dirty}
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info">
+            <Alert.Title>Nothing to save</Alert.Title>
+            <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
+            <Alert.Action>
+              <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
+            </Alert.Action>
+          </Alert.Root>
+        {:else if saved}
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success">
+            <Alert.Title>Saved</Alert.Title>
+            <Alert.Description>Your page is up to date.</Alert.Description>
+          </Alert.Root>
+        {/if}
+      </div>
     {/if}
   </form>
 {/if}
