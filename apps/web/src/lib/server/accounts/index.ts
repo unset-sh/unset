@@ -36,6 +36,22 @@ export type Passkey = {
  */
 export type PasskeyRegistration = { readonly options: Record<string, unknown>; readonly ceremony: string };
 
+/** One inbox entry, as the bell and the notifications page show it. No text the member typed. */
+export type NotificationEntry = {
+  readonly id: string;
+  readonly reason: string;
+  readonly topic: string | null;
+  readonly sentAt: string;
+  readonly seen: boolean;
+};
+
+/** The newest page of the inbox. `count` is how many are unseen, capped at 10. `more` means older entries exist. */
+export type NotificationPage = {
+  readonly entries: readonly NotificationEntry[];
+  readonly count: number;
+  readonly more: boolean;
+};
+
 /** One of the member's signed-in browsers, as the Devices page lists it. */
 export type Device = {
   readonly id: string;
@@ -86,6 +102,8 @@ export type Accounts = {
    * cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** A public profile for a DID or handle. No session. `handle` may be `handle.invalid`. */
+  publicProfile(actor: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
@@ -121,4 +139,16 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** The caller's notifications, newest first, at most `limit`. */
+  notifications(
+    token: string,
+    deadline: AbortSignal,
+    limit: number,
+  ): Promise<{ ok: true; list: NotificationPage } | Refusal>;
+  /** Marks the inbox seen up to `upTo`. An id this browser may not see marks nothing. */
+  markNotificationsSeen(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
+  /** Deletes the named entries this browser may see. */
+  dismissNotifications(token: string, deadline: AbortSignal, ids: readonly string[]): Promise<{ ok: true } | Refusal>;
+  /** Deletes every visible entry sent no later than `upTo`. */
+  dismissNotificationsUpTo(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
 };

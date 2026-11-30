@@ -1,9 +1,10 @@
 // Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
 // it uses.
 import type { Authorizer } from "../domains/access/index.ts";
+import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
 import type { PasskeysPort } from "../modules/passkey/service.ts";
-import type { ProfilesPort } from "../modules/profile/service.ts";
+import type { ProfilesPort, PublicProfilesPort } from "../modules/profile/service.ts";
 import type { SessionsPort } from "../modules/session/service.ts";
 import type { InternalApiDeps } from "./internal-api.ts";
 
@@ -14,11 +15,18 @@ const unused = (name: string) => () => {
 export const WEB_ORIGIN = "http://127.0.0.1:8080";
 
 export function testDeps(
-  overrides: Partial<Omit<InternalApiDeps, "sessions" | "profiles" | "pages" | "passkeys" | "authorizer">> & {
+  overrides: Partial<
+    Omit<
+      InternalApiDeps,
+      "sessions" | "profiles" | "publicProfiles" | "pages" | "passkeys" | "notifications" | "authorizer"
+    >
+  > & {
     sessions?: Partial<SessionsPort>;
     profiles?: Partial<ProfilesPort>;
+    publicProfiles?: Partial<PublicProfilesPort>;
     pages?: Partial<PagesPort>;
     passkeys?: Partial<PasskeysPort>;
+    notifications?: Partial<NotificationsPort>;
     authorizer?: Partial<Authorizer>;
   } = {},
 ) {
@@ -36,6 +44,10 @@ export function testDeps(
     edit: unused("profiles.edit"),
     ...overrides.profiles,
   };
+  const publicProfiles: PublicProfilesPort = {
+    read: unused("publicProfiles.read"),
+    ...overrides.publicProfiles,
+  };
   const pages: PagesPort = {
     get: unused("pages.get"),
     set: unused("pages.set"),
@@ -49,6 +61,14 @@ export function testDeps(
     remove: unused("passkeys.remove"),
     ...overrides.passkeys,
   };
+  const notifications: NotificationsPort = {
+    list: unused("notifications.list"),
+    markSeen: unused("notifications.markSeen"),
+    dismiss: unused("notifications.dismiss"),
+    dismissUpTo: unused("notifications.dismissUpTo"),
+    recordSignIn: unused("notifications.recordSignIn"),
+    ...overrides.notifications,
+  };
   const authorizer: Authorizer = {
     may: unused("authorizer.may"),
     ready: unused("authorizer.ready"),
@@ -61,8 +81,10 @@ export function testDeps(
     ...overrides,
     sessions,
     profiles,
+    publicProfiles,
     pages,
     passkeys,
+    notifications,
     authorizer,
   } satisfies InternalApiDeps;
 }

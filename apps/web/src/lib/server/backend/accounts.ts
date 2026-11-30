@@ -11,6 +11,7 @@ import {
   type Accounts,
   type Device,
   isSessionToken,
+  type NotificationPage,
   type Passkey,
   type ProfileField,
   type Refusal,
@@ -29,6 +30,7 @@ type Api = App["~Routes"];
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
+type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
@@ -37,6 +39,10 @@ type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"][":id"]["patch"]>
   | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>;
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
+type NotificationCodes =
+  | CodesOf<Api["me"]["notifications"]["get"]>
+  | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
+  | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
@@ -78,6 +84,12 @@ const PROFILE = {
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
 } as const satisfies Record<ProfileCodes, ErrorCode>;
+const PUBLIC_PROFILE = {
+  not_found: "http.not_found",
+  pds_unreachable: "service.unavailable",
+  failed: "service.unavailable",
+  invalid_request: "service.unavailable",
+} as const satisfies Record<PublicProfileCodes, ErrorCode>;
 const PAGE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
@@ -111,6 +123,13 @@ const DEVICE = {
   invalid_request: "devices.not_found",
   failed: "devices.unavailable",
 } as const satisfies Record<DeviceCodes, ErrorCode>;
+const NOTIFICATIONS = {
+  no_session: "login.session_ended",
+  forbidden: "notifications.forbidden",
+  authorization_unavailable: "notifications.unavailable",
+  invalid_request: "http.bad_request",
+  failed: "notifications.unavailable",
+} as const satisfies Record<NotificationCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -234,6 +253,13 @@ export function createBackendAccounts(options: {
         throw new AppError("service.unavailable");
       }),
 
+    publicProfile: (actor, deadline) =>
+      call(async () => {
+        const result = await api.users({ actor }).profile.get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, PUBLIC_PROFILE);
+        return { ok: true, profile: result.data };
+      }),
+
     profile: (token, deadline) =>
       call(async () => {
         const result = await api.me.profile.get(as(token, deadline));
@@ -312,6 +338,48 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, DEVICE);
+        return { ok: true };
+      }),
+
+    notifications: (token, deadline, limit) =>
+      call(async () => {
+        const result = await api.me.notifications.get({ query: { limit }, ...as(token, deadline) });
+        if (result.error) return mapped(result.error, NOTIFICATIONS);
+        const entries = result.data.data.map((entry) => ({
+          id: entry.id,
+          reason: entry.reason,
+          topic: entry.topic,
+          sentAt: entry.sentAt,
+          seen: entry.seen,
+        }));
+        return {
+          ok: true,
+          list: {
+            entries,
+            count: result.data.count,
+            more: result.data.cursor !== undefined,
+          } satisfies NotificationPage,
+        };
+      }),
+
+    markNotificationsSeen: (token, deadline, upTo) =>
+      call(async () => {
+        const result = await api.me.notifications.seen.post({ upTo }, as(token, deadline));
+        if (result.error) return mapped(result.error, NOTIFICATIONS);
+        return { ok: true };
+      }),
+
+    dismissNotifications: (token, deadline, ids) =>
+      call(async () => {
+        const result = await api.me.notifications.dismissals.post({ ids: [...ids] }, as(token, deadline));
+        if (result.error) return mapped(result.error, NOTIFICATIONS);
+        return { ok: true };
+      }),
+
+    dismissNotificationsUpTo: (token, deadline, upTo) =>
+      call(async () => {
+        const result = await api.me.notifications.dismissals.post({ upTo }, as(token, deadline));
+        if (result.error) return mapped(result.error, NOTIFICATIONS);
         return { ok: true };
       }),
   };

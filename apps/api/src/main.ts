@@ -8,6 +8,7 @@ import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import {
   createAuth,
   createAuthDatabase,
@@ -25,12 +26,15 @@ import {
   createOAuthStateStore,
   oauthSessionExists,
 } from "./adapters/postgres/oauth-stores.ts";
+import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "./adapters/seal/index.ts";
 import { backendConfig } from "./config.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
+import { createNotifications } from "./modules/notifications/service.ts";
 import { serve } from "./server/serve.ts";
+import { startNotificationCleanup } from "./server/notification-cleanup.ts";
 import { startOAuthStateCleanup } from "./server/oauth-state-cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "./shared/config/index.ts";
 import { createLogger } from "./shared/log/index.ts";
@@ -168,19 +172,46 @@ const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: 
 const tls =
   cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
 const stateCleanup = startOAuthStateCleanup({ sweep: stateStore.sweep, log });
+const notificationStore = createNotificationStore(pool);
+const sessions = createSessions(auth);
+const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
+const noteCleanup = startNotificationCleanup({ sweep: (options) => notificationStore.sweep(options), log });
 serve(
   {
     ready,
     oauthClientMetadata: () => oauthClientMetadata,
-    sessions: createSessions(auth),
+    sessions: {
+      ...sessions,
+      async complete(query, nonce, userAgent) {
+        const result = await sessions.complete(query, nonce, userAgent);
+        if (!result.ok) return result;
+        try {
+          const viewer = await sessions.viewer(new Headers({ authorization: `Bearer ${result.sessionToken}` }));
+          if (viewer === null) log.warn("notification.sign_in_failed", { reason: "session" });
+          else await notifications.recordSignIn(viewer);
+        } catch {
+          // The sign-in already succeeded. The next one can send the alert; this line carries no identifier.
+          log.warn("notification.sign_in_failed", { reason: "database" });
+        }
+        return result;
+      },
+    },
     passkeys: createPasskeys(auth),
     profiles,
+    publicProfiles: createPublicProfiles({
+      fetch: libraryFetch(guard),
+      plcUrl,
+      dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+    }),
     pages,
+    notifications,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
   },
   log,
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
-  stateCleanup.stop,
+  async () => {
+    await Promise.all([stateCleanup.stop(), noteCleanup.stop()]);
+  },
 );

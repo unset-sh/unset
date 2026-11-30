@@ -34,11 +34,6 @@ export declare const $isTypeOf: <TValue extends {
 }>(value: TValue) => value is l.TypedRecord<"sh.unset.actor.profile", TValue>;
 export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
-        description?: string
-        /**
-         * When the profile was first created.
-         */
-         | undefined;
         createdAt?: l.DatetimeString | undefined;
         displayName?: string
         /**
@@ -48,16 +43,16 @@ export declare const $build: {
         avatar?: l.BlobRef
         /**
          * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+         */
+         | undefined;
+        description?: string
+        /**
+         * When the profile was first created.
          */
          | undefined;
         $type: "sh.unset.actor.profile";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
-        description?: string
-        /**
-         * When the profile was first created.
-         */
-         | undefined;
         createdAt?: l.DatetimeString | undefined;
         displayName?: string
         /**
@@ -67,17 +62,17 @@ export declare const $build: {
         avatar?: l.BlobRef
         /**
          * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+         */
+         | undefined;
+        description?: string
+        /**
+         * When the profile was first created.
          */
          | undefined;
         $type: "sh.unset.actor.profile";
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -87,17 +82,17 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -107,16 +102,16 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -126,16 +121,16 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -145,16 +140,16 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -164,16 +159,16 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -183,16 +178,16 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -202,16 +197,16 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
-    description?: string
-    /**
-     * When the profile was first created.
-     */
-     | undefined;
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
@@ -221,6 +216,11 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
     avatar?: l.BlobRef
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
+     */
+     | undefined;
+    description?: string
+    /**
+     * When the profile was first created.
      */
      | undefined;
     $type: "sh.unset.actor.profile";

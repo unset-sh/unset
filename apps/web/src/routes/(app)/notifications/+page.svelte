@@ -1,0 +1,113 @@
+<!--
+  The notifications page. A row is a link to its detail. Dismissing is a plain form, so it works with no script.
+  On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back.
+  Adapted from Undefined6799/unset@8139537 apps/web/lib/components/notifications/inbox.svelte, without the
+  drag handle: the split is a fixed two-fifths / three-fifths grid.
+-->
+<script lang="ts">
+  import { resolve } from "$app/paths";
+  import { Icon } from "#lib/components/icon/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { timeText } from "#lib/notifications/view.ts";
+  import type { NotificationView } from "#lib/notifications/view.ts";
+  import type { PageProps } from "./$types";
+
+  let { data, form }: PageProps = $props();
+
+  const inbox = $derived(data.inbox);
+  const entries = $derived(inbox?.entries ?? []);
+  const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
+  const newest = $derived(entries[0]);
+  const listClass = $derived(chosen === null ? "" : "max-md:hidden");
+  const detailClass = $derived(chosen === null ? "hidden md:block" : "");
+</script>
+
+<svelte:head><title>Notifications · Unset</title></svelte:head>
+
+<h1 class="mb-4 text-2xl font-semibold tracking-tight">Notifications</h1>
+
+{#if inbox === null}
+  <p class="text-sm text-muted-foreground">Your notifications could not be loaded right now. Try again.</p>
+{:else}
+  {#if form?.error}
+    <p class="mb-4 text-sm text-destructive" role="alert">{form.error}</p>
+  {/if}
+  {#if entries.length === 0}
+    <p class="text-sm text-muted-foreground">No notifications.</p>
+  {:else}
+    <div class="grid items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <section class={listClass} aria-labelledby="notification-list-title">
+        <h2 id="notification-list-title" class="sr-only">List</h2>
+        <form method="POST" action="?/dismissSelected" class="flex flex-col gap-2">
+          <ul class="m-0 flex list-none flex-col gap-1 p-0">
+            {#each entries as entry (entry.id)}
+              <li>
+                <div class="flex items-start gap-2 rounded-md px-1 py-2 hover:bg-muted">
+                  <input
+                    class="mt-1 size-4 shrink-0"
+                    type="checkbox"
+                    name="id"
+                    value={entry.id}
+                    aria-label="Select {entry.title}"
+                  />
+                  <a
+                    class="min-w-0 flex-1 text-inherit no-underline"
+                    href="{resolve('/(app)/notifications')}?n={entry.id}"
+                    aria-current={entry.id === data.chosen ? "page" : undefined}
+                  >
+                    <span class="flex items-center gap-2">
+                      <Icon name={entry.icon} size={16} />
+                      <span class="truncate font-medium {entry.seen ? 'text-muted-foreground' : ''}">{entry.title}</span
+                      >
+                    </span>
+                    <span class="mt-0.5 block truncate text-sm text-muted-foreground">{entry.hint}</span>
+                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+                  </a>
+                </div>
+              </li>
+            {/each}
+          </ul>
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit" variant="outline" size="sm">Dismiss selected</Button>
+            {#if newest !== undefined}
+              <Button type="submit" variant="outline" size="sm" form="dismiss-all">Dismiss all</Button>
+            {/if}
+          </div>
+        </form>
+        {#if newest !== undefined}
+          <form id="dismiss-all" method="POST" action="?/dismissAll">
+            <input type="hidden" name="upTo" value={newest.id} />
+          </form>
+        {/if}
+        {#if inbox.more}
+          <p class="mt-3 text-xs text-muted-foreground">
+            Older notifications are not listed. Dismiss all removes those too. Each one is deleted after 30 days.
+          </p>
+        {/if}
+      </section>
+      <section class="{detailClass} rounded-lg border p-4" aria-labelledby="notification-detail-title">
+        {#if chosen === null}
+          <h2 id="notification-detail-title" class="text-base font-medium">Select a notification</h2>
+          <p class="mt-2 text-sm text-muted-foreground">Choose an entry to read it.</p>
+        {:else}
+          {@render detail(chosen)}
+        {/if}
+      </section>
+    </div>
+  {/if}
+{/if}
+
+{#snippet detail(entry: NotificationView)}
+  <p class="text-xs tracking-wider text-muted-foreground uppercase">{entry.kind}</p>
+  <h2 id="notification-detail-title" class="mt-1 text-lg font-medium">{entry.title}</h2>
+  <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+  <p class="mt-3 text-sm">{entry.body}</p>
+  <div class="mt-4 flex flex-wrap gap-2">
+    <Button href={resolve(entry.href)} variant="outline" size="sm">{entry.action}</Button>
+    <form method="POST" action="?/dismiss">
+      <input type="hidden" name="id" value={entry.id} />
+      <Button type="submit" size="sm">Dismiss</Button>
+    </form>
+    <a class="self-center text-sm underline md:hidden" href={resolve("/(app)/notifications")}>Back to the list</a>
+  </div>
+{/snippet}

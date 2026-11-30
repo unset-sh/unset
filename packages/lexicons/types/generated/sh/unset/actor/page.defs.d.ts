@@ -30,112 +30,112 @@ export declare const $isTypeOf: <TValue extends {
 }>(value: TValue) => value is l.TypedRecord<"sh.unset.actor.page", TValue>;
 export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
-        createdAt?: l.DatetimeString | undefined;
         cards?: CardRef[]
         /**
          * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
          */
          | undefined;
         visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+        createdAt?: l.DatetimeString | undefined;
         $type: "sh.unset.actor.page";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
-        createdAt?: l.DatetimeString | undefined;
         cards?: CardRef[]
         /**
          * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
          */
          | undefined;
         visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+        createdAt?: l.DatetimeString | undefined;
         $type: "sh.unset.actor.page";
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
-    createdAt?: l.DatetimeString | undefined;
     cards?: CardRef[]
     /**
      * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
     visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 }>;
 /** One place in the page order. */
 type CardRef = {
     $type?: 'sh.unset.actor.page#cardRef';
     /**
-     * at:// address of an sh.unset.actor.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record).
+     * at:// address of an sh.unset.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record).
      */
     uri: l.AtUriString;
 };
