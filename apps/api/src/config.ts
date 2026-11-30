@@ -5,6 +5,7 @@ import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
 import { sealFields } from "./adapters/seal/index.ts";
 import {
+  type Config,
   defineEntrypointConfig,
   int,
   optionalSecretFile,
@@ -75,3 +76,6 @@ export const backendConfig = defineEntrypointConfig({
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
+
+/** @public */
+export type BackendConfig = Config<typeof backendConfig.fields>;

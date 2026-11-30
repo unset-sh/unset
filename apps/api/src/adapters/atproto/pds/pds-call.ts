@@ -8,8 +8,10 @@ import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { className, opFailure, restoreOutcome, statusOf } from "./pds-errors.ts";
 
-/** The default time one PDS call may take. A route passes `timeoutMs` for a slower one, such as an upload. */
+/** Book inputs `PDS_CALL_TIMEOUT_MS` and `PDS_UPLOAD_TIMEOUT_MS`. A route passes `timeoutMs` for an upload. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
+/** @public For the picture upload route, which passes it as `timeoutMs`. */
+export const PDS_UPLOAD_TIMEOUT_MS = 30_000;
 
 export type PdsResult<T> =
   | { readonly kind: "ok"; readonly value: T }

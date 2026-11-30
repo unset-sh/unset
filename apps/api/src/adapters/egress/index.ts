@@ -3,8 +3,16 @@
 // inside this folder).
 export { type Classification, classifyAddress, isInternalName } from "./classify.ts";
 export { resolveTxt, type TxtOptions, type TxtResolver } from "./dns.ts";
-export { type Fetch, libraryFetch } from "./library-fetch.ts";
-export { atproto, type Policy, plc } from "./policies.ts";
+export { type Fetch, type FetchDefaults, guardedFetch, libraryFetch } from "./library-fetch.ts";
+export {
+  atproto,
+  atprotoBlobUpload,
+  DEFAULT_REQUEST_BYTES,
+  internalPolicy,
+  type Policy,
+  plc,
+  REQUEST_BODY_CEILING,
+} from "./policies.ts";
 export type { AddressClass, Range } from "./ranges.ts";
 export {
   createNetGuard,

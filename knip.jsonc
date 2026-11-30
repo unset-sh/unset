@@ -17,8 +17,9 @@
   // An export used only inside its own file is still read; the check is for exports nothing uses.
   "ignoreExportsUsedInFile": true,
   // A folder's index.ts is its public surface: dependency-cruiser makes other folders import through it, and it
-  // lists the types callers may name. Unused values there are still reported.
-  "ignoreIssues": { "**/index.ts": ["types"] },
+  // lists what callers may use, some of it (the egress policies, the keyring reader) before a second caller exists.
+  // Its unused re-exports are left to its owner; the same names elsewhere are still checked.
+  "ignoreIssues": { "**/index.ts": ["exports", "types"] },
   // Tools the tests start or the host provides.
   "ignoreBinaries": ["openssl", "server.ts"],
   // SvelteKit generates ./$types beside each route (`svelte-kit sync`); `#kit/handler` and `#kit/manifest` are web's
@@ -33,6 +34,9 @@
       ],
     },
     "apps/api": {
+      // The depcruise `parser: "swc"` in .dependency-cruiser.cjs loads @swc/core by name, because dependency-cruiser
+      // 18.7.2 reads TypeScript only through typescript <7.
+      "ignoreDependencies": ["@swc/core"],
       "entry": [
         "src/**/*.test.ts",
         // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
@@ -47,7 +51,12 @@
       "ignoreDependencies": ["@typescript/native"],
     },
     "packages/access": { "entry": ["src/**/*.test.ts"] },
-    "packages/lexicons": { "entry": ["src/**/*.test.ts"] },
+    "packages/lexicons": {
+      "entry": ["src/**/*.test.ts"],
+      // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins
+      // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
+      "ignoreDependencies": ["@atproto/lex"],
+    },
     "packages/rendering": {
       // src/index.ts is the package entry: its exports map names dist/index.js, built from it.
       "entry": ["src/index.ts", "src/**/*.test.ts", "tests/**/*.test.ts"],

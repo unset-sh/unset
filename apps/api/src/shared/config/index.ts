@@ -12,6 +12,7 @@ export {
   oneOf,
   optionalSecretFile,
   origin,
+  SERVICES,
   secret,
   secretFile,
   str,
