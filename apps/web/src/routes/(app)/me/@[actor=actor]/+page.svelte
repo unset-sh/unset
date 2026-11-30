@@ -231,6 +231,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>{data.name === "" ? "Your page" : data.asPublic ? `${data.name}, public view` : data.name} · Unset</title>
+</svelte:head>
+
 {#if data.profile === null}
   <p>{data.error}</p>
   {#if data.asPublic && page.params.actor !== undefined}

@@ -1,0 +1,609 @@
+{
+  "model": "typesafe/jev-1.14-20261014",
+  "file": "jev-full-2026-11-30.json",
+  "lambda": 0.3,
+  "helperThreshold": 0.6,
+  "devSonnet": {
+    "cases": 72,
+    "leadHit": 0.889,
+    "exactSet": 0.625,
+    "setPrecision": 0.817,
+    "setRecall": 0.784,
+    "suggested": 0.958,
+    "tierAgreement": 0.778,
+    "tierTooLow": 0.194,
+    "tierTooHigh": 0.028,
+    "sensitive": {
+      "precision": 0.941,
+      "recall": 0.615
+    },
+    "review": {
+      "precision": 0.708,
+      "recall": 0.739
+    }
+  },
+  "devKeyword": {
+    "cases": 72,
+    "leadHit": 0.722,
+    "exactSet": 0.417,
+    "setPrecision": 0.644,
+    "setRecall": 0.577,
+    "suggested": 0.847,
+    "tierAgreement": 0.486,
+    "tierTooLow": 0.278,
+    "tierTooHigh": 0.236,
+    "sensitive": {
+      "precision": 0.737,
+      "recall": 0.538
+    },
+    "review": {
+      "precision": 0.688,
+      "recall": 0.478
+    }
+  },
+  "devJevRaw": {
+    "cases": 72,
+    "leadHit": 0.903,
+    "exactSet": 0.042,
+    "setPrecision": 0.182,
+    "setRecall": 0.928,
+    "suggested": 1,
+    "tierAgreement": 0.528,
+    "tierTooLow": 0.306,
+    "tierTooHigh": 0.167,
+    "sensitive": {
+      "precision": 0.818,
+      "recall": 0.346
+    },
+    "review": {
+      "precision": 0,
+      "recall": 0
+    }
+  },
+  "devCurveOutOfFold": [
+    {
+      "gate": 0,
+      "fallback": 0,
+      "tierFallback": 0,
+      "cases": 72,
+      "leadHit": 0.764,
+      "exactSet": 0.597,
+      "setPrecision": 0.768,
+      "setRecall": 0.649,
+      "suggested": 0.986,
+      "tierAgreement": 0.694,
+      "tierTooLow": 0.125,
+      "tierTooHigh": 0.181,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.2,
+      "fallback": 0.041666666666666664,
+      "tierFallback": 0,
+      "cases": 72,
+      "leadHit": 0.778,
+      "exactSet": 0.611,
+      "setPrecision": 0.788,
+      "setRecall": 0.649,
+      "suggested": 0.958,
+      "tierAgreement": 0.694,
+      "tierTooLow": 0.125,
+      "tierTooHigh": 0.181,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.3,
+      "fallback": 0.041666666666666664,
+      "tierFallback": 0,
+      "cases": 72,
+      "leadHit": 0.778,
+      "exactSet": 0.611,
+      "setPrecision": 0.788,
+      "setRecall": 0.649,
+      "suggested": 0.958,
+      "tierAgreement": 0.694,
+      "tierTooLow": 0.125,
+      "tierTooHigh": 0.181,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.4,
+      "fallback": 0.1111111111111111,
+      "tierFallback": 0,
+      "cases": 72,
+      "leadHit": 0.806,
+      "exactSet": 0.625,
+      "setPrecision": 0.813,
+      "setRecall": 0.67,
+      "suggested": 0.958,
+      "tierAgreement": 0.694,
+      "tierTooLow": 0.125,
+      "tierTooHigh": 0.181,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.5,
+      "fallback": 0.16666666666666666,
+      "tierFallback": 0,
+      "cases": 72,
+      "leadHit": 0.806,
+      "exactSet": 0.625,
+      "setPrecision": 0.813,
+      "setRecall": 0.67,
+      "suggested": 0.958,
+      "tierAgreement": 0.694,
+      "tierTooLow": 0.125,
+      "tierTooHigh": 0.181,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.6,
+      "fallback": 0.2222222222222222,
+      "tierFallback": 0.20833333333333334,
+      "cases": 72,
+      "leadHit": 0.847,
+      "exactSet": 0.625,
+      "setPrecision": 0.817,
+      "setRecall": 0.691,
+      "suggested": 0.958,
+      "tierAgreement": 0.75,
+      "tierTooLow": 0.139,
+      "tierTooHigh": 0.111,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.7,
+      "fallback": 0.2916666666666667,
+      "tierFallback": 0.4166666666666667,
+      "cases": 72,
+      "leadHit": 0.847,
+      "exactSet": 0.625,
+      "setPrecision": 0.819,
+      "setRecall": 0.701,
+      "suggested": 0.958,
+      "tierAgreement": 0.736,
+      "tierTooLow": 0.194,
+      "tierTooHigh": 0.069,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.8,
+      "fallback": 0.3333333333333333,
+      "tierFallback": 0.625,
+      "cases": 72,
+      "leadHit": 0.833,
+      "exactSet": 0.625,
+      "setPrecision": 0.81,
+      "setRecall": 0.701,
+      "suggested": 0.958,
+      "tierAgreement": 0.764,
+      "tierTooLow": 0.181,
+      "tierTooHigh": 0.056,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    {
+      "gate": 0.9,
+      "fallback": 0.4583333333333333,
+      "tierFallback": 0.6805555555555556,
+      "cases": 72,
+      "leadHit": 0.861,
+      "exactSet": 0.667,
+      "setPrecision": 0.837,
+      "setRecall": 0.742,
+      "suggested": 0.958,
+      "tierAgreement": 0.778,
+      "tierTooLow": 0.181,
+      "tierTooHigh": 0.042,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    }
+  ],
+  "devCoverage": [
+    {
+      "gate": 0,
+      "covered": 1,
+      "headLeadHitWhereCovered": 0.764,
+      "sonnetLeadHitSameTasks": 0.889
+    },
+    {
+      "gate": 0.2,
+      "covered": 0.9583333333333334,
+      "headLeadHitWhereCovered": 0.783,
+      "sonnetLeadHitSameTasks": 0.899
+    },
+    {
+      "gate": 0.3,
+      "covered": 0.9583333333333334,
+      "headLeadHitWhereCovered": 0.783,
+      "sonnetLeadHitSameTasks": 0.899
+    },
+    {
+      "gate": 0.4,
+      "covered": 0.8888888888888888,
+      "headLeadHitWhereCovered": 0.828,
+      "sonnetLeadHitSameTasks": 0.922
+    },
+    {
+      "gate": 0.5,
+      "covered": 0.8333333333333334,
+      "headLeadHitWhereCovered": 0.817,
+      "sonnetLeadHitSameTasks": 0.917
+    },
+    {
+      "gate": 0.6,
+      "covered": 0.7777777777777778,
+      "headLeadHitWhereCovered": 0.857,
+      "sonnetLeadHitSameTasks": 0.911
+    },
+    {
+      "gate": 0.7,
+      "covered": 0.7083333333333334,
+      "headLeadHitWhereCovered": 0.882,
+      "sonnetLeadHitSameTasks": 0.941
+    },
+    {
+      "gate": 0.8,
+      "covered": 0.6666666666666666,
+      "headLeadHitWhereCovered": 0.875,
+      "sonnetLeadHitSameTasks": 0.958
+    },
+    {
+      "gate": 0.9,
+      "covered": 0.5416666666666666,
+      "headLeadHitWhereCovered": 0.897,
+      "sonnetLeadHitSameTasks": 0.949
+    }
+  ],
+  "chosenGate": 0.9,
+  "test": {
+    "gate": 0.9,
+    "sonnet": {
+      "cases": 39,
+      "leadHit": 0.949,
+      "exactSet": 0.795,
+      "setPrecision": 0.98,
+      "setRecall": 0.828,
+      "suggested": 0.897,
+      "tierAgreement": 0.692,
+      "tierTooLow": 0.205,
+      "tierTooHigh": 0.103,
+      "sensitive": {
+        "precision": 0.8,
+        "recall": 0.333
+      },
+      "review": {
+        "precision": 0.3,
+        "recall": 0.25
+      }
+    },
+    "keyword": {
+      "cases": 39,
+      "leadHit": 0.718,
+      "exactSet": 0.41,
+      "setPrecision": 0.717,
+      "setRecall": 0.569,
+      "suggested": 0.846,
+      "tierAgreement": 0.487,
+      "tierTooLow": 0.205,
+      "tierTooHigh": 0.308,
+      "sensitive": {
+        "precision": 0.778,
+        "recall": 0.583
+      },
+      "review": {
+        "precision": 0.286,
+        "recall": 0.167
+      }
+    },
+    "headAlone": {
+      "cases": 39,
+      "leadHit": 0.923,
+      "exactSet": 0.641,
+      "setPrecision": 0.952,
+      "setRecall": 0.69,
+      "suggested": 0.923,
+      "tierAgreement": 0.59,
+      "tierTooLow": 0.103,
+      "tierTooHigh": 0.308,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    "headWithSonnetFallback": {
+      "cases": 39,
+      "leadHit": 0.923,
+      "exactSet": 0.641,
+      "setPrecision": 0.976,
+      "setRecall": 0.69,
+      "suggested": 0.897,
+      "tierAgreement": 0.692,
+      "tierTooLow": 0.154,
+      "tierTooHigh": 0.154,
+      "sensitive": {
+        "precision": 0,
+        "recall": 0
+      },
+      "review": {
+        "precision": 0,
+        "recall": 0
+      }
+    },
+    "fellBackToSonnet": 0.20512820512820512,
+    "curve": [
+      {
+        "gate": 0,
+        "covered": 1,
+        "headLeadHitWhereCovered": 0.923,
+        "sonnetLeadHitSameTasks": 0.949,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.59,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.308,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.2,
+        "covered": 1,
+        "headLeadHitWhereCovered": 0.923,
+        "sonnetLeadHitSameTasks": 0.949,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.59,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.308,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.3,
+        "covered": 1,
+        "headLeadHitWhereCovered": 0.923,
+        "sonnetLeadHitSameTasks": 0.949,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.59,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.308,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.4,
+        "covered": 1,
+        "headLeadHitWhereCovered": 0.923,
+        "sonnetLeadHitSameTasks": 0.949,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.59,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.308,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.5,
+        "covered": 1,
+        "headLeadHitWhereCovered": 0.923,
+        "sonnetLeadHitSameTasks": 0.949,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.59,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.308,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.6,
+        "covered": 0.9743589743589743,
+        "headLeadHitWhereCovered": 0.921,
+        "sonnetLeadHitSameTasks": 0.947,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.692,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.205,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.7,
+        "covered": 0.9743589743589743,
+        "headLeadHitWhereCovered": 0.921,
+        "sonnetLeadHitSameTasks": 0.947,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.718,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.179,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.8,
+        "covered": 0.9230769230769231,
+        "headLeadHitWhereCovered": 0.917,
+        "sonnetLeadHitSameTasks": 0.944,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.952,
+        "setRecall": 0.69,
+        "suggested": 0.923,
+        "tierAgreement": 0.718,
+        "tierTooLow": 0.103,
+        "tierTooHigh": 0.179,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      },
+      {
+        "gate": 0.9,
+        "covered": 0.7948717948717948,
+        "headLeadHitWhereCovered": 0.935,
+        "sonnetLeadHitSameTasks": 0.968,
+        "cases": 39,
+        "leadHit": 0.923,
+        "exactSet": 0.641,
+        "setPrecision": 0.976,
+        "setRecall": 0.69,
+        "suggested": 0.897,
+        "tierAgreement": 0.692,
+        "tierTooLow": 0.154,
+        "tierTooHigh": 0.154,
+        "sensitive": {
+          "precision": 0,
+          "recall": 0
+        },
+        "review": {
+          "precision": 0,
+          "recall": 0
+        }
+      }
+    ]
+  }
+}
