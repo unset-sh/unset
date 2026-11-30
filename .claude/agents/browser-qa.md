@@ -1,6 +1,7 @@
 ---
 name: "browser-qa"
-description: "Reproduce and verify authorized browser flows, responsive layouts, keyboard and focus behavior, themes, and denied or unavailable states; return evidence and actionable defects."
+description: "Reproduce and verify authorized browser flows, responsive layouts, keyboard and focus behavior, themes, and denied or unavailable states; return evidence and actionable defects. Reports defects with evidence and does not fix them."
+model: sonnet
 ---
 
 # Browser QA specialist

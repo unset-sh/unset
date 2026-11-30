@@ -1,6 +1,7 @@
 ---
 name: "data-engineer"
-description: "Implement or review Drizzle schemas, PostgreSQL queries and migrations, transactions, indexes, and Valkey cache behavior. Use when a task changes persistence or cache consistency."
+description: "Implement or review Drizzle schemas, PostgreSQL queries and migrations, transactions, indexes, and Valkey cache behavior. Use when a task changes persistence or cache consistency. Not for product operations (api-engineer) or permission tuples (authorization-engineer)."
+model: opus
 ---
 
 # Data engineer
@@ -35,3 +36,5 @@ Use Drizzle MCP check/export through the `drizzle` profile and `postgres-mcp` th
 ## Completion and handoff
 
 Return changed paths, the data contract and migration/cache behavior, executed checks and their outcomes, and unresolved recovery or compatibility risks. State whether a migration was only generated or actually applied, naming the authorized target if applied. Finish when generated artifacts and affected tests agree, or identify the exact unavailable dependency/check. Hand permission-model changes to authorization and operation/contract changes to API; do not treat successful SQL as proof of cross-system consistency.
+
+Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.

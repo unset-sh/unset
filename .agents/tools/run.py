@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import sys
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -141,6 +142,105 @@ def prepare_serena(name):
         link.symlink_to(os.path.relpath(expected, link.parent), target_is_directory=True)
 
 
+def check_arguments(name, spec, extra):
+    """Fail closed: a CLI takes extra arguments only as its `allow` policy in launchers.json permits.
+
+    `"allow": "any"` passes everything through and is a reviewed choice per tool. A list of rules allows one
+    command each: `args` is the exact command prefix, `flags` maps each permitted flag to `switch`, `value`
+    or `path`, and `positional` (`path`) permits bare arguments. A missing key or an empty list refuses.
+    Values must not look like flags or URLs; paths must stay inside this repository.
+    """
+    if not extra:
+        return
+    policy = spec.get("allow")
+    if policy == "any":
+        return
+    if isinstance(policy, dict):
+        problem = exception_problem(policy.get("except", {}), extra)
+        if problem:
+            fail(name + ": " + problem)
+        return
+    if not isinstance(policy, list) or not policy:
+        fail(name + " takes no extra arguments through the launcher; see .agents/tools/README.md (Argument policy).")
+    for rule in policy:
+        prefix = rule.get("args", [])
+        if extra[: len(prefix)] != prefix:
+            continue
+        if refusal(rule, extra[len(prefix) :]) is None:
+            return
+        fail(refusal(rule, extra[len(prefix) :]) + " (" + name + " " + " ".join(prefix) + ")")
+    fail(name + ": command not allowed; allowed: " + "; ".join(" ".join(rule.get("args", [])) or "(none)" for rule in policy))
+
+
+URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"`)]*")
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def exception_problem(exceptions, extra):
+    """For a pass-through CLI: refuse listed commands and flags, and every URL that is not local.
+
+    The URL check reads every argument, code strings included, but cannot see what a script builds at
+    run time; it stops casual remote fetches, it is not a sandbox.
+    """
+    flags = set(exceptions.get("flags", []))
+    commands = [command.split() for command in exceptions.get("commands", [])]
+    words = [item for item in extra if not item.startswith("-")]
+    for command in commands:
+        if words[: len(command)] == command:
+            return "command not allowed through the launcher: " + " ".join(command)
+    for item in extra:
+        if item.startswith("-") and item.partition("=")[0] in flags:
+            return "flag not allowed through the launcher: " + item.partition("=")[0]
+        for url in URL.findall(item):
+            host = urlsplit(url).hostname or ""
+            if host not in LOCAL_HOSTS and not host.endswith(".localhost"):
+                return "only localhost URLs are allowed: " + url
+    return None
+
+
+def refusal(rule, rest):
+    """Return why the arguments after the command prefix are refused, or None."""
+    flags = rule.get("flags", {})
+    index = 0
+    while index < len(rest):
+        item = rest[index]
+        index += 1
+        if item.startswith("-"):
+            flag, equals, inline = item.partition("=")
+            kind = flags.get(flag)
+            if kind is None:
+                return "flag not allowed: " + flag
+            if kind == "switch":
+                if equals:
+                    return flag + " takes no value"
+                continue
+            if equals:
+                value = inline
+            elif index < len(rest):
+                value = rest[index]
+                index += 1
+            else:
+                return flag + " needs a value"
+            problem = value_problem(value, kind == "path")
+        elif rule.get("positional"):
+            problem = value_problem(item, rule["positional"] == "path")
+        else:
+            return "unexpected argument: " + item
+        if problem:
+            return problem
+    return None
+
+
+def value_problem(value, is_path):
+    if not value or value.startswith("-") or "\0" in value or "://" in value:
+        return "value is empty, looks like a flag or a URL: " + repr(value)
+    if is_path:
+        resolved = (ROOT / value).resolve() if not Path(value).is_absolute() else Path(value).resolve()
+        if resolved != ROOT and ROOT not in resolved.parents:
+            return "path leaves the repository: " + value
+    return None
+
+
 def main():
     arguments = sys.argv[1:]
     if arguments[:1] == ["--approve"]:
@@ -168,6 +268,8 @@ def main():
         fail("MCP arguments are fixed in launchers.json; use the separate CLI entrypoint.")
     if spec.get("blocked"):
         fail(spec["blocked"])
+    if name in catalog["cli"]:
+        check_arguments(name, spec, extra)
     credentials = load_credentials(spec)
     missing = [key for key in spec.get("requires_env", []) if not credentials.get(key) and not os.environ.get(key)]
     if missing:
