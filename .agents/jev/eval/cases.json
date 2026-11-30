@@ -1,0 +1,653 @@
+{
+  "note": "Draft labels written by Claude from each change's diff area; Alex should review them before the results are trusted. Source is a staging commit hash or 'synthetic'. The task text is the only thing the model or baseline sees.",
+  "cases": [
+    {
+      "id": "c01",
+      "source": "544f0ee",
+      "task": "Bring back the card menu, delete, grid layout and styles in the profile editor.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c02",
+      "source": "646d838",
+      "task": "Save card deletes, order, layout and surface together with the page.",
+      "specialist": "api-engineer",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c03",
+      "source": "c4d2059",
+      "task": "Store the card grid layout on the page and remove the card's own width from the lexicon.",
+      "specialist": "atproto-engineer",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "c04",
+      "source": "d275b4b",
+      "task": "Show the styled profile pages together with the markdown editor and display.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c05",
+      "source": "63c9dff",
+      "task": "Add the alert, code block and dropdown menu components from shadcn-svelte.",
+      "specialist": "design-system-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c06",
+      "source": "0a33b74",
+      "task": "Save new cards and every changed card in one commit.",
+      "specialist": "api-engineer",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c07",
+      "source": "1826fbb",
+      "task": "Show markdown cards to visitors who are not signed in.",
+      "specialist": "authorization-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c08",
+      "source": "aeadba5",
+      "task": "Count document grants only for the organisation's members.",
+      "specialist": "authorization-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c09",
+      "source": "bad2dde",
+      "task": "Make the profile visibility setting say it is advisory and not enforced.",
+      "specialist": "authorization-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c10",
+      "source": "db924c2",
+      "task": "Align the Drizzle schemas with the migrated database.",
+      "specialist": "data-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c11",
+      "source": "2105dcd",
+      "task": "Fix small markup and accessibility problems in the web app.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c12",
+      "source": "a939063",
+      "task": "Ask the PDS OAuth flow only for the collections the API actually writes.",
+      "specialist": "atproto-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c13",
+      "source": "9c33d63",
+      "task": "Declare the OAuth timestamp columns as dates.",
+      "specialist": "data-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c14",
+      "source": "19ae117",
+      "task": "Make the expand migration lint stricter.",
+      "specialist": "data-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c15",
+      "source": "f54b819",
+      "task": "Make the release-age wait also cover dev and transitive packages.",
+      "specialist": "dependency-auditor",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c16",
+      "source": "b319c70",
+      "task": "Pin the runtime database role's time zone to UTC.",
+      "specialist": "data-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c17",
+      "source": "9f1138d",
+      "task": "Limit and rotate logs for the staging services and harden Valkey.",
+      "specialist": "platform-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c18",
+      "source": "b034236",
+      "task": "Run the gate scripts' tests in the root CI job.",
+      "specialist": "platform-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c19",
+      "source": "64b6304",
+      "task": "Route only the page's WebSocket paths on the DeepWiki API port.",
+      "specialist": "platform-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c20",
+      "source": "a92bd80",
+      "task": "Give first-time visitors their own sign-in rate-limit key.",
+      "specialist": "api-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c21",
+      "source": "ea0ed3a",
+      "task": "Name the owner for gate, deploy and security-sensitive files in CODEOWNERS.",
+      "specialist": "git-engineer",
+      "difficulty": 1,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c22",
+      "source": "0b8740e",
+      "task": "Make profile page addresses accept both handles and DIDs.",
+      "specialist": "atproto-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c23",
+      "source": "1d44a08",
+      "task": "Bound the actor segment in the public profile path.",
+      "specialist": "api-engineer",
+      "difficulty": 1,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c24",
+      "source": "ff61dfb",
+      "task": "Let the notifications list accept a cursor.",
+      "specialist": "api-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c25",
+      "source": "0df2513",
+      "task": "Share the own-account access check between routes.",
+      "specialist": "authorization-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c26",
+      "source": "eb2aad4",
+      "task": "Test the access adapter's remaining refusal paths.",
+      "specialist": "authorization-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c27",
+      "source": "ee07fcb",
+      "task": "Count profile text in graphemes the way the lexicon does.",
+      "specialist": "atproto-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c28",
+      "source": "f679cac",
+      "task": "Show the bell badge again when a later batch of notifications arrives.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c29",
+      "source": "29c5c8a",
+      "task": "Remove the unused PDS session lookup.",
+      "specialist": "api-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c30",
+      "source": "68798e5",
+      "task": "Add an error page that shows the catalog text and the request id.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c31",
+      "source": "71c3834",
+      "task": "Keep content scrolled to by a link below the sticky header.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c32",
+      "source": "8af13b0",
+      "task": "Keep the OAuth rows when a stored token cannot be decrypted.",
+      "specialist": "api-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c33",
+      "source": "5b7bb71",
+      "task": "Move the search dialog's header inside its content.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 0,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c34",
+      "source": "e459f0e",
+      "task": "Make the rate-limit test look past the 61st request.",
+      "specialist": "none",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c35",
+      "source": "3ea905a",
+      "task": "Run the required checks on staging merge-queue entries.",
+      "specialist": "platform-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c36",
+      "source": "d3e51f3",
+      "task": "Install the Chrome DevTools tools in the cloud setup script.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c37",
+      "source": "1655c2e",
+      "task": "Update the atproto packages to the newest releases that are past the 72 hour wait.",
+      "specialist": "dependency-auditor",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c38",
+      "source": "4705ef2",
+      "task": "Guard the DeepWiki tunnel with Traefik.",
+      "specialist": "platform-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c39",
+      "source": "666fa26",
+      "task": "Type the notification links as routes without parameters.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c40",
+      "source": "d846508",
+      "task": "Record the new hash of the review lenses file.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 0,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c41",
+      "source": "8e825be",
+      "task": "Forbid Conventional Commits prefixes in the root guide.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c42",
+      "source": "b5f3457",
+      "task": "Record the Drizzle and Elysia release candidates as allowed in the root guide.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c43",
+      "source": "b922a88",
+      "task": "Remove the last Garage mentions from the agent guidance.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c44",
+      "source": "e1b5a18",
+      "task": "Record the notification sweep as a housekeeping exception to the background-work rule.",
+      "specialist": "architecture-reviewer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "c45",
+      "source": "5753936",
+      "task": "Hide inbox entries past the keep window before the sweep runs.",
+      "specialist": "api-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c46",
+      "source": "d87d438",
+      "task": "Add a Linux setup script for the default agent tools.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c47",
+      "source": "83065ce",
+      "task": "Move the link, button and showcase bodies onto the card lexicon.",
+      "specialist": "atproto-engineer",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "c48",
+      "source": "056c3d3",
+      "task": "Let any page list the same card.",
+      "specialist": "atproto-engineer",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "c49",
+      "source": "eaeb50c",
+      "task": "Refuse remote markdown image addresses on a document.",
+      "specialist": "api-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c50",
+      "source": "16ab7be",
+      "task": "Add library image, gallery and markdown document lexicons.",
+      "specialist": "atproto-engineer",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "c51",
+      "source": "02fc997",
+      "task": "Keep the public profile fetch inside the egress guard.",
+      "specialist": "api-engineer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c52",
+      "source": "c559a04",
+      "task": "Add the notification inbox.",
+      "specialist": "architecture-reviewer",
+      "difficulty": 4,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "c53",
+      "source": "f3fc966",
+      "task": "Add the public profile read.",
+      "specialist": "api-engineer",
+      "difficulty": 4,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c54",
+      "source": "87859e6",
+      "task": "End the document grant when the owner fact cannot be recorded.",
+      "specialist": "authorization-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c55",
+      "source": "73bf7a3",
+      "task": "Require an agent session trailer in commit messages.",
+      "specialist": "git-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c56",
+      "source": "9917391",
+      "task": "Add an optional approval hash for launcher changes.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "c57",
+      "source": "720369e",
+      "task": "Deny unprompted Claude shell and fetch grants.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "c58",
+      "source": "5d0b094",
+      "task": "Record that the atproto Zod advisory stays open.",
+      "specialist": "dependency-auditor",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c59",
+      "source": "a1118d3",
+      "task": "List each specialist job in the root agent guide.",
+      "specialist": "agent-tooling-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "c60",
+      "source": "fead3ee",
+      "task": "Show the public profile as a card.",
+      "specialist": "svelte-file-editor",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "s01",
+      "source": "synthetic",
+      "task": "Open a pull request for this branch and merge it into staging once the checks are green.",
+      "specialist": "git-engineer",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "s02",
+      "source": "synthetic",
+      "task": "Check the login page at phone width and with the keyboard only.",
+      "specialist": "browser-qa",
+      "difficulty": 1,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "s03",
+      "source": "synthetic",
+      "task": "Review this pull request for injection and trust-boundary problems.",
+      "specialist": "code-security-reviewer",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "s04",
+      "source": "synthetic",
+      "task": "Audit the lockfile for known advisories and packages that are too new.",
+      "specialist": "dependency-auditor",
+      "difficulty": 2,
+      "sensitive": true,
+      "review": false
+    },
+    {
+      "id": "s05",
+      "source": "synthetic",
+      "task": "Should the background worker move out of the API process, and what would that change for deployment?",
+      "specialist": "architecture-reviewer",
+      "difficulty": 4,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "s06",
+      "source": "synthetic",
+      "task": "Rename one local variable in a single file.",
+      "specialist": "none",
+      "difficulty": 0,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "s07",
+      "source": "synthetic",
+      "task": "Which skill covers the Elysia route layout?",
+      "specialist": "none",
+      "difficulty": 0,
+      "sensitive": false,
+      "review": false
+    },
+    {
+      "id": "s08",
+      "source": "synthetic",
+      "task": "Review our MCP server setup for permissions an agent should not have.",
+      "specialist": "ai-security-assessor",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "s09",
+      "source": "synthetic",
+      "task": "Assess the whole sign-in flow for security problems and combine the reviewers' findings.",
+      "specialist": "security-team-lead",
+      "difficulty": 4,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "s10",
+      "source": "synthetic",
+      "task": "Add a new OpenFGA relation so organisation admins can edit documents, with tests for the deny path.",
+      "specialist": "authorization-engineer",
+      "difficulty": 3,
+      "sensitive": true,
+      "review": true
+    },
+    {
+      "id": "s11",
+      "source": "synthetic",
+      "task": "Add an index to the notifications table and a migration that can be rolled back.",
+      "specialist": "data-engineer",
+      "difficulty": 3,
+      "sensitive": false,
+      "review": true
+    },
+    {
+      "id": "s12",
+      "source": "synthetic",
+      "task": "Change the primary button's colour token for both themes.",
+      "specialist": "design-system-engineer",
+      "difficulty": 2,
+      "sensitive": false,
+      "review": false
+    }
+  ]
+}

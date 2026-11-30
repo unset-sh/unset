@@ -1,0 +1,13 @@
+{
+  "name": "jev-spike",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "baseline": "bun eval/run.ts --baseline",
+    "spike": "bun eval/run.ts"
+  },
+  "dependencies": {
+    "@typesafe-ai/sdk": "0.7.0"
+  }
+}
