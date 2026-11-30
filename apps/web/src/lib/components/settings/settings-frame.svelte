@@ -16,10 +16,13 @@
 </script>
 
 <div class="grid items-start gap-6 md:grid-cols-[13rem_minmax(0,40rem)] md:gap-10 lg:gap-16">
-  <!-- min-w-0, so on a phone a row of tabs wider than the screen scrolls by itself instead of widening the page. -->
+  <!-- min-w-0, so on a phone a row of tabs wider than the screen scrolls by itself instead of widening the page; brand's scroll cue shows a soft edge where there is more. -->
   <nav aria-label={label} class="min-w-0">
     <p class="mb-3 font-mono text-xs tracking-wide text-muted-foreground uppercase max-md:hidden">{label}</p>
-    <ul class="m-0 flex list-none gap-1 overflow-x-auto border-b p-0 md:flex-col md:overflow-visible md:border-b-0">
+    <ul
+      data-scroll-cue="x"
+      class="m-0 flex list-none gap-1 overflow-x-auto border-b p-0 md:flex-col md:overflow-visible md:border-b-0"
+    >
       {#each pages as item (item.route)}
         <li class="m-0 shrink-0">
           <a

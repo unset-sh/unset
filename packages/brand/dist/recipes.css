@@ -136,6 +136,16 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] :is(.milkdown .ProseMirror h2, [data-prose] [data-level="2"]) {font-size:1.25rem}
 [data-recipes="true"] :is(.milkdown .ProseMirror h3, [data-prose] [data-level="3"]) {font-size:1.125rem}
 [data-recipes="true"] :is(.milkdown .ProseMirror blockquote, [data-prose] blockquote) {border-inline-start:3px solid var(--muted-foreground);padding-inline-start:1rem;margin-inline:0}
+/* A row that scrolls sideways shows a soft edge on each side that has more to scroll to (a row of tabs wider than a phone),
+   with no script: the edges are scroll shadows, drawn by background-attachment (the page colour covers a shadow once the row
+   is scrolled to that end). Mark the row with data-scroll-cue="x"; it sits on the page background. */
+[data-recipes="true"] [data-scroll-cue="x"] {
+  background:
+    linear-gradient(to right, var(--background) 30%, transparent) left center / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--background) 30%, transparent) right center / 2rem 100% no-repeat local,
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 20%, transparent), transparent) left center / .75rem 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in oklab, var(--foreground) 20%, transparent), transparent) right center / .75rem 100% no-repeat scroll;
+}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 @media(forced-colors:active){:focus-visible{outline:2px solid CanvasText!important;outline-offset:3px}}
 
