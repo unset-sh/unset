@@ -277,6 +277,20 @@
     border-radius: var(--radius-sm);
   }
 
+  /* The code block's language picker and Copy button: a target of at least 24px (WCAG 2.5.8; Crepe draws 20px) that
+     shows where the keyboard is (WCAG 2.4.7; Crepe removes the outline). */
+  .markdown-editor-host :global(.milkdown .milkdown-code-block .tools .language-button),
+  .markdown-editor-host :global(.milkdown .milkdown-code-block .tools-button-group > button) {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
+  }
+
+  .markdown-editor-host :global(.milkdown .milkdown-code-block .tools .language-button:focus-visible),
+  .markdown-editor-host :global(.milkdown .milkdown-code-block .tools-button-group > button:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   .markdown-editor-host :global(.milkdown .ProseMirror-focused) {
     --prosemirror-virtual-cursor-color: var(--foreground);
   }
