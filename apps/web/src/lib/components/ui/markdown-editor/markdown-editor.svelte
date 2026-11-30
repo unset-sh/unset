@@ -4,6 +4,8 @@
 	import { cn, type WithElementRef } from "#lib/utils.js";
 	import type { HTMLAttributes } from "svelte/elements";
 	import { onMount } from "svelte";
+	import DOMPurify from "dompurify";
+	import type {} from "trusted-types";
 
 	type MarkdownEditorProps = WithElementRef<HTMLAttributes<HTMLDivElement>> & {
 		value?: string;
@@ -24,18 +26,17 @@
 		...restProps
 	}: MarkdownEditorProps = $props();
 
-	// The selection bar and the block handle draw their icons by assigning HTML. The page
-	// refuses a plain string there, so the one default policy accepts a single sanitized
-	// svg and rejects every other assignment.
+	// The selection bar and the block handle draw their icons by assigning HTML, which the page's
+	// Trusted Types rule refuses as a plain string. The default policy below applies to every such
+	// assignment on the page, so it never passes markup through as given: DOMPurify's SVG profile
+	// keeps the drawing and drops scripts, event handlers and foreign HTML
+	// (https://github.com/cure53/DOMPurify/blob/3.5.0/README.md, "USE_PROFILES").
 	function allowEditorIcons(): void {
 		const trusted = window.trustedTypes;
-		if (trusted === undefined || trusted.defaultPolicy != null) return;
+		if (trusted === undefined || trusted.defaultPolicy !== null) return;
 		trusted.createPolicy("default", {
-			createHTML(input) {
-				const html = input.trim();
-				const icon = html.startsWith("<svg") && html.endsWith("</svg>") && !html.toLowerCase().includes("<script");
-				if (html === "" || icon) return html;
-				throw new TypeError("This page does not accept that HTML.");
+			createHTML(input: string): string {
+				return DOMPurify.sanitize(input, { USE_PROFILES: { svg: true }, RETURN_TRUSTED_TYPE: false });
 			},
 		});
 	}
