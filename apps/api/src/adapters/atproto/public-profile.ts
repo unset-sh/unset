@@ -4,6 +4,7 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { extractPdsUrl } from "@atproto/did";
+import { publicDocuments, type PublicDocument } from "../../domains/profile/public-page.ts";
 import { readField } from "../../domains/profile/profile.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
@@ -20,7 +21,7 @@ export type PublicProfile = {
 };
 
 export type PublicProfileResult =
-  | { readonly ok: true; readonly profile: PublicProfile }
+  | { readonly ok: true; readonly profile: PublicProfile; readonly documents: readonly PublicDocument[] }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
 export type PublicProfileOptions = {
@@ -67,6 +68,10 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       }
       const record = await readPublicRecord(fetch, service, resolved.did, PROFILE.collection, PROFILE.rkey);
       if (!record.ok) return record;
+      const documents = await publicDocuments(resolved.did, (collection, rkey) =>
+        readPublicRecord(fetch, service, resolved.did, collection, rkey),
+      );
+      if (!documents.ok) return documents;
       const displayName = readField("displayName", record.value);
       const description = readField("description", record.value);
       return {
@@ -77,6 +82,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           ...(displayName === undefined ? {} : { displayName }),
           ...(description === undefined ? {} : { description }),
         },
+        documents: documents.documents,
       };
     },
   };
