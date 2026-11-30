@@ -32,20 +32,20 @@
 <a class="skip-link" href="#main">Skip to content</a>
 <div class="homepage" id="top">
   <header class="site-header wrap">
-    <a class="brand" href="#top" aria-label="unset home">
+    <a class="brand" href="#top" aria-label="unset.sh home">
       <span class="brand-mark">{@render mark()}</span>
       <span>unset.sh</span>
     </a>
     <nav aria-label="Main navigation">
       <a class="about-link" href="#about">About unset</a>
       <div class="theme-controls" role="group" aria-label="Appearance">
-        {#each THEMES as choice (choice.value)}
+        {#each THEMES as option (option.value)}
           <Button
-            variant={theme === choice.value ? "secondary" : "ghost"}
+            variant={theme === option.value ? "secondary" : "ghost"}
             size="sm"
-            aria-pressed={theme === choice.value}
+            aria-pressed={theme === option.value}
             disabled={!interactive}
-            onclick={() => setTheme(choice.value)}>{choice.label}</Button
+            onclick={() => setTheme(option.value)}>{option.label}</Button
           >
         {/each}
       </div>
