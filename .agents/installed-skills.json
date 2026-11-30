@@ -1256,9 +1256,9 @@
       "claude_source_path": ".agents/specialists/claude/documentation-engineer.md",
       "codex_source_path": ".agents/specialists/codex/documentation-engineer.toml",
       "claude_path": ".claude/agents/documentation-engineer.md",
-      "claude_sha256": "8d8177ef374114c4c13af68691185d8a06b5a97dab512d50bf2dbe7d89066e48",
+      "claude_sha256": "e9d267d12fab50c3e400fcaa003719da9861a613044aa28148ccd215610125e1",
       "codex_path": ".codex/agents/documentation-engineer.toml",
-      "codex_sha256": "08490ab0bb9747508037b44f68ed2cf8f56d75b5eb7d5cbed342dcdb96056067",
+      "codex_sha256": "62538e5855c4546634251059144b059574c5fa2579c4cbca2bc43d89f7d8fdd6",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     }
   ],

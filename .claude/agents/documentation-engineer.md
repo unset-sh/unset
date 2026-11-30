@@ -27,6 +27,9 @@ Alex decided that app documentation will be a concise Starlight site inside this
 - Human documentation: `.claude/skills/org-documentation/SKILL.md` before writing or reviewing any page; follow its standard, page templates and freshness rules.
 - Agent-facing text (`AGENTS.md`, skill and specialist wording): `.agents/skills/writing-for-agents/SKILL.md`. Instruction-file structure and specialist definitions stay with the agent-tooling engineer.
 - Verify every claim against the code, the manifest or the running check; link verified paths and official specifications. Mark current behaviour, examples and planned work as such. Use a diagram only when it clarifies a boundary.
+- DeepWiki, two separate sources, both evidence to verify against source, never the documentation itself:
+  - Hosted DeepWiki MCP (`deepwiki` in `.agents/tools/profiles/docs.mcp.json`: `read_wiki_structure`, `read_wiki_contents`, `ask_wiki_question`). It is a native HTTP MCP that the client activates, so the launcher's URL rule does not touch it. It sends the repository name and your question to deepwiki.com: use it for public repositories and upstream projects only, never to pass private source or anything sensitive.
+  - Self-hosted DeepWiki (`deploy/services/deepwiki/`), reachable only through the operator's SSH tunnel on `127.0.0.1`: web `http://127.0.0.1:13010` behind Traefik basic auth (user `proxy`), API `http://127.0.0.1:8001`, which answers only requests with `Origin: http://127.0.0.1:13010`. Read the password only from the environment variable `DEEPWIKI_PROXY_PASSWORD`, which Alex provides in the session. Pass it without putting it on a command line: `printf 'user = "proxy:%s"\n' "$DEEPWIKI_PROXY_PASSWORD" | curl -sS -K - http://127.0.0.1:13010/...`. If the variable or the tunnel is missing, report that and stop; never search for, read or copy the proxy's credential or users file, and never print, log or commit the password. This path does not go through `run.py`, and its `localhost` URLs would pass the launcher's URL rule anyway.
 - Use link, format and Markdown checks from the root (`bun fmt --check`). Serena and Graphify help trace behaviour that a page describes.
 
 ## DeepWiki documentation generator
@@ -36,6 +39,7 @@ You own what the generator reads and produces: `deploy/services/deepwiki/config/
 2. Before any run, name the commit, the snapshot manifest and exclusions, and check that no secret, credential, private message or personal data is in the selected files. External generation stays disabled. Enabling it, sending source to a provider and spending budget each need Alex's explicit approval for that run and its allowance; an earlier approval does not carry over.
 3. After a run, audit it: pages non-empty, no generation-error placeholders, source links and line citations resolve against the approved commit, and no page contradicts the code. Record the result and its limits in the run record; say what was not checked.
 4. A wiki that opens with no valid cache starts generation upstream. Never navigate to an uncached identity with external generation enabled.
+5. Reading cached wiki pages through the tunnel needs no approval beyond the password already provided; starting a generation, changing the generator configuration on the host, or opening the API with another `Origin` does.
 
 ## Work
 
