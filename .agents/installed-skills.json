@@ -188,6 +188,21 @@
       "user_authorized_direct_installation": true,
       "installed_on": "2026-11-28",
       "installer": "Official skill-installer previously downloaded the pinned directory into a review artifact; all 25 files checked against recorded upstream Git blobs, then copied unchanged into this repository."
+    },
+    "typesafe-ai--skills": {
+      "repository": "typesafe-ai/skills",
+      "commit": "302eea662c54bca6730873fe245bec1d69ebc23d",
+      "commit_date": "2026-10-23T21:40:51Z",
+      "source_url": "https://github.com/typesafe-ai/skills/tree/302eea662c54bca6730873fe245bec1d69ebc23d/skills/typesafe-ai",
+      "license": "MIT",
+      "classification": "official-upstream",
+      "license_paths": [
+        ".agents/vendor/typesafe-ai--skills/LICENSE",
+        ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai/LICENSE"
+      ],
+      "current_content_verified_on": "2026-11-30",
+      "installer": "Files fetched from raw.githubusercontent.com at the pinned commit and copied unchanged; repository-only copy, no plugin or global install.",
+      "current_content_evidence": "The commit was main's HEAD on 2026-11-30 (git ls-remote); SHA-256 and Git blob IDs were computed independently on two machines and match."
     }
   },
   "skills": [
@@ -876,6 +891,18 @@
         "Integration, deployment, migration and model-provider examples are reference material, not permission to perform those actions or send private data."
       ],
       "codex_discovered_name": "elysiajs"
+    },
+    {
+      "name": "typesafe-ai",
+      "source": "typesafe-ai--skills",
+      "canonical_path": ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai",
+      "status": "installed",
+      "runtime_dependencies": [],
+      "caveats": [
+        "Guidance for writing questions and state for TypeSafe's Jev model; installing it does not authorize sending data to TypeSafe or using an API key.",
+        "Use it for work under .agents/jev; the live docs it links are the source of truth for request syntax."
+      ],
+      "codex_discovered_name": "typesafe-ai"
     }
   ],
   "agents": [
@@ -8365,6 +8392,33 @@
       "sha256": "023deb2d976b594b4ed76b5977be9b12ed5d1a543ad54e1f36cf3efc0ea26722",
       "bytes": 3389,
       "git_blob_sha": "b57248aad287602570d255bc656fb3ff2d4bbd20"
+    },
+    {
+      "path": ".agents/vendor/typesafe-ai--skills/LICENSE",
+      "source": "typesafe-ai--skills",
+      "source_path": "LICENSE",
+      "type": "file",
+      "sha256": "835f233f1d6ed84a9b9a351aba0689b47644a4137d6316911fc7957bde523b02",
+      "bytes": 1068,
+      "git_blob_sha": "8c73b41b89d9a76ddf0fdb0edfaafdda800d36e8"
+    },
+    {
+      "path": ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai/SKILL.md",
+      "source": "typesafe-ai--skills",
+      "source_path": "skills/typesafe-ai/SKILL.md",
+      "type": "file",
+      "sha256": "d1513cb2e0f72f58c11ac004ce99fd828fce8668a741b6a274247201e57db724",
+      "bytes": 18085,
+      "git_blob_sha": "5e4fd5507990f3b67fe65b3e0e345cbea1192357"
+    },
+    {
+      "path": ".agents/vendor/typesafe-ai--skills/skills/typesafe-ai/LICENSE",
+      "source": "typesafe-ai--skills",
+      "source_path": "skills/typesafe-ai/LICENSE",
+      "type": "file",
+      "sha256": "835f233f1d6ed84a9b9a351aba0689b47644a4137d6316911fc7957bde523b02",
+      "bytes": 1068,
+      "git_blob_sha": "8c73b41b89d9a76ddf0fdb0edfaafdda800d36e8"
     }
   ],
   "links": [
@@ -9371,6 +9425,21 @@
     {
       "path": ".cursor/skills/elysiajs",
       "target": "../../.agents/skills/elysiajs",
+      "purpose": "Cursor native skill discovery; same canonical source"
+    },
+    {
+      "path": ".agents/skills/typesafe-ai",
+      "target": "../vendor/typesafe-ai--skills/skills/typesafe-ai",
+      "purpose": "Canonical skill entry"
+    },
+    {
+      "path": ".claude/skills/typesafe-ai",
+      "target": "../../.agents/skills/typesafe-ai",
+      "purpose": "Claude skill discovery"
+    },
+    {
+      "path": ".cursor/skills/typesafe-ai",
+      "target": "../../.agents/skills/typesafe-ai",
       "purpose": "Cursor native skill discovery; same canonical source"
     }
   ],

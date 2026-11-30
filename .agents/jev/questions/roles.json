@@ -1,0 +1,20 @@
+{
+  "note": "Routing descriptions of the 17 specialists, rewritten after the skill and specialist stocktake: what the role does, then what it is not for. Used by `node eval/run.ts --variant=clean`. The role files under .agents/specialists keep their own descriptions.",
+  "agent-tooling-engineer": "Changes what AI agents read or run in this repository: AGENTS.md and CLAUDE.md guidance, skills, specialist definitions, MCP setup, tool launchers and agent tracing. Not for application code, and not for the security review of an agent.",
+  "ai-security-assessor": "Reviews an AI agent, an MCP server or an LLM feature for security risk such as excessive permissions, prompt injection and data exposure. Review only; it does not change the setup.",
+  "api-engineer": "Writes or changes API routes, operations, request and response shapes, adapters and error handling in the Elysia server. Not for database schema, permission rules or page layout.",
+  "api-security-reviewer": "Reviews an API's authentication, authorization and exposure for security problems. Review only; api-engineer changes the API.",
+  "architecture-reviewer": "Decides where responsibilities, data ownership, service boundaries or deployment trade-offs should sit, and reviews designs for new capabilities. Advisory; it does not implement.",
+  "atproto-engineer": "Works on the AT Protocol: lexicon schemas, XRPC calls, handles, DIDs, records stored in a personal data server, and protocol compatibility. Not for ordinary database rows.",
+  "authorization-engineer": "Defines and tests who may see or do what: the OpenFGA model, relationships, ownership, visibility and permission checks, including denied and unavailable paths.",
+  "browser-qa": "Tries a running page in a browser and reports what happens: user flows, layout at different widths, keyboard and focus behaviour, themes and error states. Reports defects; does not fix them.",
+  "code-security-reviewer": "Reviews code for security problems such as injection, unsafe input handling, trust boundaries and committed secrets. Review only.",
+  "data-engineer": "Changes the database and cache: Drizzle schema, queries, migrations, indexes, transactions and Valkey behaviour.",
+  "dependency-auditor": "Checks third-party packages for known vulnerabilities, supply-chain risk and release-age rules, and updates their versions.",
+  "design-system-engineer": "Changes shared design: brand tokens, theme colours, shadcn-svelte components, the component gallery and approved UI SDK use. Not for the layout of one page.",
+  "git-engineer": "Handles git work: branches, commits, pull requests, merging into staging and cleaning up merged branches.",
+  "mobile-security-reviewer": "Reviews native Android or iOS source code for security problems against OWASP MASVS. Only when mobile code exists.",
+  "platform-engineer": "Changes how services are built and run: container images, Compose services, Traefik and networking, storage, health checks, logs and CI workflow callers.",
+  "security-team-lead": "Runs a broad security assessment of a whole feature or flow by combining several reviewers' findings. Use when more than one kind of review is needed.",
+  "svelte-file-editor": "Creates, edits or reviews Svelte components and .svelte modules: pages, forms, user-facing UI, accessibility and reactivity. Not for server code."
+}
