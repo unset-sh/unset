@@ -6,7 +6,7 @@ import { narrows, readVisibility, type Visibility, withVisibility } from "./visi
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-25T15:00:00.000Z";
-const CARD = "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.actor.card/3lbqkr2kd2c2a";
+const CARD = "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.card/3lbqkr2kd2c2a";
 
 describe("reading the level", () => {
   test("no page, or no level on it, is public; a level this version does not know is owner-only", () => {

@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.gallery",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "An ordered set of library images, each with its own alt text and optional crop.",
+      "record": {
+        "type": "object",
+        "required": ["images", "createdAt"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxGraphemes": 100,
+            "maxLength": 1000,
+            "description": "Name of the gallery, where the reader shows one."
+          },
+          "images": {
+            "type": "array",
+            "maxLength": 100,
+            "items": {
+              "type": "ref",
+              "ref": "sh.unset.embed.defs#imageRef"
+            },
+            "description": "The images, in the order they are shown."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the gallery was first created."
+          }
+        }
+      }
+    }
+  }
+}
