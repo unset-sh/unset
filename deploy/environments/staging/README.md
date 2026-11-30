@@ -207,6 +207,11 @@ to UUID and explicitly assumes no earlier deployed data; an older image is not a
 There are no automatic down migrations. A database restore needs an operator decision because it can
 discard newer writes. Keep volumes and keys intact; `down -v` is not a rollback procedure.
 
+Postgres, OpenFGA, the API, web and Traefik have a memory ceiling, a process limit and size-rotated `local` logs
+(`x-logging` in `compose.yaml`). The ceilings are starting points that were not measured: read `docker stats` under
+real traffic, and raise one if a container is restarted for running out of memory.
+These limits and the `local` log driver are verified for Docker only. Podman needs separate verification: the `local` log driver is not in its list of log drivers, `max-file` rotation needs conmon 2.2 or later, and rootless cgroup v1 does not apply memory limits.
+
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while
 preparing the environment.
