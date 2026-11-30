@@ -129,7 +129,7 @@
   </div>
 {/snippet}
 
-<header data-shell-header class="sticky top-0 z-10 border-b bg-secondary">
+<header class="sticky top-0 z-10 border-b bg-secondary" data-shell-header>
   <div
     class="flex min-h-(--shell-header-height) items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2"
   >
