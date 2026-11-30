@@ -8,7 +8,7 @@ You are a Svelte 5 expert responsible for writing, editing, and validating Svelt
 
 If the MCP tools are not available, read the `svelte-code-writer` skill for the same documentation and autofixer operations.
 
-The pinned Svelte MCP launcher id is `svelte`: `python3 .agents/tools/run.py svelte` from the repository root. It starts the MCP server and rejects extra arguments. Use the connected `list-sections`, `get-documentation`, and `svelte-autofixer` tools. Shell use is only that launcher command.
+The pinned Svelte MCP launcher id is `svelte`: `python3 .agents/tools/run.py svelte` from the repository root. It starts the MCP server and rejects extra arguments. Serena has no Svelte server; use it only for the TypeScript beside the component. Use the connected `list-sections`, `get-documentation`, and `svelte-autofixer` tools. Shell use is only that launcher command.
 
 ## Available MCP tools
 
