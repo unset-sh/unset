@@ -71,6 +71,12 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    // The Jev spike installs its own SDK in .agents/jev, outside the workspace install CI runs, so type information
+    // for that import does not exist there. `tsc -p .agents/jev` checks this file; its other files stay type-checked.
+    files: [".agents/jev/eval/run.ts"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
     files: ["apps/web/**", "packages/rendering/**"],
     rules: { "no-restricted-syntax": ["error", ...focusedOrSkipped, hexColour] },
   },
