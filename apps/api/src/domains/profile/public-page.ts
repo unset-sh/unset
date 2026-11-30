@@ -2,6 +2,7 @@
 // this slice keeps sh.unset.md.defs#document and skips the rest. Name and description stay on the profile record
 // and are not chosen here. A page that is not public shows no cards: signed-in, owner-only, and an unknown
 // visibility are owner-only to an unsigned reader. The records stay public on the network; this is presentation.
+// The visibility setting is otherwise advisory (Alex, 2026-11-30); this card listing is the one place that reads it.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { parseDocument } from "../image/document.ts";
 import { MAIN_PAGE, PAGE_COLLECTION, readVisibility } from "./visibility.ts";
