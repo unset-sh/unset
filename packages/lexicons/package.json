@@ -13,12 +13,12 @@
     "generate": "bun scripts/generate.ts"
   },
   "dependencies": {
-    "@atproto/lex-json": "0.1.9",
-    "@atproto/lex-schema": "0.2.11"
+    "@atproto/lex-json": "0.1.11",
+    "@atproto/lex-schema": "0.3.2"
   },
   "devDependencies": {
-    "@atproto/lex": "0.5.0",
-    "@atproto/lex-builder": "0.1.20",
+    "@atproto/lex": "0.7.0",
+    "@atproto/lex-builder": "0.1.23",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
