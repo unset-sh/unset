@@ -31,8 +31,6 @@ export type PdsContext = {
   clearSession?: () => void;
 };
 
-export type SessionInfo = { readonly handle: string; readonly email?: string; readonly emailConfirmed?: boolean };
-
 /** What `OAuthSession.fetchHandler` is (@atproto/oauth-client 0.9.3). `Agent` takes this shape. */
 type SessionFetch = {
   fetchHandler(url: string, init: RequestInit): Promise<Response>;
@@ -197,31 +195,5 @@ export function createPdsCall(deps: PdsCallDeps) {
     return unavailable;
   }
 
-  async function loadSession(ctx: PdsContext | null, did: Did): Promise<PdsResult<SessionInfo>> {
-    return pdsCall(
-      ctx,
-      did,
-      async (agent) => {
-        const { data } = await agent.com.atproto.server.getSession();
-        const info: SessionInfo = { handle: data.handle };
-        if (data.email === undefined) return info;
-        return data.emailConfirmed === undefined
-          ? { handle: data.handle, email: data.email }
-          : { handle: data.handle, email: data.email, emailConfirmed: data.emailConfirmed };
-      },
-      { idempotent: true },
-    );
-  }
-
-  function pdsSessionInfo(ctx: PdsContext | null, did: Did): Promise<PdsResult<SessionInfo>> {
-    if (ctx === null) return loadSession(ctx, did);
-    const key = `pds-session:${did}`;
-    const cached = ctx.memo.get(key) as Promise<PdsResult<SessionInfo>> | undefined;
-    if (cached !== undefined) return cached;
-    const pending = loadSession(ctx, did);
-    ctx.memo.set(key, pending);
-    return pending;
-  }
-
-  return { pdsCall, pdsSessionInfo };
+  return { pdsCall };
 }
