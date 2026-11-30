@@ -75,7 +75,9 @@ jobs:
       install: true
       # Advisory check reads bun.lock via `bun audit` and scripts/audit-advisories.baseline.json.
       # A new advisory fails. A triaged advisory that the registry no longer reports does not.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
+      # `bun test scripts` runs the gate scripts' own tests (release-age, advisories, agent assets). The workspace jobs
+      # run their own tests; a bare root `bun test` would need Postgres, OpenFGA and Valkey, which this job lacks.
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
 
   api:
     needs: changes
