@@ -122,9 +122,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    and redraws in its own colour, where it drops a box shadow. */
 [data-recipes="true"] [data-slot="card"][data-surface="outlined"] {background:transparent;box-shadow:none;outline:1px solid var(--border);outline-offset:-1px}
 [data-recipes="true"] [data-slot="card"][data-surface="plain"] {background:transparent;box-shadow:none}
-/* Words selected in the markdown editor (Milkdown Crepe 7.23.0) take the selection role, as the page's inputs do: Crepe
-   paints them with its selected colour (reset.css), within a shade of a card's own fill. */
-[data-recipes="true"] .milkdown .ProseMirror *::selection {background:var(--selection);color:var(--selection-foreground)}
+/* Words selected in the markdown editor (Milkdown Crepe 7.23.0) are drawn in a softer tint of the selection role, so the
+   words stay in their own colour and stay legible on both themes (Alex, 2026-11-30: the full-strength fill is too hard).
+   Crepe paints them with its selected colour (reset.css), within a shade of a card's own fill, which is too faint. */
+[data-recipes="true"] .milkdown .ProseMirror *::selection {background:color-mix(in oklab,var(--selection) 30%,transparent);color:inherit}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 @media(forced-colors:active){:focus-visible{outline:2px solid CanvasText!important;outline-offset:3px}}
 
