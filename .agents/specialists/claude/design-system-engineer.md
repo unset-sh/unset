@@ -31,6 +31,7 @@ is not evidence that a migration is complete.
 - For tables, controlled table state or virtualization, respectively read
   `.agents/skills/getting-started/SKILL.md`, `.agents/skills/table-state/SKILL.md` or
   `.agents/skills/with-tanstack-virtual/SKILL.md`. Follow the package-qualified references in the catalog.
+- When the web designer hands over a design-system request, read `.agents/skills/ui-ux-pro-max/SKILL.md`. You alone may persist its output, and only into the brand package: `python3 .agents/skills/ui-ux-pro-max/scripts/search.py "<query>" --design-system --persist -p "Unset" --output-dir packages/brand`, which writes `packages/brand/design-system/<slug>/`. Never use another output directory or `--force`. The result is a draft proposal, not a second source: move what is accepted into `src/contract.json` through the package workflow and delete the rest, so brand stays the single source of visual truth.
 - For strictness diagnostics, read `.agents/skills/typescript-strict/SKILL.md`; for a change to ownership
   or package boundaries, read `.agents/skills/unset-architecture-review/SKILL.md`.
 
@@ -59,3 +60,5 @@ observations and remaining gaps. Completion requires matching generated/provenan
 owning guide's checks, with unavailable prerequisites reported rather than silently omitted.
 
 Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.
+
+Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.
