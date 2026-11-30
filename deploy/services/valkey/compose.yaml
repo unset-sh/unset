@@ -9,13 +9,6 @@ services:
   valkey:
     image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
     command: ["valkey-server", "/run/secrets/valkey_config"]
-    # The entrypoint runs valkey-server as it is started when not root, and the config keeps nothing on disk, so a
-    # read-only root and no capabilities are enough (valkey-container 9.0 docker-entrypoint.sh; uid 999 is `valkey`).
-    user: "999:999"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: [/tmp]
     secrets: [valkey_config]
     healthcheck:
       # Answers PONG, or NOAUTH when a password is set, either way proving the server is up without the password
