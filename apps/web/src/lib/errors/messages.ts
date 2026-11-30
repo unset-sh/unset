@@ -16,6 +16,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "http.rate_limited": "Too many tries. Wait a moment and try again.",
   "http.deadline": "That took too long. Try again.",
   "csrf.denied": "The form expired or came from another site. Reload the page and try again.",
+  "login.attempt_missing": "Open the sign-in page again, with cookies allowed, and try once more.",
   "internal.error": "Something went wrong on our side.",
   "service.unavailable": "This is unavailable right now. Try again soon.",
   // The old app's texts (shared/errors/messages.ts at 60228f5).
