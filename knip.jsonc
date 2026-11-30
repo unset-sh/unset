@@ -9,7 +9,6 @@
   "ignore": [
     ".agents/**",
     "**/boundary-fixtures/**",
-    "apps/web/src/lib/components/ui/**",
     "packages/lexicons/src/generated/**",
     "packages/lexicons/types/**",
   ],
@@ -46,9 +45,19 @@
       ],
     },
     "apps/web": {
-      "entry": ["src/**/*.test.ts", "scripts/**/*.ts"],
-      // svelte-check --tsgo loads the TypeScript 7 checker from this package by name.
-      "ignoreDependencies": ["@typescript/native"],
+      // The shadcn-svelte files are pinned by hash (ui/source.json) and offer every part of a component, used or
+      // not. They are entries, so what they import counts as used and their own exports are not reported.
+      "entry": [
+        "src/**/*.test.ts",
+        "scripts/**/*.ts",
+        "src/lib/components/ui/**",
+        // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.
+        "src/lib/highlight/highlighter.ts",
+        "src/lib/hooks/use-highlighted-code.svelte.ts",
+      ],
+      // svelte-check --tsgo loads the TypeScript 7 checker from this package by name. `import type {} from
+      // "trusted-types"` (markdown-editor) is the global types in @types/trusted-types, which is listed.
+      "ignoreDependencies": ["@typescript/native", "trusted-types"],
     },
     "packages/access": { "entry": ["src/**/*.test.ts"] },
     "packages/lexicons": {
