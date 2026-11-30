@@ -1,0 +1,36 @@
+{
+  "model": "typesafe/jev-1.14-20261014",
+  "roles": [
+    "agent-tooling-engineer",
+    "ai-security-assessor",
+    "api-engineer",
+    "api-security-reviewer",
+    "architecture-reviewer",
+    "atproto-engineer",
+    "authorization-engineer",
+    "browser-qa",
+    "code-security-reviewer",
+    "data-engineer",
+    "dependency-auditor",
+    "design-system-engineer",
+    "git-engineer",
+    "mobile-security-reviewer",
+    "platform-engineer",
+    "security-team-lead",
+    "svelte-file-editor"
+  ],
+  "helperThreshold": 0.6,
+  "gate": 0.9,
+  "head": {
+    "role": [0.4128126467478321, 0.5658440976818434, 0.7096562072223613, 0.5269221393140732],
+    "none": [-0.3373790368947401, 0.9427696964688522, 0.295633280319547, -0.5912308608251603, -2.0968505348299686],
+    "opus": [
+      2.311257855727738, 0.3937596031586157, 0.39262857141153873, 0.2924079488872833, 0.06045731693236497,
+      -0.23107565852040404, 0.3476773066117095, -0.16414065142127823
+    ],
+    "haiku": [
+      -1.4779108453538072, 0.17256336450022058, -1.5389124350975874, -1.4321102862630866, -0.22713853859673133,
+      0.9630871059935993, -0.06006450657473566, 0.4164209653412579
+    ]
+  }
+}
