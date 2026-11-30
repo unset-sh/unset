@@ -20,11 +20,13 @@
     </Card.Header>
     <Card.Footer class="gap-2">
       {#if data.shell.signedIn}
-        <Button
-          href={data.ownActor === null
-            ? resolve("/(app)/settings/profile")
-            : resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })}>Your profile</Button
-        >
+        {#if data.ownActor === null}
+          <Button href={resolve("/(app)/settings/profile")}>Set up your page</Button>
+        {:else}
+          {@const own = resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })}
+          <Button href={own}>Edit your page</Button>
+          <Button href={`${own}?view=public`} variant="outline">View it as the public sees it</Button>
+        {/if}
       {:else}
         <Button href={resolve("/login")}>Sign in</Button>
       {/if}
