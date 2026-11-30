@@ -46,7 +46,7 @@ Read the role body for conditional skill paths and completion checks.
 | [git-engineer](claude/git-engineer.md)                     | Branches, commits, pull requests, merges, and cleanup of merged branches                 | Repository git rules in `AGENTS.md` and `working.md`. No general git skill pack is installed.         | `git` and `gh`. Delete a remote branch only after its pull request is merged.        |
 | [atproto-engineer](claude/atproto-engineer.md)             | Lexicons, XRPC, identifiers, PDS records and protocol compatibility                       | `lex-setup`, `lex-schema`, `lex-data`, `lex-client`                                                   | Package generators/checks, adapter tests. Context7 only after official protocol references leave a version question unanswered. No AT Protocol MCP is configured |
 | [design-system-engineer](claude/design-system-engineer.md) | Shared visual/component contracts, tokens, themes and approved brand/UI SDK work          | `shadcn-svelte`, `ui-sdk`, Svelte skills, `ui-ux-pro-max` (persists only into `packages/brand`); TanStack for relevant tables                                | Svelte analyzer, shadcn CLI, one browser controller                                  |
-| [platform-engineer](claude/platform-engineer.md)           | Images, Compose, service topology, health and repository CI callers                       | Docker skills, `iac-security-review`, `github-actions-hardening`; relevant GitHub/Dependabot guidance | Docker/Compose, Trivy, current GitHub app, scoped storage inspection                 |
+| [platform-engineer](claude/platform-engineer.md)           | Images, Compose, service topology, health and repository CI callers                       | Docker skills, `typescript-project-setup`, `typescript-update`, `iac-security-review`, `github-actions-hardening`; relevant GitHub/Dependabot guidance | Docker/Compose, Trivy, current GitHub app, scoped storage inspection                 |
 | [browser-qa](claude/browser-qa.md)                         | Reproduction and acceptance of user flows, responsive states, keyboard/focus and failures | `playwright-cli`; applicable Svelte/security guidance                                                 | Playwright or Chrome DevTools, existing checks; one controller per session           |
 | [agent-tooling-engineer](claude/agent-tooling-engineer.md) | First-party instructions, specialists, MCP adapters, discovery and evaluation plumbing    | `writing-for-agents`, applicable MCP build/review skills; `langfuse` for its integration              | Export/integrity checks, scoped handshakes, Langfuse read tools                      |
 | [pr-shepherd](claude/pr-shepherd.md)                       | Keep open PRs current with staging, fix housekeeping failures, order and enqueue ready PRs | None; AGENTS.md and `working.md` branch rules                                                         | `git`, GitHub tools. Merges only through the merge queue, never into `main`           |
@@ -88,6 +88,35 @@ and WebFetch are not granted. Codex roles disable `shell_tool` because that form
 command allowlist. The security reviewers run without worktree isolation because they cannot write. `security-team-lead` may
 start the five reviewers, but a subagent cannot start subagents: run it as the main session agent
 (`claude --agent security-team-lead`), unverified until exercised in a fresh session.
+
+## Skills with no role of their own
+
+Four installed skills are not listed under any role above. Read each one when its condition matches;
+the owner named is the role that normally has the matching task, and no role's definition lists them.
+
+| Skill | Read when | Usually with |
+| --- | --- | --- |
+| `agentic-ai-risk-assess` | Reviewing an autonomous agent application against the OWASP agentic risks | `ai-security-assessor` |
+| `ai-security-verification` | Verifying an AI system against the OWASP AI Security Verification Standard | `ai-security-assessor` |
+| `securability-engineering` | Writing or refactoring code so it has the FIASSE securability qualities by default | The role changing that code |
+| `prd-securability-enhancement` | Adding security requirements to a specification, user story or product brief | The coordinator, before implementation |
+
+`multi-agentic-threat-model`, `typescript-project-setup` and `typescript-update` are routed in
+[`.agents/AGENTS.md`](../AGENTS.md) and the root `AGENTS.md`. `openspec` and `pg-graph` stay deferred, as
+the [agent asset guide](../README.md) records.
+
+## Overlapping roles: defaults
+
+Where two roles could take a task, start with the default below and add the second only when the task has
+that second part. Several roles on one task is normal: name a lead and the helpers, and keep one writer per file.
+
+| Task | Default | Add when |
+| --- | --- | --- |
+| Review changed code for security | `code-security-reviewer` | `api-security-reviewer` for routes, authentication or exposure; `ai-security-assessor` for agent, MCP or LLM code; `security-team-lead` only for a broad assessment that needs several reviewers consolidated |
+| Dependencies | `dependency-auditor` for advisories and supply chain | `platform-engineer` when the change is an image or CI pin |
+| Svelte or UI work | `svelte-file-editor` for the component code | `design-system-engineer` when a token, theme or shared component contract changes; `browser-qa` to verify the result in a browser |
+| Permission change | `authorization-engineer` | `api-engineer` for the route that enforces it; `api-security-reviewer` for an independent review |
+| Schema or query change | `data-engineer` | `api-engineer` when the response contract changes |
 
 ## Client discovery and maintenance
 
