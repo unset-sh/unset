@@ -27,6 +27,14 @@
     color: var(--ink);
     font-synthesis: none;
     scroll-padding-top: 2rem;
+    --shell-header-height: 4.5rem;
+  }
+
+  /* The signed-in shell's header is sticky, so anything scrolled into view (the skip link's target, a focused
+     control) must stop below it: WCAG 2.2 SC 2.4.11 Focus Not Obscured. Pages without that header keep the plain
+     padding. */
+  html:has([data-shell-header]) {
+    scroll-padding-top: calc(var(--shell-header-height) + 1rem);
   }
 
   body {

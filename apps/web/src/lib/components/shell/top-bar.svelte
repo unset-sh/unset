@@ -129,8 +129,8 @@
   </div>
 {/snippet}
 
-<header class="sticky top-0 z-10 border-b bg-secondary">
-  <div class="flex min-h-18 items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2">
+<header data-shell-header class="sticky top-0 z-10 border-b bg-secondary">
+  <div class="flex min-h-(--shell-header-height) items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2">
     <div class="flex items-center gap-3.5 max-md:gap-2.5 max-sm:gap-1.5">
       <Button variant="outline" size="icon-sm" popovertarget={MENU} popovertargetaction="toggle" class={control}>
         <Icon name="menu" size={20} label={T.menu} />
