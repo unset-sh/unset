@@ -2,7 +2,7 @@
 // the authorizer before it acts (agent-kit org-0018, org-0022); Better Auth's passkey plugin then does the WebAuthn and
 // keeps the rows (src/adapters/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccount, principalOf } from "../../domains/access/index.ts";
+import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { ProfilesPort } from "../profile/service.ts";
@@ -42,14 +42,7 @@ const body = (p: PasskeySummary) => ({ ...p, createdAt: p.createdAt.toISOString(
 
 export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: PasskeyDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
-  async function allowed(headers: Headers) {
-    const session = await sessions.current(headers);
-    if (session === null) return "no_session";
-    const decision = await authorizer.may(principalOf(session), "manage_security", ownAccount(session.did));
-    if (decision === "unavailable") return "authorization_unavailable";
-    if (decision === "deny") return "forbidden";
-    return session;
-  }
+  const allowed = (headers: Headers) => ownAccountSession(sessions, authorizer, headers, "manage_security");
 
   return new Elysia({ name: "passkey" })
     .get(

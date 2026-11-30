@@ -35,7 +35,8 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
     connectionTimeoutMillis: options.connectTimeoutS * 1000,
     idleTimeoutMillis: 30_000,
     application_name: "backend-auth",
-    options: "-c search_path=auth",
+    // UTC as well as the role's own setting (migration 20261130032811); a session left in another zone shifts decoded times.
+    options: "-c search_path=auth -c TimeZone=UTC",
   });
   // An idle client's connection error is emitted on the pool; unheard, it would end the process (pg-pool 3, README
   // "error"). The pool drops that client and the next query takes a new one. The class name only, never the message.

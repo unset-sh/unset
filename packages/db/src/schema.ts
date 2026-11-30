@@ -13,14 +13,14 @@ const sealed = customType<{ data: string }>({ dataType: () => "types.sealed" });
 export const oauthState = app.table("oauth_state", {
   key: text().primaryKey(),
   sealed: sealed().notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
 });
 
 export const oauthSession = app.table("oauth_session", {
   did: did().primaryKey(),
   sealed: sealed().notNull(),
   clientKid: text("client_kid").notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
 });
 
 /**

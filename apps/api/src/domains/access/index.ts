@@ -61,3 +61,21 @@ export const ownProfile = (did: Did): Resource<"profile"> => ({ kind: "profile",
 
 /** A member's own account, the one resource the `/me/passkeys` routes act on. */
 export const ownAccount = (did: Did): Resource<"account"> => ({ kind: "account", id: did });
+
+/**
+ * The caller's session, once the authorizer lets them do `action` on their own account; else why not. The one place
+ * the fail-closed order lives for the `/me` account routes: no session first, then `unavailable`, then `deny`.
+ */
+export async function ownAccountSession<S extends { readonly did: Did }>(
+  sessions: { current(headers: Headers): Promise<S | null> },
+  authorizer: Authorizer,
+  headers: Headers,
+  action: Resources["account"]["actions"],
+): Promise<S | "no_session" | "authorization_unavailable" | "forbidden"> {
+  const session = await sessions.current(headers);
+  if (session === null) return "no_session";
+  const decision = await authorizer.may(principalOf(session), action, ownAccount(session.did));
+  if (decision === "unavailable") return "authorization_unavailable";
+  if (decision === "deny") return "forbidden";
+  return session;
+}

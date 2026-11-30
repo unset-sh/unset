@@ -284,6 +284,10 @@ describe("backend accounts", () => {
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
     const missing = over(404, problem(404, "not_found")).accounts;
     expect(await missing.publicProfile("missing.example", deadline())).toEqual({ ok: false, code: "http.not_found" });
+    await expect(over(400, problem(400, "invalid_request")).accounts.publicProfile("x", deadline())).resolves.toEqual({
+      ok: false,
+      code: "http.not_found",
+    });
     await expect(
       over(503, problem(503, "pds_unreachable")).accounts.publicProfile(profile.did, deadline()),
     ).resolves.toEqual({

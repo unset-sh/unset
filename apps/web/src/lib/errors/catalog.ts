@@ -16,6 +16,7 @@ export const ERROR_CODES = {
   "http.rate_limited": { status: 429, public: true },
   "http.deadline": { status: 503, public: true },
   "csrf.denied": { status: 403, public: true },
+  "login.attempt_missing": { status: 403, public: true },
   "internal.error": { status: 500, public: true },
   "service.unavailable": { status: 503, public: true },
   "config.invalid": { status: 500, public: false },

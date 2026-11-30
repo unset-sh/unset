@@ -89,7 +89,7 @@ const PUBLIC_PROFILE = {
   not_found: "http.not_found",
   pds_unreachable: "service.unavailable",
   failed: "service.unavailable",
-  invalid_request: "service.unavailable",
+  invalid_request: "http.not_found",
 } as const satisfies Record<PublicProfileCodes, ErrorCode>;
 const PAGE = {
   session_ended: "login.session_ended",
