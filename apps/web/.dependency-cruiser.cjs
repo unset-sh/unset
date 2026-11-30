@@ -11,6 +11,8 @@ const SDK_HOMES = [
   { sdk: "@elysia/[^/]+", home: "^src/lib/server/backend/" },
   { sdk: "elysia", home: "^src/lib/server/backend/" },
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
+  // Crepe and the rest of Milkdown. Replacing the editor replaces this folder.
+  { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
 ];
 
 /**
