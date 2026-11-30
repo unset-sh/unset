@@ -68,6 +68,19 @@ auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py:*)
 and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no
 command allowlist. The Svelte editor is unchanged.
 
+## Overlapping roles: defaults
+
+Where two roles could take a task, start with the default below and add the second only when the task has
+that second part. Several roles on one task is normal: name a lead and the helpers, and keep one writer per file.
+
+| Task | Default | Add when |
+| --- | --- | --- |
+| Review changed code for security | `code-security-reviewer` | `api-security-reviewer` for routes, authentication or exposure; `ai-security-assessor` for agent, MCP or LLM code; `security-team-lead` only for a broad assessment that needs several reviewers consolidated |
+| Dependencies | `dependency-auditor` for advisories and supply chain | `platform-engineer` when the change is an image or CI pin |
+| Svelte or UI work | `svelte-file-editor` for the component code | `design-system-engineer` when a token, theme or shared component contract changes; `browser-qa` to verify the result in a browser |
+| Permission change | `authorization-engineer` | `api-engineer` for the route that enforces it; `api-security-reviewer` for an independent review |
+| Schema or query change | `data-engineer` | `api-engineer` when the response contract changes |
+
 ## Client discovery and maintenance
 
 Canonical definitions live in `claude/` and `codex/`. Native `.claude/agents/*.md` and
