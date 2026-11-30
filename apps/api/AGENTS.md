@@ -66,6 +66,10 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
   it requires. Check `ROUTE_ACCESS` and the handler/service's object-level enforcement. Keep the model and
   SDK in `packages/access`; test cross-user and cross-organisation denial where applicable. If the operation
   changes projected relationships, define tuple creation/removal and recovery from stale or failed writes.
+- Profile visibility (`public`, `signed-in`, `owner-only`) is advisory for now (Alex, 2026-11-30): saved, not
+  enforced. `GET /users/:actor/profile` is intentionally public, everything on the profile is public until
+  AT Protocol private spaces arrive, and the visibility tuples are not reconciled with PDS records. Do not
+  describe it as access control.
 - Preserve separate runtime/auth/migrator roles, mTLS boundaries, OAuth state/session binding and key custody.
   Never weaken cookie, origin, CSRF, redirect or SSRF controls for local convenience.
 - AT Protocol OAuth/PDS access stays in its adapter. Respect DID/URI/CID and Lexicon semantics; separate public

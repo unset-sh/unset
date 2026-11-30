@@ -31,7 +31,8 @@ export type ProfileDeps = {
 export const PROFILE_ACCESS = {
   "GET /me/profile": { resource: "profile", action: "read" },
   "PATCH /me/profile": { resource: "profile", action: "update" },
-  // The record is public on the network. Unsigned callers read it; visibility tuples are not this route.
+  // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now
+  // (Alex, 2026-11-30), so this route intentionally does not check it.
   "GET /users/:actor/profile": "public",
 } as const;
 

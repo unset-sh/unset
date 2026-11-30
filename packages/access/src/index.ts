@@ -24,7 +24,11 @@ export type Authorizer = {
   ): Promise<Decision>;
 };
 
-/** Who a member lets see their profile: sh.unset.actor.page `visibility` on their main page, as a reader takes it. */
+/**
+ * Who a member lets see their profile: sh.unset.actor.page `visibility` on their main page, as a reader takes it.
+ * Advisory for now (Alex, 2026-11-30): the profile read does not enforce it, so these tuples are not reconciled
+ * with the PDS records until AT Protocol private spaces arrive.
+ */
 export type Visibility = "public" | "signed-in" | "owner-only";
 
 /**

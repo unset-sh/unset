@@ -2,8 +2,9 @@
 // `self`. The lexicon makes the main page's choice the account's ("readers apply it to the profile's details shown
 // with the page and wherever they show the account"), so it belongs to the profile here. Absent, or no page at all,
 // means public; a value this version does not know means owner-only (packages/lexicons/lexicons/sh/unset/actor/page.json).
-// The record is public on the network whatever it says: the choice is kept by apps, here by the authorizer
-// (packages/access `profile-visibility`).
+// ADVISORY for now (Alex, 2026-11-30): the choice is saved and mirrored to the authorizer (packages/access
+// `profile-visibility`) but the public profile route does not enforce it. Everything on the profile is public until
+// AT Protocol private spaces arrive. The tuples are therefore not reconciled with the PDS records (#92).
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ProfileVisibility } from "../access/index.ts";
 
