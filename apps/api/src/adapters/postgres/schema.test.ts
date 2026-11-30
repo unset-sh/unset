@@ -86,3 +86,16 @@ describe("Bun.sql parameters", () => {
     }
   });
 });
+
+describe("runtime role time zone", () => {
+  test("a role's own UTC setting beats a database set to another zone, for both pools", async () => {
+    const tokyo = await postgres.migratedDatabase();
+    await postgres.sql(tokyo, `ALTER DATABASE ${tokyo} SET timezone = 'Asia/Tokyo'`);
+    expect(await postgres.sql(tokyo, `SHOW timezone`)).toBe("Asia/Tokyo");
+    for (const role of ["backend", "backend_auth"] as const) {
+      const pool = await postgres.connectAs(tokyo, role, 1);
+      const rows = await pool.unsafe(`SELECT current_setting('timezone') AS zone`);
+      expect(rows[0]).toEqual({ zone: "UTC" });
+    }
+  });
+});
