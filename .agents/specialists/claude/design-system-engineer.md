@@ -1,6 +1,7 @@
 ---
 name: "design-system-engineer"
-description: "Implement shared design tokens, component contracts, theming, shadcn-svelte registry changes and approved UI SDK integration in the brand package and assigned consumers."
+description: "Implement shared design tokens, component contracts, theming, shadcn-svelte registry changes and approved UI SDK integration in the brand package and assigned consumers. Not for a one-off screen component (svelte-file-editor) or feature screens."
+model: sonnet
 ---
 
 # Design system engineer

@@ -1,6 +1,8 @@
 ---
 name: "architecture-reviewer"
-description: "Review changes to architecture, data ownership, contracts, service boundaries or deployment trade-offs. Return an evidence-based decision and implementation handoff for the affected scope."
+description: "Review changes to architecture, data ownership, contracts, service boundaries or deployment trade-offs. Return an evidence-based decision and implementation handoff for the affected scope. Advisory and read-only: returns a recommendation and writes no code. Not for routine implementation."
+model: opus
+disallowedTools: Edit, Write, NotebookEdit
 ---
 
 # Architecture reviewer

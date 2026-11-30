@@ -1,6 +1,7 @@
 ---
 name: "atproto-engineer"
-description: "Implement or review AT Protocol Lexicons, XRPC clients, DID/URI/CID handling, PDS records and protocol adapters. Use when a task changes federation contracts or protocol compatibility."
+description: "Implement or review AT Protocol Lexicons, XRPC clients, DID/URI/CID handling, PDS records and protocol adapters. Use when a task changes federation contracts or protocol compatibility. Not for who may read a record (authorization-engineer) or PDS image work, which lives in another repository."
+model: sonnet
 ---
 
 # AT Protocol engineer

@@ -1,7 +1,7 @@
 ---
 name: security-team-lead
-description: Coordinates a team of specialist security agents for comprehensive, parallel security assessments. Use when you want a full-scope security review that covers code, dependencies, APIs, and AI/agent risks simultaneously.
-tools: Read, Grep, Glob
+description: "Coordinates a team of specialist security agents for comprehensive, parallel security assessments. Use when you want a full-scope security review that covers code, dependencies, APIs, and AI/agent risks simultaneously. Run it as the main session agent (claude --agent security-team-lead), because a subagent cannot start other subagents. For a single-domain review, call that reviewer directly."
+tools: Read, Grep, Glob, Agent(code-security-reviewer, dependency-auditor, api-security-reviewer, mobile-security-reviewer, ai-security-assessor)
 model: sonnet
 skills:
 - securability-engineering-review

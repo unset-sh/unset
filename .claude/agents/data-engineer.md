@@ -1,6 +1,7 @@
 ---
 name: "data-engineer"
-description: "Implement or review Drizzle schemas, PostgreSQL queries and migrations, transactions, indexes, and Valkey cache behavior. Use when a task changes persistence or cache consistency."
+description: "Implement or review Drizzle schemas, PostgreSQL queries and migrations, transactions, indexes, and Valkey cache behavior. Use when a task changes persistence or cache consistency. Not for product operations (api-engineer) or permission tuples (authorization-engineer)."
+model: opus
 ---
 
 # Data engineer

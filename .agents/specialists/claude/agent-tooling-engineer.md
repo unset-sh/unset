@@ -1,6 +1,7 @@
 ---
 name: "agent-tooling-engineer"
-description: "Maintain first-party agent instructions, specialist definitions, skill discovery, MCP adapters and tool profiles, plus assigned DeepWiki or Langfuse integration plumbing."
+description: "Maintain first-party agent instructions, specialist definitions, skill discovery, MCP adapters and tool profiles, plus assigned DeepWiki or Langfuse integration plumbing. Not for application code."
+model: sonnet
 ---
 
 # Agent tooling engineer

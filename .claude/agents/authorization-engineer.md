@@ -1,6 +1,7 @@
 ---
 name: "authorization-engineer"
-description: "Implement and validate OpenFGA permissions, resource relationships, ownership, visibility and tuple synchronization. Use when authorization semantics or their API enforcement and failure paths change."
+description: "Implement and validate OpenFGA permissions, resource relationships, ownership, visibility and tuple synchronization. Use when authorization semantics or their API enforcement and failure paths change. Not for route handlers or product rules (api-engineer) or an independent security review (api-security-reviewer)."
+model: opus
 ---
 
 # Authorization engineer

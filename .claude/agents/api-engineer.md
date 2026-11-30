@@ -1,6 +1,7 @@
 ---
 name: "api-engineer"
-description: "Implement Elysia API routes, domain operations, adapters, error handling and Eden/OpenAPI contracts. Use for API behaviour changes and integration with existing authorization and persistence boundaries."
+description: "Implement Elysia API routes, domain operations, adapters, error handling and Eden/OpenAPI contracts. Use for API behaviour changes and integration with existing authorization and persistence boundaries. Not for permission-model changes (authorization-engineer), schema or migrations (data-engineer) or Lexicon changes (atproto-engineer)."
+model: opus
 ---
 
 # API engineer

@@ -1,6 +1,7 @@
 ---
 name: "platform-engineer"
-description: "Implement or review container images, Compose services, deployment networking/storage, health checks and repository CI callers. Use when runtime topology, build delivery or workflow trust changes."
+description: "Implement or review container images, Compose services, deployment networking/storage, health checks and repository CI callers. Use when runtime topology, build delivery or workflow trust changes. Not for application code (its app owner) or dependency vulnerability triage (dependency-auditor)."
+model: sonnet
 ---
 
 # Platform engineer
