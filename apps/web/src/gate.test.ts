@@ -148,6 +148,14 @@ describe("csp", () => {
     expect(answer.body).not.toContain("<script");
   });
 
+  test("a_profile_path_that_is_no_handle_or_did_is_a_404_before_any_backend_call", async () => {
+    // No backend runs here: a path the `actor` matcher accepts would answer 503, so a 404 shows the matcher refused it.
+    expect((await call("/@alice.example.com")).status).not.toBe(404);
+    for (const path of ["/@not-a-handle", "/@a%20b.example.com", "/@did:plc:short"]) {
+      expect((await call(path)).status, path).toBe(404);
+    }
+  });
+
   test("a_shell_page_runs_sveltekit's_client_under_its_hashed_policy", async () => {
     const answer = await call("/home");
     const csp = String(answer.headers["content-security-policy"]);
