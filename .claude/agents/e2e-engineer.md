@@ -28,3 +28,5 @@ Read `AGENTS.md`, `.agents/specialists/README.md` and `apps/web/AGENTS.md`; add 
 ## Completion
 
 Return the spec paths, flows and failure paths covered, the build and stack they ran against, and results. Finish when each spec fails without the behaviour and passes with it on a clean stack, or name what is missing (the dependency decision, the stack, the build). Hand exploratory checks and defect write-ups to browser-qa.
+
+Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.
