@@ -10,6 +10,8 @@ const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
 let access: Authorizer;
 let facts: FactWriter;
+let storeId: string;
+let modelId: string;
 let ready: () => Promise<boolean>;
 
 beforeAll(async () => {
@@ -17,13 +19,13 @@ beforeAll(async () => {
     apiUrl: url,
     credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
   });
-  const { id: storeId } = await admin.createStore({ name: `test-${crypto.randomUUID()}` });
+  storeId = (await admin.createStore({ name: `test-${crypto.randomUUID()}` })).id;
   const store = new OpenFgaClient({
     apiUrl: url,
     storeId,
     credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
   });
-  const { authorization_model_id: modelId } = await store.writeAuthorizationModel(await loadModel());
+  modelId = (await store.writeAuthorizationModel(await loadModel())).authorization_model_id;
   const client = openFgaClient({ url, storeId, modelId, key, timeoutMs: 2_000 });
   access = openFgaAuthorizer(client);
   facts = openFgaFactWriter(client);
@@ -39,6 +41,18 @@ const visitor = { kind: "anonymous" } as const;
 const read = (did: string) => ({ kind: "profile", id: did }) as const;
 
 describe("may() through OpenFGA", () => {
+  test("a url with the trailing slash a config loader adds still answers", async () => {
+    const slashed = openFgaClient({ url: new URL(url).href, storeId, modelId, key, timeoutMs: 2_000 });
+    expect(await openFgaReady(slashed)).toBe(true);
+    await openFgaFactWriter(slashed).record({ kind: "account-owner", did: "did:plc:slash" });
+    expect(
+      await openFgaAuthorizer(slashed).may(me("did:plc:slash"), "manage_security", {
+        kind: "account",
+        id: "did:plc:slash",
+      }),
+    ).toBe("allow");
+  });
+
   test("a member updates only their own profile", async () => {
     await facts.record({ kind: "profile-owner", did: alice });
     expect(await access.may(me(alice), "update", { kind: "profile", id: alice })).toBe("allow");
