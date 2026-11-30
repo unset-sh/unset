@@ -19,6 +19,13 @@ type Profile = sh.unset.actor.profile.Main;
 
 Only this package imports `@atproto/lex-*` (the root `.dependency-cruiser.cjs`).
 
+`lexicons/com/atproto/repo/strongRef.json` is the published document `lex install com.atproto.repo.strongRef`
+fetched (`@atproto/lex`, a dev dependency), identified by the CID in `lexicons.json`; it is not edited here, and
+`lexicons/LICENSE` covers the `sh.unset` documents only. It sits in `lexicons/` so `scripts/generate.ts`, still the
+generator, can resolve references to it; `src/index.ts` does not export `com`. `lex install` deletes every file in
+`lexicons/` that `lexicons.json` does not list, which includes all the `sh.unset` documents, so restore them from Git
+after running it (`lex install --ci` deletes them too).
+
 ## Adding or changing a lexicon
 
 Edit `lexicons/sh/unset/<name>.json`, then run `bun run generate` and commit the schema and the generated code

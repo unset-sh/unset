@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.embed.image",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "One image in an account's library: a single processed file and its pixel size. Records that show it point at this record with sh.unset.embed.defs#imageRef, which carries the alt text and any crop for that use.",
+      "record": {
+        "type": "object",
+        "required": ["image", "aspectRatio", "createdAt"],
+        "properties": {
+          "image": {
+            "type": "blob",
+            "accept": ["image/webp"],
+            "maxSize": 1500000,
+            "description": "The image file. Readers never hand it to a browser without checking its type; the declared type may be wrong."
+          },
+          "aspectRatio": {
+            "type": "ref",
+            "ref": "sh.unset.embed.defs#aspectRatio",
+            "description": "The file's exact pixel size."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the image was added to the library."
+          }
+        }
+      }
+    }
+  }
+}
