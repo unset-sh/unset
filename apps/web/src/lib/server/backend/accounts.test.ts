@@ -204,6 +204,22 @@ describe("backend accounts", () => {
     });
   });
 
+  test("a public profile is read with no session", async () => {
+    const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "handle.invalid", displayName: "Ada" };
+    const { accounts, seen } = over(200, profile);
+    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile });
+    expect(seen[0]?.headers.has("authorization")).toBe(false);
+    expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
+    const missing = over(404, problem(404, "not_found")).accounts;
+    expect(await missing.publicProfile("missing.example", deadline())).toEqual({ ok: false, code: "http.not_found" });
+    await expect(
+      over(503, problem(503, "pds_unreachable")).accounts.publicProfile(profile.did, deadline()),
+    ).resolves.toEqual({
+      ok: false,
+      code: "service.unavailable",
+    });
+  });
+
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
     const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT };
     const { accounts, seen } = over(200, session);

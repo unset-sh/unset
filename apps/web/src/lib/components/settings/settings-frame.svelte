@@ -9,9 +9,9 @@
   import { Icon, type IconName } from "#lib/components/icon/index.js";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import type { RouteId } from "$app/types";
+  import type { StaticRoute } from "#lib/static-route.ts";
 
-  type Item = Readonly<{ label: string; route: RouteId; icon: IconName }>;
+  type Item = Readonly<{ label: string; route: StaticRoute; icon: IconName }>;
   let { label, pages, children }: { label: string; pages: readonly Item[]; children: Snippet } = $props();
 </script>
 
