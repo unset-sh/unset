@@ -57,16 +57,36 @@ The runner sends only the task text (at most 4,000 characters) and the question 
 Jev counts as worth adopting if it agrees with the labels on the specialist at least 85% of the time and on the
 tier at least 80% of the time, and clearly beats both the table and the Sonnet judgment on the same cases.
 
-## First result (2026-11-30, Jev 1.14 through OpenRouter, 72 cases)
+## Results (2026-11-30, Jev 1.14 through OpenRouter)
 
-| Method                      | Specialist, all cases | Specialist, when it suggested one | Suggested | Tier |
-| --------------------------- | --------------------- | --------------------------------- | --------- | ---- |
-| Keyword table               | 61%                   | 61%                               | 100%      | 49%  |
-| Sonnet, blind to the labels | 89%                   | 89%                               | 100%      | 74%  |
-| Jev, suggest at 0.6         | 49%                   | 75%                               | 65%       | 57%  |
+Router, 72 cases, draft labels. "Suggest" is the lowest probability at which a role is suggested; Jev reads
+`sensitive` and `review` as flags at 0.3 to 0.7, and `sensitive` also moves the model tier to Opus.
 
-Jev did not reach the pass mark: it declined to pick a specialist on 25 of 72 tasks (most often api-engineer,
-svelte-file-editor and atproto-engineer), was weakest on agent-tooling-engineer, and its `sensitive` flag found
-only 35% of the sensitive tasks. The input was 104,712 tokens, about 0.4 cents. These numbers are one run on draft
-labels, so they show a direction, not a verdict. Untried: a lower suggest threshold, shorter role descriptions,
-and splitting the specialist question into a yes/no per role.
+| Method                                       | Specialist, all cases | Tier | Sensitive precision / recall |
+| -------------------------------------------- | --------------------- | ---- | ---------------------------- |
+| Keyword table                                | 61%                   | 49%  | 74% / 54%                    |
+| Sonnet, blind to the labels                  | 89%                   | 74%  | 88% / 85%                    |
+| Jev, long role text, suggest 0.6 (first run) | 46%                   | 51%  | 80% / 31%                    |
+| Jev, long role text, suggest 0.2, flag 0.3   | 64%                   | 61%  | 77% / 88%                    |
+| Jev, one-sentence role text, suggest 0.2     | 63%                   | 63%  | 77% / 88% (flag 0.3)         |
+| Jev, one yes/no per role, suggest 0.2        | 53%                   | 61%  | 75% / 81% (flag 0.3)         |
+
+- Lowering the suggest threshold from 0.6 to 0.2 fixes the abstentions, but Jev then only matches the keyword table
+  on the specialist and stays far below Sonnet. The pass mark (85% specialist, 80% tier) is not met. One yes/no per
+  role is worse than one choice. Shorter role text is about as good and uses 20% fewer tokens.
+- As a flag, `sensitive` at 0.3 finds 88% of the sensitive tasks at 77% precision, close to Sonnet. `review` at 0.3
+  finds 96% of them but only 37% of its flags are right.
+- Tier depends on the `sensitive` flag threshold by design (a flagged task goes to Opus), so it changes with it.
+
+Rule checks, 34 cases (17 rules, each with a subject that follows it and one that breaks it), flag at probability
+0.3 or more. The subjects are short examples written for this test, so they are easier than real code.
+
+| Method                        | Right | Precision | Recall | Missed   |
+| ----------------------------- | ----- | --------- | ------ | -------- |
+| Sonnet, blind to the labels   | 100%  | 100%      | 100%   | none     |
+| Jev, with the quoted doc text | 100%  | 100%      | 100%   | none     |
+| Jev, rule only, no doc text   | 94%   | 100%      | 88%    | k12, k18 |
+
+At 0.5 Jev with the doc text misses one case (k12, a misspelt `+server` file name) and at 0.7 four; it raised no
+false alarm at any threshold. The quoted doc text helped at every threshold. Input was 14,330 tokens for the
+evidence run, about 0.06 cents. Jev answered all 72 + 72 + 72 + 72 + 34 + 34 calls with no error.
