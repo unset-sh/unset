@@ -3,6 +3,9 @@ import { t } from "elysia";
 import { FieldProblem, Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
+/** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
+export const ActorParam = closed({ actor: t.String({ minLength: 1, maxLength: 2048 }) });
+
 /** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
 export const ProfileBody = closed({
   did: t.String({ minLength: 1 }),

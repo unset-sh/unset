@@ -769,7 +769,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     body: unknown;
                     params: {
                         actor: string;
-                    } & {};
+                    };
                     query: unknown;
                     headers: unknown;
                     response: {

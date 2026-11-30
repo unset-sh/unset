@@ -6,6 +6,7 @@ import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/pr
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
+  ActorParam,
   EditRefused,
   ProfileBody,
   ProfileEditBody,
@@ -137,6 +138,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .get(
       "/users/:actor/profile",
       {
+        params: ActorParam,
         response: {
           200: ProfileBody,
           403: UNTRUSTED_ORIGIN,
