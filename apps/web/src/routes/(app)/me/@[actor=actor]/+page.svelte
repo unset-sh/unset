@@ -152,9 +152,12 @@
       } finally {
         saving = null;
         // The Save button that had focus goes with its notice, which would leave focus on the body; the notice that
-        // answers takes it instead.
+        // answers takes it then. A member who went on typing keeps the caret.
         await tick();
-        document.getElementById("save-notice")?.focus();
+        const active = document.activeElement;
+        if (active === null || active === document.body || !active.isConnected) {
+          document.getElementById("save-notice")?.focus();
+        }
       }
     };
   };
