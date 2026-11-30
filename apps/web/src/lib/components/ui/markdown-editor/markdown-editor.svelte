@@ -84,6 +84,7 @@
 
 	onMount(() => {
 		let destroyed = false;
+		let created = false;
 		let instance: Crepe | undefined;
 		allowEditorIcons();
 
@@ -151,6 +152,9 @@
 
 			crepe.on((listener) => {
 				listener.markdownUpdated((_ctx, markdown) => {
+					// Loading the words makes the editor serialise them its own way, which is no edit: ignored until create()
+					// returns, and what it then holds is recorded as the echo of the opened text.
+					if (!created) return;
 					const next = sync.fromEditor(markdown);
 					if (next !== null) value = next;
 				});
@@ -167,6 +171,8 @@
 			if (readonly) crepe.setReadonly(true);
 
 			await crepe.create();
+			created = true;
+			sync.wrote(value, crepe.getMarkdown());
 
 			if (destroyed) {
 				await crepe.destroy();
