@@ -1,4 +1,5 @@
 import { definePolicy } from "#lib/server/http/policy.ts";
 
-// The welcome page is public and never reads a session. The app shell starts at /home.
-export const policy = definePolicy({ group: "app", limit: "default", search: true });
+// The welcome page is public, and reads the session only to offer a signed-in member their home instead of Sign in
+// and Continue as a visitor. The app shell starts at /home.
+export const policy = definePolicy({ group: "app", limit: "default", search: true, session: "optional" });
