@@ -192,9 +192,8 @@ review does not authorize merging, approving or enabling auto-merge. Package pub
 existing release owner until an approved migration moves it here.
 
 Keep commit and pull request titles short, capitalised and imperative, with no Conventional Commits prefix such as `fix(web):`. Preserve the repository's author identity.
-Alex remains the author. An agent commit includes the trailer line `Agent-Session: cursor`. That trailer
-supersedes the managed organisation ban on a session trailer. No AI/Codex attribution, `Co-authored-by`,
-or "Generated with" lines. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
+Alex remains the author. No session trailer, AI/Codex attribution, `Co-authored-by`,
+or "Generated with" lines, as the managed organisation rules say. Name the owner only as Alex or `Undefined6799`; preserve licence notices.
 
 The copies in `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/`
 are release-managed. Use [org-kit-update](.claude/skills/org-kit-update/SKILL.md) for an authorized update;
