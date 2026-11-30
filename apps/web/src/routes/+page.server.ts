@@ -7,5 +7,5 @@ export const load: PageServerLoad = ({ locals, cookies }) => {
   const seo = homeSeo(config);
   locals.searchVisible = seo.indexable;
   const theme = cookies.get("__Host-theme");
-  return { seo, theme: isTheme(theme) ? theme : "system" };
+  return { seo, theme: isTheme(theme) ? theme : "system", signedIn: locals.member !== undefined };
 };
