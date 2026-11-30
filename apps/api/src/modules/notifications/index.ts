@@ -1,7 +1,7 @@
 // The caller's notification inbox: the newest entries, marking them seen, and dismissing them. Each route asks
 // the authorizer before it acts. Looking (GET) changes nothing; opening the bell or the page is a separate POST.
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccount, principalOf } from "../../domains/access/index.ts";
+import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
 import { PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -36,14 +36,8 @@ const bodyOf = (entry: {
 });
 
 export function notificationRoutes({ sessions, notifications, authorizer }: NotificationDeps) {
-  async function allowed(headers: Headers, action: "read_notifications" | "manage_notifications") {
-    const session = await sessions.current(headers);
-    if (session === null) return "no_session" as const;
-    const decision = await authorizer.may(principalOf(session), action, ownAccount(session.did));
-    if (decision === "unavailable") return "authorization_unavailable" as const;
-    if (decision === "deny") return "forbidden" as const;
-    return session;
-  }
+  const allowed = (headers: Headers, action: "read_notifications" | "manage_notifications") =>
+    ownAccountSession(sessions, authorizer, headers, action);
 
   return new Elysia({ name: "notifications" })
     .get(

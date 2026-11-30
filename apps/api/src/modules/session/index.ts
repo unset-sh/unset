@@ -3,7 +3,7 @@
 // call (src/adapters/auth), so web codes against this contract and this error shape, never Better Auth's own routes,
 // which are not mounted (docs/api-conventions.md).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccount, principalOf } from "../../domains/access/index.ts";
+import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import {
   answers,
@@ -53,14 +53,7 @@ const body = (s: SessionSummary) => ({
 
 export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: SessionDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
-  async function allowed(headers: Headers) {
-    const session = await sessions.current(headers);
-    if (session === null) return "no_session";
-    const decision = await authorizer.may(principalOf(session), "manage_security", ownAccount(session.did));
-    if (decision === "unavailable") return "authorization_unavailable";
-    if (decision === "deny") return "forbidden";
-    return session;
-  }
+  const allowed = (headers: Headers) => ownAccountSession(sessions, authorizer, headers, "manage_security");
 
   return new Elysia({ name: "session" })
     .get(
