@@ -72,6 +72,16 @@
 		sync.wrote(next, editor.crepe.getMarkdown());
 	});
 
+	// CodeMirror's keymap makes Tab indent inside a code block, and its own way out (Escape, then Tab; view 6.44.0
+	// `tabFocusMode`) is not announced to anyone, so a keyboard user is stuck there (WCAG 2.1.2). The listener runs
+	// before CodeMirror's, on the way down to the code block, and only stops the event: the browser's own Tab then
+	// moves focus. Crepe's code-mirror feature takes extensions, but they are CodeMirror imports, and this app has no
+	// direct dependency on CodeMirror to import them from.
+	function leaveCodeBlockOnTab(event: KeyboardEvent): void {
+		if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
+		if (event.target instanceof Element && event.target.closest(".cm-editor") !== null) event.stopPropagation();
+	}
+
 	onMount(() => {
 		let destroyed = false;
 		let instance: Crepe | undefined;
@@ -149,8 +159,8 @@
 			// Tab leaves the words, as it leaves any text box (WCAG 2.1.2). Crepe 7.23.0 always adds plugin-indent, whose
 			// Tab inserts spaces wherever the caret is (lib/esm/index.js, `.use(indent)`; plugin-indent 7.23.0 lib/index.js,
 			// `indentPlugin`), so it is taken out before the editor is made. Tab still nests a list item (preset-commonmark,
-			// `SinkListItem`), and Shift-Tab lifts one. In a code block Tab indents; Escape then Tab leaves it (CodeMirror
-			// view 6.44.0, `tabFocusMode`).
+			// `SinkListItem`), and Shift-Tab lifts one. A code block's CodeMirror binds Tab to indent (crepe 7.23.0
+			// lib/esm/feature/code-mirror/index.js, `indentWithTab`); `leaveCodeBlockOnTab` below gives it back.
 			await crepe.editor.remove(indentPlugin);
 			if (destroyed) return;
 
@@ -181,6 +191,7 @@
 	bind:this={ref}
 	data-slot={dataSlot}
 	class={cn("markdown-editor-host text-foreground w-full min-w-0 text-base", className)}
+	onkeydowncapture={leaveCodeBlockOnTab}
 	{...restProps}
 ></div>
 
@@ -235,6 +246,13 @@
   .markdown-editor-host :global(.milkdown .milkdown-slash-menu) {
     overflow: auto;
     overscroll-behavior: contain;
+  }
+
+  /* The words show where the keyboard is (WCAG 2.4.7): Crepe draws only a caret. */
+  .markdown-editor-host :global(.milkdown .ProseMirror:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 4px;
+    border-radius: var(--radius-sm);
   }
 
   .markdown-editor-host :global(.milkdown .ProseMirror-focused) {

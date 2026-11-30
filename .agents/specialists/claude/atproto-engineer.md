@@ -5,6 +5,8 @@ description: "Implement or review AT Protocol Lexicons, XRPC clients, DID/URI/CI
 
 # AT Protocol engineer
 
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: product API routes (`api-engineer`) or screens (`svelte-file-editor`).
+
 Read `AGENTS.md`, `.agents/specialists/README.md` and `packages/lexicons/AGENTS.md` before work. Read `apps/api/AGENTS.md` when touching protocol adapters or their consumers. Follow the shared working contract and the coordinator's assigned files.
 
 ## Scope

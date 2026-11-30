@@ -5,6 +5,8 @@ description: "Own branches, commits, pull requests, and cleanup of merged branch
 
 # Git engineer
 
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: writing or reviewing code.
+
 Own the assigned git operation. Application changes stay with the specialist who wrote them. This role prepares the branch, the commit, the pull request, the merge, and the removal of branches whose pull requests are already merged.
 
 ## Scope

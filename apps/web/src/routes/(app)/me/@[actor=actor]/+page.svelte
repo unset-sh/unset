@@ -79,6 +79,18 @@
   let failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
   const saved = $derived(justSaved && !dirty);
   const showNotice = $derived(!data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty || saved));
+  /** What the notice says now. The region below is always on the page, so a change of its text is read out. */
+  const noticeText = $derived(
+    tooLarge || sessionEnded || failure !== ""
+      ? "" // The "Not saved" alert is role="alert" and says it itself.
+      : changed.length > 0
+        ? "Unsaved changes."
+        : dirty
+          ? "Nothing to save."
+          : saved
+            ? "Saved."
+            : "",
+  );
   /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
   const placed = $derived(shown(documents));
   const publicPlaced = $derived(arrange(data.publicDocuments, (document) => document.layout ?? null));
@@ -219,6 +231,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>{data.name === "" ? "Your page" : data.asPublic ? `${data.name}, public view` : data.name} · Unset</title>
+</svelte:head>
+
 {#if data.profile === null}
   <p>{data.error}</p>
   {#if data.asPublic && page.params.actor !== undefined}
@@ -256,7 +272,7 @@
           </Alert.Action>
         </Alert.Root>
       {:else if changed.length > 0}
-        <Alert.Root id="save-notice" tabindex={-1} role="status" data-tone="warning">
+        <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning">
           <Alert.Title>Unsaved changes</Alert.Title>
           <Alert.Description>This page has changes to save.</Alert.Description>
           <Alert.Action>
@@ -265,7 +281,7 @@
           </Alert.Action>
         </Alert.Root>
       {:else if dirty}
-        <Alert.Root id="save-notice" tabindex={-1} role="status" data-tone="info">
+        <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info">
           <Alert.Title>Nothing to save</Alert.Title>
           <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
           <Alert.Action>
@@ -273,7 +289,7 @@
           </Alert.Action>
         </Alert.Root>
       {:else if saved}
-        <Alert.Root id="save-notice" tabindex={-1} role="status" data-tone="success">
+        <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success">
           <Alert.Title>Saved</Alert.Title>
           <Alert.Description>Your page is up to date.</Alert.Description>
         </Alert.Root>
@@ -305,6 +321,7 @@
         <input type="hidden" name="surface" value={"surface" in entry ? (entry.surface ?? "") : ""} />
       {/each}
       <p class="sr-only" role="status">{announcement}</p>
+      <p class="sr-only" role="status">{noticeText}</p>
       <CardGrid>
         {#each placed as { item: draft, place }, position (draft.id)}
           {@const name = `Card ${position + 1}`}
