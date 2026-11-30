@@ -185,7 +185,7 @@
             <Icon name={button.icon} size={20} label={button.id === "notifications-menu" ? bellLabel : button.label} />
             {#if button.id === "notifications-menu" && waiting > 0}
               <span
-                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground"
+                class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
                 aria-hidden="true">{badgeText(waiting)}</span
               >
             {/if}
