@@ -56,22 +56,16 @@
     for (const open of document.querySelectorAll<HTMLElement>("[popover]:popover-open")) open.hidePopover();
   });
 
-  /** The search palette is open: from either search button, from "/" (as on GitHub), or Ctrl+K / Cmd+K. */
+  /**
+   * The search palette is open: from either search button, or Ctrl+K / Cmd+K. A bare "/" does not open it: a
+   * shortcut made of one character needs an off switch, a remap or a modifier (WCAG 2.2 SC 2.1.4).
+   */
   let searching = $state(false);
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
-    const toggle = event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey;
-    // "/" is a character people type, so it opens search only when focus is not somewhere that takes text.
-    const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
-    if (!toggle && !(slash && !searching)) return;
+    if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
     event.preventDefault();
-    searching = toggle ? !searching : true;
-  }
-  function typing(target: EventTarget | null): boolean {
-    return (
-      target instanceof HTMLElement &&
-      (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null)
-    );
+    searching = !searching;
   }
   /**
    * With script, a search button opens the palette. Cancelling the click stops the button's own action, which
