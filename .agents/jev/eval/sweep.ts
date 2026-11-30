@@ -25,3 +25,24 @@ for (const file of process.argv.slice(2).filter((a) => !a.startsWith("--"))) {
     }
   }
 }
+
+// Tier cut-offs: the difficulty score below which Haiku is enough and from which Opus is used.
+for (const file of process.argv.slice(2).filter((a) => !a.startsWith("--"))) {
+  const saved = JSON.parse(readFileSync(file, "utf8")) as { variant: string; readings: (Reading & { id: string })[] };
+  const byId = new Map(saved.readings.map((r) => [r.id, r]));
+  const readings = labelled.map((c) => byId.get(c.id) as Reading);
+  for (const haikuBelow of [0.8, 1, 1.2, 1.5, 1.8]) {
+    for (const opusFrom of [2, 2.3, 2.5, 2.8, 3.2]) {
+      for (const flag of [0.3, 0.5, 0.7, 1.1]) {
+        const m = evaluate(
+          labelled,
+          readings.map((r) => pickFromReading(r, 0.2, 0.05)),
+          { specialist: 0.2, sensitive: flag, review: flag, tier: { haikuBelow, opusFrom } },
+        );
+        process.stdout.write(
+          `tier ${saved.variant.padEnd(8)} haiku<${haikuBelow} opus>=${opusFrom} sensitive>=${flag}  agree ${m.tierAgreement}  too low ${m.tierTooLow}  too high ${m.tierTooHigh}\n`,
+        );
+      }
+    }
+  }
+}

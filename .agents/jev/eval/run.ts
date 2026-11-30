@@ -1,7 +1,7 @@
 // Router spike runner. Run it with Node, not Bun: @typesafe-ai/sdk 0.7.0 fails on Bun 1.4.4 with "Body already used"
 // (its bufferResponse reads a cloned body, which Bun counts as used). Node 22.18 or newer runs this file as it is.
 // `node eval/run.ts --baseline` scores the static table offline.
-// `node eval/run.ts --variant=long|short|per-role|jobs [--split=dev|test|all]` asks Jev the router questions for every labelled case and scores them against the same labels.
+// `node eval/run.ts --variant=long|short|per-role|jobs|ens|hints|ens-hints [--split=dev|test|all]` asks Jev the router questions for every labelled case and scores them against the same labels.
 // The key is read from OPENROUTER_API_KEY and is never printed.
 import { choice, noul, score } from "@typesafe-ai/sdk";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -46,8 +46,8 @@ function jobs(): Record<string, string> {
   );
 }
 
-type Variant = "long" | "short" | "per-role" | "jobs";
-const VARIANTS: readonly Variant[] = ["long", "short", "per-role", "jobs"];
+type Variant = "long" | "short" | "per-role" | "jobs" | "ens" | "hints" | "ens-hints";
+const VARIANTS: readonly Variant[] = ["long", "short", "per-role", "jobs", "ens", "hints", "ens-hints"];
 
 /** The first sentence of a role's description. */
 const firstSentence = (text: string) => text.split(/(?<=\.)\s/)[0] ?? text;
@@ -78,30 +78,65 @@ async function askJev(
       ),
     ]),
   );
-  const set =
-    variant === "per-role" || variant === "jobs"
-      ? { ...shared, ...perRole }
-      : { ...shared, specialist: choice(questions.specialist.instructions, variant === "long" ? roles : short) };
+  const set = variant === "per-role" || variant === "jobs" ? { ...shared, ...perRole } : shared;
 
+  // The choice variants. `hints` adds each role's job from the root guide to its description; `ens` asks twice, with
+  // the options in the opposite order, and averages the probabilities, because Jev leans to the first option.
+  const options =
+    variant === "short"
+      ? short
+      : variant === "hints" || variant === "ens-hints"
+        ? Object.fromEntries(
+            Object.entries(roles).map(([name, text]) => [name, `${text} Typical jobs: ${job[name] ?? ""}`.trim()]),
+          )
+        : roles;
+  const orders = variant === "ens" || variant === "ens-hints" ? [false, true] : [false];
+  const choose = (reversed: boolean) => {
+    const entries = Object.entries(options);
+    return choice(questions.specialist.instructions, Object.fromEntries(reversed ? entries.reverse() : entries));
+  };
+
+  type Answers = Record<string, { noul?: number; score?: number; probabilities?: Record<string, number> }>;
   const readings: Reading[] = [];
   let tokens = 0;
-  for (let i = 0; i < labelled.length; i += 4) {
-    const batch = await Promise.all(
-      labelled.slice(i, i + 4).map((c) => client.systemOne({ state: { task: c.task.slice(0, 4000) }, questions: set })),
-    );
-    for (const { answers, usage } of batch) {
-      const a = answers as Record<string, { noul?: number; score?: number; probabilities?: Record<string, number> }>;
-      readings.push({
-        specialist:
-          variant === "per-role" || variant === "jobs"
-            ? Object.fromEntries(names.map((name) => [name, a[`role_${name}`]?.noul ?? 0]))
-            : (a.specialist?.probabilities ?? {}),
+  const readCase = async (c: Case): Promise<Reading> => {
+    const state = { task: c.task.slice(0, 4000) };
+    if (variant === "per-role" || variant === "jobs") {
+      const { answers, usage } = await client.systemOne({ state, questions: set });
+      const a = answers as Answers;
+      tokens += usage.input_tokens ?? 0;
+      return {
+        specialist: Object.fromEntries(names.map((name) => [name, a[`role_${name}`]?.noul ?? 0])),
         difficulty: a.difficulty?.score ?? 0,
         sensitive: a.sensitive?.noul ?? 0,
         review: a.review?.noul ?? 0,
-      });
-      tokens += usage.input_tokens ?? 0;
+      };
     }
+    const runs = await Promise.all(
+      orders.map((reversed, n) =>
+        client.systemOne({
+          state,
+          questions: n === 0 ? { ...shared, specialist: choose(reversed) } : { specialist: choose(reversed) },
+        }),
+      ),
+    );
+    const first = runs[0]?.answers as Answers;
+    const average: Record<string, number> = {};
+    for (const run of runs) {
+      tokens += run.usage.input_tokens ?? 0;
+      for (const [name, p] of Object.entries((run.answers as Answers).specialist?.probabilities ?? {})) {
+        average[name] = (average[name] ?? 0) + p / runs.length;
+      }
+    }
+    return {
+      specialist: average,
+      difficulty: first.difficulty?.score ?? 0,
+      sensitive: first.sensitive?.noul ?? 0,
+      review: first.review?.noul ?? 0,
+    };
+  };
+  for (let i = 0; i < labelled.length; i += 4) {
+    readings.push(...(await Promise.all(labelled.slice(i, i + 4).map(readCase))));
   }
   return { readings, tokens };
 }

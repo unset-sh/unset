@@ -26,11 +26,13 @@ export interface Thresholds {
   specialist: number;
   sensitive: number;
   review: number;
+  /** Difficulty cut-offs for the tier; the sweep varies them. */
+  tier?: { haikuBelow: number; opusFrom: number };
 }
 
 /** Starting values from the plan. The sweep script tries others. */
 export const THRESHOLDS: Thresholds = { specialist: 0.6, sensitive: 0.7, review: 0.7 };
-const TIER = { haikuBelow: 1.5, opusFrom: 2.5 } as const;
+const TIER = { haikuBelow: 1.5, opusFrom: 2.5 };
 
 /** What Jev said for one task: each role's probability, the difficulty score and the two yes/no probabilities. */
 export interface Reading {
@@ -55,9 +57,14 @@ export function pickFromReading(r: Reading, minProbability: number, leadMin = 1)
 }
 
 /** The plan's mapping: easy work goes to Haiku, hard or sensitive work to Opus, the rest to Sonnet. */
-export function tierFor(difficulty: number, sensitive: number, sensitiveThreshold = THRESHOLDS.sensitive): Tier {
-  if (difficulty >= TIER.opusFrom || sensitive >= sensitiveThreshold) return "opus";
-  return difficulty < TIER.haikuBelow ? "haiku" : "sonnet";
+export function tierFor(
+  difficulty: number,
+  sensitive: number,
+  sensitiveThreshold = THRESHOLDS.sensitive,
+  bounds = TIER,
+): Tier {
+  if (difficulty >= bounds.opusFrom || sensitive >= sensitiveThreshold) return "opus";
+  return difficulty < bounds.haikuBelow ? "haiku" : "sonnet";
 }
 
 export function labelPick(c: Case): Pick {
@@ -124,7 +131,7 @@ export function evaluate(cases: readonly Case[], picks: readonly Pick[], at: Thr
   }
   const tiers = rows.map(({ c, p }) => ({
     want: tierFor(c.difficulty, c.sensitive ? 1 : 0, at.sensitive),
-    got: tierFor(p.difficulty, p.sensitive, at.sensitive),
+    got: tierFor(p.difficulty, p.sensitive, at.sensitive, at.tier),
   }));
   return {
     cases: rows.length,
