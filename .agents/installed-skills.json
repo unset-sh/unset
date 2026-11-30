@@ -1256,9 +1256,9 @@
       "claude_source_path": ".agents/specialists/claude/web-designer.md",
       "codex_source_path": ".agents/specialists/codex/web-designer.toml",
       "claude_path": ".claude/agents/web-designer.md",
-      "claude_sha256": "8ea474895a136e866560468d15a1a0c53f5e4a96f6894ba4e8d2dbd79a0cfc5f",
+      "claude_sha256": "30b7884adea01989e75fe33c6cc6144d4a90552756b92318b9b7e906f7003d92",
       "codex_path": ".codex/agents/web-designer.toml",
-      "codex_sha256": "df93379001b3b61c875184b1f0386e49ecdb84546894864ae2204c2ebca33e9d",
+      "codex_sha256": "0ab13fd5ee929ccf3e1396ac4c7ce1c3b5a87a3ee875fd3f306933927743d4e6",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
