@@ -8,7 +8,7 @@ export type Principal = { readonly kind: "member"; readonly did: string } | { re
 /** Each kind of resource and its actions. A new kind comes with the model and tests that use it. */
 export type Resources = {
   readonly profile: { readonly actions: "read" | "update" };
-  readonly account: { readonly actions: "manage_security" };
+  readonly account: { readonly actions: "manage_security" | "read_notifications" | "manage_notifications" };
 };
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = { readonly kind: K; readonly id: string };

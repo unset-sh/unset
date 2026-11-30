@@ -13,6 +13,7 @@ describe("commandsFor", () => {
     const routes = commandsFor(true).flatMap((command) => ("route" in command ? [command.route] : []));
     expect(routes).toEqual([
       "/(app)/home",
+      "/(app)/notifications",
       "/(app)/settings/profile",
       "/(app)/settings/privacy",
       "/(app)/settings/appearance",

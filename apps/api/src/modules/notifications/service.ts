@@ -1,0 +1,72 @@
+// What the notification routes call. No Elysia here: the controller turns each outcome into an HTTP answer.
+// The viewer is this browser's Better Auth session. The user id and session id stay inside the API.
+import type { Did } from "../../domains/identity/index.ts";
+import {
+  type Entry,
+  listOf,
+  notify,
+  parseNotificationId,
+  parseNotificationIds,
+  readSize,
+} from "../../domains/notifications/notifications.ts";
+import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
+
+export type InboxViewer = NotificationViewer & { readonly did: Did };
+
+export type InboxList = {
+  readonly entries: readonly Entry[];
+  readonly count: number;
+  readonly more: boolean;
+};
+
+export type NotificationsPort = {
+  list(headers: Headers, limit: number): Promise<{ ok: true; list: InboxList } | { ok: false; reason: "no_session" }>;
+  markSeen(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
+  dismiss(headers: Headers, ids: readonly string[]): Promise<{ ok: true } | { ok: false; reason: "no_session" }>;
+  dismissUpTo(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
+  /** A completed sign-in, recorded for the member's other browsers. Failure is the caller's to log. */
+  recordSignIn(viewer: InboxViewer): Promise<void>;
+};
+
+export function createNotifications(
+  store: NotificationStore,
+  viewerOf: (headers: Headers) => Promise<InboxViewer | null>,
+): NotificationsPort {
+  return {
+    async list(headers, limit) {
+      const viewer = await viewerOf(headers);
+      if (viewer === null) return { ok: false, reason: "no_session" };
+      return { ok: true, list: listOf(await store.list(viewer, readSize(limit)), limit) };
+    },
+    async markSeen(headers, upTo) {
+      const viewer = await viewerOf(headers);
+      if (viewer === null) return { ok: false, reason: "no_session" };
+      const id = parseNotificationId(upTo);
+      if (id === null) return { ok: false, reason: "invalid" };
+      await store.markSeen(viewer, id);
+      return { ok: true };
+    },
+    async dismiss(headers, raw) {
+      const viewer = await viewerOf(headers);
+      if (viewer === null) return { ok: false, reason: "no_session" };
+      await store.dismiss(viewer, parseNotificationIds(raw));
+      return { ok: true };
+    },
+    async dismissUpTo(headers, upTo) {
+      const viewer = await viewerOf(headers);
+      if (viewer === null) return { ok: false, reason: "no_session" };
+      const id = parseNotificationId(upTo);
+      if (id === null) return { ok: false, reason: "invalid" };
+      await store.dismissUpTo(viewer, id);
+      return { ok: true };
+    },
+    async recordSignIn(viewer) {
+      const sentAt = viewer.sessionCreatedAt;
+      const result = await notify(
+        { insert: (notification) => store.insert(viewer.userId, notification, sentAt) },
+        { reason: "sign_in", olderSessionsOnly: true },
+      );
+      if (!result.ok) throw new Error("notification.sign_in_refused");
+    },
+  };
+}

@@ -124,8 +124,8 @@ private-source, production-data or remote-write access.
   [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.
-  Expired OAuth-state housekeeping at API startup/hourly is the accepted exception;
-  expiry stays enforced while cleanup is paused.
+  Two narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state, and
+  notification entries past the inbox's 30-day keep window. Expiry stays enforced while cleanup is paused.
 
 ## Runtime, privacy and operations
 
