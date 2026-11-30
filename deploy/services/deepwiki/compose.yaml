@@ -40,17 +40,18 @@ services:
       GIT_ALLOW_PROTOCOL: https
       LOG_FILE_PATH: /tmp/deepwiki/application.log
       XDG_CACHE_HOME: /tmp/cache
+      PYTHONPATH: /opt/deepwiki-guard
+    command: ["python", "/opt/deepwiki-guard/serve.py"]
     volumes:
       - deepwiki-data:/root/.adalflow
       - ./config:/config:ro
       - ./check-models.py:/opt/deepwiki-check-models.py:ro
       - ./models.lock.json:/opt/deepwiki-models.lock.json:ro
+      - ./serve.py:/opt/deepwiki-guard/serve.py:ro
+      - ./repo_policy.py:/opt/deepwiki-guard/repo_policy.py:ro
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=512m
       - /app/.next/cache:rw,nosuid,nodev,size=128m
-    ports:
-      - "127.0.0.1:${DEEPWIKI_WEB_PORT:-13010}:3000"
-      - "127.0.0.1:${DEEPWIKI_API_PORT:-18001}:8001"
     healthcheck:
       test:
         [
@@ -90,6 +91,46 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+
+  # Traefik in front of both DeepWiki ports (traefik.yaml). Same image as deploy/services/traefik.
+  proxy:
+    <<: *common
+    image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    user: "65534:65534"
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    stop_grace_period: 10s
+    command:
+      - traefik
+      - --entryPoints.web.address=:3000
+      - --entryPoints.api.address=:8001
+      # Health only, on a port nothing publishes or tunnels.
+      - --entryPoints.ping.address=:8082
+      - --ping.entryPoint=ping
+      - --providers.file.filename=/etc/traefik/dynamic.yaml
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+    volumes:
+      - ./traefik.yaml:/etc/traefik/dynamic.yaml:ro
+      - type: bind
+        source: ${DEEPWIKI_PROXY_USERS_FILE:?Set the operator-owned proxy htpasswd file}
+        target: /run/deepwiki-proxy/users
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${DEEPWIKI_WEB_PORT:-13010}:3000"
+      - "127.0.0.1:${DEEPWIKI_API_PORT:-18001}:8001"
+    depends_on:
+      deepwiki:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=ping", "--entryPoints.ping.address=:8082"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
 
 volumes:
   deepwiki-data:
