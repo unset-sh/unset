@@ -319,6 +319,29 @@ describe("requests", () => {
   });
 });
 
+describe("picture uploads", () => {
+  // A declared body that is never sent: each request closes its connection, so none is reused for the next test.
+  const form = (length: number) => ({
+    connection: "close",
+    origin: ORIGIN,
+    "content-type": "multipart/form-data; boundary=x",
+    "content-length": String(length),
+  });
+
+  test("only_the_upload_route_takes_a_picture's_30_mb", async () => {
+    // 30 MB and the multipart envelope's 64 KiB (routes/(app)/me/images/limits.ts); one byte more is refused unread.
+    expect((await call("/me/images", { method: "POST", headers: form(30_000_000 + 65_536 + 1) })).status).toBe(413);
+    // The owner page's Save keeps its own small limit.
+    expect((await call("/me/@alice.example.com", { method: "POST", headers: form(1_000_000) })).status).toBe(413);
+  });
+
+  test("a_visitor's_upload_goes_to_sign_in", async () => {
+    const answer = await call("/me/images", { method: "POST", headers: form(1000) });
+    expect(answer.status).toBe(303);
+    expect(answer.headers.location).toBe("/login");
+  });
+});
+
 describe("limits", () => {
   test("a_client_address_over_its_limit_gets_429", async () => {
     // The default page policy holds 60 and refills 5 a second (http/limits/policies.ts), so the first 60 always pass.
