@@ -1,9 +1,11 @@
-// What the editor gives a card body whose items it changes (a links card, a contact card): which item's form is open,
-// how to change the card's content, and what the last save said about it. The page owns the drafts and the open form,
+// What the editor gives a card body whose items it changes in place (links, contact buttons, skills, projects, and an
+// article, whose one form is item 0): which item's form is open, how to change the card's content, and what the last
+// save said about it. The page owns the drafts and the open form,
 // so a right-click row and the save bar reach the same state as a click on the item.
 
 import type { ItemContent } from "#lib/card-board/content.ts";
 
+/** What a card body needs to edit its items, of a card whose content is `C`. */
 export type ItemEditor<C extends ItemContent = ItemContent> = {
   /** The base of the ids the card's items take (`itemId`), so the page can hand focus to one. */
   id: string;

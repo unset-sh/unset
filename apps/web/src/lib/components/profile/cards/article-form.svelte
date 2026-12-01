@@ -48,7 +48,17 @@
   const fields = $state({ ...opened });
   /** Done was pressed once: from then on each field says what is wrong with it as the member types. */
   let checked = $state(false);
-  const errors = $derived(checked ? articleErrors(fields) : {});
+  /**
+   * The date field holds a day the browser cannot read yet (a part typed, a part not), which its value gives as ""
+   * (HTML's date input: an invalid value sanitises to the empty string), so it is told from an empty field by its
+   * `validity.badInput` and never saved as no date.
+   */
+  let partDate = $state(false);
+  let dateBox = $state<HTMLInputElement | null>(null);
+  /** Reads the date field's state; a browser may fire no input event while a part of the day is typed. */
+  const readDate = () => (partDate = dateBox?.validity.badInput ?? false);
+  const PART_DATE = "Enter a full date, or clear it.";
+  const errors = $derived(checked ? { ...articleErrors(fields), ...(partDate ? { published: PART_DATE } : {}) } : {});
   /** What is wrong with `key`: the member's own check, else why the last save refused the value it still holds. */
   const errorOf = (key: keyof ArticleFields) =>
     errors[key] ?? (refused?.key === SAVED_AS[key] && fields[key] === opened[key] ? refused.reason : undefined);
@@ -62,7 +72,8 @@
   function done(event: SubmitEvent) {
     event.preventDefault();
     checked = true;
-    const wrong = articleErrors(fields);
+    readDate();
+    const wrong = { ...articleErrors(fields), ...(partDate ? { published: PART_DATE } : {}) };
     const first = ORDER.find((key) => wrong[key] !== undefined);
     if (first === undefined) onapply(articleOf(fields, content));
     else void tick().then(() => document.getElementById(`${id}-${first}`)?.focus());
@@ -119,6 +130,9 @@
         id="{id}-published"
         type="date"
         bind:value={fields.published}
+        bind:ref={dateBox}
+        oninput={readDate}
+        onblur={readDate}
         aria-invalid={errorOf("published") !== undefined || undefined}
         aria-describedby={describedBy("published", true)}
       />
