@@ -2,9 +2,11 @@
 // Each case is drawn into gallery/expected/, and a test fails when a drawing changes.
 
 import { readFileSync } from "node:fs";
-import type { Picture, PreviewInput, RenderOptions } from "../src/index.ts";
+import type { AvatarInput, Picture, PreviewInput, RenderOptions } from "../src/index.ts";
+import * as unsetAvatar from "./unset-avatar.ts";
 
 export type Case = { id: string; input: PreviewInput; options?: RenderOptions };
+export type AvatarCase = { id: string; input: AvatarInput; options: RenderOptions };
 
 const portrait: Picture = {
   bytes: readFileSync(new URL("./pictures/portrait.jpg", import.meta.url)),
@@ -138,3 +140,12 @@ export const cases: Case[] = [
     },
   },
 ];
+
+// The generated avatar of did:web:unset.sh, in both shapes and both themes.
+export const avatarCases: AvatarCase[] = (["circle", "square"] as const).flatMap((shape) =>
+  (["light", "dark"] as const).map((theme) => ({
+    id: `avatar-${shape}-${theme}`,
+    input: { ink: unsetAvatar.ink, shape, glyphs: unsetAvatar[shape] },
+    options: { theme },
+  })),
+);

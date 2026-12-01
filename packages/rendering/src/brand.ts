@@ -13,11 +13,23 @@ export type Palette = {
   portrait: string;
 };
 
+/**
+ * The generated avatar's colours, as brand's `data-generated-avatar` recipe gives them: the ground, the five inks
+ * (the chart colours, by the avatar's ink number), the frame (the line colour) and the accent (the link colour).
+ */
+export type AvatarPalette = {
+  ground: string;
+  inks: Record<1 | 2 | 3 | 4 | 5, string>;
+  frame: string;
+  accent: string;
+};
+
 export type BrandFont = { family: string; data: Uint8Array };
 
 /** What a template draws with: one theme's colours and mark, and the font families. */
 export type Look = {
   palette: Palette;
+  avatar: AvatarPalette;
   families: { display: string; mono: string };
   mark: { svg: Uint8Array; widthPerHeight: number };
 };
@@ -52,6 +64,16 @@ function palette(theme: Theme): Palette {
   };
 }
 
+function avatarPalette(theme: Theme): AvatarPalette {
+  const ink = (n: number) => colour(`chart-${n}`, theme);
+  return {
+    ground: colour("avatar-ground", theme),
+    inks: { 1: ink(1), 2: ink(2), 3: ink(3), 4: ink(4), 5: ink(5) },
+    frame: colour("line", theme),
+    accent: colour("link", theme),
+  };
+}
+
 /** The family the brand names for a role, such as headings or code. */
 function familyFor(role: string): { name: string; assetSourceId: string } {
   const family = contract.typography.families.find((candidate) => candidate.roles.includes(role));
@@ -83,11 +105,13 @@ export const fonts: BrandFont[] = [font(display), font(mono)];
 export const looks: Record<Theme, Look> = {
   light: {
     palette: palette("light"),
+    avatar: avatarPalette("light"),
     families,
     mark: { svg: brandFile("logo/unset-mark-onyx.svg"), widthPerHeight: markWidthPerHeight },
   },
   dark: {
     palette: palette("dark"),
+    avatar: avatarPalette("dark"),
     families,
     mark: { svg: brandFile("logo/unset-mark-platinum.svg"), widthPerHeight: markWidthPerHeight },
   },
