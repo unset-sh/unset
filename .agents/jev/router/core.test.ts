@@ -23,8 +23,14 @@ describe("parseFallback", () => {
       specialists: ["api-engineer"],
       tier: "sonnet",
     }));
-  test("rejects an unknown role, a bad tier and non-JSON", () => {
+  test("drops an unknown helper but keeps the answer", () =>
+    expect(parseFallback('{"specialists":["data-engineer","test-engineer"],"tier":"sonnet"}', ROLES)).toEqual({
+      specialists: ["data-engineer"],
+      tier: "sonnet",
+    }));
+  test("rejects an unknown lead, a bad tier and non-JSON", () => {
     expect(parseFallback('{"specialists":["ghost"],"tier":"sonnet"}', ROLES)).toBeNull();
+    expect(parseFallback('{"specialists":["ghost","api-engineer"],"tier":"sonnet"}', ROLES)).toBeNull();
     expect(parseFallback('{"specialists":[],"tier":"huge"}', ROLES)).toBeNull();
     expect(parseFallback("no idea", ROLES)).toBeNull();
   });

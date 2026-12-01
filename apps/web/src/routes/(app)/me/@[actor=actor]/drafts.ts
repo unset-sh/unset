@@ -1,4 +1,4 @@
-import { CARD_TYPES } from "@unset-sh/card-grid";
+import { CARD_TYPES, type CardSize } from "@unset-sh/card-grid";
 import { stepsFor } from "#lib/card-board/drag.ts";
 import {
   arrange,
@@ -10,8 +10,9 @@ import {
   placeAfter,
   resized,
   sameLayout,
+  sized,
 } from "#lib/card-board/layout.ts";
-import type { Surface } from "#lib/card-surface.ts";
+import type { Surface } from "@unset-sh/card-grid";
 
 /** Every card the editor holds is a text card so far. */
 const TEXT = CARD_TYPES.text;
@@ -203,6 +204,11 @@ export function draftsAfterResize(
   taller: number,
 ): Draft[] | null {
   return relaid(drafts, id, (places, at) => resized(places, at, corner, wider, taller, TEXT));
+}
+
+/** The drafts once the card `id` takes `size` (card-board/layout.ts `sized`), or null when that changes nothing. */
+export function draftsAfterSize(drafts: readonly Draft[], id: string, size: CardSize): Draft[] | null {
+  return relaid(drafts, id, (places, at) => sized(places, at, size, TEXT));
 }
 
 /**

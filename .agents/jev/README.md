@@ -142,7 +142,9 @@ the specialist guide). It never blocks or changes the prompt.
 - **Flow.** Jev (one call, `questions/full.ts`) answers; `data/head-weights.json` (the head of round 3, refitted on
   all 111 labelled cases by `bun eval/head.ts --export`) decides. When the head's confidence in the roles or the tier is
   under the gate (0.9), Sonnet decides through `claude -p --model sonnet` with hooks switched off for that run
-  (`JEV_ROUTER_FALLBACK_MODEL` changes the model). If that fails the head's own pick is used and marked low-confidence.
+  (`JEV_ROUTER_FALLBACK_MODEL` changes the model), run from the temporary folder so `AGENTS.md` and its wider specialist
+  table stay out of its context; a helper outside the router's roles is dropped. If that fails the head's own pick is
+  used and marked low-confidence.
 - **Data flow.** The prompt text (first 4000 characters) goes to TypeSafe's Jev through OpenRouter, and to Sonnet below
   the gate. Prompts that look like they hold a secret, commands, notifications and very short prompts are skipped. Alex
   approved sending code snippets to TypeSafe on 2026-11-30; whether whole prompts may go is for him to confirm.

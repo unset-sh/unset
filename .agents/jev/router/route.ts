@@ -14,6 +14,7 @@
 // .agents/artifacts/router-log.jsonl.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { choose, score, type Answers, type Head } from "../eval/head-model.ts";
 import {
@@ -95,6 +96,9 @@ async function suggest(prompt: string): Promise<Suggestion | null> {
       question,
     ],
     {
+      // Run outside the repository: there `claude -p` loads AGENTS.md, whose specialist table names roles the router
+      // does not know (test-engineer and others), and Sonnet picked them, so every fallback answer was rejected.
+      cwd: tmpdir(),
       encoding: "utf8",
       // The hook is cut off at 30 s; the Jev call takes a few seconds, and 12 s timed out in testing on 2026-12-01.
       timeout: 18000,
