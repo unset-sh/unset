@@ -13,8 +13,9 @@
 .style-vega .cn-button svg {flex-shrink:0}
 /* A finger needs the large target: buttons grow to it on a coarse pointer and keep their size under a mouse. */
 @media(pointer:coarse) {.style-vega :is(.cn-button,.cn-button-size-xs,.cn-button-size-sm) {min-height:var(--target-large)} .style-vega :is(.cn-button-size-icon,.cn-button-size-icon-sm) {width:var(--target-large);min-width:var(--target-large);height:var(--target-large);min-height:var(--target-large)}}
-.style-vega :is(.cn-button-size-icon-xs,.cn-button-size-icon-sm) > svg {width:var(--icon-inline);height:var(--icon-inline)}
-.style-vega :is(.cn-button-size-icon,.cn-button-size-icon-lg) > svg {width:var(--icon-action);height:var(--icon-action)}
+/* A generated avatar keeps the size its consumer draws it at, inside an icon button too. */
+.style-vega :is(.cn-button-size-icon-xs,.cn-button-size-icon-sm) > svg:not([data-generated-avatar]) {width:var(--icon-inline);height:var(--icon-inline)}
+.style-vega :is(.cn-button-size-icon,.cn-button-size-icon-lg) > svg:not([data-generated-avatar]) {width:var(--icon-action);height:var(--icon-action)}
 .style-vega :is([data-slot="input-group"],[data-slot="input-group-control"],[data-slot="native-select"],[data-slot="select-trigger"],[data-slot="toggle"]) {min-height:var(--control-height)}
 .style-vega :is([data-slot="input-group-control"],[data-slot="native-select"],[data-slot="select-trigger"]) {font-size:var(--component-input-font-size)}
 .style-vega :is([data-slot="checkbox"],[data-slot="radio-group-item"]) {width:1.25rem;height:1.25rem}
@@ -266,4 +267,5 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-generated-avatar][data-corner="small"] {border-radius:3px}
 [data-generated-avatar][data-corner="large"] {border-radius:10px}
 [data-generated-avatar][data-shape="circle"] {border-radius:50%}
-@media(forced-colors:active){[data-generated-avatar] {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}
+/* Forced colours: the ground and glyphs take system colours, whatever the ink (hence the [data-ink] selector). */
+@media(forced-colors:active){[data-generated-avatar]:is([data-ink],:not([data-ink])) {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}
