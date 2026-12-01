@@ -490,6 +490,41 @@
       "sha256": "843e6f031021c365665e0de10bb9862fa8dba12066336fbd3348fa0078028bcc"
     },
     {
+      "path": "src/lib/components/ui/empty/empty-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-content.svelte",
+      "sha256": "fe5eb5b53e5f49f6cfe31f9942bce2f739cf0d3a41e695334e16195e85eb5194"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-description.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-description.svelte",
+      "sha256": "c3d28a3737e2c104b0a2bba6538f9e4e696fb21066cf66535c2ce4b21c781ccd"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-header.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-header.svelte",
+      "sha256": "df3920f16c87bbb7ef4f92014213d75ebceb6b6238cbab64c75ebe13e4a91109"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-media.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-media.svelte",
+      "sha256": "323635cfe2254e06bcc7ca70be24411ea1dd32a022dd8150238ca95f18563dcb"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-title.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-title.svelte",
+      "sha256": "f344f64074aa2d338b36f7a3eb4528a081a6def6176225f734e41620b8dde757"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty.svelte",
+      "sha256": "71e266fd2f56e2ef463b61754d1fc55ec89e06a3338b1504c7565bedc9880c2c"
+    },
+    {
+      "path": "src/lib/components/ui/empty/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/empty/index.ts",
+      "sha256": "2969750549e68f2cf14e8a6f46bdaf93bdd4a6fe252b000e802805c94f4a0f26"
+    },
+    {
       "path": "src/lib/components/ui/field/field-content.svelte",
       "from": "site/gallery/src/lib/registry/ui/field/field-content.svelte",
       "sha256": "340d9cceb0e4ed43b24dd4bb4e29492e49975b750711baf119d13a26e7dcda6f"

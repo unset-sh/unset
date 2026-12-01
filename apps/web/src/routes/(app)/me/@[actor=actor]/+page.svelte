@@ -28,6 +28,7 @@
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import * as Empty from "#lib/components/ui/empty/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -623,9 +624,10 @@
   }
 
   /**
-   * While the member edits, a link in a card goes nowhere: a click, a middle click or a drag of it would leave the
-   * page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
-   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false".
+   * While the member edits, a link in a text card goes nowhere: a click, a middle click or a drag of it would leave
+   * the page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
+   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". Every
+   * other card is inert while the member edits (ProfileCard `editing`), so its links take no events at all.
    */
   function inertLink(event: MouseEvent | DragEvent) {
     if (data.asPublic || !(event.target instanceof Element)) return;
@@ -801,14 +803,17 @@
             {:else if card.kind === "unknown"}
               <!-- Another app's card, or one that breaks Unset's rules: the editor can only move, size or delete it. -->
               <Card.Root data-surface={draft.surface}>
-                <Card.Header>
-                  <Card.Title><Icon name="apps" size={16} /> {cardName(card.kind)}</Card.Title>
-                  <Card.Description>Unset can't show it. You can move, resize or delete it here.</Card.Description>
-                </Card.Header>
+                <Empty.Root>
+                  <Empty.Header>
+                    <Empty.Media variant="icon"><Icon name="apps" /></Empty.Media>
+                    <Empty.Title>{cardName(card.kind)}</Empty.Title>
+                    <Empty.Description>Unset can't show it. You can move, resize or delete it here.</Empty.Description>
+                  </Empty.Header>
+                </Empty.Root>
               </Card.Root>
             {:else}
-              <!-- Drawn as the public page draws it, until its items can be edited here. -->
-              <ProfileCard {card} label={name} size={place} surface={draft.surface} />
+              <!-- Drawn as the public page draws it, inert, until its items can be edited here. -->
+              <ProfileCard {card} label={name} size={place} surface={draft.surface} editing />
             {/if}
           </CardMenu>
         {/snippet}
