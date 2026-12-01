@@ -167,7 +167,6 @@ A save can fail in these ways; in each, your changes stay on the page.
 ## What isn't possible yet
 
 - **Cropping.** A picture is drawn whole, cut to fill its tile; the crop a card records is not applied yet.
-- **A project's picture on its card.** It shows in the project's form; the projects card doesn't draw it.
 - **Card titles.** The editor has no field for a card's own title (links, projects), or for a contact card's heading
   and words. Whatever the card already holds is kept.
 
