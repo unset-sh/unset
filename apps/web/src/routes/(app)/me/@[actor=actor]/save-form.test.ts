@@ -41,6 +41,7 @@ describe("draftsOfForm", () => {
           { op: "restyle", rkey: "3f", cid: "c6", surface: "outlined", layout: "0,2,2,1" },
           { op: "content", rkey: "3g", cid: "c7", content: linksJson },
           { op: "content", rkey: "3h", cid: "c8", content: linksJson, layout: "0,3,2,2" },
+          { op: "content", rkey: "3i", cid: "c9", content: linksJson, surface: "outlined" },
           { op: "delete", rkey: "3b", cid: "c2" },
         ),
       ),
@@ -53,6 +54,7 @@ describe("draftsOfForm", () => {
       { rkey: "3f", cid: "c6", restyle: true, surface: "outlined", layout: { x: 0, y: 2, w: 2, h: 1 } },
       { rkey: "3g", cid: "c7", content: links },
       { rkey: "3h", cid: "c8", content: links, layout: { x: 0, y: 3, w: 2, h: 2 } },
+      { rkey: "3i", cid: "c9", content: links, surface: "outlined" },
       { rkey: "3b", cid: "c2", delete: true },
     ]);
   });
@@ -94,7 +96,7 @@ describe("draftsOfForm", () => {
         content: JSON.stringify({ kind: "contact", buttons: [{ type: "email", address: "a@b.co?cc=c@d.co" }] }),
       },
       { op: "content", rkey: "3a", cid: "c1", content: linksJson, text: "words" },
-      { op: "content", rkey: "3a", cid: "c1", content: linksJson, surface: "plain" },
+      { op: "content", rkey: "3a", cid: "c1", content: linksJson, surface: "glass" },
       { op: "content", rkey: "3a", cid: "c1", content: linksJson, layout: "none" },
     ];
     for (const entry of refused) expect(draftsOfForm(form(entry)), JSON.stringify(entry)).toBeNull();

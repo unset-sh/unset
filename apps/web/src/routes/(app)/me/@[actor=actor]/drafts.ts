@@ -50,7 +50,8 @@ export const rulesOf = (draft: Draft): CardRules => rulesOfKind(draft.card.kind)
  * What a save sends for one draft, in reading order; `id` is the draft's. An edit carries a text card's words; a
  * restyle changes only a saved card's surface; a place only orders and lays out a saved card, so a save that moves
  * cards does not carry what they hold; a delete deletes the card. Restyle, place and delete take a card of any kind.
- * A content entry carries a saved card's items and the rest of what its kind holds but its surface.
+ * A content entry carries a saved card's items and the rest of what its kind holds, with its surface when that
+ * changed too.
  */
 export type Sent =
   | {
@@ -67,6 +68,7 @@ export type Sent =
       readonly cid: string;
       readonly content: ItemContent;
       readonly layout?: CardLayout;
+      readonly surface?: Surface;
     }
   | {
       readonly id: string;
@@ -177,9 +179,8 @@ function reordered(drafts: readonly Draft[], cards: readonly OwnedCard[]): boole
 
 /**
  * What a save sends, in reading order. A text card goes as an edit when it is new or its words changed, with its
- * surface when that changed too. A saved card whose content changed goes as a content entry. The API takes one entry
- * per card in a save (`card_repeated`) and a content entry carries no surface, so a card whose content and surface
- * both changed sends its content first, and its restyle with the next save. Any other saved card whose surface
+ * surface when that changed too. A saved card whose content changed goes as a content entry, with its surface when
+ * that changed too: the API takes one entry per card in a save (`card_repeated`). Any other saved card whose surface
  * changed goes as a restyle. When any card moved, or
  * the drafts stand in another order than `cards` (the page as it was read) holds them, every other saved card goes as a
  * place, since the page keeps the order of the cards a save names. That way a save writes the page's cards in the
@@ -207,7 +208,7 @@ export function toSend(drafts: readonly Draft[], cards: readonly OwnedCard[]): S
     if (draft.card.kind === "text" && words.trim() !== "" && (rkey === "" || words !== draft.opened)) {
       sent.push({ id, rkey, cid, text: words, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
     } else if (rkey !== "" && draft.content !== null && contentChanged(draft)) {
-      sent.push({ id, rkey, cid, content: draft.content, ...layout });
+      sent.push({ id, rkey, cid, content: draft.content, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
     } else if (rkey !== "" && restyled) {
       sent.push({ id, rkey, cid, restyle: true, surface: draft.surface, ...layout });
     } else if (rkey !== "" && anyMoved) {
@@ -338,14 +339,14 @@ function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly d
   let next = draft;
   const read = openedDraft(card);
   // The card record was written when it holds what was sent under a CID other than the opened one: an edit's words
-  // and surface, a content entry's content, or a restyle's surface over what the card held.
+  // and surface, a content entry's content and surface, or a restyle's surface over what the card held.
   const written =
     "text" in sent
       ? read.card.kind === "text" &&
         read.opened === sent.text &&
         read.openedSurface === (sent.surface ?? draft.openedSurface)
       : "content" in sent
-        ? sameContent(read.content, sent.content)
+        ? sameContent(read.content, sent.content) && read.openedSurface === (sent.surface ?? draft.openedSurface)
         : "restyle" in sent && read.openedSurface === sent.surface && heldOf(read.card) === heldOf(draft.card);
   if (written && card.cid !== draft.cid) {
     next = { ...next, cid: read.cid, card: read.card, opened: read.opened, openedSurface: read.openedSurface };
