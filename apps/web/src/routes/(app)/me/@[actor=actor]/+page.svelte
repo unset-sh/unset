@@ -765,6 +765,10 @@
               {/if}
             </Alert.Description>
             <Alert.Action>
+              <!-- A card deleted after the failure can still come back. -->
+              {#if canUndo}
+                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+              {/if}
               <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
                 >Discard</Button
               >
