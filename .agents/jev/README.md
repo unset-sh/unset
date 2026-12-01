@@ -146,8 +146,14 @@ the specialist guide). It never blocks or changes the prompt.
 - **Data flow.** The prompt text (first 4000 characters) goes to TypeSafe's Jev through OpenRouter, and to Sonnet below
   the gate. Prompts that look like they hold a secret, commands, notifications and very short prompts are skipped. Alex
   approved sending code snippets to TypeSafe on 2026-11-30; whether whole prompts may go is for him to confirm.
-- **Off by default without a key.** It needs `OPENROUTER_API_KEY` in the environment and Node 22.18 or newer; with no key,
-  no SDK install or any error it prints nothing and exits 0.
+- **Off without a key, and says so.** It needs `OPENROUTER_API_KEY` in the environment and Node 22.18 or newer. With no
+  key it shows one system message per session; a missing SDK or any other error shows a system message too. It always
+  exits 0. When the Sonnet fallback fails, the log entry carries `fallbackError`.
+- **Cloud project threads.** They start in the folder above the repositories, so this repository's
+  `.claude/settings.json` is not read there. `.agents/tools/setup-cloud.sh` installs the same hook in
+  `~/.claude/settings.json` with `--user-hook`; that copy stands down when the session's project is this repository.
+  A thread's prompt is a wake in harness markup: only the person's message and the coordinator's note are routed
+  (`taskText` in `router/core.ts`).
 - **Log.** `.agents/artifacts/router-log.jsonl` (gitignored): time, session, source, roles, tier and confidences, never the
   prompt. With `bun scripts/handbacks.ts report` (handback log) it shows how often a suggestion was wrong.
 - **Retuning.** Rerun `node eval/run-full.ts` for new Jev answers, `bun eval/head.ts` for the honest dev and test numbers,

@@ -10,6 +10,8 @@ export interface Suggestion {
   /** The head's own confidence in the roles and in the tier. */
   roleConf: number;
   tierConf: number;
+  /** Why the Sonnet fallback gave no answer, when it did not. */
+  fallbackError?: string;
 }
 
 const SECRET =
@@ -20,6 +22,31 @@ export function shouldRoute(prompt: string): boolean {
   const text = prompt.trim();
   if (text.length < 20 || text.startsWith("/") || text.startsWith("<")) return false;
   return !SECRET.test(text);
+}
+
+const ENTITIES: Record<string, string> = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#34;": '"',
+  "&#39;": "'",
+  "&amp;": "&",
+};
+
+/**
+ * The task inside a prompt. A project thread's prompt is a wake: harness XML around the person's message and the
+ * coordinator's note. Only those texts are the task; the rest is markup and context that must not reach Jev.
+ * A prompt that is not markup comes back unchanged; markup with no message or note gives "".
+ */
+export function taskText(prompt: string): string {
+  const text = prompt.trim();
+  if (!text.startsWith("<")) return text;
+  const parts = [
+    ...text.matchAll(/<message\b[^>]*\bfrom="human"[^>]*>([\s\S]*?)<\/message>/g),
+    ...text.matchAll(/<cited\b[^>]*>([\s\S]*?)<\/cited>/g),
+    ...text.matchAll(/<note>([\s\S]*?)<\/note>/g),
+  ].map((m) => m[1].replace(/&(?:lt|gt|quot|amp|#34|#39);/g, (e) => ENTITIES[e]).trim());
+  return parts.filter(Boolean).join("\n\n");
 }
 
 /** Reads the fallback model's one-line JSON answer, or null when it is not a valid pick from the known roles. */
