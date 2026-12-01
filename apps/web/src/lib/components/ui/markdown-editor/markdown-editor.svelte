@@ -9,6 +9,7 @@
 	import DOMPurify from "dompurify";
 	import type {} from "trusted-types";
 	import { ValueSync } from "./value-sync.ts";
+	import { createWordsActions, type WordsActions } from "./words-actions.ts";
 
 	type MarkdownEditorProps = WithElementRef<HTMLAttributes<HTMLDivElement>> & {
 		value?: string;
@@ -20,6 +21,8 @@
 		labelledby?: string;
 		/** Put the caret in the editor once it has been created, as for a card just added. */
 		autofocus?: boolean;
+		/** What the card's right-click menu runs on the words; null until the editor exists. */
+		actions?: WordsActions | null | undefined;
 	};
 
 	let {
@@ -32,6 +35,7 @@
 		label,
 		labelledby,
 		autofocus = false,
+		actions = $bindable(null),
 		class: className,
 		"data-slot": dataSlot = "markdown-editor",
 		...restProps
@@ -116,12 +120,15 @@
 			const root = ref;
 			if (!root) return;
 
-			const [{ Crepe }, { editorViewCtx, editorViewOptionsCtx }, { replaceAll }, { indentPlugin }] = await Promise.all([
-				import("@milkdown/crepe"),
-				import("@milkdown/kit/core"),
-				import("@milkdown/kit/utils"),
-				import("@milkdown/kit/plugin/indent"),
-			]);
+			const [{ Crepe }, { editorViewCtx, editorViewOptionsCtx }, { replaceAll, callCommand }, { indentPlugin }, commonmark, { selectAll }] =
+				await Promise.all([
+					import("@milkdown/crepe"),
+					import("@milkdown/kit/core"),
+					import("@milkdown/kit/utils"),
+					import("@milkdown/kit/plugin/indent"),
+					import("@milkdown/kit/preset/commonmark"),
+					import("@milkdown/kit/prose/commands"),
+				]);
 			if (destroyed) return;
 
 			const crepe = new Crepe({
@@ -205,6 +212,7 @@
 			instance = crepe;
 			naming = repairAccessibility(root);
 			live = { crepe, replaceAll };
+			actions = createWordsActions(crepe, { editorViewCtx, callCommand, commonmark, selectAll });
 			if (autofocus) crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 		})();
 
@@ -212,6 +220,7 @@
 			destroyed = true;
 			naming?.disconnect();
 			live = null;
+			actions = null;
 			const current = instance;
 			instance = undefined;
 			void current?.destroy();

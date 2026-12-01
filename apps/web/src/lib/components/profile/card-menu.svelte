@@ -4,9 +4,13 @@
   UI owns both menus' keyboard, focus and ARIA (bits-ui 2.20.6 ContextMenu and DropdownMenu). The rows: moving the card
   on the page's grid, its surface as a radio group, and Delete. The page decides what each one does.
 
-  Inside the words the browser's own menu stays: Bits' trigger always prevents the default menu and starts a 700 ms
-  long-press (dist/bits/menu/menu.svelte.js, ContextMenuTriggerState `oncontextmenu`, `onpointerdown`), which would
-  take spellcheck, paste and touch selection from the editor, so those two handlers skip an event from editable text.
+  Inside the words the same context menu opens with the words' own rows first: cut, copy, paste, select all, and the
+  block types (what the editor offers is `words`, from ui/markdown-body). A page cannot offer spelling
+  suggestions, so Shift + right-click keeps the browser's own menu, and says so in the menu. Bits' trigger always
+  prevents the default menu and starts a 700 ms long-press (dist/bits/menu/menu.svelte.js, ContextMenuTriggerState
+  `oncontextmenu`, `onpointerdown`); the long-press would take touch selection from the editor, so `onpointerdown`
+  skips an event from editable text, and so does `oncontextmenu` for Shift and for a touch long-press
+  (`opensWordsMenu`). The Menu key and Shift+F10 send a context-menu event that Bits opens at the caret.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
@@ -16,6 +20,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
+  import { BLOCKS, opensWordsMenu, type WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import type { Move } from "#lib/page-grid.ts";
 
   let {
@@ -26,7 +31,9 @@
     ondelete,
     onsurface,
     onclosefocus,
+    onnote,
     moreId,
+    words = null,
     children,
   }: {
     /** The card's name, as the More button announces it ("Card 2 actions"). */
@@ -43,8 +50,12 @@
      * row that moves or removes the card names the control that holds focus next, once the page has redrawn.
      */
     onclosefocus: () => string | null;
+    /** Says something to assistive technology, when the browser refuses a clipboard action. */
+    onnote: (message: string) => void;
     /** The More button's id. */
     moreId: string;
+    /** What the editor inside the card can do to its words; null until it exists. */
+    words?: WordsActions | null;
     children: Snippet;
   } = $props();
 
@@ -71,32 +82,73 @@
     },
   };
 
+  /** Whether the open context menu came from inside the words, and whether any were selected then. */
+  let fromWords = $state(false);
+  let hasSelection = $state(false);
+
   function closeFocus(event: Event) {
     const next = onclosefocus();
-    if (next === null) return;
+    if (next === null) {
+      // A menu opened from the words hands focus back to them, where the caret was.
+      if (fromWords) {
+        event.preventDefault();
+        words?.focus();
+      }
+      return;
+    }
     event.preventDefault();
     void tick().then(() => document.getElementById(next)?.focus());
+  }
+
+  async function clipboard(action: "cut" | "copy" | "paste") {
+    if (words === null || (await words[action]())) return;
+    onnote("The browser did not allow that. Use the keyboard shortcut instead.");
   }
 
   const inWords = (event: Event) => event.target instanceof Element && event.target.closest('[contenteditable="true"]');
 
   /**
-   * Bits' trigger props, with the two handlers that take the browser's menu left out for editable text, and without
-   * the trigger's one style attribute, `pointer-events: auto;` (context-menu-trigger.svelte), which the page's CSP
-   * refuses (vite.config.ts, `style-src-attr`). The wrapper's `pointer-events-auto` class gives the same rule.
+   * Bits' trigger props, with the long-press left out for editable text and the context-menu event left to the browser
+   * where `opensWordsMenu` says so, and without the trigger's one style attribute, `pointer-events: auto;`
+   * (context-menu-trigger.svelte), which the page's CSP refuses (vite.config.ts, `style-src-attr`). The wrapper's
+   * `pointer-events-auto` class gives the same rule.
    */
   function framed(props: Record<string, unknown>): Record<string, unknown> {
-    const skip =
-      (handler: unknown) =>
-      (event: Event): void => {
-        if (!inWords(event) && typeof handler === "function") handler(event);
-      };
     const { style: _style, ...rest } = props;
-    return { ...rest, oncontextmenu: skip(props.oncontextmenu), onpointerdown: skip(props.onpointerdown) };
+    const open = props.oncontextmenu;
+    return {
+      ...rest,
+      oncontextmenu: (event: MouseEvent): void => {
+        const inside = inWords(event) !== null;
+        if (inside && (words === null || !opensWordsMenu(event))) return;
+        fromWords = inside;
+        hasSelection = inside && words !== null && words.hasSelection();
+        if (typeof open === "function") open(event);
+      },
+      onpointerdown: (event: Event): void => {
+        if (!inWords(event) && typeof props.onpointerdown === "function") props.onpointerdown(event);
+      },
+    };
   }
 </script>
 
 {#snippet rows(Menu: typeof ContextMenu | typeof DropdownMenu)}
+  {#if Menu === ContextMenu && fromWords && words !== null}
+    <Menu.Group>
+      <Menu.Item disabled={!hasSelection} onSelect={() => void clipboard("cut")}>Cut</Menu.Item>
+      <Menu.Item disabled={!hasSelection} onSelect={() => void clipboard("copy")}>Copy</Menu.Item>
+      <Menu.Item onSelect={() => void clipboard("paste")}>Paste</Menu.Item>
+      <Menu.Item onSelect={() => words.selectAll()}>Select all</Menu.Item>
+    </Menu.Group>
+    <Menu.Separator />
+    <Menu.Group>
+      <Menu.GroupHeading>Turn into</Menu.GroupHeading>
+      {#each BLOCKS as { kind, label: name } (kind)}
+        <Menu.Item onSelect={() => words.block(kind)}>{name}</Menu.Item>
+      {/each}
+    </Menu.Group>
+    <Menu.Separator />
+  {/if}
   <Menu.Group>
     {#each MOVES as { move, label: name, icon, across } (move)}
       <!-- A move that can never work at this width is left out; one that cannot work from here stays, disabled. -->
@@ -122,6 +174,12 @@
       Delete
     </Menu.Item>
   </Menu.Group>
+  {#if Menu === ContextMenu && fromWords}
+    <Menu.Separator />
+    <Menu.Group>
+      <Menu.GroupHeading>Shift + right-click for the browser's menu, with spelling suggestions.</Menu.GroupHeading>
+    </Menu.Group>
+  {/if}
 {/snippet}
 
 <ContextMenu.Root>
