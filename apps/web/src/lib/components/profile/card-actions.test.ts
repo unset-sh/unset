@@ -2,7 +2,15 @@
 import { describe, expect, test } from "vitest";
 import { CARD_TYPES, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
-import { type CardActions, cardContribution, cardGroups, itemGroups, sizesOf } from "./card-actions.ts";
+import {
+  type CardActions,
+  cardContribution,
+  cardGroups,
+  itemGroups,
+  LINKS_SHOW_OPTIONS,
+  showChoices,
+  sizesOf,
+} from "./card-actions.ts";
 
 const card = (change: Partial<CardActions> = {}): CardActions => ({
   rules: CARD_TYPES.text,
@@ -104,7 +112,7 @@ describe("a card's items", () => {
           addLabel: "Add link",
           canAdd: true,
           onadd: () => (added += 1),
-          show: { value: "list", onshow: (value) => shown.push(value) },
+          show: showChoices(LINKS_SHOW_OPTIONS, "list", (value) => shown.push(value)),
         },
       }),
     );

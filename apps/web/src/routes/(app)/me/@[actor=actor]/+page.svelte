@@ -26,6 +26,8 @@
     cardContribution,
     type ItemsActions,
     cardGroups,
+    LINKS_SHOW_OPTIONS,
+    showChoices,
     SURFACE_NAMES,
   } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
@@ -789,13 +791,11 @@
       addLabel: "Add link",
       canAdd: content.items.length < LINKS_LIMITS.items,
       onadd: () => openForm(draft, "add"),
-      show: {
-        value: content.show ?? "list",
-        onshow: (show) =>
-          changeContent(draft, withShow(content, show), {
-            message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
-          }),
-      },
+      show: showChoices(LINKS_SHOW_OPTIONS, content.show ?? "list", (show) =>
+        changeContent(draft, withShow(content, show), {
+          message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
+        }),
+      ),
     };
   }
 
