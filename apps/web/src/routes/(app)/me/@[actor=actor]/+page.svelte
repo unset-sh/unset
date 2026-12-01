@@ -203,6 +203,19 @@
     return () => root.removeProperty("scroll-padding-bottom");
   });
 
+  /**
+   * A browser scrolls only to bring a focused element into the window, so focus that moves to a card or the add tile
+   * already in the window, under the bar, stays there: Chromium does not apply the scroll padding then. While the bar
+   * shows, the card (or the tile) that takes focus is scrolled into view, which the padding stops above the bar.
+   */
+  function revealFocus(event: FocusEvent) {
+    // The words' editor scrolls its own caret into view; a tall card scrolled to its nearest edge would lose it.
+    if (!showNotice || !(event.target instanceof HTMLElement) || event.target.isContentEditable) return;
+    event.target
+      .closest("[data-card-board] :is([data-board-cell], [data-board-add])")
+      ?.scrollIntoView({ block: "nearest" });
+  }
+
   const save: SubmitFunction = ({ formData, cancel }) => {
     // One save at a time: a second one would send the same new cards again before the first gives them rkeys.
     if (saving !== null) {
@@ -812,6 +825,7 @@
 
 <svelte:document onpointerdown={deselectOutside} />
 <svelte:window
+  onfocusin={revealFocus}
   onclickcapture={inertLink}
   onauxclickcapture={inertLink}
   ondragstartcapture={inertLink}
