@@ -78,8 +78,8 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
   `packages/lexicons`.
 - Matrix is a capability integration to design, not an assumed installed service. Preserve device keys,
   messaging origins and session isolation.
-- Product storage uses its object-store port; the S3 adapter owns compatibility. RustFS settings belong in
-  tests/deployment. Test actual S3 behaviour and PDS needs before changing provider.
+- No product feature stores files yet. The first one adds an object-store port and its S3 adapter, with tests
+  against RustFS (deploy/services/rustfs) or the provider chosen by then.
 - Expired OAuth cleanup, the notification sweep and the expired-session sweep (server/cleanup.ts) at API
   startup/hourly are the accepted narrow housekeeping exceptions; reads enforce each expiry without them. Other independent
   background work retains the worker boundary, idempotency and partial-failure recovery.
@@ -113,7 +113,7 @@ bun run app-types                     # regenerate Eden types
 bun run db:generate --name <change>    # generate a migration, not apply it
 ```
 
-Use disposable Postgres, OpenFGA and RustFS from root test Compose when needed. Integration tests fail rather
+Use disposable Postgres and OpenFGA from root test Compose when needed. Integration tests fail rather
 than skip without services. Cover validation, permissions, transactions/concurrency and contracts with
 synthetic fixtures. Build from the root with `docker build -f apps/api/Dockerfile .` when image verification
 is in scope. Keep human guides in this app's `docs/`; report checks and gaps accurately.

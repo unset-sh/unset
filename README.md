@@ -133,7 +133,7 @@ until Alex archives them.
 
 ```sh
 bun install
-docker compose up -d           # a local OpenFGA, Postgres, Valkey and RustFS for the tests
+docker compose up -d           # a local OpenFGA, Postgres and Valkey for the tests
 bun run check
 ```
 
@@ -143,10 +143,9 @@ workspace's type check, `bun test` from the root, the agent-kit copy check, `bun
 checks, and a workspace's own check and tests when that folder or a folder it depends on changed. A push to
 `staging` or `main` runs every workspace.
 
-Tests that need Postgres, OpenFGA, Valkey or RustFS fail, rather than skip, when it is absent. From the repository root,
+Tests that need Postgres, OpenFGA or Valkey fail, rather than skip, when it is absent. From the repository root,
 after `docker compose up -d`: `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`,
-`VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD=local-only-valkey-password-for-tests`. RustFS's `S3_*` test
-settings are listed in [compose.yaml](compose.yaml).
+`VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD=local-only-valkey-password-for-tests`.
 
 Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
 Runtime third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

@@ -97,14 +97,11 @@ jobs:
     with:
       install: true
       # check runs bun test. The OpenFGA adapter test fails, rather than skips, without a server,
-      # so this job starts OpenFGA as well as Postgres. The object-store tests need RustFS.
+      # so this job starts OpenFGA as well as Postgres.
       # openfga v1.23.0, index digest read from docker.io on 2026-11-27.
       openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
       # Postgres 18, as the previous check ran it.
       postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      # apps/api's object store tests (apps/api/src/adapters/s3/). RustFS 1.0.7, index digest from
-      # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 4b9eef4 consumes the complete readiness log.
-      rustfs-image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
       # The API draws the generated avatar with @unset-sh/rendering, whose exports name its built dist/, so it is built
       # first: the type check, the boundary rules and the tests resolve it there.
       command: bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check
