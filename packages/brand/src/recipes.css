@@ -320,13 +320,15 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-code-lang] {color:var(--muted-foreground);font-size:.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 .3rem}
 [data-recipes="true"] [data-code] pre {margin:0;padding:.8rem;flex:1;min-height:0;overflow:auto;font:400 .85rem/1.6 var(--font-mono);tab-size:2}
 /* Projects: data-projects (a <ul>) lays its data-project items side by side, at least 10rem each and scrolling
-   sideways past that, each under a rule: a title (<strong>, or a link), a description <p>, data-project-meta last. */
+   sideways past that, each under a rule: a title (<strong>, or a link), a description <p>, data-project-meta last.
+   In a short cell the description gives way first, so the title and meta line stay whole. */
 [data-recipes="true"] [data-projects] {list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min(10rem,100%),1fr);gap:.8rem;height:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
 [data-recipes="true"] [data-project] {scroll-snap-align:start}
-[data-recipes="true"] [data-project] {display:flex;flex-direction:column;gap:.25rem;min-width:0;border-top:2px solid var(--foreground);padding-top:.5rem;color:var(--foreground);text-decoration:none}
+[data-recipes="true"] [data-project] {display:flex;flex-direction:column;gap:.25rem;min-width:0;min-height:0;overflow:hidden;border-top:2px solid var(--foreground);padding-top:.5rem;color:var(--foreground);text-decoration:none}
 [data-recipes="true"] [data-project] > :is(strong,a) {font-size:1rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}
 [data-recipes="true"] a[data-project]:hover > strong, [data-recipes="true"] [data-project] > a:hover {text-decoration:underline;text-underline-offset:3px}
-[data-recipes="true"] [data-project] > p {margin:0;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+[data-recipes="true"] [data-project] > :is(strong,a), [data-recipes="true"] [data-project-meta] {flex-shrink:0}
+[data-recipes="true"] [data-project] > p {margin:0;min-height:0;flex-shrink:1;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 [data-recipes="true"] [data-project-meta] {margin-top:auto;font:.8rem var(--font-mono);color:var(--muted-foreground)}
 /* Skills: data-chips holds data-chip items, rounded on the sunken surface. */
 [data-recipes="true"] [data-chips] {list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.4rem;align-content:flex-start}
