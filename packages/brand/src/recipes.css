@@ -214,6 +214,18 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-editable-item]:hover {outline:1px dashed var(--ring);outline-offset:2px;border-radius:var(--radius-sm)}
 [data-recipes="true"] [data-role="add-item"] {display:flex;align-items:center;justify-content:center;gap:var(--control-gap);min-height:var(--control-height);padding-inline:.75rem;border:1px dashed var(--line-strong);border-radius:var(--radius-sm);background:transparent;color:var(--muted-foreground);font-size:.875rem}
 [data-recipes="true"] [data-role="add-item"]:hover {color:var(--foreground);border-color:var(--foreground)}
+/* While an add row sends a file it is aria-busy as well as disabled: a solid edge, a progress cursor, and a short bar
+   in the focus colour sliding along its bottom edge (standing still with reduced motion). */
+[data-recipes="true"] [data-role="add-item"]:disabled {cursor:not-allowed;color:var(--muted-foreground);border-color:var(--line-strong)}
+[data-recipes="true"] [data-role="add-item"][aria-busy="true"] {position:relative;overflow:hidden;border-style:solid;cursor:progress}
+[data-recipes="true"] [data-role="add-item"][aria-busy="true"]::after {content:"";position:absolute;inset-inline-start:0;inset-block-end:0;width:40%;height:2px;background:var(--ring);animation:unset-busy 1.2s ease-in-out infinite}
+@keyframes unset-busy {from {translate:-100% 0} to {translate:250% 0}}
+/* A file field (Input type="file") draws its chooser as the outline button beside the chosen file's name, not as a
+   text box. */
+[data-recipes="true"] input[type="file"][data-slot="input"] {height:auto;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;font-size:.875rem;color:var(--muted-foreground)}
+[data-recipes="true"] input[type="file"][data-slot="input"]::file-selector-button {height:2rem;margin-inline-end:.75rem;padding-inline:.625rem;border:1px solid var(--input);border-radius:var(--radius-sm);background:color-mix(in oklab,var(--input) 30%,transparent);color:var(--foreground);font:inherit;font-weight:500;cursor:pointer}
+[data-recipes="true"] input[type="file"][data-slot="input"]:enabled:hover::file-selector-button {background:color-mix(in oklab,var(--input) 50%,transparent)}
+[data-recipes="true"] input[type="file"][data-slot="input"]:disabled::file-selector-button {cursor:not-allowed;opacity:.5}
 /* Under an empty list's message (Empty), the add row centres with it. */
 [data-recipes="true"] [data-slot="empty"] ~ [data-role="add-item"] {margin-inline:auto}
 [data-recipes="true"] [data-role="missing-alt"] {position:absolute;inset-inline-start:.5rem;inset-block-start:.5rem;padding:.125rem .45rem;border-radius:var(--radius-sm);background:var(--danger-action);color:var(--on-danger-action);font-size:.75rem;font-weight:600}
@@ -326,6 +338,21 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] button[data-picture] {padding:0;border:0;font-family:inherit;cursor:pointer}
 [data-recipes="true"] button[data-picture] > img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 [data-recipes="true"] [data-pictures] button[data-picture]:focus-visible {outline-offset:-2px}
+/* Picture upload (the build thread's brief, 2026-12-01). A picture with no drawing yet names its file in a caption
+   (data-caption, holding the name and the size as two spans) along the tile's bottom edge, each line cut with an
+   ellipsis; the icon moves up to clear it. In the editing layout the missing-alt tag is the compact one, so tag, icon
+   and caption share a 5.5rem tile. The add tile stacks its icon over its words. */
+[data-recipes="true"] [data-picture] > [data-caption] {position:absolute;inset-inline:.375rem;inset-block-end:.375rem;display:grid;font-size:.6875rem;line-height:1rem;text-align:center;color:var(--muted-foreground)}
+[data-recipes="true"] [data-picture] > [data-caption] > * {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+[data-recipes="true"] [data-picture]:has(> [data-caption]) > svg {margin-block-end:1.5rem}
+[data-recipes="true"] [data-pictures][data-layout="edit"] [data-role="missing-alt"] {inset-inline-start:.25rem;inset-block-start:.25rem;max-width:calc(100% - .5rem);padding:0 .3rem;font-size:.625rem;line-height:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-recipes="true"] [data-pictures][data-layout="edit"] > [data-role="add-item"] {flex-direction:column;gap:.25rem;min-height:0;padding:.5rem;font-size:.75rem;line-height:1rem;text-align:center;overflow:hidden;overflow-wrap:anywhere}
+/* A picture field in an item's form (a project's picture, an article's cover). Its current picture is one row,
+   data-picture-now: a 3rem tile (data-picture), what it is (cut to two lines), and Remove at the end. */
+[data-recipes="true"] [data-picture-now] {display:grid;grid-template-columns:3rem minmax(0,1fr) auto;align-items:center;gap:.75rem}
+[data-recipes="true"] [data-picture-now] > [data-picture] {width:3rem;height:3rem;border-radius:var(--radius-sm)}
+[data-recipes="true"] [data-picture-now] > [data-picture] > svg {width:1.25rem;height:1.25rem}
+[data-recipes="true"] [data-picture-now] > :nth-child(2) {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 [data-recipes="true"] [data-more] {background:var(--foreground);color:var(--background);font-weight:700;font-size:1.25rem;font-variant-numeric:tabular-nums}
 [data-recipes="true"] [data-carousel-controls] {position:absolute;inset:auto .6rem .6rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem;pointer-events:none}
 [data-recipes="true"] [data-carousel-controls] > * {pointer-events:auto}
