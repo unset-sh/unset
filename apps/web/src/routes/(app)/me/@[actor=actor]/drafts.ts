@@ -1,4 +1,5 @@
-import { CARD_TYPES, type CardSize } from "@unset-sh/card-grid";
+import { CARD_TYPES, type CardRules, type CardSize, type Surface } from "@unset-sh/card-grid";
+import { type OwnedBody, type OwnedCard, rulesOfKind } from "#lib/card-board/cards.ts";
 import { stepsFor } from "#lib/card-board/drag.ts";
 import {
   arrange,
@@ -12,20 +13,23 @@ import {
   sameLayout,
   sized,
 } from "#lib/card-board/layout.ts";
-import type { Surface } from "@unset-sh/card-grid";
 
-/** Every card the editor holds is a text card so far. */
+/** The only kind of card the editor can make so far. */
 const TEXT = CARD_TYPES.text;
 
 /**
- * A card as the editor holds it: the record it opened from (`rkey`, `cid` and each `opened…` field) and how it stands
- * now. `deleted` marks a saved card the next save deletes: it has left the grid, and stays among the drafts until then.
- * The editor keeps its drafts in the page's reading order, which a move rewrites to match the grid.
+ * A card as the editor holds it: the record it opened from (`rkey`, `cid`, `card` and each `opened…` field) and how it
+ * stands now. `card` is what the card held as the owner's read sent it, without its keys and place, which a card of
+ * any kind but text is drawn from; a text
+ * card's words are `text`, which its editor changes (`opened` and `text` are "" for every other kind). `deleted` marks
+ * a saved card the next save deletes: it has left the grid, and stays among the drafts until then. The editor keeps
+ * its drafts in the page's reading order, which a move rewrites to match the grid.
  */
 export type Draft = {
   id: string;
   rkey: string;
   cid: string;
+  card: OwnedBody;
   opened: string;
   text: string;
   openedLayout: CardLayout | null;
@@ -35,18 +39,13 @@ export type Draft = {
   deleted: boolean;
 };
 
-/** A saved card, as the page's load reads it. */
-export type SavedCard = {
-  readonly rkey: string;
-  readonly cid: string;
-  readonly text: string;
-  readonly layout?: CardLayout;
-  readonly surface?: Surface;
-};
+/** The limits of the draft's card: its kind's, or the loosest for a card of a kind this version does not know. */
+export const rulesOf = (draft: Draft): CardRules => rulesOfKind(draft.card.kind);
 
 /**
- * What a save sends for one draft, in reading order; `id` is the draft's. An edit carries words; a place only orders
- * and lays out a saved card, so a save that moves cards does not carry their words; a delete deletes the card.
+ * What a save sends for one draft, in reading order; `id` is the draft's. An edit carries a text card's words; a
+ * restyle changes only a saved card's surface; a place only orders and lays out a saved card, so a save that moves
+ * cards does not carry what they hold; a delete deletes the card. Restyle, place and delete take a card of any kind.
  */
 export type Sent =
   | {
@@ -56,6 +55,14 @@ export type Sent =
       readonly text: string;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
+    }
+  | {
+      readonly id: string;
+      readonly rkey: string;
+      readonly cid: string;
+      readonly restyle: true;
+      readonly surface: Surface;
+      readonly layout?: CardLayout;
     }
   | {
       readonly id: string;
@@ -71,15 +78,17 @@ export function sentText(text: string): string {
   return text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
 }
 
-export function openedDraft(card: SavedCard): Draft {
-  const layout = card.layout ?? null;
+export function openedDraft({ rkey, cid, layout: stored, ...card }: OwnedCard): Draft {
+  const layout = stored ?? null;
   const surface = card.surface ?? "filled";
+  const text = card.kind === "text" ? card.text : "";
   return {
-    id: card.rkey,
-    rkey: card.rkey,
-    cid: card.cid,
-    opened: card.text,
-    text: card.text,
+    id: rkey,
+    rkey,
+    cid,
+    card,
+    opened: text,
+    text,
     openedLayout: layout,
     layout,
     openedSurface: surface,
@@ -90,7 +99,7 @@ export function openedDraft(card: SavedCard): Draft {
 
 /** A card not saved yet. */
 export function newDraft(id: string): Draft {
-  return { ...openedDraft({ rkey: "", cid: "", text: "" }), id };
+  return { ...openedDraft({ kind: "text", text: "", rkey: "", cid: "" }), id };
 }
 
 /**
@@ -121,7 +130,7 @@ export function shown(drafts: readonly Draft[]) {
   return arrange(
     drafts.filter((draft) => !draft.deleted),
     (draft) => draft.layout,
-    () => TEXT,
+    rulesOf,
   );
 }
 
@@ -129,18 +138,18 @@ export function shown(drafts: readonly Draft[]) {
  * The drafts a page of saved cards opens with, in the desktop board's display order (top row first, then left to
  * right), which is the order a save writes the cards in, whatever order the record held them in.
  */
-export function openedDrafts(cards: readonly SavedCard[]): Draft[] {
+export function openedDrafts(cards: readonly OwnedCard[]): Draft[] {
   return inDisplayOrder(
     arrange(
       cards,
       (card) => card.layout ?? null,
-      () => TEXT,
+      (card) => rulesOfKind(card.kind),
     ),
   ).map(({ item }) => openedDraft(item));
 }
 
 /** Whether the saved cards among `drafts` stand in another order than in `cards`, the page as it was read. */
-function reordered(drafts: readonly Draft[], cards: readonly SavedCard[]): boolean {
+function reordered(drafts: readonly Draft[], cards: readonly OwnedCard[]): boolean {
   const held = new Set(cards.map((card) => card.rkey));
   const now = drafts.filter((draft) => !draft.deleted && held.has(draft.rkey)).map((draft) => draft.rkey);
   const kept = new Set(now);
@@ -149,14 +158,15 @@ function reordered(drafts: readonly Draft[], cards: readonly SavedCard[]): boole
 }
 
 /**
- * What a save sends, in reading order. A card goes as an edit when its words or surface changed, or it is new; when
- * any card moved, or the drafts stand in another order than `cards` (the page as it was read) holds them, every other
- * saved card goes as a place, since the page keeps the order of the cards a save names. That way a save writes the
- * page's cards in the drafts' order, the board's display order. A saved card's layout or surface goes only when it
- * changed. A deleted card goes as a delete. Empty words are never sent: an empty card is not saved, and emptying a
- * card does not delete it, so an emptied card's change of surface keeps its stored words, and a move still places it.
+ * What a save sends, in reading order. A text card goes as an edit when it is new or its words changed, with its
+ * surface when that changed too. Any other saved card whose surface changed goes as a restyle. When any card moved, or
+ * the drafts stand in another order than `cards` (the page as it was read) holds them, every other saved card goes as a
+ * place, since the page keeps the order of the cards a save names. That way a save writes the page's cards in the
+ * drafts' order, the board's display order. A saved card's layout goes only when it changed. A deleted card goes as a
+ * delete. Empty words are never sent: an empty new card is not saved, and emptying a card does not delete it, so an
+ * emptied card keeps its stored words, and is still restyled and placed.
  */
-export function toSend(drafts: readonly Draft[], cards: readonly SavedCard[]): Sent[] {
+export function toSend(drafts: readonly Draft[], cards: readonly OwnedCard[]): Sent[] {
   const anyMoved =
     drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout)) || reordered(drafts, cards);
   const sent: Sent[] = [];
@@ -166,17 +176,18 @@ export function toSend(drafts: readonly Draft[], cards: readonly SavedCard[]): S
       if (rkey !== "") sent.push({ id, rkey, cid, delete: true });
       continue;
     }
-    const words = draft.text.trim() === "" ? draft.opened : sentText(draft.text);
     // A new card's layout always goes, even where it opened (addedDraft).
     const layout =
       draft.layout !== null && (rkey === "" || !sameLayout(draft.layout, draft.openedLayout))
         ? { layout: draft.layout }
         : {};
-    const surface = draft.surface !== draft.openedSurface ? { surface: draft.surface } : {};
-    if (words.trim() === "") continue;
-    if (rkey === "" || words !== draft.opened || "surface" in surface) {
-      sent.push({ id, rkey, cid, text: words, ...layout, ...surface });
-    } else if (anyMoved) {
+    const restyled = draft.surface !== draft.openedSurface;
+    const words = sentText(draft.text);
+    if (draft.card.kind === "text" && words.trim() !== "" && (rkey === "" || words !== draft.opened)) {
+      sent.push({ id, rkey, cid, text: words, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
+    } else if (rkey !== "" && restyled) {
+      sent.push({ id, rkey, cid, restyle: true, surface: draft.surface, ...layout });
+    } else if (rkey !== "" && anyMoved) {
       sent.push({ id, rkey, cid, place: true, ...layout });
     }
   }
@@ -189,7 +200,7 @@ export function toSend(drafts: readonly Draft[], cards: readonly SavedCard[]): S
  * row first, so the reading order a narrow screen and a save use is the order the wide grid shows.
  */
 export function draftsAfterMove(drafts: readonly Draft[], id: string, move: Move): Draft[] | null {
-  return relaid(drafts, id, (places, at) => moved(places, at, move, TEXT));
+  return relaid(drafts, id, (places, at, rules) => moved(places, at, move, rules));
 }
 
 /**
@@ -203,12 +214,12 @@ export function draftsAfterResize(
   wider: number,
   taller: number,
 ): Draft[] | null {
-  return relaid(drafts, id, (places, at) => resized(places, at, corner, wider, taller, TEXT));
+  return relaid(drafts, id, (places, at, rules) => resized(places, at, corner, wider, taller, rules));
 }
 
 /** The drafts once the card `id` takes `size` (card-board/layout.ts `sized`), or null when that changes nothing. */
 export function draftsAfterSize(drafts: readonly Draft[], id: string, size: CardSize): Draft[] | null {
-  return relaid(drafts, id, (places, at) => sized(places, at, size, TEXT));
+  return relaid(drafts, id, (places, at, rules) => sized(places, at, size, rules));
 }
 
 /**
@@ -222,19 +233,24 @@ export function draftsAfterDrag(drafts: readonly Draft[], id: string, across: nu
 }
 
 /**
- * The drafts once `change` lays out the grid again from the card `id`'s place in it, or null when it changes nothing.
+ * The drafts once `change` lays out the grid again from the card `id`'s place in it, within that card's limits, or
+ * null when it changes nothing.
  * Every card takes the place `change` gives it, and the drafts take the grid's order, top row first; the deleted
  * cards, off the grid, come after them.
  */
 function relaid(
   drafts: readonly Draft[],
   id: string,
-  change: (places: CardLayout[], at: number) => CardLayout[] | null,
+  change: (places: CardLayout[], at: number, rules: CardRules) => CardLayout[] | null,
 ): Draft[] | null {
   const placed = shown(drafts);
+  const at = placed.findIndex(({ item }) => item.id === id);
+  const card = placed[at];
+  if (card === undefined) return null;
   const next = change(
     placed.map(({ place }) => place),
-    placed.findIndex(({ item }) => item.id === id),
+    at,
+    rulesOf(card.item),
   );
   if (next === null) return null;
   const laid = placed.map(({ item, index }) => {
@@ -277,7 +293,7 @@ export function draftsAfterUndo(drafts: readonly Draft[], { draft, at }: Deleted
  * new card and a draft whose card is not in the list stay as they are, so a reload never drops typed words. A page
  * that holds only empty new cards takes the reloaded cards instead.
  */
-export function draftsAfterReload(cards: readonly SavedCard[], drafts: readonly Draft[]): Draft[] {
+export function draftsAfterReload(cards: readonly OwnedCard[], drafts: readonly Draft[]): Draft[] {
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
   const held = new Set(drafts.map((draft) => draft.rkey).filter((rkey) => rkey !== ""));
   const onlyBlank = drafts.every((draft) => draft.rkey === "" && draft.text === "");
@@ -302,22 +318,30 @@ export function saveBytes(form: FormData): number {
   return new TextEncoder().encode(body.toString()).length;
 }
 
+/** What a card holds apart from its surface, to tell whether a restyle left the rest as it was. */
+function contentOf(body: OwnedBody): string {
+  const { surface: _surface, ...content } = body;
+  return JSON.stringify(content);
+}
+
 /** The draft with what of `sent` its reloaded card now holds taken as opened. */
-function adopted(draft: Draft, card: SavedCard, sent: Exclude<Sent, { readonly delete: true }>): Draft {
+function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly delete: true }>): Draft {
   let next = draft;
-  const surface = card.surface ?? "filled";
-  // The card record (words and surface) was written when it holds what was sent under a CID other than the opened one.
-  if (
-    "text" in sent &&
-    card.cid !== draft.cid &&
-    card.text === sent.text &&
-    surface === (sent.surface ?? draft.openedSurface)
-  ) {
-    next = { ...next, cid: card.cid, opened: card.text, openedSurface: surface };
+  const read = openedDraft(card);
+  // The card record was written when it holds what was sent under a CID other than the opened one: an edit's words
+  // and surface, or a restyle's surface over what the card held.
+  const written =
+    "text" in sent
+      ? read.card.kind === "text" &&
+        read.opened === sent.text &&
+        read.openedSurface === (sent.surface ?? draft.openedSurface)
+      : "restyle" in sent && read.openedSurface === sent.surface && contentOf(read.card) === contentOf(draft.card);
+  if (written && card.cid !== draft.cid) {
+    next = { ...next, cid: read.cid, card: read.card, opened: read.opened, openedSurface: read.openedSurface };
   }
   // The page entry was written when the card sits where the save put it.
-  if (sent.layout !== undefined && sameLayout(card.layout ?? null, sent.layout)) {
-    next = { ...next, openedLayout: card.layout ?? null };
+  if (sent.layout !== undefined && sameLayout(read.openedLayout, sent.layout)) {
+    next = { ...next, openedLayout: read.openedLayout };
   }
   return next;
 }
@@ -335,7 +359,7 @@ function adopted(draft: Draft, card: SavedCard, sent: Exclude<Sent, { readonly d
  * (apps/api/src/domains/profile/save-document.ts).
  */
 export function draftsAfterSave(
-  cards: readonly SavedCard[],
+  cards: readonly OwnedCard[],
   local: readonly Draft[],
   sent: ReadonlyMap<string, Sent>,
   deleted: ReadonlySet<string>,
@@ -347,8 +371,9 @@ export function draftsAfterSave(
     const what = sent.get(draft.id);
     if (draft.rkey !== "") {
       if (what !== undefined && "delete" in what && deleted.has(draft.rkey)) {
-        // Undone while the delete was out: the card is gone, so the words stay as a card not saved yet.
-        if (draft.deleted) return [];
+        // Undone while the delete was out: the card is gone, so a text card's words stay as a card not saved yet. A
+        // card of another kind cannot be made again here, so it goes.
+        if (draft.deleted || draft.card.kind !== "text") return [];
         return [{ ...newDraft(draft.id), text: draft.text, layout: draft.layout, surface: draft.surface }];
       }
       const card = byRkey.get(draft.rkey);
@@ -357,17 +382,19 @@ export function draftsAfterSave(
       return what === undefined || "delete" in what ? [draft] : [adopted(draft, card, what)];
     }
     if (what === undefined || !("text" in what)) return [draft];
-    const at = created.findIndex((card) => card.text === what.text);
+    const at = created.findIndex((card) => card.kind === "text" && card.text === what.text);
     const [card] = at < 0 ? [] : created.splice(at, 1);
     if (card === undefined) return [draft];
+    const read = openedDraft(card);
     return [
       {
         ...draft,
-        rkey: card.rkey,
-        cid: card.cid,
-        opened: card.text,
-        openedLayout: card.layout ?? null,
-        openedSurface: card.surface ?? "filled",
+        rkey: read.rkey,
+        cid: read.cid,
+        card: read.card,
+        opened: read.opened,
+        openedLayout: read.openedLayout,
+        openedSurface: read.openedSurface,
       },
     ];
   });

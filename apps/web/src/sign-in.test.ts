@@ -152,7 +152,10 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
-  if (method === "GET" && path === "/me/page/documents") return json(200, { documents: state.documents });
+  if (method === "GET" && path === "/me/page/documents") {
+    const cards = state.documents.map((document) => ({ kind: "text", ...document }));
+    return json(200, { cards, documents: state.documents });
+  }
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
     state.documentWrites.push(documents);

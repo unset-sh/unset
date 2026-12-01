@@ -3,13 +3,13 @@ import { isSurface } from "@unset-sh/card-grid";
 import { parseLayoutField } from "#lib/card-board/layout.ts";
 import type { DocumentDraft } from "#lib/server/accounts/index.ts";
 
-/** What an entry does: edit (or create) a card, only place a saved one, or delete it. */
-const OPS = ["edit", "place", "delete"] as const;
+/** What an entry does: edit (or create) a text card, only restyle or place a saved card, or delete it. */
+const OPS = ["edit", "restyle", "place", "delete"] as const;
 
 /**
  * One entry of the save form, read from its parallel fields: `op`, `rkey`, `cid`, `text`, `layout` ("" keeps the
  * stored one, else "x,y,w,h") and `surface` ("" keeps it). A place has no text or surface, and a delete has none of
- * the three. Null when the fields do not make one.
+ * the three. A restyle names a surface and no text. Null when the fields do not make one.
  */
 function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentDraft | null {
   const [op, rkey, cid, text, layout, surface] = fields;
@@ -26,6 +26,8 @@ function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentD
   }
   if (op === "place")
     return rkey !== "" && text === "" && surface === "" ? { rkey, cid, place: true, ...placed } : null;
+  if (op === "restyle")
+    return rkey !== "" && text === "" && isSurface(surface) ? { rkey, cid, restyle: true, surface, ...placed } : null;
   if (text.trim() === "" || (surface !== "" && !isSurface(surface))) return null;
   return {
     rkey,
@@ -35,6 +37,10 @@ function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentD
     ...(isSurface(surface) ? { surface } : {}),
   };
 }
+
+/** The `op` field of an entry, as the editor writes it and `draftsOfForm` reads it back. */
+export const opOf = (entry: object): (typeof OPS)[number] =>
+  "delete" in entry ? "delete" : "restyle" in entry ? "restyle" : "place" in entry ? "place" : "edit";
 
 const FIELDS = ["op", "rkey", "cid", "text", "layout", "surface"] as const;
 

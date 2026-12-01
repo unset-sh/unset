@@ -275,6 +275,28 @@ describe("backend accounts", () => {
     ).rejects.toThrow(AppError);
   });
 
+  test("the owner's cards are every card on the page, an unknown one included, and nothing web cannot edit", async () => {
+    const cards = [
+      { kind: "text", text: "", rkey: "3jzfcijpj2z2a", cid: "bafyone" },
+      { kind: "skills", items: [], rkey: "3jzfcijpj2z2b", cid: "baftwo", layout: { x: 0, y: 2, w: 2, h: 1 } },
+      { kind: "unknown", rkey: "3jzfcijpj2z2c", cid: "bafthree", surface: "plain" },
+    ];
+    const documents = [{ rkey: "3jzfcijpj2z2a", cid: "bafyone", text: "" }];
+    const { accounts, seen } = over(200, { cards, documents });
+    expect(await accounts.ownCards(TOKEN, deadline())).toEqual({ ok: true, cards });
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/me/page/documents");
+    for (const odd of [
+      { kind: "poll", rkey: "3jzfcijpj2z2d", cid: "baffour" },
+      { kind: "toString", rkey: "3jzfcijpj2z2d", cid: "baffour" },
+      { kind: "skills", items: [], rkey: "", cid: "baffour" },
+      { kind: "skills", items: [], rkey: "3jzfcijpj2z2d", cid: "" },
+    ]) {
+      await expect(over(200, { cards: [odd], documents: [] }).accounts.ownCards(TOKEN, deadline())).rejects.toThrow(
+        AppError,
+      );
+    }
+  });
+
   test("a public profile is read with no session", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "handle.invalid", displayName: "Ada" };
     const documents = [{ text: "A day on the coast." }];

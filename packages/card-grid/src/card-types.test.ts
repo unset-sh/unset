@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CARD_TYPES, clampedSize, COLUMNS, fitsBoard, MAX_SPAN } from "./card-types.ts";
+import { CARD_TYPES, clampedSize, COLUMNS, fitsBoard, MAX_SPAN, UNKNOWN_KIND } from "./card-types.ts";
 
 describe("card types", () => {
   test("every type starts at a size inside its own limits", () => {
@@ -21,6 +21,16 @@ describe("card types", () => {
 
   test("the tallest span is the tallest any type allows", () => {
     expect(MAX_SPAN).toBe(4);
+  });
+
+  test("a card of a kind this version does not know takes one by one up to five by four, and no surface", () => {
+    expect(UNKNOWN_KIND.min).toEqual({ w: 1, h: 1 });
+    expect(UNKNOWN_KIND.max).toEqual({ w: 5, h: 4 });
+    expect(UNKNOWN_KIND.surfaces).toEqual([]);
+    for (const [name, rules] of Object.entries(CARD_TYPES)) {
+      expect(fitsBoard({ x: 0, y: 0, ...rules.min }, UNKNOWN_KIND), name).toBe(true);
+      expect(fitsBoard({ x: 0, y: 0, ...rules.max }, UNKNOWN_KIND), name).toBe(true);
+    }
   });
 
   test("the board has five columns", () => {

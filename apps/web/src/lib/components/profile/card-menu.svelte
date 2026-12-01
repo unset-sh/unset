@@ -1,7 +1,7 @@
 <!--
   The card's "More" button: a dropdown of the same rows (card-actions.ts) the site's right-click menu shows for the card
   (the page hands the shell those with `contextActions` on the card's cell), so keyboard and touch reach every one.
-  `groups` are those rows: a text card's (`cardGroups`), or a card the editor cannot change (`fixedGroups`).
+  `groups` are those rows (`cardGroups`): for a text card, its words as Markdown first.
   Bits UI owns the dropdown's keyboard, focus and ARIA (bits-ui 2.20.6 DropdownMenu). Closing it gives focus back to
   the card's cell, or to the control a row named.
 -->

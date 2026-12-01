@@ -62,8 +62,13 @@ export const KIND_ORDER = [
 /** The component that draws a card of `kind`. */
 export const bodyOf = <K extends CardKind>(kind: K): Component<BodyProps<K>> => CARD_KINDS[kind].body;
 
-/** A card's name, as the board's labels and announcements say it ("Pictures card"). */
-export const cardName = (kind: CardKind): string => `${CARD_KINDS[kind].name} card`;
+/**
+ * A card's name, as the board's labels and announcements say it ("Pictures card"). A card the owner's read sends as
+ * `unknown` (a kind this version does not know, or one that breaks Unset's rules) is another app's, as far as the
+ * member can tell.
+ */
+export const cardName = (kind: CardKind | "unknown"): string =>
+  kind === "unknown" ? "A card from another app" : `${CARD_KINDS[kind].name} card`;
 
 /** Pictures and code are their own surface, so they run to the card's edge (brand's data-bleed). */
 export const bleeds = (kind: CardKind): boolean => kind === "pictures" || kind === "code";

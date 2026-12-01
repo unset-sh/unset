@@ -3,7 +3,7 @@
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
-import type { PublicCard } from "../../card-board/cards.ts";
+import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
@@ -19,19 +19,10 @@ export type Profile = {
   readonly description?: string;
 };
 
-/** One markdown card the owner can save, with the CID the editor opened, its place on the grid and its surface. */
-export type OwnedDocument = {
-  readonly rkey: string;
-  readonly cid: string;
-  readonly text: string;
-  readonly layout?: CardLayout;
-  readonly surface?: Surface;
-};
-
 /**
- * One card in a save, in the page's reading order. An edit with an empty rkey and CID creates the card; an absent
- * layout or surface keeps the stored one. A place only orders and lays out a saved card, without its words. A delete
- * names the CID it opened.
+ * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
+ * creates the card; an absent layout or surface keeps the stored one. A place only orders and lays out a saved card of
+ * any kind. A restyle changes only its surface (and its layout when one is given). A delete names the CID it opened.
  */
 export type DocumentDraft =
   | {
@@ -42,6 +33,13 @@ export type DocumentDraft =
       readonly surface?: Surface;
     }
   | { readonly rkey: string; readonly cid: string; readonly place: true; readonly layout?: CardLayout }
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly restyle: true;
+      readonly surface: Surface;
+      readonly layout?: CardLayout;
+    }
   | { readonly rkey: string; readonly cid: string; readonly delete: true };
 
 export type DocumentSave = {
@@ -151,11 +149,11 @@ export type Accounts = {
     edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** The member's markdown cards, including ones a public page would hide. */
-  ownDocuments(
-    token: string,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true; documents: readonly OwnedDocument[] } | Refusal>;
+  /**
+   * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
+   * of a kind web does not know as `unknown`.
+   */
+  ownCards(token: string, deadline: AbortSignal): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
   /**
    * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
    * answer's rkey and CID replace the draft's.
