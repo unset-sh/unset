@@ -136,6 +136,17 @@ describe("a card's items", () => {
     expect(shown).toEqual(["icons"]);
   });
 
+  test("a code card's menu opens its form first", () => {
+    let opened = 0;
+    const groups = cardGroups(
+      wordless({ rules: CARD_TYPES.code, edit: { label: "Edit code…", onedit: () => opened++ } }),
+    );
+    expect(groups[0]?.actions.map((a) => a.label)).toEqual(["Edit code…"]);
+    void groups[0]?.actions[0]?.onSelect();
+    expect(opened).toBe(1);
+    expect(groups[1]?.heading).toBe("Move");
+  });
+
   test("the add row stays, disabled, once the card is full", () => {
     const groups = cardGroups(
       wordless({ rules: CARD_TYPES.links, items: { addLabel: "Add link", canAdd: false, onadd: () => undefined } }),

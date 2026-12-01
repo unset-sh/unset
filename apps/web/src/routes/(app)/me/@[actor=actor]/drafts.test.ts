@@ -537,7 +537,7 @@ describe("a card's items", () => {
   };
   const changed = { kind: "links" as const, title: "Elsewhere", items: [{ uri: "https://b.example/", label: "B" }] };
 
-  test("a links or contact card opens with its content, and any other kind with none", () => {
+  test("a card the editor changes in place opens with its content, and any other kind with none", () => {
     expect(openedDraft(links).content).toEqual({ kind: "links", title: "Elsewhere", items: links.items });
     const contact = {
       kind: "contact" as const,
@@ -548,7 +548,17 @@ describe("a card's items", () => {
     };
     expect(openedDraft(contact).content).toEqual({ kind: "contact", buttons: contact.buttons });
     expect(openedDraft(first).content).toBeNull();
-    expect(openedDraft({ kind: "skills", items: ["Svelte"], rkey: "3s", cid: "cid-s" }).content).toBeNull();
+    expect(openedDraft({ kind: "skills", items: ["Svelte"], rkey: "3s", cid: "cid-s" }).content).toEqual({
+      kind: "skills",
+      items: ["Svelte"],
+    });
+    expect(openedDraft({ kind: "code", surface: "outlined", text: "x", rkey: "3k", cid: "cid-k" }).content).toEqual({
+      kind: "code",
+      text: "x",
+    });
+    expect(
+      openedDraft({ kind: "article", uri: "https://example.com/a", title: "A", rkey: "3a", cid: "cid-a" }).content,
+    ).toBeNull();
   });
 
   test("changed items go as a content entry, with the layout only when it changed", () => {
