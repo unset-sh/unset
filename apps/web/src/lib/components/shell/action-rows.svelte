@@ -2,7 +2,7 @@
   The rows of a context menu or a dropdown menu from groups of actions (#lib/shell/context-menu.ts), one group after
   another with a separator between. A group whose actions carry `checked` is a radio group; one with `columns` is laid
   out as brand's menu grid (data-menu-grid), which takes the choices as its direct children, so its heading sits in an
-  outer group and names the grid by id. A group with `submenu` is one row, its heading, that opens its rows. A row's `shortcut` is the menu's Shortcut, hidden from assistive technology: the keys work on the card,
+  outer group and names the grid by id. A group with `submenu` is one row, its heading, that opens its rows, whatever kind they are. A row's `shortcut` is the menu's Shortcut, hidden from assistive technology: the keys work on the card,
   not in the menu. Rows are Bits UI's, so its keyboard, focus and ARIA come with them (bits-ui 2.20.6 ContextMenu and
   DropdownMenu).
 -->
@@ -28,14 +28,16 @@
   const headingId = (index: number) => `${uid}-heading-${index}`;
 </script>
 
-{#snippet radios(group: ContextGroup, index: number)}
+{#snippet radios(group: ContextGroup, index: number, inSub: boolean)}
   <Menu.RadioGroup
     value={group.actions.find((action) => action.checked)?.label ?? ""}
-    aria-labelledby={group.columns !== undefined && group.heading ? headingId(index) : undefined}
+    aria-labelledby={!inSub && group.columns !== undefined && group.heading ? headingId(index) : undefined}
+    aria-label={inSub ? group.heading : undefined}
     data-menu-grid={group.columns === undefined ? undefined : ""}
     data-columns={group.columns}
   >
-    {#if group.heading && group.columns === undefined}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading>{/if}
+    {#if !inSub && group.heading && group.columns === undefined}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading
+      >{/if}
     {#each group.actions as action (action.label)}
       <Menu.RadioItem
         value={action.label}
@@ -65,24 +67,34 @@
   {/each}
 {/snippet}
 
-{#each groups as group, index (index)}
-  {#if index > 0}<Menu.Separator />{/if}
+<!-- A group's rows: brand's grid, a radio group, or plain rows; inside a submenu its heading is the submenu's row. -->
+{#snippet body(group: ContextGroup, index: number, inSub: boolean)}
   {#if group.columns !== undefined}
     <Menu.Group>
-      {#if group.heading}<Menu.GroupHeading id={headingId(index)}>{group.heading}</Menu.GroupHeading>{/if}
-      {@render radios(group, index)}
+      {#if !inSub && group.heading}<Menu.GroupHeading id={headingId(index)}>{group.heading}</Menu.GroupHeading>{/if}
+      {@render radios(group, index, inSub)}
     </Menu.Group>
   {:else if group.actions.some((action) => action.checked !== undefined)}
-    {@render radios(group, index)}
-  {:else if group.submenu && group.heading}
-    <Menu.Sub>
-      <Menu.SubTrigger>{group.heading}</Menu.SubTrigger>
-      <Menu.SubContent>{@render items(group)}</Menu.SubContent>
-    </Menu.Sub>
+    {@render radios(group, index, inSub)}
+  {:else if inSub}
+    {@render items(group)}
   {:else}
     <Menu.Group>
       {#if group.heading}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading>{/if}
       {@render items(group)}
     </Menu.Group>
+  {/if}
+{/snippet}
+
+{#each groups as group, index (index)}
+  <!-- Submenu rows that follow one another sit together, without a separator between them. -->
+  {#if index > 0 && !(group.submenu && groups[index - 1]?.submenu)}<Menu.Separator />{/if}
+  {#if group.submenu && group.heading}
+    <Menu.Sub>
+      <Menu.SubTrigger>{group.heading}</Menu.SubTrigger>
+      <Menu.SubContent>{@render body(group, index, true)}</Menu.SubContent>
+    </Menu.Sub>
+  {:else}
+    {@render body(group, index, false)}
   {/if}
 {/each}
