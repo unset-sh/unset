@@ -600,9 +600,15 @@
       canMove: (how: Move) => draftsAfterMove(documents, draft.id, how) !== null,
       words: words[draft.id] ?? null,
       onmove: (how: Move) => {
-        if (move(draft, how) !== null) focusAfterMenu = cellId(draft);
+        const shownNow = move(draft, how);
+        if (shownNow === null) return;
+        focusAfterMenu = cellId(draft);
+        reveal(draft, shownNow);
       },
-      onsize: (size: CardSize) => void resize(draft, size, name),
+      onsize: (size: CardSize) => {
+        const shownNow = resize(draft, size, name);
+        if (shownNow !== null) reveal(draft, shownNow);
+      },
       onsurface: (surface: Surface) => {
         draft.surface = surface;
         void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
