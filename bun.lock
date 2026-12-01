@@ -64,6 +64,7 @@
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
+        "@unset-sh/picture-metadata": "workspace:*",
         "typescript": "7.0.2",
       },
     },
@@ -86,6 +87,7 @@
         "@unset-sh/avatar": "workspace:*",
         "@unset-sh/brand": "workspace:*",
         "@unset-sh/card-grid": "workspace:*",
+        "@unset-sh/picture-metadata": "workspace:*",
         "bits-ui": "2.20.6",
         "cn": "0.5.0",
         "dependency-cruiser": "18.7.2",
@@ -187,6 +189,13 @@
       "devDependencies": {
         "@atproto/lex": "0.7.0",
         "@atproto/lex-builder": "0.1.23",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/picture-metadata": {
+      "name": "@unset-sh/picture-metadata",
+      "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
@@ -1118,6 +1127,8 @@
     "@unset-sh/image-worker": ["@unset-sh/image-worker@workspace:apps/image-worker"],
 
     "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lexicons"],
+
+    "@unset-sh/picture-metadata": ["@unset-sh/picture-metadata@workspace:packages/picture-metadata"],
 
     "@unset-sh/rendering": ["@unset-sh/rendering@workspace:packages/rendering"],
 

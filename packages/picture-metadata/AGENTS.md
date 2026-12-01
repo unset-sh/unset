@@ -1,0 +1,30 @@
+# Picture metadata package
+
+Apply the [root instructions](../../AGENTS.md). This package owns stripping a picture's metadata on the member's
+device before upload: a JPEG, PNG, WebP or AVIF file in, the same file without its GPS position, camera, dates,
+authors, comments, thumbnails or maker notes out. It is pure TypeScript over a `Uint8Array`, with no DOM, so the web
+app and a future phone app strip the same way. Web calls it in `apps/web/src/lib/card-board/upload.ts`.
+
+Use `test-engineer` for its tests and `code-security-reviewer` for a change to what it keeps, through the
+[specialist guide](../../.agents/specialists/README.md).
+
+## Local rules
+
+- Lossless: copy image data byte for byte, never decode or re-encode. `apps/image-worker/src/stripped.test.ts` proves
+  the pixels are unchanged against the worker's decoder; keep it green for every format.
+- Keep only what drawing the picture needs: the colour profile, the orientation (rewritten as an Exif block holding
+  that tag alone) and the chunks or boxes that hold the image. A new kept chunk, segment or box is a reviewed change:
+  say in the pull request what it can carry.
+- Fail closed: a file whose structure does not parse is refused as `unreadable`, never sent half-stripped.
+- The image worker still re-encodes every upload without metadata. This package is the first line, not the only one:
+  never relax the worker because of it.
+- No runtime dependencies, no I/O. No maintained library strips all four formats losslessly in a browser (npm search,
+  2026-12-01); if one appears, compare it before extending this code.
+
+## Completion checks
+
+```sh
+bun run --filter @unset-sh/picture-metadata check
+bun test packages/picture-metadata
+cd apps/image-worker && bun test src/stripped.test.ts
+```
