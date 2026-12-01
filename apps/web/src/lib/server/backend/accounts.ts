@@ -48,10 +48,17 @@ type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
-const documentBody = (document: DocumentDraft) =>
-  "content" in document
-    ? { ...document, content: { ...document.content, items: [...document.content.items] } }
-    : document;
+function documentBody(document: DocumentDraft) {
+  if (!("content" in document)) return document;
+  const { content } = document;
+  return {
+    ...document,
+    content:
+      content.kind === "links"
+        ? { ...content, items: [...content.items] }
+        : { ...content, buttons: [...content.buttons] },
+  };
+}
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };

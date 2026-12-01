@@ -9,7 +9,7 @@
   import { page } from "$app/state";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
-  import { contentOf, type ItemContent, LINKS_LIMITS, type LinksContent } from "#lib/card-board/content.ts";
+  import { CONTACT_LIMITS, contentOf, type ItemContent, LINKS_LIMITS } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
@@ -18,6 +18,7 @@
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { type ItemEditor, itemId } from "#lib/components/profile/cards/item-editor.ts";
+  import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
   import LinksBody from "#lib/components/profile/cards/links-body.svelte";
   import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
@@ -435,8 +436,8 @@
     void announce(`${change.message}. Not saved yet.`);
   }
 
-  /** What a links card's body needs to edit its links in place. */
-  function linksEditor(draft: Draft, content: LinksContent): ItemEditor<LinksContent> {
+  /** What a card's body needs to edit its items in place (a links card's links, a contact card's buttons). */
+  function itemEditor<C extends ItemContent>(draft: Draft, content: C): ItemEditor<C> {
     const problem = problemOf(draft);
     return {
       id: cellId(draft),
@@ -698,8 +699,8 @@
    * While the member edits, a link in a text card goes nowhere: a click, a middle click or a drag of it would leave
    * the page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
    * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". A links
-   * card's links have no address while the member edits (links-body.svelte), and every other card is inert (ProfileCard
-   * `editing`), so their links take no events at all.
+   * card's links and a contact card's buttons have no address while the member edits (links-body.svelte,
+   * contact-body.svelte), and every other card is inert (ProfileCard `editing`), so their links take no events at all.
    */
   function inertLink(event: MouseEvent | DragEvent) {
     if (data.asPublic || !(event.target instanceof Element)) return;
@@ -768,14 +769,24 @@
       ondelete: () => (focusAfterMenu = remove(draft)),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
-      ...(draft.content?.kind === "links" ? { items: linksActions(draft, draft.content) } : {}),
+      ...(draft.content === null ? {} : { items: itemsActions(draft, draft.content) }),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
     };
   }
-  /** A links card's menu rows for its links: add one, and how the card shows them. */
-  function linksActions(draft: Draft, content: LinksContent): ItemsActions {
+  /**
+   * A card's menu rows for its items: add one (a link, a button), and how a links card shows its links. A links card
+   * that has as many as it can take keeps the row, disabled.
+   */
+  function itemsActions(draft: Draft, content: ItemContent): ItemsActions {
+    if (content.kind === "contact") {
+      return {
+        addLabel: "Add button",
+        canAdd: content.buttons.length < CONTACT_LIMITS.buttons,
+        onadd: () => openForm(draft, "add"),
+      };
+    }
     return {
       addLabel: "Add link",
       canAdd: content.items.length < LINKS_LIMITS.items,
@@ -845,7 +856,7 @@
         {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card or reach a card's links, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card or reach a card's links or buttons, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -910,7 +921,17 @@
                   card={{ ...card, ...draft.content }}
                   label={name}
                   size={place}
-                  editor={linksEditor(draft, draft.content)}
+                  editor={itemEditor(draft, draft.content)}
+                />
+              </Card.Root>
+            {:else if card.kind === "contact" && draft.content?.kind === "contact"}
+              <!-- Its buttons open their forms here, so it is not inert. -->
+              <Card.Root data-surface={draft.surface}>
+                <ContactBody
+                  card={{ ...card, ...draft.content }}
+                  label={name}
+                  size={place}
+                  editor={itemEditor(draft, draft.content)}
                 />
               </Card.Root>
             {:else}

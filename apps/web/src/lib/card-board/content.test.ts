@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  buttonErrors,
+  buttonFields,
+  buttonOf,
+  type ContactContent,
   contentOf,
   itemField,
+  isPlainAddress,
   isWebAddress,
   linkErrors,
   linkFields,
@@ -147,5 +152,103 @@ describe("parseContent", () => {
     // A scheme other than http(s), and graphemes over the limit within the schema's length, are answered per field.
     expect(parseContent(JSON.stringify({ kind: "links", items: [{ uri: "ftp://a.example/" }] }))).not.toBeNull();
     expect(parseContent(JSON.stringify({ kind: "links", title: "x".repeat(150), items: [] }))).not.toBeNull();
+  });
+});
+
+const contact: ContactContent = {
+  kind: "contact",
+  heading: "Say hello",
+  buttons: [
+    { type: "email", address: "me@example.com" },
+    { type: "link", uri: "https://cal.example/", preset: "book-call" },
+  ],
+};
+
+describe("a contact card's content", () => {
+  test("is its body without the surface, and parses back", () => {
+    expect(contentOf({ ...contact, surface: "outlined" })).toEqual(contact);
+    expect(parseContent(JSON.stringify(contact))).toEqual(contact);
+  });
+
+  test("refuses what the API would refuse as a whole", () => {
+    const bad = (value: unknown) => parseContent(JSON.stringify(value));
+    expect(bad({ ...contact, title: "Links' field" })).toBeNull();
+    expect(bad({ ...contact, heading: "x".repeat(1201) })).toBeNull();
+    expect(bad({ kind: "contact" })).toBeNull();
+    expect(bad({ kind: "contact", buttons: Array.from({ length: 6 }, () => contact.buttons[0]) })).toBeNull();
+    expect(bad({ kind: "contact", buttons: [{ type: "phone", number: "1" }] })).toBeNull();
+    expect(
+      bad({ kind: "contact", buttons: [{ type: "link", uri: "https://a.example/", preset: "donate" }] }),
+    ).toBeNull();
+    expect(
+      bad({ kind: "contact", buttons: [{ type: "link", uri: "https://a.example/", address: "a@b.co" }] }),
+    ).toBeNull();
+    expect(
+      bad({ kind: "contact", buttons: [{ type: "email", address: "a@b.co", uri: "https://a.example/" }] }),
+    ).toBeNull();
+    expect(bad({ kind: "contact", buttons: [{ type: "email", address: "x".repeat(255) }] })).toBeNull();
+    expect(
+      bad({ kind: "contact", buttons: [{ type: "email", address: "a@b.co", label: "x".repeat(401) }] }),
+    ).toBeNull();
+    // An address that is not plain is the API's to answer, on its field.
+    expect(bad({ kind: "contact", buttons: [{ type: "email", address: "a@b.co?cc=c@d.co" }] })).not.toBeNull();
+  });
+});
+
+describe("a contact button's form", () => {
+  test("opens with the button's fields, a link with no preset when new", () => {
+    expect(buttonFields()).toEqual({ type: "link", uri: "", address: "", label: "", preset: "none" });
+    expect(buttonFields({ type: "email", address: "me@example.com", label: "Write" })).toEqual({
+      type: "email",
+      uri: "",
+      address: "me@example.com",
+      label: "Write",
+      preset: "none",
+    });
+    expect(buttonFields({ type: "link", uri: "https://a.example/", preset: "hire" }).preset).toBe("hire");
+  });
+
+  test("checks only the address of the type it makes", () => {
+    const link = buttonFields();
+    expect(buttonErrors({ ...link, uri: "https://a.example/" })).toEqual({});
+    expect(buttonErrors(link).uri).toBe("Enter the address the button opens.");
+    expect(buttonErrors({ ...link, uri: "mailto:me@example.com" }).uri).toMatch(/https:\/\//);
+    const email = { ...link, type: "email" as const };
+    expect(buttonErrors({ ...email, uri: "not checked", address: "me@example.com" })).toEqual({});
+    expect(buttonErrors(email).address).toBe("Enter the email address the button writes to.");
+    for (const address of ["me", "me@example", "a@b.co,c@d.co", "a@b.co?subject=x", "a b@c.co"]) {
+      expect(buttonErrors({ ...email, address }).address, address).toBe(
+        "Use one email address, like name@example.com.",
+      );
+    }
+    expect(buttonErrors({ ...email, address: "a@b.co", label: "x".repeat(41) }).label).toBe(
+      "Use at most 40 characters.",
+    );
+  });
+
+  test("makes a button of its type, with a preset only for a link", () => {
+    const fields = {
+      type: "link" as const,
+      uri: " https://a.example/ ",
+      address: "me@example.com",
+      label: "",
+      preset: "hire" as const,
+    };
+    expect(buttonOf(fields)).toEqual({ type: "link", uri: "https://a.example/", preset: "hire" });
+    expect(buttonOf({ ...fields, type: "email", label: " Write " })).toEqual({
+      type: "email",
+      address: "me@example.com",
+      label: "Write",
+    });
+    expect(buttonOf({ ...fields, preset: "none", label: "Book" })).toEqual({
+      type: "link",
+      uri: "https://a.example/",
+      label: "Book",
+    });
+  });
+
+  test("a plain address is one address and nothing else", () => {
+    expect(isPlainAddress("me@example.com")).toBe(true);
+    expect(isPlainAddress("me@example.com?body=hi")).toBe(false);
   });
 });

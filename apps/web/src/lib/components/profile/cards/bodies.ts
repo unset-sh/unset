@@ -68,7 +68,8 @@ export const linkLabel = (item: LinkItem): string => item.label ?? hostOf(item.u
 export const mailtoHref = (address: string): string | undefined =>
   isPlainAddress(address) ? `mailto:${address}` : undefined;
 
-const PRESETS = {
+/** Each contact preset's own words and icon. */
+export const PRESETS = {
   "book-call": { label: "Book a call", icon: "tabler:calendar" },
   hire: { label: "Hire me", icon: "tabler:mail" },
   subscribe: { label: "Subscribe", icon: "tabler:bell" },

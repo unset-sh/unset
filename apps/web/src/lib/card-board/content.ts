@@ -2,18 +2,21 @@
 // save sends a card's content whole, in the shape the owner's read gives it without `surface` (apps/api src/domains/
 // profile/save-content.ts `CardContent`). The API answers a show or icon value it does not know, or a string longer
 // than its schema allows, by refusing the whole save (422, apps/api src/modules/page/model.ts and src/modules/profile/
-// model.ts `linksFields`), so the editor offers only known values and holds each field within the lexicon's limits
-// (packages/lexicons/lexicons/sh/unset/card/links.json): graphemes, which a member counts, and UTF-8 bytes, which the
+// model.ts `linksFields`, `contactFields`), so the editor offers only known values and holds each field within the lexicon's limits
+// (packages/lexicons/lexicons/sh/unset/card/links.json, contact.json): graphemes, which a member counts, and UTF-8 bytes, which the
 // lexicon's maxLength counts and which are never fewer than the UTF-16 code units the API's schema counts.
 
 import { graphemeCount } from "#lib/profile-limits.ts";
-import type { CardOf, LinkIconName, LinkItem, OwnedBody } from "./cards.ts";
+import type { CardOf, ContactButton, LinkIconName, LinkItem, OwnedBody } from "./cards.ts";
 
 /** A links card's content: what a save sends for it. */
 export type LinksContent = Omit<CardOf<"links">, "surface" | "layout">;
 
+/** A contact card's content: what a save sends for it. */
+export type ContactContent = Omit<CardOf<"contact">, "surface" | "layout">;
+
 /** The content of a card whose items the editor changes. */
-export type ItemContent = LinksContent;
+export type ItemContent = LinksContent | ContactContent;
 
 /** A limit on a text field: at most `bytes` UTF-8 bytes and, when given, `graphemes` user-perceived characters. */
 export type TextLimit = { readonly bytes: number; readonly graphemes?: number };
@@ -26,6 +29,19 @@ export const LINKS_LIMITS = {
   label: { graphemes: 100, bytes: 1000 },
   description: { graphemes: 200, bytes: 2000 },
 } as const satisfies Record<string, number | TextLimit>;
+
+/** The lexicon's limits for a contact card. */
+export const CONTACT_LIMITS = {
+  buttons: 5,
+  heading: { graphemes: 120, bytes: 1200 },
+  text: { graphemes: 400, bytes: 4000 },
+  uri: { bytes: 2000 },
+  address: { bytes: 254 },
+  label: { graphemes: 40, bytes: 400 },
+} as const satisfies Record<string, number | TextLimit>;
+
+/** The presets a contact link may take (contact.json `knownValues`), each with its own words and icon. */
+export const CONTACT_PRESETS = ["book-call", "hire", "subscribe"] as const;
 
 /** The icon names the lexicon knows (links.json `knownValues`), in the order the editor offers them. */
 export const LINK_ICON_NAMES = [
@@ -53,7 +69,7 @@ export function withinLimit(text: string, limit: TextLimit): boolean {
 
 /** The content of `body` when the editor changes its items, or null for a card of another kind. */
 export function contentOf(body: OwnedBody): ItemContent | null {
-  if (body.kind !== "links") return null;
+  if (body.kind !== "links" && body.kind !== "contact") return null;
   const { surface: _surface, ...content } = body;
   return content;
 }
@@ -149,6 +165,60 @@ export function linkOf(fields: LinkFields, was?: LinkItem): LinkItem {
   };
 }
 
+/**
+ * What a contact button's form holds while the member edits it: its type, the address of each type (so switching
+ * type keeps what was typed), its label and, for a link, its preset or none.
+ */
+export type ButtonFields = {
+  type: ContactButton["type"];
+  uri: string;
+  address: string;
+  label: string;
+  preset: (typeof CONTACT_PRESETS)[number] | "none";
+};
+
+export const buttonFields = (button?: ContactButton): ButtonFields => ({
+  type: button?.type ?? "link",
+  uri: button?.type === "link" ? button.uri : "",
+  address: button?.type === "email" ? button.address : "",
+  label: button?.label ?? "",
+  preset: button?.type === "link" ? (button.preset ?? "none") : "none",
+});
+
+/** What is wrong with each field of a contact button's form, by field; empty when the button can be saved. */
+export function buttonErrors(fields: ButtonFields): { uri?: string; address?: string; label?: string } {
+  const errors: { uri?: string; address?: string; label?: string } = {};
+  if (fields.type === "link") {
+    const uri = fields.uri.trim();
+    if (uri === "") errors.uri = "Enter the address the button opens.";
+    else if (!isWebAddress(uri)) errors.uri = "Use an address that starts with https:// or http://.";
+    else if (!withinLimit(uri, CONTACT_LIMITS.uri)) errors.uri = "That address is too long.";
+  } else {
+    const address = fields.address.trim();
+    if (address === "") errors.address = "Enter the email address the button writes to.";
+    else if (!withinLimit(address, CONTACT_LIMITS.address) || !isPlainAddress(address)) {
+      errors.address = "Use one email address, like name@example.com.";
+    }
+  }
+  if (!withinLimit(fields.label.trim(), CONTACT_LIMITS.label)) {
+    errors.label = `Use at most ${CONTACT_LIMITS.label.graphemes} characters.`;
+  }
+  return errors;
+}
+
+/** The button the form makes. An empty label is none: the button says its preset's words, or its address. */
+export function buttonOf(fields: ButtonFields): ContactButton {
+  const label = fields.label.trim();
+  const labelled = label === "" ? {} : { label };
+  if (fields.type === "email") return { type: "email", address: fields.address.trim(), ...labelled };
+  return {
+    type: "link",
+    uri: fields.uri.trim(),
+    ...(fields.preset === "none" ? {} : { preset: fields.preset }),
+    ...labelled,
+  };
+}
+
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json =>
@@ -175,9 +245,32 @@ function linkItemOf(value: unknown): LinkItem | null {
   return value as LinkItem;
 }
 
+function buttonOfJson(value: unknown): ContactButton | null {
+  if (!isObject(value)) return null;
+  const { type, uri, address, preset, label } = value;
+  if (!optionalString(label, CONTACT_LIMITS.label.bytes)) return null;
+  if (type === "link") {
+    if (!onlyKeys(value, ["type", "uri", "preset", "label"]) || typeof uri !== "string") return null;
+    return optionalString(uri, CONTACT_LIMITS.uri.bytes, 1) && known(CONTACT_PRESETS, preset)
+      ? (value as ContactButton)
+      : null;
+  }
+  if (type !== "email" || !onlyKeys(value, ["type", "address", "label"]) || typeof address !== "string") return null;
+  return optionalString(address, CONTACT_LIMITS.address.bytes) ? (value as ContactButton) : null;
+}
+
+function contactOfJson(value: Json): ContactContent | null {
+  if (!onlyKeys(value, ["kind", "heading", "text", "buttons"])) return null;
+  const { heading, text, buttons } = value;
+  if (!optionalString(heading, CONTACT_LIMITS.heading.bytes) || !optionalString(text, CONTACT_LIMITS.text.bytes))
+    return null;
+  if (!Array.isArray(buttons) || buttons.length > CONTACT_LIMITS.buttons) return null;
+  return buttons.every((button) => buttonOfJson(button) !== null) ? (value as ContactContent) : null;
+}
+
 /**
  * A card's content as the save form carries it (JSON), or null when it is not one the API would take as a whole: an
- * unknown key, kind, show or icon value, a field of the wrong type, a list over its limit, or a string over the API
+ * unknown key, kind, show, icon, button type or preset value, a field of the wrong type, a list over its limit, or a string over the API
  * schema's length. What only the lexicon refuses (graphemes, bytes, an address's scheme) the API answers card by card.
  */
 export function parseContent(json: string): ItemContent | null {
@@ -187,7 +280,9 @@ export function parseContent(json: string): ItemContent | null {
   } catch {
     return null;
   }
-  if (!isObject(value) || value.kind !== "links" || !onlyKeys(value, ["kind", "title", "show", "items"])) return null;
+  if (!isObject(value)) return null;
+  if (value.kind === "contact") return contactOfJson(value);
+  if (value.kind !== "links" || !onlyKeys(value, ["kind", "title", "show", "items"])) return null;
   const { title, show, items } = value;
   if (!optionalString(title, LINKS_LIMITS.title.bytes) || !known(LINKS_SHOWS, show)) return null;
   if (!Array.isArray(items) || items.length > LINKS_LIMITS.items) return null;
