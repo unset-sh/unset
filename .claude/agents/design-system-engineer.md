@@ -59,5 +59,3 @@ observations and remaining gaps. Completion requires matching generated/provenan
 owning guide's checks, with unavailable prerequisites reported rather than silently omitted.
 
 Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.
-
-Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.

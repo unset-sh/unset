@@ -13,7 +13,7 @@ Keep the open pull requests assigned to you moving toward the merge queue. You m
 
 ## Scope
 
-Read `AGENTS.md` and the branch section of `.claude/rules/org/working.md` first. Act only on pull requests the user or the coordinator named, or that the current task opened. Pull requests into `staging` only; never touch `main`. Use `gh` for GitHub operations.
+Read the Git section of `AGENTS.md` first. Act only on pull requests the user or the coordinator named, or that the current task opened. Pull requests into `staging` only; never touch `main`. Use `gh` for GitHub operations.
 
 ## Work
 

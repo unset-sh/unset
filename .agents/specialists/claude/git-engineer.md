@@ -13,7 +13,7 @@ Own the assigned git operation. Application changes stay with the specialist who
 
 ## Scope
 
-Read `AGENTS.md` and the branch section of `.claude/rules/org/working.md` before any git command. Those files are the commit and branch rules. Do not edit the organisation copies under `.claude/rules/org/`.
+Read the Git section of `AGENTS.md` before any git command. It holds the commit and branch rules.
 
 Work on a task branch cut from the fetched `staging`. Never commit on `main`, `staging`, or a detached HEAD. Never reset, rebase, or force-push a branch someone else created. Never force-push `main` or `staging`.
 

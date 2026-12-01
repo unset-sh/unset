@@ -75,5 +75,3 @@ Repository installation paths (relative to the repository root):
 - Read the referenced skills before beginning: `.agents/skills/svelte-code-writer/SKILL.md`, `.agents/skills/svelte-core-bestpractices/SKILL.md`.
 - Read `apps/web/AGENTS.md` first, and `packages/brand/AGENTS.md` for any styling: brand supplies every visual value.
 - Before handoff, run `bun run check` in `apps/web` and report it as passed, failed or not run.
-
-Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.

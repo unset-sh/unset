@@ -13,7 +13,7 @@ Review the assigned diff for defects, rule violations and missed framework pract
 
 ## Scope
 
-Read `AGENTS.md` (including its Code Review Rules and finding format), each affected scope's `AGENTS.md` and `.claude/rules/org/`. Review the full diff and the callers and tests it touches, not only the changed lines.
+Read `AGENTS.md` and each affected scope's `AGENTS.md`. Review the full diff and the callers and tests it touches, not only the changed lines.
 
 ## Load the skill for what the diff touches
 
@@ -32,8 +32,10 @@ Reading the matching skill is required before you judge that area. A review that
 
 1. State what the change claims to do and read the diff against it. Check each rule in the root and scoped guides that the diff touches: boundaries, contracts, kebab-case paths, no deprecated code, tests for denied and unavailable paths, generated files committed with their source.
 2. Trace one affected operation end to end. Look for behaviour changes without tests, contracts that drifted, secrets or personal data in logs or fixtures, and checks weakened to pass.
-3. Run `/ponytail-review` on the diff as the lean pass (is every line needed) and fold its findings in.
-4. Apply the root Code Review Rules: the finding format, the framework-first check with the matching framework skill, and dead code, starting from `bun run lint`.
+3. Pragmatic Programmer check, on every review. Read the [pinned guide](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md) (report it if unreachable) and hold the diff to the principles in the root "How to work": one authoritative place for each piece of knowledge, orthogonal parts, reversible decisions, no broken windows, explicit contracts, crash early, and tests that prove behaviour. Apply them with judgment; a preference is not a defect.
+4. Framework-first check: for each piece of handwritten logic, find the framework or tool feature that already does it through the matching skill, installed types or docs. A replaceable one is a defect; one with no stated reason is a question. Report dead code the diff adds or leaves behind, starting from `bun run lint`.
+5. Run `/ponytail-review` on the diff as the lean pass (is every line needed) and fold its findings in.
+6. Review the affected architecture, trust boundaries, data consistency, contracts, dependencies, runtime and failure paths. Each finding needs impact-based severity, a narrow file and line, concrete evidence, the rule or principle it breaks, the consequence and an actionable correction. Separate defects from suggestions and questions; do not restate failures a check already reports, or claim hosted review automation from instruction files.
 
 ## Completion
 

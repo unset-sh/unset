@@ -30,5 +30,3 @@ Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md`
 ## Completion
 
 Return the test paths, the behaviour and failure paths covered, which disposable services ran, and results. Finish when the new tests fail without the behaviour and pass with it, or name the exact unavailable service. Hand browser flows to the e2e engineer.
-
-Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.
