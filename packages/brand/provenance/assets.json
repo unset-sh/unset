@@ -22,6 +22,16 @@
       "origin": "brand@0.1.0"
     },
     {
+      "path": "icons/simple-icons/LICENSE.md",
+      "sha256": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5",
+      "origin": "simple-icons@16.38.1"
+    },
+    {
+      "path": "icons/simple-icons/icons.json",
+      "sha256": "bac831c92a53b8cc4ff2aba5532101a05422f90fca059a8de353cfaf510d14fc",
+      "origin": "simple-icons@16.38.1"
+    },
+    {
       "path": "icons/tabler/LICENSE.md",
       "sha256": "b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db",
       "origin": "tabler-icons@3.52.0"

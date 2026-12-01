@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "version": "0.1.1",
   "authority": "src/contract.json",
-  "contractSha256": "b7b6c39c438f893260e46469276b5b04b66254dce2a0b46976235828d478f2c2",
+  "contractSha256": "3e5b3db3b91a67ed0fa15ffddd9d06f20f9ac68689f217af2a680926aa2cdd5b",
   "historical": "provenance/design-sheet-0.1.0.json",
   "files": [
     {
@@ -24,6 +24,16 @@
       "path": "fonts/SpaceGrotesk-Variable.woff2",
       "sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
       "origin": "brand@0.1.0"
+    },
+    {
+      "path": "icons/simple-icons/LICENSE.md",
+      "sha256": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5",
+      "origin": "simple-icons@16.38.1"
+    },
+    {
+      "path": "icons/simple-icons/icons.json",
+      "sha256": "bac831c92a53b8cc4ff2aba5532101a05422f90fca059a8de353cfaf510d14fc",
+      "origin": "simple-icons@16.38.1"
     },
     {
       "path": "icons/tabler/LICENSE.md",
@@ -142,7 +152,7 @@
     },
     {
       "path": "dist/contract.json",
-      "sha256": "4177cf38f8a32932ddbf90208ed79dd70a3a652030ae571a29261fdab973d57a",
+      "sha256": "a9271c6487fbee608c92c47d759a1e4a0e330806bb89d44535051570e6e79206",
       "origin": "repository-build"
     },
     {
