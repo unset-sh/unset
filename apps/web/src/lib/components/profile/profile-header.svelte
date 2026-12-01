@@ -41,7 +41,7 @@
         aria-label="About {name}"
         class="relative flex shrink-0 cursor-pointer rounded-xl [anchor-name:--profile-avatar] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
-        <GeneratedAvatar {did} size={64} shape="square" class="md:size-20" />
+        <GeneratedAvatar {did} size={64} class="md:size-20" />
         <span
           aria-hidden="true"
           class="bg-card text-foreground absolute -end-0.5 -bottom-0.5 flex size-6 items-center justify-center rounded-full border-2 border-background"
