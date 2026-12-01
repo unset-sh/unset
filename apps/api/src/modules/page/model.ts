@@ -4,7 +4,16 @@ import { SURFACES } from "../../domains/profile/card-kinds.ts";
 import { CONTENT_FIELD } from "../../domains/profile/save-content.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed, Layout } from "../../server/schema.ts";
-import { cardSchema, contactFields, linksFields } from "../profile/model.ts";
+import {
+  articleFields,
+  cardSchema,
+  codeFields,
+  contactFields,
+  linksFields,
+  picturesFields,
+  projectsFields,
+  skillsFields,
+} from "../profile/model.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json). */
 const Level = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
@@ -35,24 +44,34 @@ const RefusalCode = t.Union([
   t.Literal("kind_mismatch"),
   t.Literal("uri_scheme"),
   t.Literal("email_invalid"),
+  t.Literal("image_new"),
   t.Literal("text_too_long"),
   t.Literal("list_too_long"),
   t.Literal("content_invalid"),
 ]);
-/** A path inside a content write's `content` (`title`, `items/2/uri`, `buttons/0/address`), list positions from 0. */
+/**
+ * A path inside a content write's `content` (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`),
+ * list positions from 0.
+ */
 const ContentField = t.String({ maxLength: 64, pattern: CONTENT_FIELD });
 /** A draft by its place in the request; a new card's rkey stays empty. */
 const DraftRef = closed({ rkey: RkeyOrNew, index: Index });
 
 const Text = t.String({ minLength: 1, maxLength: 80_000 });
 /**
- * A links or contact card's content, by `kind`, in the shape the owner's read gives it without `surface`. Lists may be
- * empty, as the read's may. Fields are bounded at the lexicon's lengths; graphemes, bytes, schemes and addresses are the
- * domain's to refuse by field.
+ * A card's content, by `kind`, in the shape the owner's read gives it without `surface`; a markdown card keeps its
+ * text edit. Lists and code text may be empty, as the read's may. Fields are bounded at the lexicon's lengths, and
+ * crops at its ranges; graphemes, bytes, schemes, addresses, datetimes and images not on the card are the domain's to
+ * refuse by field.
  */
 const Content = t.Union([
   closed({ kind: t.Literal("links"), ...linksFields(0) }),
   closed({ kind: t.Literal("contact"), ...contactFields }),
+  closed({ kind: t.Literal("code"), ...codeFields(0) }),
+  closed({ kind: t.Literal("skills"), ...skillsFields(0) }),
+  closed({ kind: t.Literal("projects"), ...projectsFields(0) }),
+  closed({ kind: t.Literal("article"), ...articleFields }),
+  closed({ kind: t.Literal("pictures"), ...picturesFields(0) }),
 ]);
 
 /** What every owner card carries: its record key, the CID the editor must swap on, and its layout on the page. */
@@ -84,8 +103,8 @@ export const OwnedDocumentsBody = closed({
  * surface keeps the stored one. `delete: true` deletes the card it names, of any kind. `place: true`, with a rkey, CID
  * and an optional `layout`, only places a card of any kind: its record is not written, so a save that only moves
  * cards does not carry their content. `restyle: true`, with a rkey, CID, `surface` and an optional `layout`, places a
- * card of any kind and writes its record with only `surface` changed. `content`, with a rkey and CID, writes a links or
- * contact card's content, its surface and other fields kept, and places it as `place` does.
+ * card of any kind and writes its record with only `surface` changed. `content`, with a rkey and CID, writes a card's
+ * content (any kind but markdown), its surface and other fields kept, and places it as `place` does.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(

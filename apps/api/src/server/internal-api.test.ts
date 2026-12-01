@@ -751,8 +751,8 @@ describe("saving the caller's cards", () => {
     for (const documents of [
       [{ rkey: "", cid: "", content: { kind: "links", items: [site] } }],
       [{ rkey: "3jzfcijpj2z2l", cid: "", content: { kind: "links", items: [site] } }],
-      // Kinds this PR does not write yet, and an unknown one.
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "skills", items: ["Rust"] } }],
+      // A markdown card keeps its text edit, and a kind this version does not know is not written.
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "text", text: "Shore" } }],
       [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "unknown" } }],
       // Values the lexicon leaves open, which the editor only offers known ones of.
       [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", show: "grid", items: [site] } }],
@@ -776,6 +776,29 @@ describe("saving the caller's cards", () => {
           content: { kind: "contact", buttons: Array.from({ length: 6 }, () => ({ type: "email", address: "a@b.c" })) },
         },
       ],
+      // The other kinds' shapes: a skill too long, a project without a title, an article without its address, an
+      // unknown pictures show, a crop outside the lexicon's ranges, and code text over its bound.
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "skills", items: ["x".repeat(401)] } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "projects", items: [{ tag: "New" }] } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "article", title: "Shore" } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "pictures", show: "grid", images: [] } }],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: {
+            kind: "pictures",
+            images: [
+              {
+                image: { uri: "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.embed.image/3jzfcijpj2z2i", cid: CID },
+                alt: "",
+                crop: { aspect: "1:1", x: 10_000, y: 0, width: 1, height: 1 },
+              },
+            ],
+          },
+        },
+      ],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "code", text: "x".repeat(40_001) } }],
     ]) {
       const response = await save(app, documents);
       expect(response.status, JSON.stringify(documents).slice(0, 120)).toBe(422);
@@ -831,6 +854,53 @@ describe("saving the caller's cards", () => {
     expect(refused.status).toBe(200);
     expect(((await refused.json()) as { refused: unknown }).refused).toEqual([
       { rkey: "3jzfcijpj2z2l", code: "uri_scheme", index: 0, field: "items/0/uri" },
+    ]);
+  });
+
+  test("a pictures content write reorders the card's images, and a new image is refused by its place", async () => {
+    const PICTURES = `at://${ME}/sh.unset.card/3jzfcijpj2z2p`;
+    const use = (rkey: string) => ({
+      image: { uri: `at://${ME}/sh.unset.embed.image/${rkey}`, cid: CID },
+      alt: `Picture ${rkey}`,
+    });
+    const pictures = {
+      $type: "sh.unset.card",
+      content: { $type: "sh.unset.card.pictures", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2j")] },
+      createdAt: "2026-11-25T15:00:00.000Z",
+    };
+    const written: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          latestCommit: async () => ({ ok: true, cid: CID }),
+          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [{ uri: PICTURES }] } }),
+          loadCard: async () => ({ ok: true, cid: CID, value: pictures }),
+          applyWrites: async (_did, writes) => {
+            written.push(...writes.map((write) => write.record));
+            return { ok: true, records: [{ rkey: "3jzfcijpj2z2p", cid: "bafyrei-next" }] };
+          },
+        },
+      }),
+    );
+    const reordered = [use("3jzfcijpj2z2j"), { ...use("3jzfcijpj2z2i"), alt: "A shoreline" }];
+    const response = await save(app, [
+      { rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "pictures", show: "mosaic", images: reordered } },
+    ]);
+    expect(response.status).toBe(200);
+    expect(written).toEqual([
+      { ...pictures, content: { $type: "sh.unset.card.pictures", show: "mosaic", images: reordered } },
+    ]);
+    const refused = await save(app, [
+      {
+        rkey: "3jzfcijpj2z2p",
+        cid: CID,
+        content: { kind: "pictures", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2z")] },
+      },
+    ]);
+    expect(((await refused.json()) as { refused: unknown }).refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "image_new", index: 0, field: "images/1" },
     ]);
   });
 

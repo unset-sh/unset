@@ -1,43 +1,66 @@
-// The next sh.unset.card record for a links or contact card whose content the owner's editor sent, in the shape the
-// owner's read gives it (card-kinds.ts `ownerCardBody`, without `surface`, which a restyle changes). The owner's save
-// is the new value of every field the read shows: the title, show and items, or the heading, text and buttons, each
-// item and button whole, so a show, icon or preset value this version does not know, and a field of an item or
-// button it does not know, are replaced. A link whose address is not http or https, which the read drops and readers
-// ignore, is dropped too. Kept as stored: the record's other fields (surface, createdAt), the content's other keys,
-// and contact buttons of a kind this version does not know (another app's union member), after the written buttons
-// in their stored order, counted toward the lexicon's limit. Content the editor sends back as it read it writes
-// nothing. The whole record is then validated with the lexicon's generated code, and its first issue names the
-// refused field. Two rules the lexicon leaves to readers are checked here first, since a reader would drop what they
-// refuse: a link that is not http or https, and an email that is not one plain address.
+// The next sh.unset.card record for a card whose content the owner's editor sent, in the shape the owner's read gives
+// it (card-kinds.ts `ownerCardBody`, without `surface`, which a restyle changes): links, contact, code, skills,
+// projects, article or pictures. A markdown card keeps its text edit (./save-document.ts). The owner's save is the new
+// value of every field the read shows, each item, button and image whole, so a show, icon or preset value this
+// version does not know, and a field of an item, button or image it does not know, are replaced. A link, and a
+// project item's address, that is not http or https, which the read drops and readers ignore, is dropped too. Kept as
+// stored: the record's other fields (surface, createdAt), the content's other keys, and contact buttons of a kind this
+// version does not know (another app's union member), after the written buttons in their stored order, counted toward
+// the lexicon's limit. No image is added here: an image use must name a library image (uri and CID) already on the
+// card, so pictures are reordered, removed or given another alt text or crop, and a project or article keeps or drops
+// the image it has. A picture is listed once: a pictures card stored with the same picture twice refuses every change
+// that keeps both (`image_repeat`) until the duplicate is removed. Content the editor sends back as it read it writes
+// nothing. The whole record is then validated with the lexicon's generated code, and its first issue names the refused
+// field. Rules the lexicon leaves to readers or to this app are checked first: a link that is not http or https, an
+// email that is not one plain address, and a new image. A crop is checked against the lexicon only; one that does not
+// fit the image's pixels is drawn as the full frame by readers.
 import { isDeepStrictEqual } from "node:util";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { type CardBody, ownerCardBody, webAddress } from "./card-kinds.ts";
+import type { ImageUse } from "../image/document.ts";
+import { type CardBody, ownerCardBody, type UnknownCard, webAddress } from "./card-kinds.ts";
 import { CARD_COLLECTION, parsedCard } from "./public-page.ts";
 
 const card = sh.unset.card;
 const links = sh.unset.card.links;
 const contact = sh.unset.card.contact;
 
-export type LinksContent = Omit<Extract<CardBody, { readonly kind: "links" }>, "surface">;
-export type ContactContent = Omit<Extract<CardBody, { readonly kind: "contact" }>, "surface">;
-/** A card's content as the owner's editor sends it, by kind. */
-export type CardContent = LinksContent | ContactContent;
+/** A card's content as the owner's editor sends it, by kind: the read's body without `surface`, markdown aside. */
+export type CardContent =
+  Exclude<CardBody, { readonly kind: "text" }> extends infer B
+    ? B extends unknown
+      ? Omit<B, "surface">
+      : never
+    : never;
 
 /**
  * `kind_mismatch`: the stored card is not of the content's kind (or breaks the lexicon). `uri_scheme`: a link that is
- * not http or https. `email_invalid`: an address that is not one plain address. `text_too_long` and `list_too_long`:
- * over a lexicon limit (graphemes or bytes, or items). `content_invalid`: anything else the lexicon refuses.
+ * not http or https. `email_invalid`: an address that is not one plain address. `image_new`: an image use whose image
+ * (uri and CID) is not already on the card. `image_repeat`: a picture listed twice. `text_too_long` and
+ * `list_too_long`: over a lexicon limit (graphemes or bytes, or items). `content_invalid`: anything else the lexicon
+ * refuses, such as a `publishedAt` that is not a datetime.
  */
 export type SaveContentCode =
-  "kind_mismatch" | "uri_scheme" | "email_invalid" | "text_too_long" | "list_too_long" | "content_invalid";
+  | "kind_mismatch"
+  | "uri_scheme"
+  | "email_invalid"
+  | "image_new"
+  | "image_repeat"
+  | "text_too_long"
+  | "list_too_long"
+  | "content_invalid";
 
 /**
  * The fields a refusal may name: a path inside `content`, with list positions counted from 0. The route's schema takes
  * this pattern, so a path outside it is never answered.
  */
+const IMAGE_USE = "(?:/(?:alt|crop(?:/(?:aspect|x|y|width|height))?))?";
 export const CONTENT_FIELD =
-  "^(?:title|show|items|heading|text|buttons" +
-  "|items/[0-9]{1,2}/(?:uri|label|description|icon)|buttons/[0-9]/(?:uri|preset|label|address))$";
+  "^(?:title|show|heading|text|fileName|language|uri|description|publishedAt" +
+  `|cover${IMAGE_USE}` +
+  "|items(?:/[0-9]{1,2}(?:/(?:uri|label|description|icon|title|tag|image" +
+  `${IMAGE_USE}))?)?` +
+  "|buttons(?:/[0-9](?:/(?:uri|preset|label|address))?)?" +
+  `|images(?:/[0-9]{1,3}${IMAGE_USE})?)$`;
 const contentField = new RegExp(CONTENT_FIELD);
 
 export type ContentRefusal = { readonly ok: false; readonly code: SaveContentCode; readonly field?: string };
@@ -52,20 +75,67 @@ const PLAIN_ADDRESS = /^[^\s@?#&%,;:/\\<>"]+@[^\s@?#&%,;:/\\<>"]+\.[^\s@?#&%,;:/
 const refusal = (code: SaveContentCode, field?: string): ContentRefusal =>
   field === undefined ? { ok: false, code } : { ok: false, code, field };
 
-/** The first field the lexicon would not read for the reader's rules: a link scheme, or an email address. */
-function readerRefusal(content: CardContent): ContentRefusal | undefined {
-  if (content.kind === "links") {
-    const at = content.items.findIndex((item) => webAddress(item.uri) === undefined);
-    return at === -1 ? undefined : refusal("uri_scheme", `items/${at}/uri`);
+/** An image's identity: its library record's uri and the CID the use pins. */
+const imageKey = (use: ImageUse) => `${use.image.uri} ${use.image.cid}`;
+
+/** The images the editor read on the card: the only ones a save may name. */
+function imagesOf(read: CardBody): ReadonlySet<string> {
+  switch (read.kind) {
+    case "pictures":
+      return new Set(read.images.map(imageKey));
+    case "projects":
+      return new Set(read.items.flatMap((item) => (item.image === undefined ? [] : [imageKey(item.image)])));
+    case "article":
+      return new Set(read.cover === undefined ? [] : [imageKey(read.cover)]);
+    default:
+      return new Set();
   }
-  for (const [at, button] of content.buttons.entries()) {
-    if (button.type === "link" && webAddress(button.uri) === undefined)
-      return refusal("uri_scheme", `buttons/${at}/uri`);
-    if (button.type === "email" && !PLAIN_ADDRESS.test(button.address)) {
-      return refusal("email_invalid", `buttons/${at}/address`);
+}
+
+/**
+ * The first field the lexicon would let through but readers or this app refuse: a link scheme, an email address, or
+ * an image not already on the card.
+ */
+function readerRefusal(content: CardContent, onCard: ReadonlySet<string>): ContentRefusal | undefined {
+  const isNew = (use: ImageUse | undefined) => use !== undefined && !onCard.has(imageKey(use));
+  switch (content.kind) {
+    case "links": {
+      const at = content.items.findIndex((item) => webAddress(item.uri) === undefined);
+      return at === -1 ? undefined : refusal("uri_scheme", `items/${at}/uri`);
     }
+    case "contact":
+      for (const [at, button] of content.buttons.entries()) {
+        if (button.type === "link" && webAddress(button.uri) === undefined) {
+          return refusal("uri_scheme", `buttons/${at}/uri`);
+        }
+        if (button.type === "email" && !PLAIN_ADDRESS.test(button.address)) {
+          return refusal("email_invalid", `buttons/${at}/address`);
+        }
+      }
+      return undefined;
+    case "projects":
+      for (const [at, item] of content.items.entries()) {
+        if (item.uri !== undefined && webAddress(item.uri) === undefined) {
+          return refusal("uri_scheme", `items/${at}/uri`);
+        }
+        if (isNew(item.image)) return refusal("image_new", `items/${at}/image`);
+      }
+      return undefined;
+    case "article":
+      if (webAddress(content.uri) === undefined) return refusal("uri_scheme", "uri");
+      return isNew(content.cover) ? refusal("image_new", "cover") : undefined;
+    case "pictures": {
+      const seen = new Set<string>();
+      for (const [at, use] of content.images.entries()) {
+        if (isNew(use)) return refusal("image_new", `images/${at}`);
+        if (seen.has(use.image.uri)) return refusal("image_repeat", `images/${at}`);
+        seen.add(use.image.uri);
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
   }
-  return undefined;
 }
 
 /**
@@ -84,37 +154,98 @@ function lexiconContent(
   content: CardContent,
   unknownButtons: readonly unknown[],
 ): { readonly $type: string; readonly fields: Record<string, unknown> } {
-  if (content.kind === "links") {
-    return {
-      $type: links.$type,
-      fields: defined({
-        title: content.title,
-        show: content.show,
-        items: content.items.map((item) =>
-          defined({ uri: item.uri, label: item.label, description: item.description, icon: item.icon }),
-        ),
-      }),
-    };
+  switch (content.kind) {
+    case "code":
+      return {
+        $type: sh.unset.card.code.$type,
+        fields: defined({ fileName: content.fileName, language: content.language, text: content.text }),
+      };
+    case "skills":
+      return { $type: sh.unset.card.skills.$type, fields: { items: [...content.items] } };
+    case "projects":
+      return {
+        $type: sh.unset.card.projects.$type,
+        fields: defined({
+          title: content.title,
+          show: content.show,
+          items: content.items.map((item) =>
+            defined({
+              title: item.title,
+              tag: item.tag,
+              description: item.description,
+              uri: item.uri,
+              image: item.image === undefined ? undefined : imageRef(item.image),
+            }),
+          ),
+        }),
+      };
+    case "article":
+      return {
+        $type: sh.unset.card.article.$type,
+        fields: defined({
+          uri: content.uri,
+          title: content.title,
+          description: content.description,
+          cover: content.cover === undefined ? undefined : imageRef(content.cover),
+          publishedAt: content.publishedAt,
+        }),
+      };
+    case "pictures":
+      return {
+        $type: sh.unset.card.pictures.$type,
+        fields: defined({ show: content.show, images: content.images.map(imageRef) }),
+      };
+    case "links":
+      return {
+        $type: links.$type,
+        fields: defined({
+          title: content.title,
+          show: content.show,
+          items: content.items.map((item) =>
+            defined({ uri: item.uri, label: item.label, description: item.description, icon: item.icon }),
+          ),
+        }),
+      };
+    case "contact":
+      return {
+        $type: contact.$type,
+        fields: defined({
+          heading: content.heading,
+          text: content.text,
+          buttons: [
+            ...content.buttons.map((button) =>
+              button.type === "link"
+                ? defined({ $type: contact.link.$type, uri: button.uri, preset: button.preset, label: button.label })
+                : defined({ $type: contact.email.$type, address: button.address, label: button.label }),
+            ),
+            ...unknownButtons,
+          ],
+        }),
+      };
   }
-  return {
-    $type: contact.$type,
-    fields: defined({
-      heading: content.heading,
-      text: content.text,
-      buttons: [
-        ...content.buttons.map((button) =>
-          button.type === "link"
-            ? defined({ $type: contact.link.$type, uri: button.uri, preset: button.preset, label: button.label })
-            : defined({ $type: contact.email.$type, address: button.address, label: button.label }),
-        ),
-        ...unknownButtons,
-      ],
-    }),
-  };
 }
 
+/** One image use as sh.unset.embed.defs#imageRef: the strong ref, alt text and crop the body gives. */
+const imageRef = (use: ImageUse) =>
+  defined({
+    image: { uri: use.image.uri, cid: use.image.cid },
+    alt: use.alt,
+    crop:
+      use.crop === undefined
+        ? undefined
+        : { aspect: use.crop.aspect, x: use.crop.x, y: use.crop.y, width: use.crop.width, height: use.crop.height },
+  });
+
 /** The keys each kind's body owns in its content: the stored ones are replaced, absent ones removed. */
-const OWNED = { links: ["title", "show", "items"], contact: ["heading", "text", "buttons"] } as const;
+const OWNED: Readonly<Record<CardContent["kind"], readonly string[]>> = {
+  links: ["title", "show", "items"],
+  contact: ["heading", "text", "buttons"],
+  code: ["fileName", "language", "text"],
+  skills: ["items"],
+  projects: ["title", "show", "items"],
+  article: ["uri", "title", "description", "cover", "publishedAt"],
+  pictures: ["show", "images"],
+};
 
 /** The issue's place inside `content` when it is a field a refusal may name. */
 function fieldOf(path: readonly PropertyKey[]): string | undefined {
@@ -130,11 +261,15 @@ function unknownButtonsOf(content: Record<string, unknown>): readonly unknown[] 
   return buttons.filter((button) => !contact.email.$isTypeOf(button) && !contact.link.$isTypeOf(button));
 }
 
-/** The body the owner's editor read, without `surface`, which content does not carry. */
-function readContent(stored: unknown): Readonly<Record<string, unknown>> | undefined {
+/** The body the owner's editor read, or undefined when the stored card breaks the lexicon. */
+function readBody(stored: unknown): CardBody | UnknownCard | undefined {
   const record = parsedCard(stored);
-  if (record === undefined) return undefined;
-  const read: Record<string, unknown> = { ...ownerCardBody(record) };
+  return record === undefined ? undefined : ownerCardBody(record);
+}
+
+/** The read body without `surface`, which content does not carry. */
+function withoutSurface(body: CardBody): Readonly<Record<string, unknown>> {
+  const read: Record<string, unknown> = { ...body };
   delete read.surface;
   return read;
 }
@@ -151,17 +286,16 @@ export function saveContent(
   | ContentRefusal {
   const record = objectOf(stored);
   const storedContent = objectOf(record?.content);
-  const read = readContent(stored);
-  if (record === undefined || storedContent === undefined || read?.kind !== content.kind) {
+  const read = readBody(stored);
+  if (record === undefined || storedContent === undefined || read === undefined || read.kind === "unknown") {
     return refusal("kind_mismatch");
   }
-  if (isDeepStrictEqual(content, read)) return { ok: true, record, changed: false };
+  if (read.kind !== content.kind) return refusal("kind_mismatch");
+  if (isDeepStrictEqual(content, withoutSurface(read))) return { ok: true, record, changed: false };
   const { $type, fields } = lexiconContent(content, content.kind === "contact" ? unknownButtonsOf(storedContent) : []);
-  const early = readerRefusal(content);
+  const early = readerRefusal(content, imagesOf(read));
   if (early !== undefined) return early;
-  const kept = Object.fromEntries(
-    Object.entries(storedContent).filter(([key]) => !(OWNED[content.kind] as readonly string[]).includes(key)),
-  );
+  const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
   const next = { ...kept, $type, ...fields };
   const parsed = card.$safeParse(fromJson({ ...record, $type: CARD_COLLECTION, content: next }));
   if (!parsed.success) {
@@ -169,7 +303,8 @@ export function saveContent(
     if (issue === undefined) return refusal("content_invalid");
     const field = fieldOf(issue.path);
     if (issue.code !== "too_big") return refusal("content_invalid", field);
-    return refusal(Array.isArray(issue.input) ? "list_too_long" : "text_too_long", field);
+    if (Array.isArray(issue.input)) return refusal("list_too_long", field);
+    return refusal(typeof issue.input === "string" ? "text_too_long" : "content_invalid", field);
   }
   return { ok: true, record: { ...record, content: next }, changed: true };
 }

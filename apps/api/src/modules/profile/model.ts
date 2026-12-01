@@ -84,6 +84,45 @@ export const contactFields = {
   ),
 };
 
+/** A pictures card's body (sh.unset.card.pictures) without its surface, as `linksFields` is. */
+export const picturesFields = (least: number) => ({
+  images: t.Array(ImageUse, { minItems: least, maxItems: 100 }),
+  show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
+});
+/** A code card's body (sh.unset.card.code) without its surface, as `linksFields` is. */
+export const codeFields = (least: number) => ({
+  fileName: t.Optional(t.String({ maxLength: 400 })),
+  language: t.Optional(t.String({ maxLength: 32 })),
+  text: t.String({ minLength: least, maxLength: 40_000 }),
+});
+/** A projects card's body (sh.unset.card.projects) without its surface, as `linksFields` is. */
+export const projectsFields = (least: number) => ({
+  title: t.Optional(t.String({ maxLength: 1000 })),
+  show: t.Optional(t.UnionEnum(PROJECTS_SHOW)),
+  items: t.Array(
+    closed({
+      title: t.String({ maxLength: 1200 }),
+      tag: t.Optional(t.String({ maxLength: 400 })),
+      description: t.Optional(t.String({ maxLength: 3000 })),
+      uri: t.Optional(Uri),
+      image: t.Optional(ImageUse),
+    }),
+    { minItems: least, maxItems: 15 },
+  ),
+});
+/** A skills card's body (sh.unset.card.skills) without its surface, as `linksFields` is. */
+export const skillsFields = (least: number) => ({
+  items: t.Array(t.String({ maxLength: 400 }), { minItems: least, maxItems: 30 }),
+});
+/** An article card's body (sh.unset.card.article) without its surface, as `contactFields` is. */
+export const articleFields = {
+  uri: Uri,
+  title: t.String({ maxLength: 2000 }),
+  description: t.Optional(t.String({ maxLength: 3000 })),
+  cover: t.Optional(ImageUse),
+  publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+};
+
 /**
  * One card as a reader shows it, by `kind` (the content's lexicon type, named for web), with `placed`'s fields on
  * every kind: the layout on a public page, and the record key and CID too for the owner (src/modules/page/model.ts).
@@ -104,56 +143,13 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(
       text: t.String({ minLength: least, maxLength: 80_000 }),
       images: t.Optional(Images),
     }),
-    closed({
-      kind: t.Literal("pictures"),
-      ...placed,
-      surface: FramedSurface,
-      images: t.Array(ImageUse, { minItems: least, maxItems: 100 }),
-      show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
-    }),
+    closed({ kind: t.Literal("pictures"), ...placed, surface: FramedSurface, ...picturesFields(least) }),
     closed({ kind: t.Literal("links"), ...placed, surface: Surface, ...linksFields(least) }),
     closed({ kind: t.Literal("contact"), ...placed, surface: Surface, ...contactFields }),
-    closed({
-      kind: t.Literal("code"),
-      ...placed,
-      surface: FramedSurface,
-      fileName: t.Optional(t.String({ maxLength: 400 })),
-      language: t.Optional(t.String({ maxLength: 32 })),
-      text: t.String({ minLength: least, maxLength: 40_000 }),
-    }),
-    closed({
-      kind: t.Literal("projects"),
-      ...placed,
-      surface: Surface,
-      title: t.Optional(t.String({ maxLength: 1000 })),
-      show: t.Optional(t.UnionEnum(PROJECTS_SHOW)),
-      items: t.Array(
-        closed({
-          title: t.String({ maxLength: 1200 }),
-          tag: t.Optional(t.String({ maxLength: 400 })),
-          description: t.Optional(t.String({ maxLength: 3000 })),
-          uri: t.Optional(Uri),
-          image: t.Optional(ImageUse),
-        }),
-        { minItems: least, maxItems: 15 },
-      ),
-    }),
-    closed({
-      kind: t.Literal("skills"),
-      ...placed,
-      surface: Surface,
-      items: t.Array(t.String({ maxLength: 400 }), { minItems: least, maxItems: 30 }),
-    }),
-    closed({
-      kind: t.Literal("article"),
-      ...placed,
-      surface: Surface,
-      uri: Uri,
-      title: t.String({ maxLength: 2000 }),
-      description: t.Optional(t.String({ maxLength: 3000 })),
-      cover: t.Optional(ImageUse),
-      publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
-    }),
+    closed({ kind: t.Literal("code"), ...placed, surface: FramedSurface, ...codeFields(least) }),
+    closed({ kind: t.Literal("projects"), ...placed, surface: Surface, ...projectsFields(least) }),
+    closed({ kind: t.Literal("skills"), ...placed, surface: Surface, ...skillsFields(least) }),
+    closed({ kind: t.Literal("article"), ...placed, surface: Surface, ...articleFields }),
   ]);
 };
 const PublicCard = cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false });
