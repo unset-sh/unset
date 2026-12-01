@@ -92,7 +92,7 @@
   const CARD_NAME = "Text card";
   /**
    * The card the member last deleted, which the save bar's Undo brings back, and the drafts as that delete left them.
-   * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or save: any change to the drafts ends it.
+   * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
    */
   let undoable = $state.raw<{ deleted: Deleted; after: string } | null>(null);
   const canUndo = $derived(undoable !== null && JSON.stringify(documents) === undoable.after);
@@ -244,7 +244,6 @@
     // What this save sends, as the action will read it. The drafts can change while it is out.
     const sent = new Map(changed.map((entry) => [entry.id, entry]));
     saving = sent;
-    undoable = null;
     justSaved = false;
     problems = new Map();
     return async ({ result, update }) => {
@@ -258,6 +257,8 @@
         }
         await update({ reset: false });
         if (result.type === "success") {
+          // The save has answered for the delete; one that did not go through keeps its Undo in the "Not saved" bar.
+          undoable = null;
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
           documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent, deleted);
           problems = form?.save ? problemsOf(form.save, sent) : new Map();
