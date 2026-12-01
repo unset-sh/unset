@@ -17,6 +17,7 @@ describe("the card registry", () => {
       expect(CARD_KINDS[kind].icon).toMatch(/^tabler:/);
     }
     expect(cardName("pictures")).toBe("Pictures card");
+    expect(cardName("unknown")).toBe("A card from another app");
   });
 
   test("only pictures and code run to the card's edge, the kinds with no filled surface", () => {

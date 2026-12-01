@@ -1,6 +1,6 @@
 // The rows a card's menus offer: one list for the right-click menu and the More button.
 import { describe, expect, test } from "vitest";
-import { CARD_TYPES } from "@unset-sh/card-grid";
+import { CARD_TYPES, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
 import { type CardActions, cardContribution, cardGroups, sizesOf } from "./card-actions.ts";
 
@@ -21,6 +21,11 @@ const card = (change: Partial<CardActions> = {}): CardActions => ({
   closeFocus: () => null,
   ...change,
 });
+/** A card with no words: no Markdown rows. */
+const wordless = (change: Partial<CardActions>): CardActions => {
+  const { onmarkdown: _onmarkdown, ...rest } = card(change);
+  return rest;
+};
 const labels = (actions: CardActions) => cardGroups(actions).map((group) => group.actions.map((a) => a.label));
 const outside = { closest: () => null } as unknown as Element;
 
@@ -56,6 +61,16 @@ describe("cardGroups", () => {
       ["Move down", "Alt ↓"],
     ]);
     expect(groups[4]?.actions.map((a) => [a.label, a.shortcut, a.destructive])).toEqual([["Delete card", "Del", true]]);
+  });
+
+  test("a card with no words has no Markdown rows; one of a kind this version does not know has no styles", () => {
+    const skills = cardGroups(wordless({ rules: CARD_TYPES.skills, size: { w: 2, h: 1 } }));
+    expect(skills.map((group) => group.heading)).toEqual([undefined, "Size · Shift + arrows", "Style", undefined]);
+    const unknown = cardGroups(wordless({ rules: UNKNOWN_KIND, size: { w: 1, h: 1 } }));
+    expect(unknown.map((group) => group.heading)).toEqual([undefined, "Size · Shift + arrows", undefined]);
+    expect(unknown[0]?.actions.map((a) => a.label)).toEqual(["Move left", "Move right", "Move up", "Move down"]);
+    expect(unknown[1]?.actions).toHaveLength(20);
+    expect(unknown[2]?.actions.map((a) => a.label)).toEqual(["Delete card"]);
   });
 
   test("a tablet or a phone moves a card only up and down", () => {

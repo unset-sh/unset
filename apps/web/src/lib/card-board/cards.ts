@@ -3,7 +3,7 @@
 // keeps only http(s) addresses, and leaves out a card it cannot show. Only the fields web draws are named here; the
 // backend adapter returns the API's own type into this one, so a field renamed or dropped there fails web's type check.
 
-import type { CardKind, Surface } from "@unset-sh/card-grid";
+import { CARD_TYPES, type CardKind, type CardRules, type Surface, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { CardLayout } from "./layout.ts";
 
 /** Pictures and code have no filled surface: the API sends a stored filled one as outlined. */
@@ -100,4 +100,32 @@ const sameKinds: SameKinds<PublicCard["kind"], CardKind> = true;
 void sameKinds;
 
 /** The surface a card is drawn with: absent is filled. */
-export const surfaceOf = (card: PublicCard): Surface => card.surface ?? "filled";
+export const surfaceOf = (card: { readonly surface?: Surface }): Surface => card.surface ?? "filled";
+
+/**
+ * A card the owner's read lists without a body (GET /me/page/documents `cards`): a kind this version does not know, or
+ * a card that breaks Unset's rules. The owner can move, resize and delete it, and nothing else.
+ */
+export type UnknownBody = { readonly kind: "unknown"; readonly surface?: Surface };
+
+/**
+ * One card as the owner's editor reads it: a public card's body (or an unknown one) with its record key, the CID a save
+ * swaps on, and its place. Unlike a public card it may be empty (blank words, no items), so the owner can fill or
+ * delete it.
+ */
+/** What an owner's card holds, apart from its keys and place. */
+export type OwnedBody = CardBody | UnknownBody;
+
+export type OwnedCard = OwnedBody & {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly layout?: CardLayout;
+};
+
+/** Whether `kind` is one the owner's read may send: a kind the board knows, or "unknown". */
+export const isOwnedKind = (kind: unknown): kind is OwnedCard["kind"] =>
+  kind === "unknown" || Object.hasOwn(CARD_TYPES, kind as string);
+
+/** The limits of a card of `kind` (@unset-sh/card-grid): its kind's, or the loosest for one this version does not know. */
+export const rulesOfKind = (kind: OwnedCard["kind"]): CardRules =>
+  kind === "unknown" ? UNKNOWN_KIND : CARD_TYPES[kind];

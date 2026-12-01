@@ -6,6 +6,7 @@
 // with `error.status` and `error.value` typed per status. A fetch that fails (backend down, the deadline) does not
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { treaty } from "@elysia/eden";
+import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import {
   type Accounts,
@@ -308,11 +309,17 @@ export function createBackendAccounts(options: {
         return { ok: true, visibility: result.data.visibility };
       }),
 
-    ownDocuments: (token, deadline) =>
+    ownCards: (token, deadline) =>
       call(async () => {
         const result = await api.me.page.documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, DOCUMENT);
-        return { ok: true, documents: result.data.documents };
+        // `documents` repeats the text cards, for readers from before `cards`; web reads `cards`. A card of a kind web
+        // cannot draw, or without the keys a save names it by, is not a page web can edit safely.
+        const { cards } = result.data;
+        if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== "")) {
+          throw new AppError("service.unavailable");
+        }
+        return { ok: true, cards };
       }),
 
     saveDocuments: (token, documents, deadline) =>

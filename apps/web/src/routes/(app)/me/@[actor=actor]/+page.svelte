@@ -8,7 +8,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
-  import type { PublicCard } from "#lib/card-board/cards.ts";
+  import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
@@ -27,6 +27,8 @@
   import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
+  import * as Card from "#lib/components/ui/card/index.js";
+  import * as Empty from "#lib/components/ui/empty/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -40,7 +42,6 @@
     addedDraft,
     type Deleted,
     type Draft,
-    type SavedCard,
     type Sent,
     draftsAfterReload,
     draftsAfterSave,
@@ -52,42 +53,56 @@
     draftsAfterUndo,
     edited,
     openedDrafts,
+    rulesOf,
     saveBytes,
     shown,
     toSend,
   } from "./drafts.ts";
   import { cardTextRefusal, MAX_SAVE_BYTES, MAX_TEXT_GRAPHEMES } from "./limits.ts";
   import { type Problem, problemsOf } from "./refusals.ts";
+  import { opOf } from "./save-form.ts";
 
   let { data, form }: PageProps = $props();
 
   /** Plain counter for the ids of cards not saved yet; never read by the template. */
   let nextDraft = 0;
   const added = (drafts: readonly Draft[]): Draft => addedDraft(drafts, `draft-${nextDraft++}`);
-  const opened = (cards: readonly SavedCard[]): Draft[] => (cards.length > 0 ? openedDrafts(cards) : [added([])]);
+  const opened = (cards: readonly OwnedCard[]): Draft[] => (cards.length > 0 ? openedDrafts(cards) : [added([])]);
 
   /** The cards as the member edits them. They outlive a reload of the page's data, which never drops typed words. */
-  let documents = $state<Draft[]>(untrack(() => opened(data.documents)));
+  let documents = $state<Draft[]>(untrack(() => opened(data.cards)));
   /** What the save that is out sent for each card, by draft id; null when no save is out. */
   let saving = $state.raw<ReadonlyMap<string, Sent> | null>(null);
   let tooLarge = $state(false);
-  /** The cards the last save left unwritten and why, by draft id. A card shows its own while its words are the ones sent. */
+  /**
+   * The cards the last save left unwritten and why, by draft id. A card that sent words shows its own while its words
+   * are the ones sent; any other shows it until the next save.
+   */
   let problems = $state.raw<ReadonlyMap<string, Problem>>(new Map());
   const problemOf = (draft: Draft): Problem | undefined => {
     const found = problems.get(draft.id);
-    return found !== undefined && found.text === draft.text ? found : undefined;
+    return found !== undefined && (found.text === undefined || found.text === draft.text) ? found : undefined;
   };
   /** A card's name, by its place in the page's reading order. */
   const nameAt = (index: number) => `Card ${index + 1}`;
   /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
   const placed = $derived(shown(documents));
-  /** What the save bar says of each card the last save left unwritten: its name and why. */
-  const unwritten = $derived(
-    placed.flatMap(({ item, index }) => {
+  /**
+   * What the save bar says of each card the last save left unwritten: its name and why. A deleted card has left the
+   * grid, so it is named by its kind.
+   */
+  const unwritten = $derived([
+    ...placed.flatMap(({ item, index }) => {
       const problem = problemOf(item);
       return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved: ${problem.reason}`];
     }),
-  );
+    ...documents.flatMap((draft) => {
+      const problem = draft.deleted ? problemOf(draft) : undefined;
+      return problem === undefined
+        ? []
+        : [`${cardName(draft.card.kind)}, deleted, couldn't be saved: ${problem.reason}`];
+    }),
+  ]);
   /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
   let words = $state<Record<string, WordsActions | null | undefined>>({});
   /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
@@ -96,8 +111,6 @@
   let announcement = $state("");
   /** The last save went through. */
   let justSaved = $state(false);
-  /** A card's name, by its kind, as the save bar and announcements say it. Every card is a text card so far. */
-  const CARD_NAME = "Text card";
   /**
    * The card the member last deleted, which the save bar's Undo brings back, and the drafts as that delete left them.
    * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
@@ -109,7 +122,7 @@
   // merges in the reloaded cards for drafts with no edits. A save's own reload is reconciled once update() returns,
   // below, against the drafts as they are then.
   $effect.pre(() => {
-    const cards = data.documents;
+    const cards = data.cards;
     if (data.asPublic) return;
     untrack(() => {
       if (saving === null) documents = draftsAfterReload(cards, $state.snapshot(documents));
@@ -117,7 +130,7 @@
   });
 
   /** What Save sends now, in the order the page shows the cards. */
-  const changed = $derived(toSend(documents, data.documents));
+  const changed = $derived(toSend(documents, data.cards));
   const dirty = $derived(documents.some(edited));
   /** Something the member did is waiting to be saved; a page read out of display order alone is not that. */
   const unsaved = $derived(dirty && changed.length > 0);
@@ -143,8 +156,6 @@
             ? "Saved."
             : "",
   );
-  // Every card the editor holds is a text card so far.
-  const textRules = () => CARD_TYPES.text;
   const publicRules = (card: PublicCard) => CARD_TYPES[card.kind];
   const publicPlaced = $derived(arrange(data.publicCards, (card) => card.layout ?? null, publicRules));
 
@@ -280,7 +291,7 @@
           // The save has answered for the delete; one that did not go through keeps its Undo in the "Not saved" bar.
           undoable = null;
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
-          documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent, deleted);
+          documents = draftsAfterSave(data.cards, $state.snapshot(documents), sent, deleted);
           problems = form?.save ? problemsOf(form.save, sent) : new Map();
           justSaved = problems.size === 0;
         }
@@ -335,7 +346,7 @@
     focusAfterAdd = cellId(draft);
     adding = false;
     const { w, h } = CARD_TYPES[type].initial;
-    void announce(`${CARD_NAME}, ${w} wide, ${h} tall added. Not saved yet.`);
+    void announce(`${cardName(type)}, ${w} wide, ${h} tall added. Not saved yet.`);
   }
 
   /**
@@ -451,7 +462,7 @@
     if (result === null) return cellId(draft);
     undoable = { deleted: result.deleted, after: JSON.stringify(result.drafts) };
     selected = null;
-    void announce(`${CARD_NAME} deleted. Not saved yet.`);
+    void announce(`${cardName(draft.card.kind)} deleted. Not saved yet.`);
     void relayout(() => (documents = result.drafts));
     return next;
   }
@@ -530,7 +541,7 @@
         arrow.across !== 0
           ? move(draft, arrow.across > 0 ? "wider" : "narrower")
           : resizeRows(draft, arrow.down > 0 ? 1 : -1, name);
-      if (shownNow === null) void announce("That is the limit for a text card.");
+      if (shownNow === null) void announce(`${cardName(draft.card.kind)}: that is as far as it goes.`);
       else reveal(draft, shownNow);
     } else if (event.key === "Delete" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
@@ -613,9 +624,10 @@
   }
 
   /**
-   * While the member edits, a link in a card goes nowhere: a click, a middle click or a drag of it would leave the
-   * page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
-   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false".
+   * While the member edits, a link in a text card goes nowhere: a click, a middle click or a drag of it would leave
+   * the page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
+   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". Every
+   * other card is inert while the member edits (ProfileCard `editing`), so its links take no events at all.
    */
   function inertLink(event: MouseEvent | DragEvent) {
     if (data.asPublic || !(event.target instanceof Element)) return;
@@ -661,7 +673,7 @@
   function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
     const name = nameAt(index);
     return {
-      rules: textRules(),
+      rules: rulesOf(draft),
       size: place,
       surface: draft.surface,
       across: columns === COLUMNS,
@@ -682,7 +694,8 @@
         void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
       },
       ondelete: () => (focusAfterMenu = remove(draft)),
-      onmarkdown: (from: "words" | "file") => editMarkdown(draft, from),
+      // Only a text card has words to open as Markdown.
+      ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
@@ -726,7 +739,7 @@
       {/if}
     {:else}
       {#each changed as entry (entry.id)}
-        <input type="hidden" name="op" value={"delete" in entry ? "delete" : "place" in entry ? "place" : "edit"} />
+        <input type="hidden" name="op" value={opOf(entry)} />
         <input type="hidden" name="rkey" value={entry.rkey} />
         <input type="hidden" name="cid" value={entry.cid} />
         <input type="hidden" name="text" value={"text" in entry ? entry.text : ""} />
@@ -737,12 +750,12 @@
       <p class="sr-only" role="status">{noticeText}</p>
       <CardBoard
         {placed}
-        rulesOf={textRules}
+        {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in it and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
-          `Text card, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
+          `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
           const { item: draft, index, columns } = entry;
           return {
@@ -767,7 +780,8 @@
         }}
       >
         {#snippet cell(entry: Shown<Draft>)}
-          {@const { item: draft, index, columns } = entry}
+          {@const { item: draft, index, columns, place } = entry}
+          {@const card = draft.card}
           {@const name = nameAt(index)}
           {@const actions = actionsOf(entry)}
           {#if selected === draft.id}
@@ -778,13 +792,29 @@
             />
           {/if}
           <CardMenu label={name} groups={cardGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
-            <TextCard
-              bind:value={draft.text}
-              bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
-              surface={draft.surface}
-              label={name}
-              placeholder="Write…"
-            />
+            {#if card.kind === "text"}
+              <TextCard
+                bind:value={draft.text}
+                bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
+                surface={draft.surface}
+                label={name}
+                placeholder="Write…"
+              />
+            {:else if card.kind === "unknown"}
+              <!-- Another app's card, or one that breaks Unset's rules: the editor can only move, size or delete it. -->
+              <Card.Root data-surface={draft.surface}>
+                <Empty.Root>
+                  <Empty.Header>
+                    <Empty.Media variant="icon"><Icon name="apps" /></Empty.Media>
+                    <Empty.Title>{cardName(card.kind)}</Empty.Title>
+                    <Empty.Description>Unset can't show it. You can move, resize or delete it here.</Empty.Description>
+                  </Empty.Header>
+                </Empty.Root>
+              </Card.Root>
+            {:else}
+              <!-- Drawn as the public page draws it, inert, until its items can be edited here. -->
+              <ProfileCard {card} label={name} size={place} surface={draft.surface} editing />
+            {/if}
           </CardMenu>
         {/snippet}
         {#snippet add(classes: string)}
@@ -840,13 +870,17 @@
           </Alert.Root>
         {:else if unsaved || canUndo}
           <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning" data-elevated>
-            <Alert.Title>{canUndo ? `${CARD_NAME} deleted` : "Unsaved changes"}</Alert.Title>
+            <Alert.Title
+              >{canUndo && undoable !== null
+                ? `${cardName(undoable.deleted.draft.card.kind)} deleted`
+                : "Unsaved changes"}</Alert.Title
+            >
             <Alert.Description>
               {#if unwritten.length > 0}
                 <ul>
                   {#each unwritten as line (line)}<li>{line}</li>{/each}
                 </ul>
-                Your words are still here.
+                Your changes are still here.
               {:else if unsaved}
                 Your page has changes to save.
               {:else}

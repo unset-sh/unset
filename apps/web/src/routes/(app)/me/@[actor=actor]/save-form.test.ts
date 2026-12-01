@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { draftsOfForm } from "./save-form.ts";
+import { draftsOfForm, opOf } from "./save-form.ts";
 
 type Entry = { op?: string; rkey: string; cid: string; text?: string; layout?: string; surface?: string };
 
@@ -25,6 +25,8 @@ describe("draftsOfForm", () => {
           { rkey: "", cid: "", text: "New" },
           { op: "place", rkey: "3c", cid: "c3", layout: "0,1,5,1" },
           { op: "place", rkey: "3d", cid: "c4" },
+          { op: "restyle", rkey: "3e", cid: "c5", surface: "plain" },
+          { op: "restyle", rkey: "3f", cid: "c6", surface: "outlined", layout: "0,2,2,1" },
           { op: "delete", rkey: "3b", cid: "c2" },
         ),
       ),
@@ -33,6 +35,8 @@ describe("draftsOfForm", () => {
       { rkey: "", cid: "", text: "New" },
       { rkey: "3c", cid: "c3", place: true, layout: { x: 0, y: 1, w: 5, h: 1 } },
       { rkey: "3d", cid: "c4", place: true },
+      { rkey: "3e", cid: "c5", restyle: true, surface: "plain" },
+      { rkey: "3f", cid: "c6", restyle: true, surface: "outlined", layout: { x: 0, y: 2, w: 2, h: 1 } },
       { rkey: "3b", cid: "c2", delete: true },
     ]);
   });
@@ -51,6 +55,10 @@ describe("draftsOfForm", () => {
       { op: "place", rkey: "", cid: "" },
       { op: "place", rkey: "3a", cid: "c1", text: "words" },
       { op: "place", rkey: "3a", cid: "c1", surface: "plain" },
+      { op: "restyle", rkey: "", cid: "", surface: "plain" },
+      { op: "restyle", rkey: "3a", cid: "c1" },
+      { op: "restyle", rkey: "3a", cid: "c1", surface: "glass" },
+      { op: "restyle", rkey: "3a", cid: "c1", surface: "plain", text: "words" },
     ];
     for (const entry of refused) expect(draftsOfForm(form(entry)), JSON.stringify(entry)).toBeNull();
   });
@@ -64,5 +72,27 @@ describe("draftsOfForm", () => {
     old.append("cid", "c1");
     old.append("text", "x");
     expect(draftsOfForm(old)).toBeNull();
+  });
+});
+
+describe("opOf", () => {
+  test("names each entry's op as draftsOfForm reads it back", () => {
+    const entries = [
+      { rkey: "3a", cid: "c1", text: "One" },
+      { rkey: "3b", cid: "c2", restyle: true as const, surface: "plain" as const },
+      { rkey: "3c", cid: "c3", place: true as const },
+      { rkey: "3d", cid: "c4", delete: true as const },
+    ];
+    expect(entries.map(opOf)).toEqual(["edit", "restyle", "place", "delete"]);
+    const data = form(
+      ...entries.map((entry) => ({
+        op: opOf(entry),
+        rkey: entry.rkey,
+        cid: entry.cid,
+        text: "text" in entry ? entry.text : "",
+        surface: "surface" in entry ? entry.surface : "",
+      })),
+    );
+    expect(draftsOfForm(data)).toEqual(entries);
   });
 });

@@ -29,8 +29,11 @@ export type CardActions = {
   onsize: (size: CardSize) => void;
   onsurface: (surface: Surface) => void;
   ondelete: () => void;
-  /** Opens the card's words as Markdown, for review before they replace the card's; `file` picks a file to open first. */
-  onmarkdown: (from: "words" | "file") => void;
+  /**
+   * Opens a text card's words as Markdown, for review before they replace the card's; `file` picks a file to open
+   * first. Absent for a card with no words, whose menus then have no Markdown rows.
+   */
+  onmarkdown?: (from: "words" | "file") => void;
   /** Says something to assistive technology, when the browser refuses a clipboard action. */
   onnote: (message: string) => void;
   /** The id of the card's cell, where focus goes back when a menu closes. */
@@ -64,22 +67,28 @@ export function sizesOf(rules: CardRules): { sizes: CardSize[]; columns: number 
 }
 
 /** The rows that rewrite the card's words as Markdown, in a dialog that shows them before they replace the card's. */
-const markdownGroup = (card: CardActions): ContextGroup => ({
-  actions: [
-    { label: "Edit as Markdown…", icon: "tabler:file-code", onSelect: () => card.onmarkdown("words") },
-    { label: "Import Markdown file…", icon: "upload", onSelect: () => card.onmarkdown("file") },
-  ],
-});
+const markdownGroups = ({ onmarkdown }: CardActions): ContextGroup[] =>
+  onmarkdown === undefined
+    ? []
+    : [
+        {
+          actions: [
+            { label: "Edit as Markdown…", icon: "tabler:file-code", onSelect: () => onmarkdown("words") },
+            { label: "Import Markdown file…", icon: "upload", onSelect: () => onmarkdown("file") },
+          ],
+        },
+      ];
 
 /**
- * The card's rows for its More button and a right-click outside its words: its words as Markdown, then its place.
+ * The card's rows for its More button and a right-click outside its words: a text card's words as Markdown, then its
+ * place.
  */
-export const cardGroups = (card: CardActions): ContextGroup[] => [markdownGroup(card), ...placeGroups(card)];
+export const cardGroups = (card: CardActions): ContextGroup[] => [...markdownGroups(card), ...placeGroups(card)];
 
 /**
  * The card's own rows: moving it on the page's grid (left and right only on the desktop), its size as brand's grid of
- * the sizes its type allows, its surface among those its type offers, and Delete. A move that cannot work from here
- * stays, disabled. A stored surface the type does not offer is drawn as its first offer, and checked as that.
+ * the sizes its type allows, its surface among those its type offers (none for a card of a kind this version does not
+ * know), and Delete. A move that cannot work from here stays, disabled. A stored surface the type does not offer is drawn as its first offer, and checked as that.
  */
 function placeGroups(card: CardActions): ContextGroup[] {
   const { sizes, columns } = sizesOf(card.rules);
@@ -141,7 +150,7 @@ function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
         { label: "Select all", onSelect: () => live.selectAll() },
       ],
     },
-    markdownGroup(card),
+    ...markdownGroups(card),
     {
       heading: "Turn into",
       submenu: true,
