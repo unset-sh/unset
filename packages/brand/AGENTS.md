@@ -9,8 +9,6 @@ Keep one file owner through the [specialist guide](../../.agents/specialists/REA
 
 ## Task routing
 
-Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
-
 | When                                                               | Read                                                                                                                                                         | Tools when needed                                                                                             |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | Composing/styling shadcn components or changing registry workflows | [shadcn-svelte](../../.agents/skills/shadcn-svelte/SKILL.md)                                                                                                 | Pinned `shadcn-svelte` CLI and Svelte analyser; inspect provenance changes.                                   |

@@ -1,7 +1,5 @@
 # Shared skill routing
 
-Moved out of the root `AGENTS.md` to keep the always-loaded file short; the root file points here. The root `AGENTS.md` still applies.
-
 Folder guides add framework and domain skills. Links identify the canonical files; client-visible names
 can differ. [The inventory](README.md) lists the remaining available skills.
 
@@ -17,13 +15,13 @@ can differ. [The inventory](README.md) lists the remaining available skills.
 | Human documentation                                                       | [org-documentation](../.claude/skills/org-documentation/SKILL.md); maintain it in the owning `docs/`.                                                                                                                                                                       | File/link checks and formatter; no MCP is required for a prose-only edit.                                                                         |
 
 If a client omits a skill from its native list, read the linked `SKILL.md` directly before the matching
-work. A missing picker entry does not make the procedure optional. Keep the bodies on demand; do not
+work. Keep the bodies on demand; do not
 paste the whole skill inventory into always-loaded instructions.
 
 Tool names refer to the [launcher catalog](tools/launchers.json). Run standalone installed
 CLIs from the repository root as `python3 .agents/tools/run.py <cli-id> ...`; `--check <tool-id>` only checks
-local prerequisites. Do not run `npx`, `pnpm dlx`, or `bunx` for repository agent tools. Use the pinned
-launcher `python3 .agents/tools/run.py <id>` when one exists. The Svelte MCP launcher id is `svelte`.
+local prerequisites. Run repository agent tools only through that launcher, never `npx`, `pnpm dlx` or
+`bunx`. The Svelte MCP launcher id is `svelte`. Use the smallest relevant tool set.
 The [profile files](tools/profiles/) group optional MCP servers; follow the
 client activation instructions in tool setup and check authentication before relying on one. Native MCP
 availability depends on the active client/session. Use existing authenticated GitHub app access; do not

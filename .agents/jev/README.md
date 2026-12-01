@@ -1,5 +1,9 @@
 # Jev router spike
 
+Before changing questions, state or routing here, read [typesafe-ai](../skills/typesafe-ai/SKILL.md): one judgment per
+question, decisions in code, thresholds tuned on separate cases. Sending data to TypeSafe needs the owner's data-access
+approval, and a request to its API needs his approval and a key he sets.
+
 An experiment that asks whether TypeSafe's Jev decision model can pick a specialist and a model tier from a task's
 text as well as, or better than, a plain keyword table and a Sonnet judgment. The evaluation is offline, but the
 router in `router/` runs as a UserPromptSubmit hook and sends each prompt's task text to OpenRouter (see

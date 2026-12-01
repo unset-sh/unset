@@ -111,3 +111,10 @@ To opt into the example on Docker Desktop, copy it to `web.yaml` in the same dir
 installation; this route has not been verified here. Traefik uses a self-signed certificate. The route cannot
 identify each client's IP, and the API's current OAuth origin restriction means it is not a complete sign-in setup.
 Remove the copied `web.yaml` to disable the experiment again.
+
+## Adopting Podman, Quadlet, Ansible or OpenTofu
+
+None of these is implemented here yet. Before adopting one:
+
+- Podman adoption needs verification of rootless users/UIDs, volume permissions, networks, secrets and `include`. Quadlet/systemd additionally needs target-host startup/restart/reboot behavior; Compose validation proves none of these.
+- Ansible changes require scoped inventory, pinned collections, idempotent tasks and recovery; check/diff can reveal secrets and cannot prove safe execution. OpenTofu work uses `tofu`, reviewed providers and a plan; state/saved plans may contain secrets and do not authorize apply.

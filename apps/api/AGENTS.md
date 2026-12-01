@@ -4,17 +4,16 @@ Apply the root [AGENTS.md](../../AGENTS.md). This app owns authoritative product
 adapters, contracts, AT Protocol integration, migrations and its image. Web owns screens/device integrations;
 `deploy/` owns topology/rollout. PDS image customization is outside this repository.
 
-For delegated API implementation, use `api-engineer`. Bring in `authorization-engineer` for changed
+For delegated API implementation, including Better Auth, sessions, passkeys and OAuth, use `api-engineer`. Bring in `authorization-engineer` for changed
 permission semantics/tuple lifecycle, `data-engineer` for persistence or migration mechanics, and
 `atproto-engineer` for protocol changes. Ownership and handoffs follow the
 [specialist guide](../../.agents/specialists/README.md).
 
 ## Skills and tools by task
 
-Read matching skills before editing. An API change can touch several rows; authorization is part of the
+Read the matching skill once per session, before the first edit in that area; always read the security,
+authentication and authorization rows before that work. An API change can touch several rows; authorization is part of the
 operation's design even when its model lives in another package.
-
-Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
 | Task                                                                        | Required guidance                                                                                                                                                                                                                                                                                                                           | Tools when needed                                                                                                                                          |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -29,13 +28,9 @@ Tool names and profiles refer to [the installed catalog](../../.agents/tools/REA
 | Security review of an API change                                            | [api-security-review](../../.agents/skills/api-security-review/SKILL.md), including object-level authorization and provider-failure paths.                                                                                                                                                                                                  | Semgrep CE/ast-grep in the security profile, selected rules only; `fga` and API denial tests for authorization.                                            |
 | API image or container build                                                | [docker-build-strategies](../../.agents/skills/docker-build-strategies/SKILL.md); topology and rollout follow [deploy instructions](../../deploy/AGENTS.md).                                                                                                                                                                                | Docker build/inspection; Trivy for the selected image. Deployment remains separate.                                                                        |
 
-Use Drizzle MCP check/export and the local read-only PostgreSQL profile for relevant inspection; they do
-not authorize migrations or writes. Serena/Graphify can trace callers and impact, but verify their results
-against source. Select profiles from [tool setup](../../.agents/tools/README.md), not every available server.
-
 ## Elysia, Eden and contracts
 
-- Elysia v2 is explicitly approved. Use the exact Elysia/Eden/OpenAPI versions in the manifests. Route options precede the handler in three-argument calls; verify hook scope, class-based error mapping and schema composition against the installed release. Further upgrades remain deliberate changes.
+- Use the exact Elysia/Eden/OpenAPI versions in the manifests. Route options precede the handler in three-argument calls; verify hook scope, class-based error mapping and schema composition against the installed release. Further upgrades remain deliberate changes.
 - Features live in `src/modules/<feature>/`: `index.ts` the controller, `model.ts` validation schemas and
   `service.ts` the framework-free port, only when the feature needs one. Product rules belong in `src/domains/`; SDKs in `src/adapters/`.
   `src/main.ts` wires dependencies.
@@ -93,15 +88,15 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
 
 - Use existing Drizzle schema/query/migration workflows. Product access uses Bun SQL; Better Auth uses its
   separate `pg` pool through Drizzle. Preserve explicit connection settings and separate roles.
-- ORM and Kit are explicitly pinned to `1.0.0-rc.6` for the approved v1 upgrade. Migrations use named folders;
+- ORM and Kit stay on the root's pinned release candidate. Migrations use named folders;
   keep converted SQL bytes and `legacy-journal.json` identities unchanged. The application runner owns old-ledger
   upgrades, checksum/order checks and database-ahead handling. Do not repeat history conversion or regenerate
   applied migrations. Better Auth uses its official `relations-v2` adapter and schema generator.
 - Change the owning schema, then run `bun run db:generate --name <change>` here. Use `--custom` only for SQL
   the schema cannot express. Review SQL/snapshots; migrations start with `-- phase: expand` or
   `-- phase: contract` and follow existing SQL lint rules.
-- `src/adapters/postgres/migrate.ts` applies through Drizzle under project locking/checks. Never run
-  `drizzle-kit migrate` or `drizzle-kit push`. Applying is separate from generation: verify target and
+- `src/adapters/postgres/migrate.ts` applies through Drizzle under project locking/checks (never `drizzle-kit`
+  itself; see the [database instructions](../../packages/db/AGENTS.md)). Applying is separate from generation: verify target and
   authorization. Destructive/irreversible changes need approval and recovery planning.
 - Review ownership, constraints, indexes, query plans, transactions, concurrency and connection limits.
   Do not inspect production rows for optimization or install extensions merely to use a skill.
