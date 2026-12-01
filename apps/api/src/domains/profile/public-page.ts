@@ -12,15 +12,21 @@ const page = sh.unset.actor.page;
 export const CARD_COLLECTION = card.$nsid;
 export const DOCUMENT_TYPE = "sh.unset.md.defs#document";
 
-export type PublicDocument = { readonly text: string };
+/**
+ * A card's cell on the page's grid (sh.unset.actor.page#gridPlace), as the lexicon validated it. Clamping to the
+ * grid's columns, overlaps and a card with no layout are the reader's to lay out.
+ */
+export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
+
+export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
 export type PublicRecordRead =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
-type CardRef = { readonly uri: string; readonly rkey: string };
+type CardRef = { readonly uri: string; readonly rkey: string; readonly layout?: CardLayout };
 
 /** at://<did>/sh.unset.card/<rkey>, with no query or fragment. Anything else is not this account's card. */
-function cardRef(did: string, uri: string): CardRef | undefined {
+export function cardRef(did: string, uri: string): CardRef | undefined {
   if (!uri.startsWith("at://") || /[?#]/.test(uri)) return undefined;
   const [authority, collection, rkey, ...rest] = uri.slice("at://".length).split("/");
   if (authority !== did || collection !== CARD_COLLECTION || !rkey || rest.length !== 0) return undefined;
@@ -38,7 +44,7 @@ export function parsedPage(stored: unknown) {
   }
 }
 
-/** Card addresses on the main page, in order, each once, whatever its visibility. */
+/** Card addresses on the main page, in order, each once with its first entry's layout, whatever its visibility. */
 export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
   const record = parsedPage(stored);
   if (record?.cards === undefined) return [];
@@ -49,7 +55,12 @@ export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
     const ref = cardRef(did, entry.uri);
     if (ref === undefined) continue;
     seen.add(entry.uri);
-    refs.push(ref);
+    if (entry.layout === undefined) {
+      refs.push(ref);
+      continue;
+    }
+    const { x, y, w, h } = entry.layout;
+    refs.push({ ...ref, layout: { x, y, w, h } });
   }
   return refs;
 }
@@ -77,7 +88,9 @@ export function markdownDocuments(
     if (record === undefined || record.content.$type !== DOCUMENT_TYPE) continue;
     const parsed = parseDocument(record.content);
     if (!parsed.ok || parsed.document.text.trim() === "") continue;
-    documents.push({ text: parsed.document.text });
+    documents.push(
+      ref.layout === undefined ? { text: parsed.document.text } : { text: parsed.document.text, layout: ref.layout },
+    );
   }
   return documents;
 }

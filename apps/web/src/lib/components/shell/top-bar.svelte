@@ -9,6 +9,7 @@
   buttons open a plain panel that says search is coming instead.
 -->
 <script lang="ts">
+  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
@@ -56,22 +57,16 @@
     for (const open of document.querySelectorAll<HTMLElement>("[popover]:popover-open")) open.hidePopover();
   });
 
-  /** The search palette is open: from either search button, from "/" (as on GitHub), or Ctrl+K / Cmd+K. */
+  /**
+   * The search palette is open: from either search button, or Ctrl+K / Cmd+K. A bare "/" does not open it: a
+   * shortcut made of one character needs an off switch, a remap or a modifier (WCAG 2.2 SC 2.1.4).
+   */
   let searching = $state(false);
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
-    const toggle = event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey;
-    // "/" is a character people type, so it opens search only when focus is not somewhere that takes text.
-    const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
-    if (!toggle && !(slash && !searching)) return;
+    if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
     event.preventDefault();
-    searching = toggle ? !searching : true;
-  }
-  function typing(target: EventTarget | null): boolean {
-    return (
-      target instanceof HTMLElement &&
-      (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null)
-    );
+    searching = !searching;
   }
   /**
    * With script, a search button opens the palette. Cancelling the click stops the button's own action, which
@@ -108,7 +103,7 @@
     <button type="button" disabled class="{row} w-full text-muted-foreground opacity-60">
       <!-- One string for assistive technology, since a gap between two flex items reads as a space. -->
       <Icon name={item.icon} size={20} /><span aria-hidden="true">{item.label}</span>
-      <span class="ml-auto text-xs" aria-hidden="true">{T.comingSoon}</span><span class="sr-only"
+      <Badge variant="outline" class="ml-auto" aria-hidden="true">{T.soon}</Badge><span class="sr-only"
         >{item.label}, {T.comingSoon}</span
       >
     </button>
@@ -151,12 +146,12 @@
       popovertarget={SEARCH}
       popovertargetaction="toggle"
       onclick={openSearch}
-      aria-keyshortcuts="/ Control+K Meta+K"
+      aria-keyshortcuts="Control+K Meta+K"
       class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
     >
       <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
-      <!-- The shortcut, as GitHub's search shows it (Alex, 2026-11-26); aria-keyshortcuts names it to assistive tech. -->
-      <Kbd class="ml-auto" aria-hidden="true">/</Kbd>
+      <!-- The shortcut, as GitHub's search shows it (Alex, 2026-11-26), now Ctrl K (Alex, 2026-11-30: a bare / no longer opens search); aria-keyshortcuts names it to assistive tech. -->
+      <Kbd class="ml-auto" aria-hidden="true">Ctrl K</Kbd>
     </button>
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
       <Button
@@ -190,7 +185,7 @@
             <Icon name={button.icon} size={20} label={button.id === "notifications-menu" ? bellLabel : button.label} />
             {#if button.id === "notifications-menu" && waiting > 0}
               <span
-                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground"
+                class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
                 aria-hidden="true">{badgeText(waiting)}</span
               >
             {/if}

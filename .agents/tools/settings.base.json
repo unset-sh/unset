@@ -2,5 +2,31 @@
   "permissions": {
     "deny": ["Bash(curl:*)", "Bash(npx:*)", "Bash(pnpm dlx:*)", "Bash(bunx:*)", "WebFetch"],
     "ask": ["Bash(playwright-cli:*)", "Bash(openspec:*)"]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.agents/jev/router/route.ts"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["${CLAUDE_PROJECT_DIR}/scripts/handbacks.ts", "log"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

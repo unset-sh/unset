@@ -18,7 +18,14 @@
   import CommandList from "#lib/components/ui/command/command-list.svelte";
   import CommandSeparator from "#lib/components/ui/command/command-separator.svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import { type Action, type Command as Cmd, commandsFor, GROUPS } from "#lib/shell/commands.ts";
+  import {
+    type Action,
+    type Command as Cmd,
+    commandsFor,
+    filterFor,
+    GROUPS,
+    parseSearch,
+  } from "#lib/shell/commands.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { isTheme, type Theme } from "#lib/theme.ts";
   import { enhance } from "$app/forms";
@@ -36,6 +43,10 @@
       (group) => group.items.length > 0,
     ),
   );
+  const filter = $derived(filterFor(commands));
+  let search = $state("");
+  let count = $state(0);
+  const help = $derived(parseSearch(search).group === "help");
   const forms: Record<string, HTMLFormElement | undefined> = $state({});
 
   function close(): void {
@@ -107,11 +118,19 @@
       <Dialog.Title>{T.search}</Dialog.Title>
       <Dialog.Description>{T.searchSoon}</Dialog.Description>
     </Dialog.Header>
-    <Command label={T.search}>
-      <CommandInput placeholder={T.search} />
+    <Command
+      label={T.search}
+      {filter}
+      onStateChange={(state: { filtered: { count: number } }) => (count = state.filtered.count)}
+    >
+      <CommandInput placeholder={T.search} bind:value={search} />
+      <!-- Said when the number of matches changes, which a screen reader does not otherwise hear. -->
+      <div class="sr-only" role="status">
+        {#if search !== "" && !help}{count === 1 ? "1 result" : `${count} results`}{/if}
+      </div>
       <CommandList>
         <CommandPrimitive.Viewport>
-          <CommandEmpty>{T.noMatch}</CommandEmpty>
+          <CommandEmpty>{help ? T.prefixHelp : T.noMatch}</CommandEmpty>
           {#each groups as group, index (group.id)}
             {#if index > 0}<CommandSeparator />{/if}
             <CommandPrimitive.Group class="cn-command-group" value={group.id}>

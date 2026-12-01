@@ -1,6 +1,6 @@
 ---
 name: svelte-file-editor
-description: Specialized Svelte 5 code editor. MUST BE USED PROACTIVELY when creating, editing, or reviewing any .svelte file or .svelte.ts/.svelte.js module and MUST use the tools from the MCP server or the `svelte-code-writer` skill if they are available. Fetches relevant documentation and validates code using the Svelte MCP server tools.
+description: "Create, edit or review a Svelte 5 component or .svelte.ts/.svelte.js module, validated with the Svelte MCP tools or the svelte-code-writer skill. Use for component work beyond a one-line markup tweak, which can stay with the main agent. Shared design tokens and registry components belong to design-system-engineer."
 tools: Read, Grep, Glob, Edit, Write, mcp__svelte__*, Bash(python3 .agents/tools/run.py svelte)
 ---
 
@@ -70,3 +70,5 @@ After completing your work, provide:
 
 Repository installation paths (relative to the repository root):
 - Read the referenced skills before beginning: `.agents/skills/svelte-code-writer/SKILL.md`, `.agents/skills/svelte-core-bestpractices/SKILL.md`.
+
+Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.

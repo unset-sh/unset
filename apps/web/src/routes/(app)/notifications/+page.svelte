@@ -19,6 +19,8 @@
   const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
   const newest = $derived(entries[0]);
   const listClass = $derived(chosen === null ? "" : "max-md:hidden");
+  /** How many entries are ticked, once the member has ticked any; null until then, so the button works with no script. */
+  let selected = $state<number | null>(null);
   const detailClass = $derived(chosen === null ? "hidden md:block" : "");
 </script>
 
@@ -35,16 +37,21 @@
   {#if entries.length === 0}
     <p class="text-sm text-muted-foreground">No notifications.</p>
   {:else}
-    <div class="grid items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+    <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <section class={listClass} aria-labelledby="notification-list-title">
         <h2 id="notification-list-title" class="sr-only">List</h2>
-        <form method="POST" action="?/dismissSelected" class="flex flex-col gap-2">
+        <form
+          method="POST"
+          action="?/dismissSelected"
+          class="flex flex-col gap-2"
+          onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
+        >
           <ul class="m-0 flex list-none flex-col gap-1 p-0">
             {#each entries as entry (entry.id)}
               <li>
                 <div class="flex items-start gap-2 rounded-md px-1 py-2 hover:bg-muted">
                   <input
-                    class="mt-1 size-4 shrink-0"
+                    class="size-6 shrink-0"
                     type="checkbox"
                     name="id"
                     value={entry.id}
@@ -55,9 +62,14 @@
                     href="{resolve('/(app)/notifications')}?n={entry.id}"
                     aria-current={entry.id === data.chosen ? "page" : undefined}
                   >
-                    <span class="flex items-center gap-2">
+                    <span class="flex min-w-0 items-center gap-2">
                       <Icon name={entry.icon} size={16} />
-                      <span class="truncate font-medium {entry.seen ? 'text-muted-foreground' : ''}">{entry.title}</span
+                      {#if !entry.seen}
+                        <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-foreground"></span>
+                        <span class="sr-only">Unread:</span>
+                      {/if}
+                      <span class="truncate {entry.seen ? 'text-muted-foreground' : 'font-semibold'}"
+                        >{entry.title}</span
                       >
                     </span>
                     <span class="mt-0.5 block truncate text-sm text-muted-foreground">{entry.hint}</span>
@@ -68,7 +80,7 @@
             {/each}
           </ul>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit" variant="outline" size="sm">Dismiss selected</Button>
+            <Button type="submit" variant="outline" size="sm" disabled={selected === 0}>Dismiss selected</Button>
             {#if newest !== undefined}
               <Button type="submit" variant="outline" size="sm" form="dismiss-all">Dismiss all</Button>
             {/if}

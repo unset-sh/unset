@@ -97,11 +97,16 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           summary: "Save markdown the caller changed",
           description:
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
-            "before them, so a write in between refuses it. A text edit updates that card when its stored CID is " +
-            "still the one the editor opened, and does not rewrite the page. An empty rkey, with an empty CID, " +
-            "creates a card and appends it to the page in that same commit; a page that cannot list it refuses it " +
-            "(`page_full`, `page_invalid`). Empty text is refused and omitted. A missing card is a conflict and is " +
-            "not created. Every entry carries the draft's index, and a new card's rkey stays empty until saved. A " +
+            "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
+            "editor opened. A text or `surface` change updates that card. `delete: true` deletes it and removes its " +
+            "page entries. `place: true`, with a rkey, CID and an optional `layout`, places the card without writing its " +
+            "record, so a save that only moves cards does not send their text. An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
+            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
+            "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
+            "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
+            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, is a " +
+            "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
+            "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
             "reloads rather than creating cards twice. The commit is not retried.",
           tags: ["page"],
@@ -114,7 +119,8 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         if (decision === "deny") return status(403, problem(403, "forbidden"));
         const seen = new Set<string>();
-        // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once.
+        // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
+        // never both edited and deleted.
         for (const { rkey, cid } of body.documents) {
           if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
             return status(400, problem(400, "invalid_request"));
@@ -124,6 +130,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString());
         return {
           saved: result.saved.map((document) => ({ ...document })),
+          deleted: result.deleted.map((document) => ({ ...document })),
           conflicts: result.conflicts.map((document) => ({ ...document })),
           refused: result.refused.map((document) => ({ ...document })),
           unsaved: result.unsaved.map((document) => ({ ...document })),

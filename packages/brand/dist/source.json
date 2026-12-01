@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "version": "0.1.1",
   "authority": "src/contract.json",
-  "contractSha256": "649ba84aa1d4d716ee86d9a7ee7b163e0400aa3f1c3528cf6107b16ba2a22241",
+  "contractSha256": "f8d3080d9202df29cedc7daadb5da694cc32fc6d7236dbfc91b37670c5ab48e0",
   "historical": "provenance/design-sheet-0.1.0.json",
   "files": [
     {
@@ -37,7 +37,7 @@
     },
     {
       "path": "icons/tabler/icons.json",
-      "sha256": "518867f21d8335b8eba1f80576b4f427d7ea8a4b01d133455f58fac1beed2079",
+      "sha256": "16a4bc860987d81cb2a04a1fb9d5c08c046ec67c308188f9ead4af38c5422234",
       "origin": "tabler-icons@3.52.0"
     },
     {
@@ -132,7 +132,7 @@
     },
     {
       "path": "dist/tokens.css",
-      "sha256": "fa4d64ab6008cf787b50d724cd302448920f56aa50b2803e34e106c43beae11f",
+      "sha256": "becdd222c37df74e659bfb4676de8b5c6bbed47ee02ee214d727798e5518d290",
       "origin": "repository-build"
     },
     {
@@ -142,7 +142,7 @@
     },
     {
       "path": "dist/contract.json",
-      "sha256": "455069e10f14eef7b6847cfa964b26a9291ebe4a007482658cf0a81b28e5a71a",
+      "sha256": "79db8cd3b0fb05a909b02d93aefeeb074ecf9447844b4df61f32474944d37898",
       "origin": "repository-build"
     },
     {
@@ -152,7 +152,7 @@
     },
     {
       "path": "dist/recipes.css",
-      "sha256": "7e09c2cdc57b4e41bcdd7e69950aaaf5755237533cedb6d1593ff9126d161d91",
+      "sha256": "e8627129c036fd64c0a7ff44e90edfe3ef1abae1361179ec456d792dd0bc59d8",
       "origin": "repository-build"
     },
     {
@@ -172,7 +172,7 @@
     },
     {
       "path": "dist/resolved.json",
-      "sha256": "461a039b77eeaaf8a4f834b167609857f85b2f01cff125addc1c6b09d1970f66",
+      "sha256": "553199f4255b2cef12289d732d5fa2cde94bd12da5276f7ecda7bde9b6ef4108",
       "origin": "repository-build"
     },
     {

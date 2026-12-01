@@ -62,6 +62,9 @@ const state = {
   profileReadBroken: false,
   profileWriteDropped: false,
   profileReadDropped: false,
+  /** What the public read (`/users/:actor/profile`) answers: a profile and its public cards, or a failure. */
+  publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
+  publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
   notifications: [] as { id: string; reason: string; topic: null; sentAt: string; seen: boolean }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
@@ -92,6 +95,18 @@ function answer(method: string, path: string, token: string | undefined, body: R
     const result = state.callbackResult ?? { sessionToken: issued, expiresAt: state.expiresAt };
     if (typeof result.sessionToken === "string") state.tokens.add(result.sessionToken);
     return json(200, result);
+  }
+  if (method === "GET" && decodeURIComponent(path) === `/users/${DID}/profile`) {
+    if (state.publicPageBroken) return problem(503, "pds_unreachable");
+    const shown = state.publicPage;
+    if (shown === undefined) return problem(404, "not_found");
+    return json(200, {
+      did: DID,
+      handle: "alice.example.com",
+      ...(shown.displayName ? { displayName: shown.displayName } : {}),
+      ...(shown.description ? { description: shown.description } : {}),
+      documents: shown.documents,
+    });
   }
   const live = token !== undefined && state.tokens.has(token);
   if (method === "POST" && path === "/auth/sign-out") {
@@ -140,16 +155,16 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
     state.documentWrites.push(documents);
-    const saved = Array.isArray(documents)
-      ? documents.flatMap((item: unknown) => {
-          if (typeof item !== "object" || item === null) return [];
-          const record = item as { rkey?: unknown };
-          return typeof record.rkey === "string"
-            ? [{ rkey: record.rkey, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }]
-            : [];
-        })
-      : [];
-    return json(200, { saved, conflicts: [], refused: [], unsaved: [] });
+    const entries = (Array.isArray(documents) ? documents : []).flatMap((item: unknown, index) => {
+      if (typeof item !== "object" || item === null) return [];
+      const record = item as { rkey?: unknown; delete?: unknown };
+      return typeof record.rkey === "string" ? [{ rkey: record.rkey, index, remove: record.delete === true }] : [];
+    });
+    const saved = entries
+      .filter((entry) => !entry.remove)
+      .map(({ rkey, index }) => ({ rkey, index, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }));
+    const deleted = entries.filter((entry) => entry.remove).map(({ rkey, index }) => ({ rkey, index }));
+    return json(200, { saved, deleted, conflicts: [], refused: [], unsaved: [] });
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
@@ -305,6 +320,8 @@ beforeEach(() => {
   state.profileReadDropped = false;
   state.notifications = [];
   state.notificationsMissing = false;
+  state.publicPage = undefined;
+  state.publicPageBroken = false;
   state.calls.length = 0;
 });
 
@@ -894,9 +911,12 @@ describe("the owner's page", () => {
     state.displayName = "Ada";
     const saved = await browser.call(`/me/@${DID}?/save`, {
       form: new URLSearchParams([
+        ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
         ["cid", CID],
         ["text", "The light goes."],
+        ["layout", ""],
+        ["surface", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -905,15 +925,59 @@ describe("the owner's page", () => {
     expect(state.documentWrites).toEqual([[{ rkey: "3jzfcijpj2z2a", cid: CID, text: "The light goes." }]]);
   });
 
+  test("save posts a card's layout and surface, a place and a delete in the order sent", async () => {
+    state.documentWrites.length = 0;
+    const browser = await signedIn();
+    const saved = await browser.call(`/me/@${DID}?/save`, {
+      form: new URLSearchParams([
+        ["op", "edit"],
+        ["rkey", "3jzfcijpj2z2a"],
+        ["cid", CID],
+        ["text", "The light goes."],
+        ["layout", "1,0,4,1"],
+        ["surface", "plain"],
+        ["op", "place"],
+        ["rkey", "3jzfcijpj2z2c"],
+        ["cid", CID],
+        ["text", ""],
+        ["layout", "0,1,5,1"],
+        ["surface", ""],
+        ["op", "delete"],
+        ["rkey", "3jzfcijpj2z2b"],
+        ["cid", CID],
+        ["text", ""],
+        ["layout", ""],
+        ["surface", ""],
+      ]),
+    });
+    expect(saved.status).toBe(200);
+    expect(state.documentWrites).toEqual([
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "The light goes.",
+          layout: { x: 1, y: 0, w: 4, h: 1 },
+          surface: "plain",
+        },
+        { rkey: "3jzfcijpj2z2c", cid: CID, place: true, layout: { x: 0, y: 1, w: 5, h: 1 } },
+        { rkey: "3jzfcijpj2z2b", cid: CID, delete: true },
+      ],
+    ]);
+  });
+
   test("save posts a new card with an empty rkey", async () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
     state.displayName = "Ada";
     const saved = await browser.call(`/me/@${DID}?/save`, {
       form: new URLSearchParams([
+        ["op", "edit"],
         ["rkey", ""],
         ["cid", ""],
         ["text", "A new shore"],
+        ["layout", ""],
+        ["surface", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -929,13 +993,44 @@ describe("the owner's page", () => {
     ] as const) {
       const refused = await browser.call(`/me/@${DID}?/save`, {
         form: new URLSearchParams([
+          ["op", "edit"],
           ["rkey", rkey],
           ["cid", cid],
           ["text", "Later"],
+          ["layout", ""],
+          ["surface", ""],
         ]),
       });
       expect(refused.status).toBe(400);
     }
     expect(state.documentWrites).toEqual([]);
+  });
+
+  test("the public preview shows only what the public read returns", async () => {
+    const browser = await signedIn();
+    state.displayName = "Ada Private";
+    state.description = "Only I see this description.";
+    state.publicPage = { displayName: "Ada", documents: [{ text: "Public **words**." }] };
+    const preview = await browser.call(`/me/@${DID}?view=public`);
+    expect(preview.status).toBe(200);
+    expect(preview.body.replaceAll(/<!--[\s\S]*?-->/g, "")).toMatch(/Public <strong[^>]*>words<\/strong>/);
+    expect(preview.body).toContain("About Ada");
+    for (const hidden of ["Ada Private", "Only I see this description.", state.documents[0]?.text ?? "?"]) {
+      expect(preview.body).not.toContain(hidden);
+    }
+    expect(preview.body).not.toContain('data-slot="markdown-editor"');
+  });
+
+  test("a public preview that cannot be read says so and shows nothing of the owner's", async () => {
+    const browser = await signedIn();
+    state.displayName = "Ada Private";
+    state.description = "Only I see this description.";
+    state.publicPageBroken = true;
+    const preview = await browser.call(`/me/@${DID}?view=public`);
+    expect(preview.status).toBe(200);
+    expect(preview.body).toContain("Back to editing");
+    for (const hidden of ["Ada Private", "Only I see this description.", state.documents[0]?.text ?? "?"]) {
+      expect(preview.body).not.toContain(hidden);
+    }
   });
 });

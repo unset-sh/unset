@@ -2,7 +2,7 @@
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
 There are 53 official upstream skills, three explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and 17 specialist definitions each for Codex and Claude (ten original engineering roles and seven upstream roles).
+community skills, one custom Unset architecture skill, and 23 specialist definitions each for Codex and Claude (sixteen original engineering roles and seven upstream roles).
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -65,11 +65,31 @@ been implemented by installing the skills.
 Microsoft PostgreSQL also supplies `postgresql-best-practices` and `pg-graph`,
 installed with a local read-only PostgreSQL profile. Apache AGE remains uninstalled.
 
-The [specialist routing guide](specialists/README.md) maps all 17 roles to their triggers, skills,
+The [specialist routing guide](specialists/README.md) maps all 23 roles to their triggers, skills,
 owning scopes and tools. Ten original roles cover architecture, API, authorization, data, git, AT Protocol,
 design systems, platform work, browser QA and agent tooling. The seven upstream Svelte/security roles
 are preserved. Mobile and AI-product reviews apply when those components exist; installing a role
 does not establish an application feature.
+
+## When to read a skill whose description has no trigger
+
+Vendor skill files stay unmodified, so these triggers live here instead of in the skill's own description.
+Every installed skill can be invoked by an agent: none sets `disable-model-invocation: true`, and
+`shadcn-svelte` sets only `user-invocable: false`, which stops a person typing it but not an agent loading it.
+
+| Skill                        | Read when                                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `playwright-cli`             | Driving a browser, reproducing a page flow or writing a Playwright test                                                                          |
+| `multi-agentic-threat-model` | Threat modeling a system of several cooperating agents                                                                                           |
+| `security-guidance`          | Writing or changing authentication, authorization, untrusted input or sensitive-data handling                                                    |
+| `postgresql-best-practices`  | Writing PostgreSQL SQL that Drizzle does not express: indexes, JSONB, partitioning, row-level security, full-text search, pooling or replication |
+| `drizzle`                    | Changing a Drizzle schema or query, or generating or applying a drizzle-kit migration                                                            |
+| `shadcn-svelte`              | Adding, updating, fixing or styling a shadcn-svelte component                                                                                    |
+| `getting-started`            | Creating a TanStack Table v9 table in Svelte (the name is TanStack's, not ours)                                                                  |
+| `table-state`                | Controlling or deriving state of a TanStack Table in Svelte                                                                                      |
+| `with-tanstack-virtual`      | Virtualizing the rows or columns of a TanStack Table in Svelte                                                                                   |
+| `typescript-project-setup`   | Starting a new TypeScript workspace or package                                                                                                   |
+| `pg-graph`                   | Apache AGE graph queries; deferred until a PostgreSQL database is selected                                                                       |
 
 ## Source, discovery and compatibility
 
@@ -84,7 +104,7 @@ Git revision or fresh registry integrity check is claimed.
 
 Paths in this paragraph are relative to the repository root. Codex discovers
 the canonical entries under `.agents/skills/`. Claude's `.claude/skills/` and
-Cursor's native `.cursor/skills/` each contain 57 relative links to those same
+Cursor's native `.cursor/skills/` each contain 63 relative links to those same
 entries; every entry resolves to its pinned vendor or custom source folder.
 [Cursor documents both project roots](https://cursor.com/docs/skills), as well
 as Claude/Codex compatibility paths. No skill body was copied or changed to add
@@ -99,14 +119,14 @@ Update the central definition and its native export together; the installation
 manifest records hashes for comparison. Release-managed organisation files keep their existing
 locations under `.claude/`.
 
-Codex discovery verified all 57 skills with zero repository errors. It exposes
+Codex discovery verified 57 of the 63 skills with zero repository errors; `typesafe-ai`, added afterwards, has not been through a Codex discovery run. It exposes
 OWASP names as `code-security-skills:<name>` or `ai-security-skills:<name>`,
 Valkey as `valkey:valkey`, and MCP authoring as `mcp-server-dev:<name>`; exact discovered names are in the manifest.
 Claude paths and native specialist formats were checked statically; live
 Claude discovery and specialist dispatch have not been exercised. Cursor's
-57 native links, canonical targets and `SKILL.md` files were verified statically;
+63 native links, canonical targets and `SKILL.md` files were verified statically;
 a fresh Cursor session has not been checked. An earlier 55-skill session list
-does not verify this 57-skill catalogue. Verify discovery and duplicate-name
+does not verify this 63-skill catalogue. Verify discovery and duplicate-name
 handling after starting a fresh Cursor session; the files alone do not prove
 runtime selection. No Cursor specialist exports were installed.
 

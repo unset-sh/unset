@@ -33,7 +33,8 @@ describe("markdown body", () => {
 
     const editor = read("markdown-editor/markdown-editor.svelte");
     expect(editor).toContain("listener.markdownUpdated");
-    expect(editor).toContain("value = markdown");
+    expect(editor).toContain("sync.fromEditor(markdown)");
+    expect(editor).toContain("replaceAll");
     for (const feature of ["Latex", "ImageBlock", "AI", "TopBar"]) {
       expect(editor).toContain(`[Crepe.Feature.${feature}]: false`);
     }
@@ -51,9 +52,10 @@ describe("markdown body", () => {
     for (const file of files) {
       const text = readFileSync(join(routes, file), "utf8");
       expect(text, file).not.toContain("markdown-editor");
-      expect(text, file).not.toContain("markdown-body");
       expect(text, file).not.toContain("@milkdown");
       const ownerPage = file.includes("(app)/me/@[actor=actor]/");
+      const publicProfile = file.includes("(app)/@[actor=actor]/");
+      if (!ownerPage && !publicProfile) expect(text, file).not.toContain("markdown-body");
       if (!ownerPage) expect(text, file).not.toContain("text-card");
     }
   });

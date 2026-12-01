@@ -6,6 +6,7 @@
   // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
   // the answer back. Renaming and removing are plain forms that work with no script.
   import { Icon } from "#lib/components/icon/index.js";
+  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -65,6 +66,11 @@
       await update();
     };
 
+  // Removing a passkey asks first. The Remove button stays a submit button of its rename form, so with no script it
+  // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself.
+  let removing = $state<{ id: string; name: string } | null>(null);
+  let removeForm = $state<HTMLFormElement>();
+
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
 </script>
@@ -109,7 +115,16 @@
                 </Field.Field>
                 <div class="flex gap-2">
                   <Button type="submit" variant="outline"><Icon name="edit" size={16} />Rename</Button>
-                  <Button type="submit" variant="outline" formaction="?/remove" formnovalidate>
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    formaction="?/remove"
+                    formnovalidate
+                    onclick={(event: MouseEvent) => {
+                      event.preventDefault();
+                      removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
+                    }}
+                  >
                     <Icon name="delete" size={16} />Remove
                   </Button>
                 </div>
@@ -125,9 +140,10 @@
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
-    {#if form?.added}<p role="status" class="mt-4">Passkey added.</p>{/if}
-    {#if form?.renamed}<p role="status" class="mt-4">Renamed.</p>{/if}
-    {#if form?.removed}<p role="status" class="mt-4">Passkey removed.</p>{/if}
+    <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
+    <p role="status" class="empty:hidden mt-4">
+      {form?.added ? "Passkey added." : form?.renamed ? "Renamed." : form?.removed ? "Passkey removed." : ""}
+    </p>
     {#if form?.options && !supported}
       <p role="alert" class="mt-4">Adding a passkey needs JavaScript and a browser that supports passkeys.</p>
     {/if}
@@ -136,9 +152,27 @@
     <form method="POST" action="?/start" use:enhance={starting}>
       <Button type="submit" disabled={busy}><Icon name="add" size={16} />Add a passkey or security key</Button>
     </form>
+    <form method="POST" action="?/remove" hidden bind:this={removeForm}>
+      <input type="hidden" name="id" value={removing?.id ?? ""} />
+    </form>
     <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>
       <input type="hidden" name="response" bind:this={answer} />
     </form>
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
   </Card.Footer>
 </Card.Root>
+
+<AlertDialog.Root open={removing !== null} onOpenChange={(open) => !open && (removing = null)}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
+      <AlertDialog.Description>
+        You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Keep it</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" onclick={() => removeForm?.requestSubmit()}>Remove</AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

@@ -1,6 +1,6 @@
 // The commands the palette exposes without opening another view.
 import { describe, expect, test } from "vitest";
-import { commandsFor } from "./commands.ts";
+import { commandsFor, filterFor, parseSearch } from "./commands.ts";
 
 describe("commandsFor", () => {
   test("a_visitor_can_only_go_home_or_sign_in", () => {
@@ -37,5 +37,32 @@ describe("commandsFor", () => {
   test("sign_out_still_posts_to_the_session_ending_route", () => {
     const signOut = commandsFor(true).find((command) => command.id === "sign-out");
     expect(signOut).toMatchObject({ action: "/logout" });
+  });
+});
+
+describe("palette prefixes", () => {
+  const commands = commandsFor(true);
+  const matches = (search: string) =>
+    commands.filter((command) => filterFor(commands)(command.label, search) > 0).map((command) => command.label);
+
+  test("a_prefix_alone_lists_its_whole_group", () => {
+    expect(matches(">")).toEqual(["Dark theme", "Light theme", "System theme", "Sign out"]);
+    expect(matches("/")).toContain("Notifications");
+    expect(matches("/")).not.toContain("Sign out");
+  });
+
+  test("words_after_a_prefix_narrow_within_that_group", () => {
+    expect(matches("> sign")).toEqual(["Sign out"]);
+    expect(matches("/ zzz")).toEqual([]);
+  });
+
+  test("the_help_prefix_matches_no_command", () => {
+    expect(matches("?")).toEqual([]);
+    expect(parseSearch("?").group).toBe("help");
+  });
+
+  test("a_search_without_a_prefix_matches_every_group", () => {
+    expect(matches("theme")).toContain("Dark theme");
+    expect(matches("notif")).toContain("Notifications");
   });
 });

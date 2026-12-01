@@ -2,7 +2,7 @@ import { l } from '@atproto/lex-schema';
 declare const $nsid = "sh.unset.card.links";
 type $nsid = typeof $nsid;
 export { $nsid };
-/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they draw the link's named icon, else their own icon for a known site. */
 type Main = {
     $type?: 'sh.unset.card.links';
     /**
@@ -10,16 +10,16 @@ type Main = {
      */
     title?: string;
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
-    layout?: 'list' | 'carousel' | 'grid' | l.UnknownString;
+    show?: 'list' | 'icons' | l.UnknownString;
     /**
      * In display order.
      */
     items: Link[];
 };
 export type { Main };
-/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they draw the link's named icon, else their own icon for a known site. */
 declare const main: l.TypedObjectSchema<"sh.unset.card.links", l.Validator<Main, Main>>;
 export { main };
 declare const $type = "sh.unset.card.links";
@@ -31,20 +31,20 @@ export declare const $build: {
         $type: "sh.unset.card.links";
         title?: string
         /**
-         * How readers arrange the links. Absent or unknown means list.
+         * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
          */
          | undefined;
-        layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+        show?: ("list" | "icons" | l.UnknownString) | undefined;
         items: Link[];
     };
     (input: Omit<Main, "$type">): {
         $type: "sh.unset.card.links";
         title?: string
         /**
-         * How readers arrange the links. Absent or unknown means list.
+         * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
          */
          | undefined;
-        layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+        show?: ("list" | "icons" | l.UnknownString) | undefined;
         items: Link[];
     };
 };
@@ -56,10 +56,10 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
@@ -71,10 +71,10 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
@@ -85,10 +85,10 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
@@ -99,10 +99,10 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
@@ -113,10 +113,10 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
@@ -127,10 +127,10 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
@@ -141,10 +141,10 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
@@ -155,10 +155,10 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
      | undefined;
     title?: string
     /**
-     * How readers arrange the links. Absent or unknown means list.
+     * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
      */
      | undefined;
-    layout?: ("list" | "carousel" | "grid" | l.UnknownString) | undefined;
+    show?: ("list" | "icons" | l.UnknownString) | undefined;
     items: Link[];
 }>;
 /** One link. */
@@ -177,9 +177,9 @@ type Link = {
      */
     description?: string;
     /**
-     * A small square icon for the link, uploaded with it. Readers check and re-encode it, and show it no larger than an icon. Absent: the reader's own icon for a known site, or none.
+     * Which icon readers draw for the link, from their own set. Absent means readers choose one from the link's address; an unknown value means a plain link icon.
      */
-    icon?: l.BlobRef;
+    icon?: 'website' | 'email' | 'link' | 'bluesky' | 'github' | 'tangled' | 'leaflet' | 'mastodon' | 'matrix' | l.UnknownString;
 };
 export type { Link };
 /** One link. */

@@ -101,29 +101,3 @@ const imageRef = /*#__PURE__*/ l.typedObject<ImageRef>(
 )
 
 export { imageRef }
-
-/** Pictures shown together: uses of library images (sh.unset.embed.image), not copies of them. A crop is a window on the stored image; the file is not changed. Deleting an image record leaves a dangling reference here, which shows nothing. */
-type Pictures = {
-  $type?: 'sh.unset.embed.defs#pictures'
-
-  /**
-   * The images, in the order they are shown.
-   */
-  images: ImageRef[]
-}
-
-export type { Pictures }
-
-/** Pictures shown together: uses of library images (sh.unset.embed.image), not copies of them. A crop is a window on the stored image; the file is not changed. Deleting an image record leaves a dangling reference here, which shows nothing. */
-const pictures = /*#__PURE__*/ l.typedObject<Pictures>(
-  $nsid,
-  'pictures',
-  /*#__PURE__*/ l.object({
-    images: /*#__PURE__*/ l.array(
-      /*#__PURE__*/ l.ref<ImageRef>((() => imageRef) as any),
-      { maxLength: 100 },
-    ),
-  }),
-)
-
-export { pictures }

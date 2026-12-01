@@ -25,7 +25,7 @@ const note = (text: string) => ({
 const pictures = {
   $type: CARD_COLLECTION,
   content: {
-    $type: "sh.unset.embed.defs#pictures",
+    $type: "sh.unset.card.pictures",
     images: [{ image: { uri: SHORE, cid: CID }, alt: "A shoreline" }],
   },
 };
@@ -71,6 +71,40 @@ describe("publicDocuments", () => {
     expect(seen.filter((call) => call.startsWith(CARD_COLLECTION))).toEqual([`${CARD_COLLECTION}/3jzfcijpj2z2a`]);
   });
 
+  test("each card carries its first entry's layout, and a card without one carries none", async () => {
+    const MORE = `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2d`;
+    const LAST = `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2e`;
+    const records = new Map<string, unknown>([
+      [
+        "page",
+        {
+          $type: PAGE_COLLECTION,
+          cards: [
+            { uri: NOTE, layout: { x: 0, y: 0, w: 3, h: 2 } },
+            { uri: PICTURES, layout: { x: 3, y: 0, w: 2, h: 1 } },
+            { uri: AGAIN, layout: { x: 0, y: 4, w: 1, h: 1 } },
+            { uri: MORE, layout: { x: 9, y: 0, w: 8, h: 1 } },
+            { uri: LAST },
+          ],
+        },
+      ],
+      [NOTE, note("First.")],
+      [PICTURES, pictures],
+      [MORE, note("Under.")],
+      [LAST, note("Last.")],
+    ]);
+    const { read } = readOf(records);
+    expect(await publicDocuments(DID, read)).toEqual({
+      ok: true,
+      documents: [
+        { text: "First.", layout: { x: 0, y: 0, w: 3, h: 2 } },
+        // Past the grid's 5 columns: kept as stored, for the reader to clamp.
+        { text: "Under.", layout: { x: 9, y: 0, w: 8, h: 1 } },
+        { text: "Last." },
+      ],
+    });
+  });
+
   test("the card list ignores the visibility setting", () => {
     expect(cardRefs(DID, page([NOTE, AGAIN, OTHER], "owner-only")).map((ref) => ref.uri)).toEqual([NOTE]);
   });
@@ -104,24 +138,32 @@ describe("publicDocuments", () => {
     expect(await publicDocuments(DID, later.read)).toEqual({ ok: true, documents: [{ text: "After the gap." }] });
   });
 
-  test("links, buttons, and showcase cards are skipped, and so is a document that does not parse", async () => {
+  test("other kinds of card are skipped, a kind this version does not know included, and so is a document that does not parse", async () => {
     const card = (rkey: string) => `at://${DID}/${CARD_COLLECTION}/${rkey}`;
     const body = (content: unknown) => ({ $type: CARD_COLLECTION, content });
     const records = new Map<string, unknown>([
       [
         "page",
-        page([card("3jzfcijpj2z2d"), card("3jzfcijpj2z2e"), card("3jzfcijpj2z2f"), card("3jzfcijpj2z2g"), NOTE]),
+        page([
+          card("3jzfcijpj2z2d"),
+          card("3jzfcijpj2z2e"),
+          card("3jzfcijpj2z2f"),
+          card("3jzfcijpj2z2g"),
+          card("3jzfcijpj2z2h"),
+          NOTE,
+        ]),
       ],
       [card("3jzfcijpj2z2d"), body({ $type: "sh.unset.card.links", items: [{ uri: "https://example.com" }] })],
       [
         card("3jzfcijpj2z2e"),
         body({
-          $type: "sh.unset.card.buttons",
-          buttons: [{ $type: "sh.unset.card.buttons#link", uri: "https://example.com" }],
+          $type: "sh.unset.card.contact",
+          buttons: [{ $type: "sh.unset.card.contact#link", uri: "https://example.com" }],
         }),
       ],
-      [card("3jzfcijpj2z2f"), body({ $type: "sh.unset.card.showcase", items: [{ title: "A talk" }] })],
+      [card("3jzfcijpj2z2f"), body({ $type: "sh.unset.card.projects", items: [{ title: "A talk" }] })],
       [card("3jzfcijpj2z2g"), note("![remote](https://example.com/a.png)")],
+      [card("3jzfcijpj2z2h"), body({ $type: "com.example.card.weather", city: "Lisbon" })],
       [NOTE, note("Kept.")],
     ]);
     expect(await publicDocuments(DID, readOf(records).read)).toEqual({ ok: true, documents: [{ text: "Kept." }] });

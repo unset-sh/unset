@@ -78,7 +78,4 @@
       and its records stay on your sign-in server. Coming soon.
     </Card.Description>
   </Card.Header>
-  <Card.Content>
-    <Button variant="destructive" disabled><Icon name="delete" size={16} />Delete unset.sh account</Button>
-  </Card.Content>
 </Card.Root>

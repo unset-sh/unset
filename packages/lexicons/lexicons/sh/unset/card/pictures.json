@@ -1,0 +1,28 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.card.pictures",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["images"],
+      "description": "A card body: pictures from the account's library (sh.unset.embed.image), shown together. They are uses of the library images, not copies: a crop is a window on the stored image, and a deleted image record leaves a reference that shows nothing.",
+      "properties": {
+        "images": {
+          "type": "array",
+          "maxLength": 100,
+          "items": {
+            "type": "ref",
+            "ref": "sh.unset.embed.defs#imageRef"
+          },
+          "description": "The pictures, in the order they are shown."
+        },
+        "show": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["one", "carousel", "mosaic"],
+          "description": "How readers show the pictures: the first one alone, one at a time with arrows, or a mosaic. Absent or unknown means carousel. Readers may show one picture when the card is too small for more."
+        }
+      }
+    }
+  }
+}

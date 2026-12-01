@@ -467,11 +467,39 @@
   "cli": {
     "ast-grep": {
       "command": "@ROOT@/.agents/tools/.runtime/ast-grep/node_modules/.bin/ast-grep",
+      "allow": [
+        { "args": ["--version"] },
+        {
+          "args": ["run"],
+          "flags": {
+            "-p": "value",
+            "--pattern": "value",
+            "-l": "value",
+            "--lang": "value",
+            "--globs": "value",
+            "--selector": "value",
+            "--json": "switch"
+          },
+          "positional": "path"
+        },
+        {
+          "args": ["scan"],
+          "flags": {
+            "--rule": "path",
+            "--inline-rules": "value",
+            "--filter": "value",
+            "--globs": "value",
+            "--json": "switch"
+          },
+          "positional": "path"
+        }
+      ],
       "args": [],
       "env": {}
     },
     "fga": {
       "command": "@ROOT@/.agents/tools/.runtime/fga/fga",
+      "allow": [],
       "args": ["--config", "/dev/null"],
       "env": {},
       "requires_env": [],
@@ -480,6 +508,35 @@
     },
     "trivy": {
       "command": "@ROOT@/.agents/tools/.runtime/trivy/trivy",
+      "allow": [
+        { "args": ["--version"] },
+        {
+          "args": ["fs"],
+          "flags": {
+            "--severity": "value",
+            "--format": "value",
+            "--scanners": "value",
+            "--skip-dirs": "value",
+            "--exit-code": "value",
+            "--ignore-unfixed": "switch",
+            "--quiet": "switch"
+          },
+          "positional": "path"
+        },
+        {
+          "args": ["config"],
+          "flags": {
+            "--severity": "value",
+            "--format": "value",
+            "--scanners": "value",
+            "--skip-dirs": "value",
+            "--exit-code": "value",
+            "--ignore-unfixed": "switch",
+            "--quiet": "switch"
+          },
+          "positional": "path"
+        }
+      ],
       "args": [],
       "env": {
         "TRIVY_CACHE_DIR": "@ROOT@/.agents/tools/.state/trivy"
@@ -490,26 +547,35 @@
     },
     "playwright-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/playwright-cli",
+      "allow": { "except": { "commands": ["attach"], "flags": ["--extension", "--cdp"] } },
       "args": [],
       "env": {}
     },
     "chrome-devtools-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/chrome-devtools",
+      "allow": {
+        "except": {
+          "flags": ["--browserUrl", "--browser-url", "--wsEndpoint", "--ws-endpoint", "--autoConnect", "--auto-connect"]
+        }
+      },
       "args": [],
       "env": {}
     },
     "shadcn-svelte": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/shadcn-svelte",
+      "allow": { "except": {} },
       "args": [],
       "env": {}
     },
     "openspec": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/openspec",
+      "allow": { "except": { "commands": ["feedback"] } },
       "args": [],
       "env": {}
     },
     "vercel-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/vercel",
+      "allow": [],
       "args": ["--global-config", "@ROOT@/.agents/tools/.state/vercel/config"],
       "env": {
         "XDG_CACHE_HOME": "@ROOT@/.agents/tools/.state/vercel/cache"
@@ -517,11 +583,30 @@
     },
     "repomix-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/node/node_modules/.bin/repomix",
+      "allow": { "except": { "flags": ["--remote", "--remote-branch", "--mcp"] } },
       "args": [],
       "env": {}
     },
     "semgrep-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/semgrep/bin/semgrep",
+      "allow": [
+        { "args": ["--version"] },
+        {
+          "args": ["scan"],
+          "flags": {
+            "--config": "value",
+            "--json": "switch",
+            "--sarif": "switch",
+            "--severity": "value",
+            "--include": "value",
+            "--exclude": "value",
+            "--metrics": "value",
+            "--quiet": "switch",
+            "--error": "switch"
+          },
+          "positional": "path"
+        }
+      ],
       "args": [],
       "env": {
         "DO_NOT_TRACK": "1",
@@ -550,6 +635,7 @@
     },
     "graphify-cli": {
       "command": "@ROOT@/.agents/tools/.runtime/graphify/bin/graphify",
+      "allow": { "except": {} },
       "args": [],
       "env": {
         "DO_NOT_TRACK": "1",
@@ -575,11 +661,25 @@
     },
     "langfuse": {
       "command": "node",
+      "allow": [],
       "args": ["@ROOT@/.agents/tools/.runtime/langfuse/node_modules/@langfuse/cli/bin/langfuse.mjs"],
       "env": {},
       "requires_env": ["LANGFUSE_HOST"],
       "default_enabled": false,
       "forward_env": ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]
+    },
+    "impeccable": {
+      "command": "@ROOT@/.agents/tools/impeccable/launch.sh",
+      "allow": [
+        { "args": ["--version"] },
+        { "args": ["context"], "flags": { "--target": "path" } },
+        { "args": ["detect"], "flags": { "--json": "switch" }, "positional": "path" }
+      ],
+      "args": [],
+      "env": {},
+      "requires_env": [],
+      "default_enabled": false,
+      "forward_env": []
     }
   }
 }
