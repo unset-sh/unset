@@ -289,19 +289,26 @@
   };
 
   /**
-   * The kinds of card the add dialog lists, by their type in the board's rules (the design review's mockup). Only a
-   * text card can be made so far; the others are listed, unavailable, so the member sees what is coming.
+   * The kinds of card the add dialog lists, by their type in the board's rules, with the names and descriptions of the
+   * design review's mockup (RULES). Only a text card can be made so far; the others are listed under "Coming later",
+   * unavailable, so the member sees what is coming.
    */
   const KINDS = [
-    { type: "text", name: "Text", icon: "tabler:file-text" },
-    { type: "pictures", name: "Pictures", icon: "tabler:photo" },
-    { type: "links", name: "Links", icon: "tabler:link" },
-    { type: "contact", name: "Contact", icon: "tabler:mail" },
-    { type: "code", name: "Code", icon: "tabler:code" },
-    { type: "projects", name: "Projects", icon: "tabler:folder" },
-    { type: "skills", name: "Skills", icon: "tabler:tags" },
-    { type: "article", name: "Article", icon: "tabler:file-description" },
-  ] as const satisfies readonly { type: keyof typeof CARD_TYPES; name: string; icon: IconName }[];
+    { type: "text", name: "Text", icon: "tabler:file-text", description: "Writing, headings and lists" },
+    { type: "pictures", name: "Pictures", icon: "tabler:photo", description: "One picture, a mosaic or a carousel" },
+    { type: "links", name: "Links", icon: "tabler:link", description: "Your sites and accounts, with their icons" },
+    { type: "contact", name: "Contact", icon: "tabler:mail", description: "Buttons to reach you" },
+    { type: "code", name: "Code", icon: "tabler:code", description: "A snippet with a copy button" },
+    { type: "projects", name: "Projects", icon: "tabler:folder", description: "Repositories, one per cell" },
+    { type: "skills", name: "Skills", icon: "tabler:tags", description: "Tags that fold into +N" },
+    { type: "article", name: "Article", icon: "tabler:file-description", description: "A post with its cover" },
+  ] as const satisfies readonly {
+    type: keyof typeof CARD_TYPES;
+    name: string;
+    icon: IconName;
+    description: string;
+  }[];
+  type Kind = (typeof KINDS)[number];
 
   /** The add dialog is open: from the add tile, N on the board, or the palette's "Add a card". */
   let adding = $state(false);
@@ -861,6 +868,14 @@
   </form>
 {/if}
 
+{#snippet kindRow(kind: Kind)}
+  <Icon name={kind.icon} />
+  <span class="flex min-w-0 flex-col">
+    <span class="font-semibold">{kind.name}</span>
+    <span class="truncate text-sm font-normal text-muted-foreground">{kind.description}</span>
+  </span>
+{/snippet}
+
 {#snippet saveButton(disabled: boolean)}
   <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
     >Save <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
@@ -887,19 +902,31 @@
         Pick a type. It appears on your page as a draft; change its size and style there, then save.
       </Dialog.Description>
     </Dialog.Header>
-    <div class="grid gap-2">
+    <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
+    <div class="grid gap-1">
       {#each KINDS as kind (kind.type)}
         {@const type = kind.type}
-        <!-- Only a text card can be made so far. -->
-        <Button
-          type="button"
-          variant="outline"
-          disabled={type !== "text"}
-          onclick={type === "text" ? () => addCard(type) : undefined}
-        >
-          <Icon name={kind.icon} />
-          {kind.name}{type === "text" ? "" : " (later)"}
-        </Button>
+        {#if type === "text"}
+          <Button
+            type="button"
+            variant="ghost"
+            class="h-auto justify-start gap-3 py-2 text-left"
+            onclick={() => addCard(type)}
+          >
+            {@render kindRow(kind)}
+          </Button>
+        {/if}
+      {/each}
+    </div>
+    <h3 id="add-card-later" class="px-2 pt-2 text-xs font-medium text-muted-foreground">Coming later</h3>
+    <div role="group" aria-labelledby="add-card-later" class="grid gap-1">
+      {#each KINDS as kind (kind.type)}
+        {#if kind.type !== "text"}
+          <Button type="button" variant="ghost" class="h-auto justify-start gap-3 py-2 text-left" disabled>
+            {@render kindRow(kind)}
+            <span class="ml-auto text-xs font-normal text-muted-foreground">Later</span>
+          </Button>
+        {/if}
       {/each}
     </div>
   </Dialog.Content>
