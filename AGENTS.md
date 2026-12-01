@@ -28,6 +28,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [apps/web](apps/web/AGENTS.md)                     | SvelteKit screens, SSR, web sessions and browser/device integrations |
 | [apps/api](apps/api/AGENTS.md)                     | Product operations, Elysia contracts, adapters and migrations        |
 | [packages/access](packages/access/AGENTS.md)       | OpenFGA model and `may()`                                            |
+| [packages/card-grid](packages/card-grid/AGENTS.md) | Card board columns and per-kind card size limits                     |
 | [packages/db](packages/db/AGENTS.md)               | Shared Drizzle schema and database helpers                           |
 | [packages/lexicons](packages/lexicons/AGENTS.md)   | `sh.unset.*` schemas and generated AT Protocol code                  |
 | [packages/brand](packages/brand/AGENTS.md)         | Visual contract, assets, guide and component gallery                 |

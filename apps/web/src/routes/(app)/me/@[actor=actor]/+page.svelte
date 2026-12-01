@@ -4,7 +4,7 @@
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+  import { CARD_TYPES } from "@unset-sh/card-grid";
   import { arrange, layoutField, type Move, type Shown } from "#lib/card-board/layout.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";

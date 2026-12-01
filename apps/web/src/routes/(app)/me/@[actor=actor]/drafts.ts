@@ -1,4 +1,4 @@
-import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+import { CARD_TYPES } from "@unset-sh/card-grid";
 import {
   arrange,
   type CardLayout,

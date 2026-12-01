@@ -1,16 +1,16 @@
 // Where a page's cards sit on the desktop board, read as sh.unset.actor.page#gridPlace describes
 // (packages/lexicons/lexicons/sh/unset/actor/page.json): five columns; a card's size is clamped to its type's limits
-// (card-types.ts) and a card that runs past the last column is clamped; a card with no layout, or one that overlaps a
+// (@unset-sh/card-grid) and a card that runs past the last column is clamped; a card with no layout, or one that overlaps a
 // card placed before it, takes the next free full-width row in reading order. Both the owner's editor and the public
 // page draw what `arrange` returns, and the editor's move actions are `moved`. A tablet and a phone pack the cards in
 // the desktop's display order instead (packing.ts); placement.ts names the classes that put a cell in all three.
 
-import { type CardRules, type CardSize, clampedSize, MAX_SPAN } from "./card-types.ts";
+import { type CardRules, type CardSize, clampedSize, COLUMNS, MAX_SPAN } from "@unset-sh/card-grid";
 
 /** A card's cell on the page's grid: first column and row from 0, and how many of each it covers. */
 export type CardLayout = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 
-export const COLUMNS = 5;
+export { COLUMNS } from "@unset-sh/card-grid";
 
 export type Placed<T> = { readonly item: T; readonly index: number; readonly place: CardLayout };
 

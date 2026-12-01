@@ -25,6 +25,7 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
 COPY packages/brand/package.json packages/brand/
+COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
@@ -40,6 +41,8 @@ COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/icons /app/packages/brand/icons
 COPY packages/brand/logo /app/packages/brand/logo
 COPY packages/brand/source.json /app/packages/brand/
+# @unset-sh/card-grid is the workspace's packages/card-grid: its sources, which the build bundles.
+COPY packages/card-grid/src /app/packages/card-grid/src
 RUN bun run build
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
