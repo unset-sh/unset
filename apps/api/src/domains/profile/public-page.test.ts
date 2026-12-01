@@ -1,6 +1,7 @@
-// Which cards on the main page an unsigned visitor sees: markdown documents only, whatever the visibility setting.
+// Which cards on the main page an unsigned visitor sees, whatever the visibility setting: every kind this version
+// knows as `cards`, and the markdown documents alone as `documents`.
 import { describe, expect, test } from "bun:test";
-import { CARD_COLLECTION, cardRefs, publicDocuments } from "./public-page.ts";
+import { CARD_COLLECTION, cardRefs, publicPage, type PublicRecordRead } from "./public-page.ts";
 import { PAGE_COLLECTION } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -43,7 +44,15 @@ const readOf = (records: ReadonlyMap<string, unknown>) => {
   };
 };
 
-describe("publicDocuments", () => {
+type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;
+
+/** The read with its markdown documents alone, as web reads them today. */
+const publicDocuments = async (did: string, read: Read) => {
+  const result = await publicPage(did, read);
+  return result.ok ? { ok: true, documents: result.documents } : result;
+};
+
+describe("publicPage documents", () => {
   test("a public page returns its markdown cards, in order, and skips the other kinds", async () => {
     const records = new Map<string, unknown>([
       ["page", page([PICTURES, NOTE])],
@@ -191,5 +200,208 @@ describe("publicDocuments", () => {
         ? { ok: true as const, value: records.get("page") }
         : { ok: false as const, reason: "failed" as const };
     expect(await publicDocuments(DID, read)).toEqual({ ok: false, reason: "failed" });
+  });
+});
+
+describe("publicPage cards", () => {
+  const at = (rkey: string) => `at://${DID}/${CARD_COLLECTION}/${rkey}`;
+  const body = (content: unknown, surface?: string) => ({
+    $type: CARD_COLLECTION,
+    ...(surface === undefined ? {} : { surface }),
+    content,
+  });
+  const use = { image: { uri: SHORE, cid: CID }, alt: "A shoreline" };
+  /** The cards a page of these records shows, each at its own rkey, in the order given. */
+  const cardsOf = async (...contents: readonly unknown[]) => {
+    const uris = contents.map((_, i) => at(`3jzfcijpj2z${String.fromCharCode(97 + i)}a`));
+    const records = new Map<string, unknown>([
+      ["page", page(uris)],
+      ...uris.map((uri, i) => [uri, contents[i]] as const),
+    ]);
+    const result = await publicPage(DID, readOf(records).read);
+    if (!result.ok) throw new Error(result.reason);
+    return result.cards;
+  };
+
+  test("every kind the lexicon defines, in page order, with its layout and surface", async () => {
+    const records = new Map<string, unknown>([
+      [
+        "page",
+        {
+          $type: PAGE_COLLECTION,
+          cards: [{ uri: PICTURES, layout: { x: 0, y: 0, w: 2, h: 1 } }, { uri: NOTE }],
+        },
+      ],
+      [NOTE, body({ $type: "sh.unset.md.defs#document", text: `![Shore](${SHORE})`, images: [use] }, "plain")],
+      [PICTURES, pictures],
+    ]);
+    const result = await publicPage(DID, readOf(records).read);
+    expect(result).toEqual({
+      ok: true,
+      cards: [
+        { kind: "pictures", surface: "outlined", images: [use], layout: { x: 0, y: 0, w: 2, h: 1 } },
+        { kind: "text", surface: "plain", text: `![Shore](${SHORE})`, images: [use] },
+      ],
+      documents: [{ text: `![Shore](${SHORE})` }],
+    });
+
+    const crop = { aspect: "1:1" as const, x: 0, y: 0, width: 5000, height: 5000 };
+    expect(
+      await cardsOf(
+        body({ $type: "sh.unset.card.pictures", images: [{ ...use, crop }], show: "mosaic" }),
+        body(
+          {
+            $type: "sh.unset.card.links",
+            title: "Elsewhere",
+            show: "icons",
+            items: [
+              { uri: "https://github.com/ada", label: "GitHub", description: "Code", icon: "github" },
+              { uri: "https://ada.example" },
+            ],
+          },
+          "outlined",
+        ),
+        body({
+          $type: "sh.unset.card.contact",
+          heading: "Say hello",
+          text: "Open to work.",
+          buttons: [
+            { $type: "sh.unset.card.contact#link", uri: "https://cal.example/ada", preset: "book-call" },
+            { $type: "sh.unset.card.contact#email", address: "ada@example.com", label: "Write" },
+          ],
+        }),
+        body({ $type: "sh.unset.card.code", fileName: "headline.css", language: "css", text: "h1 { margin: 0 }" }),
+        body({
+          $type: "sh.unset.card.projects",
+          title: "Work",
+          show: "titles",
+          items: [
+            { title: "A talk", tag: "2026", description: "On coasts.", uri: "https://talks.example/a", image: use },
+            { title: "A note" },
+          ],
+        }),
+        body({ $type: "sh.unset.card.skills", items: ["Svelte", "Elysia"] }),
+        body({
+          $type: "sh.unset.card.article",
+          uri: "https://blog.example/coasts",
+          title: "On coasts",
+          description: "A day out.",
+          cover: use,
+          publishedAt: "2026-11-30T10:00:00.000Z",
+        }),
+      ),
+    ).toEqual([
+      { kind: "pictures", surface: "outlined", images: [{ ...use, crop }], show: "mosaic" },
+      {
+        kind: "links",
+        surface: "outlined",
+        title: "Elsewhere",
+        show: "icons",
+        items: [
+          { uri: "https://github.com/ada", label: "GitHub", description: "Code", icon: "github" },
+          { uri: "https://ada.example" },
+        ],
+      },
+      {
+        kind: "contact",
+        heading: "Say hello",
+        text: "Open to work.",
+        buttons: [
+          { type: "link", uri: "https://cal.example/ada", preset: "book-call" },
+          { type: "email", address: "ada@example.com", label: "Write" },
+        ],
+      },
+      { kind: "code", surface: "outlined", fileName: "headline.css", language: "css", text: "h1 { margin: 0 }" },
+      {
+        kind: "projects",
+        title: "Work",
+        show: "titles",
+        items: [
+          { title: "A talk", tag: "2026", description: "On coasts.", uri: "https://talks.example/a", image: use },
+          { title: "A note" },
+        ],
+      },
+      { kind: "skills", items: ["Svelte", "Elysia"] },
+      {
+        kind: "article",
+        uri: "https://blog.example/coasts",
+        title: "On coasts",
+        description: "A day out.",
+        cover: use,
+        publishedAt: "2026-11-30T10:00:00.000Z",
+      },
+    ]);
+  });
+
+  test("a kind this version does not know, and a card that breaks the lexicon, are skipped", async () => {
+    expect(
+      await cardsOf(
+        body({ $type: "com.example.card.weather", city: "Lisbon" }),
+        body({ $type: "sh.unset.card.code" }),
+        body({ $type: "sh.unset.card.skills", items: ["x".repeat(401)] }),
+        { content: "not an object" },
+        body({ $type: "sh.unset.card.skills", items: ["Kept"] }),
+      ),
+    ).toEqual([{ kind: "skills", items: ["Kept"] }]);
+  });
+
+  test("a show, icon, preset or surface this version does not know is dropped", async () => {
+    expect(
+      await cardsOf(
+        body({ $type: "sh.unset.card.pictures", images: [use], show: "slideshow" }, "glass"),
+        body(
+          { $type: "sh.unset.card.links", show: "grid", items: [{ uri: "https://a.example", icon: "myspace" }] },
+          "glass",
+        ),
+        body({ $type: "sh.unset.card.projects", show: "cards", items: [{ title: "A talk" }] }),
+        body({
+          $type: "sh.unset.card.contact",
+          buttons: [{ $type: "sh.unset.card.contact#link", uri: "https://a.example", preset: "donate", label: "Give" }],
+        }),
+      ),
+    ).toEqual([
+      { kind: "pictures", surface: "outlined", images: [use] },
+      { kind: "links", items: [{ uri: "https://a.example" }] },
+      { kind: "projects", items: [{ title: "A talk" }] },
+      { kind: "contact", buttons: [{ type: "link", uri: "https://a.example", label: "Give" }] },
+    ]);
+  });
+
+  test("pictures and code draw filled, absent or unknown as outlined; other kinds keep the surface they name", async () => {
+    const shown = body({ $type: "sh.unset.card.pictures", images: [use] }, "filled");
+    const code = (surface?: string) => body({ $type: "sh.unset.card.code", text: "x" }, surface);
+    const skills = (surface?: string) => body({ $type: "sh.unset.card.skills", items: ["a"] }, surface);
+    expect(
+      (await cardsOf(shown, code("filled"), code(), code("plain"), skills("filled"), skills())).map(
+        (card) => card.surface,
+      ),
+    ).toEqual(["outlined", "outlined", "outlined", "plain", "filled", undefined]);
+  });
+
+  test("a link that is not http or https is dropped, and a card left with nothing to show is hidden", async () => {
+    expect(
+      await cardsOf(
+        body({
+          $type: "sh.unset.card.links",
+          items: [{ uri: "javascript:alert(1)" }, { uri: "https://kept.example" }, { uri: "data:text/html,hi" }],
+        }),
+        body({ $type: "sh.unset.card.links", items: [{ uri: "javascript:alert(1)" }] }),
+        body({
+          $type: "sh.unset.card.contact",
+          heading: "Hi",
+          buttons: [{ $type: "sh.unset.card.contact#link", uri: "javascript:alert(1)" }],
+        }),
+        body({ $type: "sh.unset.card.projects", items: [{ title: "A talk", uri: "ftp://files.example/a" }] }),
+        body({ $type: "sh.unset.card.article", uri: "javascript:alert(1)", title: "Not shown" }),
+        body({ $type: "sh.unset.card.pictures", images: [] }),
+        body({ $type: "sh.unset.card.skills", items: [] }),
+        body({ $type: "sh.unset.card.code", text: "  \n" }),
+        body({ $type: "sh.unset.card.contact", buttons: [] }),
+      ),
+    ).toEqual([
+      { kind: "links", items: [{ uri: "https://kept.example" }] },
+      { kind: "contact", heading: "Hi", buttons: [] },
+      { kind: "projects", items: [{ title: "A talk" }] },
+    ]);
   });
 });

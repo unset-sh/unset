@@ -1,6 +1,6 @@
 // The page routes' request and response schemas.
 import { t } from "elysia";
-import { SURFACES } from "../../domains/profile/save-document.ts";
+import { SURFACES } from "../../domains/profile/card-kinds.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed, Layout } from "../../server/schema.ts";
 
