@@ -40,7 +40,6 @@
   import type { PageProps, SubmitFunction } from "./$types";
   import {
     addedDraft,
-    type Deleted,
     type Draft,
     type Sent,
     draftsAfterReload,
@@ -50,7 +49,6 @@
     draftsAfterMove,
     draftsAfterResize,
     draftsAfterSize,
-    draftsAfterUndo,
     edited,
     openedDrafts,
     rulesOf,
@@ -115,7 +113,7 @@
    * The card the member last deleted, which the save bar's Undo brings back, and the drafts as that delete left them.
    * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
    */
-  let undoable = $state.raw<{ deleted: Deleted; after: string } | null>(null);
+  let undoable = $state.raw<{ what: string; before: Draft[]; after: string; focus: string } | null>(null);
   const canUndo = $derived(undoable !== null && JSON.stringify(documents) === undoable.after);
 
   // A reload that is not a save's (a theme change runs invalidateAll, and so does the way back from the public view)
@@ -458,26 +456,29 @@
    */
   function remove(draft: Draft): string {
     const next = nextFocus(draft);
-    const result = draftsAfterDelete($state.snapshot(documents), draft.id);
+    const before = $state.snapshot(documents);
+    const result = draftsAfterDelete(before, draft.id);
     if (result === null) return cellId(draft);
-    undoable = { deleted: result.deleted, after: JSON.stringify(result.drafts) };
+    const what = `${cardName(draft.card.kind)} deleted`;
+    undoable = { what, before, after: JSON.stringify(result), focus: cellId(draft) };
     selected = null;
-    void announce(`${cardName(draft.card.kind)} deleted. Not saved yet.`);
-    void relayout(() => (documents = result.drafts));
+    void announce(`${what}. Not saved yet.`);
+    void relayout(() => (documents = result));
     return next;
   }
 
-  /** Brings back the card the member last deleted, where it was, and gives it focus. */
+  /**
+   * Puts the drafts back as they stood before the change Undo is for, which no other change has followed, and gives
+   * focus to what it brought back.
+   */
   async function undo() {
     if (!canUndo || undoable === null) return;
-    const { deleted } = undoable;
+    const { before, focus } = undoable;
     undoable = null;
-    const next = draftsAfterUndo($state.snapshot(documents), deleted);
-    await relayout(() => (documents = next));
-    selected = deleted.draft.id;
-    const cell = document.getElementById(cellId(deleted.draft));
-    cell?.focus({ preventScroll: true });
-    cell?.scrollIntoView({ block: "nearest" });
+    await relayout(() => (documents = before));
+    const target = document.getElementById(focus);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
     void announce("Restored.");
   }
 
@@ -870,11 +871,7 @@
           </Alert.Root>
         {:else if unsaved || canUndo}
           <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning" data-elevated>
-            <Alert.Title
-              >{canUndo && undoable !== null
-                ? `${cardName(undoable.deleted.draft.card.kind)} deleted`
-                : "Unsaved changes"}</Alert.Title
-            >
+            <Alert.Title>{canUndo && undoable !== null ? undoable.what : "Unsaved changes"}</Alert.Title>
             <Alert.Description>
               {#if unwritten.length > 0}
                 <ul>

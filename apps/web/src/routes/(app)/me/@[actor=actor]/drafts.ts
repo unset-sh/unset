@@ -260,31 +260,17 @@ function relaid(
   return [...inDisplayOrder(laid).map(({ item }) => item), ...drafts.filter((draft) => draft.deleted)];
 }
 
-/** A deleted card as Undo brings it back: the draft as it stood, and where it stood among the drafts. */
-export type Deleted = { readonly draft: Draft; readonly at: number };
-
 /**
- * The drafts once the card `id` is deleted, and what Undo needs to bring it back; null when no card on the grid has
- * that id. A saved card stays among the drafts, marked, so the next save deletes it; a card never saved just goes.
+ * The drafts once the card `id` is deleted, or null when no card on the grid has that id. A saved card stays among the
+ * drafts, marked, so the next save deletes it; a card never saved just goes. Undo puts back the drafts as they stood
+ * before: it is offered only until the next change, so nothing else is lost.
  */
-export function draftsAfterDelete(drafts: readonly Draft[], id: string): { drafts: Draft[]; deleted: Deleted } | null {
-  const at = drafts.findIndex((draft) => draft.id === id);
-  const draft = drafts[at];
+export function draftsAfterDelete(drafts: readonly Draft[], id: string): Draft[] | null {
+  const draft = drafts.find((each) => each.id === id);
   if (draft === undefined || draft.deleted) return null;
-  const next =
-    draft.rkey === ""
-      ? drafts.filter((each) => each !== draft)
-      : drafts.map((each) => (each === draft ? { ...each, deleted: true } : each));
-  return { drafts: next, deleted: { draft, at } };
-}
-
-/**
- * The drafts once Undo brings `deleted` back as it stood: a saved card is no longer marked, and a card never saved
- * goes back where it was among the drafts. Undo is offered only until the next change, so its place is still free.
- */
-export function draftsAfterUndo(drafts: readonly Draft[], { draft, at }: Deleted): Draft[] {
-  if (drafts.some((each) => each.id === draft.id)) return drafts.map((each) => (each.id === draft.id ? draft : each));
-  return [...drafts.slice(0, at), draft, ...drafts.slice(at)];
+  return draft.rkey === ""
+    ? drafts.filter((each) => each !== draft)
+    : drafts.map((each) => (each === draft ? { ...each, deleted: true } : each));
 }
 
 /**
