@@ -573,6 +573,16 @@
     document.getElementById(cellId(draft))?.focus({ preventScroll: true });
   }
 
+  /**
+   * While the member edits, a link in a card goes nowhere: a click, a middle click or a drag of it would leave the
+   * page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
+   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false".
+   */
+  function inertLink(event: MouseEvent | DragEvent) {
+    if (data.asPublic || !(event.target instanceof Element)) return;
+    if (event.target.closest("[data-card-board] a[href]") !== null) event.preventDefault();
+  }
+
   function takeFocusAfterMenu(): string | null {
     const next = focusAfterMenu;
     focusAfterMenu = null;
@@ -804,6 +814,9 @@
 
 <svelte:document onpointerdown={deselectOutside} />
 <svelte:window
+  onclickcapture={inertLink}
+  onauxclickcapture={inertLink}
+  ondragstartcapture={inertLink}
   onkeydown={(event) => {
     saveShortcut(event);
     addShortcut(event);
