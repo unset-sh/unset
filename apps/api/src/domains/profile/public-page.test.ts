@@ -377,6 +377,20 @@ describe("publicPage cards", () => {
     ).toEqual(["outlined", "outlined", "outlined", "plain", "filled", undefined]);
   });
 
+  test("a card that shows another account's library image is hidden", async () => {
+    const theirs = {
+      image: { uri: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.embed.image/3jzfcijpj2z2a", cid: CID },
+      alt: "",
+    };
+    const shown = await cardsOf(
+      body({ $type: "sh.unset.card.pictures", images: [use, theirs] }),
+      body({ $type: "sh.unset.card.article", uri: "https://blog.example/a", title: "Theirs", cover: theirs }),
+      body({ $type: "sh.unset.card.projects", items: [{ title: "Theirs", image: theirs }] }),
+      body({ $type: "sh.unset.card.article", uri: "https://blog.example/b", title: "Mine", cover: use }),
+    );
+    expect(shown.map((card) => card.kind === "article" && card.title)).toEqual(["Mine"]);
+  });
+
   test("a link that is not http or https is dropped, and a card left with nothing to show is hidden", async () => {
     expect(
       await cardsOf(
