@@ -110,11 +110,12 @@ describe("this repository", () => {
     expect(edges).toEqual([
       ["access", []],
       ["api", ["@unset-sh/access", "@unset-sh/db", "@unset-sh/lexicons"]],
+      ["avatar", []],
       ["brand", []],
       ["db", []],
       ["lexicons", []],
       ["rendering", ["@unset-sh/brand"]],
-      ["web", ["@unset-sh/api", "@unset-sh/brand"]],
+      ["web", ["@unset-sh/api", "@unset-sh/avatar", "@unset-sh/brand"]],
     ]);
   });
 
@@ -163,9 +164,16 @@ describe("script output", () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=false", "brand=true", "db=false", "lexicons=false", "rendering=true", "web=true"].join(
-        "\n",
-      ) + "\n",
+      [
+        "access=false",
+        "api=false",
+        "avatar=false",
+        "brand=true",
+        "db=false",
+        "lexicons=false",
+        "rendering=true",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -173,9 +181,16 @@ describe("script output", () => {
     const result = await run([], "apps/api/src/main.ts\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=true", "brand=false", "db=false", "lexicons=false", "rendering=false", "web=true"].join(
-        "\n",
-      ) + "\n",
+      [
+        "access=false",
+        "api=true",
+        "avatar=false",
+        "brand=false",
+        "db=false",
+        "lexicons=false",
+        "rendering=false",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -183,8 +198,16 @@ describe("script output", () => {
     const result = await run([], "bun.lock\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=true", "api=true", "brand=true", "db=true", "lexicons=true", "rendering=true", "web=true"].join("\n") +
-        "\n",
+      [
+        "access=true",
+        "api=true",
+        "avatar=true",
+        "brand=true",
+        "db=true",
+        "lexicons=true",
+        "rendering=true",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -274,6 +297,7 @@ describe("ci.yml", () => {
     const imagesByJob = {
       api: ["openfga", "postgres", "rustfs"],
       access: ["openfga"],
+      avatar: [],
       web: ["valkey"],
       brand: [],
       db: [],
@@ -287,6 +311,7 @@ describe("ci.yml", () => {
     }
     expect(jobBlock(yml, "api")).toContain("bun run --filter @unset-sh/api check");
     expect(jobBlock(yml, "access")).toContain("bun test packages/access");
+    expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );

@@ -21,6 +21,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
+COPY packages/avatar/package.json packages/avatar/
 COPY packages/brand/package.json packages/brand/
 COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import GeneratedAvatar from "#lib/components/avatar/generated-avatar.svelte";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
 
   let {
     name,
-    letter,
     handle,
     did,
     description,
@@ -15,7 +15,6 @@
     ownPage,
   }: {
     name: string;
-    letter: string;
     handle?: string;
     did: string;
     description?: string;
@@ -40,9 +39,9 @@
         popovertarget={panelId}
         popovertargetaction="toggle"
         aria-label="About {name}"
-        class="bg-muted text-muted-foreground relative flex size-16 shrink-0 cursor-pointer items-center justify-center rounded-xl text-2xl font-semibold [anchor-name:--profile-avatar] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:size-20 md:text-3xl"
+        class="relative flex shrink-0 cursor-pointer rounded-xl [anchor-name:--profile-avatar] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
-        <span aria-hidden="true">{letter}</span>
+        <GeneratedAvatar {did} size={64} shape="square" class="md:size-20" />
         <span
           aria-hidden="true"
           class="bg-card text-foreground absolute -end-0.5 -bottom-0.5 flex size-6 items-center justify-center rounded-full border-2 border-background"
