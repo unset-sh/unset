@@ -195,6 +195,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-board-handle][data-corner="sw"] {left:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nesw-resize}
 [data-recipes="true"] [data-board-handle][data-corner="se"] {right:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nwse-resize}
 @media(pointer:coarse) {[data-recipes="true"] [data-board-handle] {width:var(--target-large);height:var(--target-large);margin:calc((var(--target-compact) - var(--target-large)) / 2)} [data-recipes="true"] [data-board-handle]::after {inset:14px}}
+/* On a touch screen only the bottom-end corner shows (below). Its 44px target grows up and inward, not past the cell's
+   edge by more than a mouse's 32px corner does, so a card at the board's edge never makes the page scroll sideways; the dot
+   stays on the card's corner. */
+@media(pointer:coarse) {[data-recipes="true"] [data-board-handle][data-corner="se"] {margin:0} [data-recipes="true"] [data-board-handle][data-corner="se"]::after {inset:calc(var(--target-large) - var(--target-compact) / 2 - 8px) calc(var(--target-compact) / 2 - 8px) calc(var(--target-compact) / 2 - 8px) calc(var(--target-large) - var(--target-compact) / 2 - 8px)}}
 [data-recipes="true"] [data-board-edge] {cursor:move}
 [data-recipes="true"] [data-board-edge][data-side="top"] {top:-11px;left:-6px;right:-6px;height:12px}
 [data-recipes="true"] [data-board-edge][data-side="bottom"] {bottom:-11px;left:-6px;right:-6px;height:12px}
@@ -210,6 +214,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-editable-item]:hover {outline:1px dashed var(--ring);outline-offset:2px;border-radius:var(--radius-sm)}
 [data-recipes="true"] [data-role="add-item"] {display:flex;align-items:center;justify-content:center;gap:var(--control-gap);min-height:var(--control-height);padding-inline:.75rem;border:1px dashed var(--line-strong);border-radius:var(--radius-sm);background:transparent;color:var(--muted-foreground);font-size:.875rem}
 [data-recipes="true"] [data-role="add-item"]:hover {color:var(--foreground);border-color:var(--foreground)}
+/* Under an empty list's message (Empty), the add row centres with it. */
+[data-recipes="true"] [data-slot="empty"] ~ [data-role="add-item"] {margin-inline:auto}
 [data-recipes="true"] [data-role="missing-alt"] {position:absolute;inset-inline-start:.5rem;inset-block-start:.5rem;padding:.125rem .45rem;border-radius:var(--radius-sm);background:var(--danger-action);color:var(--on-danger-action);font-size:.75rem;font-weight:600}
 /* A context menu's size choices sit in a grid of three (data-menu-grid on the radio group), the current one filled. */
 [data-recipes="true"] [data-menu-grid] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
