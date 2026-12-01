@@ -292,6 +292,76 @@ describe("saveOwnedDocuments", () => {
     expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
   });
 
+  test("content with an empty rkey creates a card of its kind, an empty list allowed, and answers its rkey and CID", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [
+        {
+          rkey: "",
+          cid: "",
+          content: { kind: "links", items: [] },
+          surface: "plain",
+          layout: { x: 0, y: 1, w: 1, h: 2 },
+        },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.collection} ${write.rkey}`)).toEqual([
+      `create sh.unset.card ${NEW}`,
+      "update sh.unset.actor.page self",
+    ]);
+    expect(writes[0]?.[0]?.record).toEqual({
+      $type: "sh.unset.card",
+      content: { $type: "sh.unset.card.links", items: [] },
+      surface: "plain",
+      createdAt: NOW,
+    });
+    expect(writes[0]?.[1]?.record?.cards).toEqual([
+      { uri: NOTE },
+      { uri: `at://${DID}/sh.unset.card/${NEW}`, layout: { x: 0, y: 1, w: 1, h: 2 } },
+    ]);
+  });
+
+  test("a new card is refused as a content write is, or for a surface or size its kind does not take", async () => {
+    const writes: string[] = [];
+    const use = { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2i`, cid: CID }, alt: "A shoreline" };
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async () => {
+          writes.push("called");
+          return { ok: true, records: [] };
+        },
+      }),
+      DID,
+      [
+        { rkey: "", cid: "", content: { kind: "pictures", images: [use] } },
+        { rkey: "", cid: "", content: { kind: "article", uri: "ftp://example.com", title: "Essay" } },
+        { rkey: "", cid: "", content: { kind: "code", text: "let x = 1" }, surface: "filled" },
+        { rkey: "", cid: "", content: { kind: "skills", items: ["Svelte"] }, layout: { x: 0, y: 0, w: 5, h: 4 } },
+        { rkey: "", cid: "", content: { kind: "skills", items: ["x".repeat(2000)] } },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.saved).toEqual([]);
+    expect(result.refused).toEqual([
+      { rkey: "", index: 0, code: "image_new", field: "images/0" },
+      { rkey: "", index: 1, code: "uri_scheme", field: "uri" },
+      { rkey: "", index: 2, code: "surface_invalid" },
+      { rkey: "", index: 3, code: "layout_invalid" },
+      { rkey: "", index: 4, code: "text_too_long", field: "items/0" },
+    ]);
+  });
+
   test("empty text is refused and writes nothing", async () => {
     const writes: string[] = [];
     const result = await saveOwnedDocuments(
@@ -1447,6 +1517,35 @@ describe("saveOwnedDocuments with draft pictures", () => {
       },
     ]);
     expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
+  });
+
+  test("a_new_pictures_card_publishes_its_drafts_in_the_same_commit", async () => {
+    const writes: DocumentWrite[][] = [];
+    const keys = [IMAGE_RKEY, NEW];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { allocateRkey: () => keys.shift() ?? "3jzfcijpj2z2x" }),
+      DID,
+      [
+        {
+          rkey: "",
+          cid: "",
+          content: { kind: "pictures", images: [{ draft: DRAFT, alt: "Harbour" }] },
+        } as unknown as DocumentDraft,
+      ],
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(result.refused).toEqual([]);
+    expect(writes[0]?.map((write) => [write.op, write.collection, write.rkey])).toEqual([
+      ["create", "sh.unset.card", NEW],
+      ["update", "sh.unset.actor.page", "self"],
+      ["create", "sh.unset.embed.image", IMAGE_RKEY],
+    ]);
+    expect((writes[0]?.[0]?.record as { content: unknown }).content).toEqual({
+      $type: "sh.unset.card.pictures",
+      images: [{ image: { uri: `at://${DID}/sh.unset.embed.image/${IMAGE_RKEY}`, cid: IMAGE_CID }, alt: "Harbour" }],
+    });
+    expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
   });
 
   test("a_draft_that_is_gone_is_refused_by_field_and_nothing_is_sent", async () => {

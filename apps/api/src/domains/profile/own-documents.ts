@@ -26,7 +26,7 @@ import type { CardRepo } from "./card-repo.ts";
 import { type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
-import { type CardContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
+import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
 import type { ImageUse } from "../image/document.ts";
 import { type Crop, newImageRecord } from "../image/image.ts";
 import type { ConvertedImage } from "../image/upload.ts";
@@ -69,7 +69,8 @@ export type DocumentRestyle = {
 /**
  * A stored card's content (any kind but markdown), in the owner's read shape, written over the stored content; its other
  * fields are kept, and its surface too unless `surface` names another, checked as a restyle's is. It is placed as a
- * place-only entry is. Its CID must still be the one the editor opened.
+ * place-only entry is. Its CID must still be the one the editor opened. An empty rkey and CID create a card of the
+ * content's kind instead (save-content.ts `createContent`), with the surface given or none.
  */
 export type DocumentContent = {
   readonly rkey: string;
@@ -292,6 +293,47 @@ export async function saveOwnedDocuments(
         kind: "create",
         cid: "",
         write: { op: "create", rkey, record: created.record },
+        ...placed,
+      });
+      continue;
+    }
+    if ("content" in draft && draft.rkey === "") {
+      const kind = draft.content.kind;
+      if (misplaced(kind)) {
+        refused.push({ ...ref, code: "layout_invalid" });
+        continue;
+      }
+      if (draft.surface !== undefined && !rulesOf(kind).surfaces.includes(draft.surface)) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
+      const published = await publishDrafts(repo, pictures, did, draft.content, now);
+      if (!published.ok) {
+        if ("code" in published) {
+          refused.push({ ...ref, code: published.code, field: published.field });
+          continue;
+        }
+        const stop = published.failure === "unavailable" ? undefined : stoppedOf(published.failure);
+        if (stop === undefined) {
+          unsaved.push(ref);
+          continue;
+        }
+        unsaved.push(...steps.map(refOf), ...all.slice(index));
+        return answer(stop);
+      }
+      const created = createContent(published.content, now, draft.surface, published.added);
+      if (!created.ok) {
+        refused.push({ ...ref, code: created.code, ...(created.field === undefined ? {} : { field: created.field }) });
+        continue;
+      }
+      const rkey = repo.allocateRkey();
+      steps.push({
+        index,
+        rkey,
+        kind: "create",
+        cid: "",
+        write: { op: "create", rkey, record: created.record },
+        ...(published.images.length === 0 ? {} : { images: published.images }),
         ...placed,
       });
       continue;
