@@ -13,7 +13,7 @@ Review the assigned diff for defects, rule violations and missed framework pract
 
 ## Scope
 
-Read `AGENTS.md` and each affected scope's `AGENTS.md`. Review the full diff and the callers and tests it touches, not only the changed lines.
+Read `AGENTS.md` and each affected scope's `AGENTS.md`. When `superpowers:requesting-code-review` dispatched you, the brief names a base and head commit: review `git diff <base>..<head>`. Review the full diff and the callers and tests it touches, not only the changed lines.
 
 ## Load the skill for what the diff touches
 
@@ -39,4 +39,4 @@ Reading the matching skill is required before you judge that area. A review that
 
 ## Completion
 
-Return the findings ordered by severity, the skills you read, and the files and checks you could not assess. Finish when every changed file has been read and each touched area's skill is named. A clean review says what you verified, not only that nothing was found.
+Return the findings ordered by severity, labelled Critical (must fix), Important (fix before merge) or Minor, which `superpowers:receiving-code-review` acts on, the skills you read, and the files and checks you could not assess. Finish when every changed file has been read and each touched area's skill is named. A clean review says what you verified, not only that nothing was found.

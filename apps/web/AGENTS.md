@@ -11,8 +11,7 @@ and keep one writer per file.
 
 ## Skills and tools by task
 
-Read the matching skill once per session, before the first edit in that area; root guidance also applies.
-Select by the behaviour being changed, including server code in this app, rather than loading the entire
+Load the matching skills before the work, as the root says. Select by the behaviour being changed, including server code in this app, rather than loading the entire
 frontend inventory.
 
 | Task                                                                  | Required guidance                                                                                                                                                                                                                                                                                           | Tools when needed                                                                                                                           |

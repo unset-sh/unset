@@ -11,8 +11,7 @@ permission semantics/tuple lifecycle, `data-engineer` for persistence or migrati
 
 ## Skills and tools by task
 
-Read the matching skill once per session, before the first edit in that area; always read the security,
-authentication and authorization rows before that work. An API change can touch several rows; authorization is part of the
+Load the matching skills before the work, as the root says. An API change can touch several rows; authorization is part of the
 operation's design even when its model lives in another package.
 
 | Task                                                                        | Required guidance                                                                                                                                                                                                                                                                                                                           | Tools when needed                                                                                                                                          |
