@@ -79,7 +79,9 @@ describe("draftsOfForm", () => {
       { op: "restyle", rkey: "3a", cid: "c1", surface: "plain", text: "words" },
       { op: "restyle", rkey: "3a", cid: "c1", surface: "plain", content: linksJson },
       { rkey: "3a", cid: "c1", text: "words", content: linksJson },
-      { op: "content", rkey: "", cid: "", content: linksJson },
+      { op: "content", rkey: "", cid: "c1", content: linksJson },
+      { op: "content", rkey: "3a", cid: "", content: linksJson },
+      { op: "content", rkey: "", cid: "", content: JSON.stringify({ kind: "article", uri: "", title: "" }) },
       { op: "content", rkey: "3a", cid: "c1" },
       { op: "content", rkey: "3a", cid: "c1", content: "{" },
       { op: "content", rkey: "3a", cid: "c1", content: JSON.stringify({ ...links, show: "grid" }) },
@@ -100,6 +102,35 @@ describe("draftsOfForm", () => {
       { op: "content", rkey: "3a", cid: "c1", content: linksJson, layout: "none" },
     ];
     for (const entry of refused) expect(draftsOfForm(form(entry)), JSON.stringify(entry)).toBeNull();
+  });
+
+  test("reads a new card of every kind but text, with no rkey or CID, its lists empty", () => {
+    const contents = [
+      { kind: "pictures", images: [] },
+      { kind: "links", items: [] },
+      { kind: "contact", buttons: [] },
+      { kind: "code", text: "" },
+      { kind: "projects", items: [] },
+      { kind: "skills", items: [] },
+      { kind: "article", uri: "https://a.example/post", title: "On bridges" },
+    ];
+    const entries = contents.map((content, at) => ({
+      op: "content",
+      rkey: "",
+      cid: "",
+      content: JSON.stringify(content),
+      layout: `0,${at},2,1`,
+      surface: "outlined",
+    }));
+    expect(draftsOfForm(form(...entries))).toEqual(
+      contents.map((content, at) => ({
+        rkey: "",
+        cid: "",
+        content,
+        layout: { x: 0, y: at, w: 2, h: 1 },
+        surface: "outlined",
+      })),
+    );
   });
 
   test("reads a skills, projects or code card's content, a project's picture kept", () => {

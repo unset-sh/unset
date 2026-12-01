@@ -40,6 +40,7 @@ const REASONS: Readonly<Record<string, string>> = {
   image_new: "A picture here isn't one this card already had. Remove it, then save again.",
   page_full: "Your page is full. Delete a card to make room, then save again.",
   surface_invalid: "This card doesn't come in that style. Pick another style from its menu, then save again.",
+  layout_invalid: "This card can't be that size. Pick another size from its menu, then save again.",
 };
 
 const OTHER_WORDS = "This card couldn't be saved. Copy your words, reload the page and try again.";

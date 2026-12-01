@@ -5,8 +5,8 @@ import { parseLayoutField } from "#lib/card-board/layout.ts";
 import type { DocumentDraft } from "#lib/server/accounts/index.ts";
 
 /**
- * What an entry does: edit (or create) a text card, write a saved card's content, only restyle or place a saved card,
- * or delete it.
+ * What an entry does: edit (or create) a text card, write (or create) a card's content, only restyle or place a saved
+ * card, or delete it.
  */
 const OPS = ["edit", "content", "restyle", "place", "delete"] as const;
 
@@ -14,8 +14,8 @@ const OPS = ["edit", "content", "restyle", "place", "delete"] as const;
  * One entry of the save form, read from its parallel fields: `op`, `rkey`, `cid`, `text`, `layout` ("" keeps the
  * stored one, else "x,y,w,h"), `surface` ("" keeps it) and `content` (JSON, only in a content entry). A place has no
  * text or surface, and a delete has none of the three. A restyle names a surface and no text. A content entry names a
- * saved card and content the API would take (content.ts parseContent), no text, and a surface when it changes one.
- * Null when the fields do not make one.
+ * saved card, or no rkey and no CID for a new one, and content the API would take (content.ts parseContent), no text,
+ * and a surface when it changes one. Null when the fields do not make one.
  */
 function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentDraft | null {
   const [op, rkey, cid, text, layout, surface, content] = fields;
@@ -23,7 +23,11 @@ function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentD
   if (typeof text !== "string" || typeof layout !== "string" || typeof surface !== "string") return null;
   if (typeof content !== "string" || !OPS.some((known) => known === op)) return null;
   if (op === "content") {
-    const parsed = rkey === "" || text !== "" || (surface !== "" && !isSurface(surface)) ? null : parseContent(content);
+    // A new card has no rkey and no CID yet, and its content creates it; a known card names the CID the editor opened.
+    const parsed =
+      (rkey === "") !== (cid === "") || text !== "" || (surface !== "" && !isSurface(surface))
+        ? null
+        : parseContent(content);
     if (parsed === null) return null;
     const place = layout === "" ? undefined : parseLayoutField(layout);
     if (place === null) return null;

@@ -16,6 +16,7 @@ import {
   saveBytes,
   shown,
   toSend,
+  unfinished,
 } from "./drafts.ts";
 import type { OwnedCard } from "#lib/card-board/cards.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
@@ -602,5 +603,99 @@ describe("a card's items", () => {
     expect(draftsAfterSave([written], local, sent, new Set())).toEqual([openedDraft(written)]);
     const elsewhere = { ...links, title: "Changed elsewhere", cid: "cid-l3" };
     expect(draftsAfterSave([elsewhere], local, sent, new Set())).toEqual(local);
+  });
+});
+
+describe("a new card of another kind", () => {
+  const kinds = ["pictures", "links", "contact", "code", "projects", "skills"] as const;
+
+  test("starts empty at its kind's size and goes as a content entry that creates it, with its layout and surface", () => {
+    const drafts = kinds.reduce<Draft[]>((all, kind) => [...all, addedDraft(all, `draft-${kind}`, kind)], []);
+    expect(drafts.map((draft) => draft.content)).toEqual([
+      { kind: "pictures", images: [] },
+      { kind: "links", items: [] },
+      { kind: "contact", buttons: [] },
+      { kind: "code", text: "" },
+      { kind: "projects", items: [] },
+      { kind: "skills", items: [] },
+    ]);
+    expect(drafts.map((draft) => draft.layout && [draft.layout.w, draft.layout.h])).toEqual([
+      [2, 1],
+      [1, 2],
+      [2, 1],
+      [2, 1],
+      [3, 1],
+      [2, 1],
+    ]);
+    // A card that runs to its edge takes a framed surface; the others are filled.
+    expect(drafts.map((draft) => draft.surface)).toEqual([
+      "outlined",
+      "filled",
+      "filled",
+      "outlined",
+      "filled",
+      "filled",
+    ]);
+    expect(toSend(drafts, [])).toEqual(
+      drafts.map(({ id, content, layout, surface }) => ({ id, rkey: "", cid: "", content, layout, surface })),
+    );
+  });
+
+  test("an article goes only once its form has given it an address and a title", () => {
+    const article = addedDraft([], "draft-a", "article");
+    expect(article.content).toEqual({ kind: "article", uri: "", title: "" });
+    expect(unfinished(article)).toBe(true);
+    expect(toSend([article], [])).toEqual([]);
+    const done = {
+      ...article,
+      content: { kind: "article" as const, uri: "https://a.example/post", title: "On bridges" },
+    };
+    expect(unfinished(done)).toBe(false);
+    expect(toSend([done], [])).toEqual([
+      {
+        id: "draft-a",
+        rkey: "",
+        cid: "",
+        content: done.content,
+        layout: { x: 0, y: 0, w: 3, h: 1 },
+        surface: "filled",
+      },
+    ]);
+  });
+
+  test("takes the rkey and CID the answer gives its entry, when that card holds what it sent", () => {
+    const one = addedDraft([], "draft-1", "links");
+    const two = addedDraft([one], "draft-2", "links");
+    const sent = new Map(toSend([one, two], []).map((entry) => [entry.id, entry]));
+    // Both hold an empty list: only the answer tells them apart.
+    const cards: OwnedCard[] = [
+      { kind: "links", items: [], rkey: "3l1", cid: "cid-1", layout: { x: 0, y: 0, w: 1, h: 2 } },
+      { kind: "links", items: [], rkey: "3l2", cid: "cid-2", layout: { x: 1, y: 0, w: 1, h: 2 } },
+    ];
+    const saved = [
+      { rkey: "3l2", cid: "cid-2", index: 1 },
+      { rkey: "3l1", cid: "cid-1", index: 0 },
+    ];
+    const drafts = draftsAfterSave(cards, [one, two], sent, new Set(), saved);
+    expect(drafts.map(({ id, rkey, cid }) => [id, rkey, cid])).toEqual([
+      ["draft-1", "3l1", "cid-1"],
+      ["draft-2", "3l2", "cid-2"],
+    ]);
+    expect(toSend(drafts, cards)).toEqual([]);
+  });
+
+  test("keeps no rkey when the card the answer names holds something else, or the answer names none", () => {
+    const skills = addedDraft([], "draft-1", "skills");
+    const sent = new Map(toSend([skills], []).map((entry) => [entry.id, entry]));
+    const other: OwnedCard = { kind: "skills", items: ["Rust"], rkey: "3s1", cid: "cid-1" };
+    const answer = [{ rkey: "3s1", cid: "cid-1", index: 0 }];
+    expect(draftsAfterSave([other], [skills], sent, new Set(), answer)).toEqual([skills, openedDraft(other)]);
+    const made: OwnedCard = { kind: "skills", items: [], rkey: "3s1", cid: "cid-1" };
+    expect(draftsAfterSave([made], [skills], sent, new Set(), [])).toEqual([skills, openedDraft(made)]);
+  });
+
+  test("is a change to save, and a reload keeps it", () => {
+    const code = addedDraft([], "draft-1", "code");
+    expect(draftsAfterReload([first], [code])).toEqual([code, openedDraft(first)]);
   });
 });
