@@ -54,7 +54,7 @@ describe("cellClasses", () => {
     const one = at(0, 0, 1, 1);
     for (const place of places(COLUMNS, MAX_SPAN)) check(cellClasses(place, one, one));
     for (const place of places(3, MAX_SPAN)) check(cellClasses(one, place, one));
-    for (const place of places(2, 2)) check(cellClasses(one, one, place));
+    for (const place of places(2, MAX_SPAN)) check(cellClasses(one, one, place));
     expect([...missing]).toEqual([]);
   });
 });

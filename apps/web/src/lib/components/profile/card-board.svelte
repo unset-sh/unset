@@ -61,12 +61,12 @@
 
   /** The first row below every card on a board. */
   const below = (cards: readonly Placed<T>[]) => Math.max(0, ...cards.map(({ place }) => place.y + place.h));
-  // Two cells wide and one tall, one cell on a phone.
+  // Two cells wide and one tall: the whole row on a phone.
   const addClasses = $derived(
     cellClasses(
       { x: 0, y: below(desktop), w: 2, h: 1 },
       { x: 0, y: below(tablet), w: 2, h: 1 },
-      { x: 0, y: below(phone), w: 1, h: 1 },
+      { x: 0, y: below(phone), w: 2, h: 1 },
     ),
   );
 

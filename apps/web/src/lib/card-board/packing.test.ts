@@ -96,3 +96,19 @@ describe("pack", () => {
     expect(packed([card("only", text, 0, 0, 2, 2)], 3)).toEqual([["only", { x: 0, y: 0, w: 2, h: 2 }]]);
   });
 });
+
+describe("pack on a phone", () => {
+  test("a card that reflows stretches past the phone's two rows, within its type's limit", () => {
+    // Phone: links (0,0) 1x2, contact (1,0), more links (1,1) 1x2; the hole at (0,2) fits no text card, which goes
+    // to row 3, so the first links card stretches down into the hole.
+    const cards = [
+      card("links", links, 0, 0, 1, 4),
+      card("contact", contact, 1, 0, 1, 1),
+      card("more links", links, 2, 0, 1, 4),
+      card("text", text, 3, 0, 2, 2),
+    ];
+    const places = packed(cards, 2);
+    expect(places[0]).toEqual(["links", { x: 0, y: 0, w: 1, h: 3 }]);
+    expect(apart(places.map(([, place]) => place), 2)).toBe(true);
+  });
+});
