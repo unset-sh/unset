@@ -1,6 +1,6 @@
 // The signed-in member's cards, and one commit of what they changed. Visibility does not hide them here. Every kind
 // this version knows (card-kinds.ts) can be placed, deleted and given another surface; markdown cards have their text
-// written, and links and contact cards their content (./save-content.ts). com.atproto.repo.applyWrites is that
+// written, and every other kind its content (./save-content.ts). com.atproto.repo.applyWrites is that
 // commit: each write is a whole record or a delete, and a card whose content and surface did not change is omitted. The page record is rewritten only when its entries change: a
 // card added or deleted, or a named card moved or laid out anew (./page-commit.ts has the order rule). A missing card
 // is a conflict, not a create. The route has already required may(update) on the caller's own profile.
@@ -64,7 +64,7 @@ export type DocumentRestyle = {
   readonly layout?: CardLayout | null;
 };
 /**
- * A stored links or contact card's content, in the owner's read shape, written over the stored content; its surface
+ * A stored card's content (any kind but markdown), in the owner's read shape, written over the stored content; its surface
  * and other fields are kept. It is placed as a place-only entry is. Its CID must still be the one the editor opened.
  */
 export type DocumentContent = {

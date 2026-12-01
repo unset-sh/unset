@@ -190,3 +190,213 @@ describe("saveContent", () => {
     });
   });
 });
+
+describe("saveContent for code, skills, projects, articles and pictures", () => {
+  const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+  const cardOf = (content: Record<string, unknown>) => ({
+    $type: "sh.unset.card",
+    surface: "plain",
+    content,
+    createdAt: "2026-11-25T15:00:00.000Z",
+  });
+  const use = (rkey: string, alt = "A shoreline") => ({
+    image: { uri: `at://${DID}/sh.unset.embed.image/${rkey}`, cid: CID },
+    alt,
+  });
+  const crop = { aspect: "1:1" as const, x: 0, y: 0, width: 5000, height: 5000 };
+
+  test("code: the text, file name and language are written, and a field the body leaves out is removed", () => {
+    const stored = cardOf({ $type: "sh.unset.card.code", fileName: "a.ts", language: "ts", text: "let a = 1" });
+    expect(saveContent(stored, { kind: "code", language: "rust", text: "let a = 2;" })).toEqual({
+      ok: true,
+      changed: true,
+      record: { ...stored, content: { $type: "sh.unset.card.code", language: "rust", text: "let a = 2;" } },
+    });
+    expect(saveContent(stored, { kind: "code", fileName: "a.ts", language: "ts", text: "let a = 1" })).toEqual({
+      ok: true,
+      changed: false,
+      record: stored,
+    });
+    expect(saveContent(stored, { kind: "code", fileName: "x".repeat(101), text: "" })).toEqual({
+      ok: false,
+      code: "text_too_long",
+      field: "fileName",
+    });
+    expect(saveContent(stored, { kind: "code", text: "x".repeat(10_001) })).toEqual({
+      ok: false,
+      code: "text_too_long",
+      field: "text",
+    });
+  });
+
+  test("skills: the list is written, and a skill over the lexicon's graphemes is named by its place", () => {
+    const stored = cardOf({ $type: "sh.unset.card.skills", items: ["Rust"] });
+    expect(saveContent(stored, { kind: "skills", items: ["Rust", "Svelte"] })).toEqual({
+      ok: true,
+      changed: true,
+      record: { ...stored, content: { $type: "sh.unset.card.skills", items: ["Rust", "Svelte"] } },
+    });
+    expect(saveContent(stored, { kind: "skills", items: ["Rust", "x".repeat(41)] })).toEqual({
+      ok: false,
+      code: "text_too_long",
+      field: "items/1",
+    });
+    expect(saveContent(stored, { kind: "skills", items: Array.from({ length: 31 }, () => "Rust") })).toEqual({
+      ok: false,
+      code: "list_too_long",
+      field: "items",
+    });
+  });
+
+  test("projects: an item keeps an image already on the card, with a new alt and crop; a new one is refused", () => {
+    const stored = cardOf({
+      $type: "sh.unset.card.projects",
+      title: "Work",
+      items: [
+        { title: "Shore", image: use("3jzfcijpj2z2i") },
+        { title: "Harbour", uri: "https://example.com" },
+      ],
+    });
+    // The image moves to another item, with another alt text and a crop.
+    const moved = { ...use("3jzfcijpj2z2i", "The shore at dawn"), crop };
+    expect(
+      saveContent(stored, {
+        kind: "projects",
+        show: "titles",
+        items: [
+          { title: "Harbour", image: moved },
+          { title: "Shore", tag: "2026" },
+        ],
+      }),
+    ).toEqual({
+      ok: true,
+      changed: true,
+      record: {
+        ...stored,
+        content: {
+          $type: "sh.unset.card.projects",
+          show: "titles",
+          items: [
+            { title: "Harbour", image: moved },
+            { title: "Shore", tag: "2026" },
+          ],
+        },
+      },
+    });
+    expect(
+      saveContent(stored, {
+        kind: "projects",
+        items: [{ title: "Shore" }, { title: "New", image: use("3jzfcijpj2z2z") }],
+      }),
+    ).toEqual({ ok: false, code: "image_new", field: "items/1/image" });
+    // The same image record at another CID is another image.
+    expect(
+      saveContent(stored, {
+        kind: "projects",
+        items: [
+          {
+            title: "Shore",
+            image: { ...use("3jzfcijpj2z2i"), image: { ...use("3jzfcijpj2z2i").image, cid: "bafyother" } },
+          },
+        ],
+      }),
+    ).toEqual({ ok: false, code: "image_new", field: "items/0/image" });
+    expect(saveContent(stored, { kind: "projects", items: [{ title: "Shore", uri: "ftp://example.com" }] })).toEqual({
+      ok: false,
+      code: "uri_scheme",
+      field: "items/0/uri",
+    });
+    expect(
+      saveContent(stored, {
+        kind: "projects",
+        items: [{ title: "Shore", image: use("3jzfcijpj2z2i", "x".repeat(2001)) }],
+      }),
+    ).toEqual({ ok: false, code: "text_too_long", field: "items/0/image/alt" });
+  });
+
+  test("article: the cover is kept or removed, never replaced, and the address and date are checked", () => {
+    const stored = cardOf({
+      $type: "sh.unset.card.article",
+      uri: "https://example.com/shore",
+      title: "Shore",
+      cover: use("3jzfcijpj2z2i"),
+      publishedAt: "2026-11-20T09:00:00.000Z",
+    });
+    const read = {
+      kind: "article" as const,
+      uri: "https://example.com/shore",
+      title: "Shore",
+      cover: use("3jzfcijpj2z2i"),
+      publishedAt: "2026-11-20T09:00:00.000Z",
+    };
+    expect(saveContent(stored, read)).toEqual({ ok: true, changed: false, record: stored });
+    expect(saveContent(stored, { kind: "article", uri: read.uri, title: "The shore", description: "A walk" })).toEqual({
+      ok: true,
+      changed: true,
+      record: {
+        ...stored,
+        content: { $type: "sh.unset.card.article", uri: read.uri, title: "The shore", description: "A walk" },
+      },
+    });
+    expect(saveContent(stored, { ...read, cover: { ...use("3jzfcijpj2z2i", "New alt"), crop } }).ok).toBe(true);
+    expect(saveContent(stored, { ...read, cover: use("3jzfcijpj2z2z") })).toEqual({
+      ok: false,
+      code: "image_new",
+      field: "cover",
+    });
+    expect(saveContent(stored, { ...read, uri: "javascript:alert(1)" })).toEqual({
+      ok: false,
+      code: "uri_scheme",
+      field: "uri",
+    });
+    expect(saveContent(stored, { ...read, publishedAt: "last tuesday" })).toEqual({
+      ok: false,
+      code: "content_invalid",
+      field: "publishedAt",
+    });
+    expect(saveContent(stored, { ...read, title: "x".repeat(201) })).toEqual({
+      ok: false,
+      code: "text_too_long",
+      field: "title",
+    });
+  });
+
+  test("pictures: images are reordered, removed or given a new alt and crop; a new or repeated one is refused", () => {
+    const stored = cardOf({
+      $type: "sh.unset.card.pictures",
+      images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2j"), use("3jzfcijpj2z2k")],
+    });
+    const images = [{ ...use("3jzfcijpj2z2k", "Rocks"), crop }, use("3jzfcijpj2z2i")];
+    expect(saveContent(stored, { kind: "pictures", show: "carousel", images })).toEqual({
+      ok: true,
+      changed: true,
+      record: { ...stored, content: { $type: "sh.unset.card.pictures", show: "carousel", images } },
+    });
+    expect(saveContent(stored, { kind: "pictures", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2z")] })).toEqual({
+      ok: false,
+      code: "image_new",
+      field: "images/1",
+    });
+    expect(saveContent(stored, { kind: "pictures", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2i")] })).toEqual({
+      ok: false,
+      code: "image_repeat",
+      field: "images/1",
+    });
+    expect(saveContent(stored, { kind: "pictures", images: [use("3jzfcijpj2z2j", "x".repeat(2001))] })).toEqual({
+      ok: false,
+      code: "text_too_long",
+      field: "images/0/alt",
+    });
+  });
+
+  test("content for a markdown card, or for a card that breaks the lexicon, is kind_mismatch", () => {
+    const markdown = cardOf({ $type: "sh.unset.md.defs#document", text: "Shore" });
+    expect(saveContent(markdown, { kind: "skills", items: [] })).toEqual({ ok: false, code: "kind_mismatch" });
+    const broken = cardOf({
+      $type: "sh.unset.card.pictures",
+      images: [{ ...use("3jzfcijpj2z2i"), crop: { ...crop, aspect: "4:3" } }],
+    });
+    expect(saveContent(broken, { kind: "pictures", images: [] })).toEqual({ ok: false, code: "kind_mismatch" });
+  });
+});
