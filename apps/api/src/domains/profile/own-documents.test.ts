@@ -37,6 +37,23 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
 }
 
 describe("readOwnedDocuments", () => {
+  test("the cards are read at once, not one after another, and keep page order", async () => {
+    const SECOND = `at://${DID}/sh.unset.card/3jzfcijpj2z2b`;
+    const { promise: allAsked, resolve: askedAll } = Promise.withResolvers<void>();
+    let asked = 0;
+    const read = repo({
+      loadPage: async () => ({ ok: true, value: { ...page, cards: [{ uri: SECOND }, { uri: NOTE }] } }),
+      // Each card's answer waits until both have been asked for, so a one-at-a-time read never finishes.
+      loadCard: async (_did, rkey) => {
+        if (++asked === 2) askedAll();
+        await allAsked;
+        return { ok: true, value: card, cid: `bafyrei-${rkey}` };
+      },
+    });
+    const result = await readOwnedDocuments(read, DID);
+    expect(result.ok && result.cards.map((owned) => owned.rkey)).toEqual(["3jzfcijpj2z2b", "3jzfcijpj2z2a"]);
+  });
+
   test("each card carries its layout on the page", async () => {
     const placed = { ...page, cards: [{ uri: NOTE, layout: { x: 0, y: 0, w: 3, h: 2 } }] };
     const layout = { x: 0, y: 0, w: 3, h: 2 };

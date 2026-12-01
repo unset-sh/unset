@@ -124,9 +124,11 @@ const stoppedOf = (failure: StoreFailure): Stopped | undefined =>
 export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<OwnedRead> {
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
+  // All cards at once: one at a time, a full page (100 cards) took 100 round trips to the PDS.
+  const refs = cardRefs(did, page.value);
+  const loads = await Promise.all(refs.map(async (ref) => ({ ref, card: await repo.loadCard(did, ref.rkey) })));
   const cards: OwnerCard[] = [];
-  for (const ref of cardRefs(did, page.value)) {
-    const card = await repo.loadCard(did, ref.rkey);
+  for (const { ref, card } of loads) {
     if (!card.ok) {
       if (card.failure === "not_found") continue;
       return { ok: false, reason: card.failure };
