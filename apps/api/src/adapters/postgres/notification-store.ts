@@ -167,7 +167,10 @@ export function createNotificationStore(pool: Pool) {
       `;
     },
 
-    /** Deletes every entry sent more than KEEP_DAYS ago. One fixed statement, safe to run twice. */
+    /**
+     * Deletes every entry sent more than KEEP_DAYS ago, and every browser's seen mark that old: a mark is an entry's
+     * time, so one past the window covers no entry left. One fixed statement, safe to run twice. Counts entries only.
+     */
     async sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number> {
       const days = options?.keepDays ?? KEEP_DAYS;
       const query = pool<{ count: number }[]>`
@@ -175,6 +178,9 @@ export function createNotificationStore(pool: Pool) {
           DELETE FROM app.notification
            WHERE created_at <= now() - make_interval(days => ${days}::int)
           RETURNING 1
+        ), marks AS (
+          DELETE FROM app.notification_session_seen
+           WHERE seen_at <= now() - make_interval(days => ${days}::int)
         )
         SELECT count(*)::int AS count FROM deleted
       `;
