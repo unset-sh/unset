@@ -800,7 +800,19 @@
     {
       "path": "src/lib/registry/ui/code-block/code-block-content.svelte",
       "upstreamPath": "docs/src/lib/registry/ui/code-block/code-block-content.svelte",
-      "sha256": "7e935f521f321b94e83c4a30e3ab7ab67f22e59bd8494be9e05bac618000c7b5"
+      "sha256": "7e935f521f321b94e83c4a30e3ab7ab67f22e59bd8494be9e05bac618000c7b5",
+      "adaptations": [
+        {
+          "from": "style=\"counter-reset: line {startLine - 1};{style ?? ''}\"",
+          "to": "style={startLine === 1 ? style : `counter-reset: line ${startLine - 1};${style ?? \"\"}`}",
+          "reason": "Write no inline style for the default first line, so a style-src-attr Content Security Policy does not refuse it."
+        },
+        {
+          "from": "\"cn-code-block-content min-h-0",
+          "to": "\"cn-code-block-content [counter-reset:line] min-h-0",
+          "reason": "Reset the line counter from a class instead of the inline style."
+        }
+      ]
     },
     {
       "path": "src/lib/registry/ui/code-block/code-block-copy-button.svelte",
