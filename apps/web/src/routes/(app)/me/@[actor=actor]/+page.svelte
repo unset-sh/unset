@@ -846,7 +846,7 @@
     const { content } = draft;
     if (content === null) return {};
     if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => editCode(draft) } };
-    if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => openForm(draft, 0) } };
+    if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => openForm(draft, 0, true) } };
     return { items: itemsActions(draft, content) };
   }
 
