@@ -409,16 +409,25 @@ describe("a code card's content", () => {
 
   test("the form keeps the code as typed, and automatic is no language", () => {
     expect(codeFields({ kind: "code", text: "x" })).toEqual({ fileName: "", language: "", text: "x" });
-    expect(codeOf(codeFields(code))).toEqual(code);
-    expect(Object.keys(codeOf(codeFields(code)))).toEqual(["kind", "fileName", "language", "text"]);
-    expect(codeOf({ fileName: " ", language: "", text: "  indented\n" })).toEqual({
+    expect(codeOf(codeFields(code), code)).toEqual(code);
+    expect(Object.keys(codeOf(codeFields(code), code))).toEqual(["kind", "fileName", "language", "text"]);
+    expect(codeOf({ fileName: " ", language: "", text: "  indented\n" }, code)).toEqual({
       kind: "code",
       text: "  indented\n",
     });
   });
 
+  test("stored CRLF code opens as the text box gives it, and goes back unchanged unless it is edited", () => {
+    const crlf: CodeContent = { kind: "code", text: "a {\r\n  b: c;\r\n}\r" };
+    const fields = codeFields(crlf);
+    expect(fields.text).toBe("a {\n  b: c;\n}\n");
+    expect(sameContent(codeOf(fields, crlf), crlf)).toBe(true);
+    expect(codeOf({ ...fields, text: "a {}\n" }, crlf).text).toBe("a {}\n");
+  });
+
   test("the file name and the code stay within the lexicon's limits", () => {
     expect(codeErrors(codeFields(code))).toEqual({});
+    expect(codeErrors({ ...codeFields(code), text: " \n " })).toEqual({ text: "Add some code, or delete the card." });
     expect(codeErrors({ fileName: "x".repeat(101), language: "", text: "👍".repeat(10_001) })).toEqual({
       fileName: "Use at most 100 characters.",
       text: "Use at most 10,000 characters.",
