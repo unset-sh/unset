@@ -315,15 +315,19 @@
     void announce(`${CARD_NAME}, ${w} wide, ${h} tall added. Not saved yet.`);
   }
 
-  /** Once the add dialog closes on a new card, the card takes focus and comes into view; otherwise Bits UI decides. */
-  function focusAdded(event: Event) {
+  /**
+   * Once the add dialog closes on a new card, the card takes focus and comes into view once the page shows it. Bits UI
+   * first gives focus back where it was, which stays if the cell is not there.
+   */
+  async function focusAdded() {
     const id = focusAfterAdd;
     focusAfterAdd = null;
     if (id === null) return;
-    event.preventDefault();
+    await tick();
     const cell = document.getElementById(id);
-    cell?.focus({ preventScroll: true });
-    cell?.scrollIntoView({ block: "nearest" });
+    if (cell === null) return;
+    cell.focus({ preventScroll: true });
+    cell.scrollIntoView({ block: "nearest" });
   }
 
   /**
