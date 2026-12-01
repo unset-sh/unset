@@ -57,13 +57,15 @@ export type DocumentRestyle = {
   readonly layout?: CardLayout | null;
 };
 /**
- * A stored card's content (any kind but markdown), in the owner's read shape, written over the stored content; its surface
- * and other fields are kept. It is placed as a place-only entry is. Its CID must still be the one the editor opened.
+ * A stored card's content (any kind but markdown), in the owner's read shape, written over the stored content; its other
+ * fields are kept, and its surface too unless `surface` names another, checked as a restyle's is. It is placed as a
+ * place-only entry is. Its CID must still be the one the editor opened.
  */
 export type DocumentContent = {
   readonly rkey: string;
   readonly cid: string;
   readonly content: CardContent;
+  readonly surface?: Surface;
   readonly layout?: CardLayout | null;
 };
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
@@ -285,9 +287,15 @@ export async function saveOwnedDocuments(
       refused.push({ ...ref, code: "layout_invalid" });
       continue;
     }
+    if ("restyle" in draft || ("content" in draft && draft.surface !== undefined)) {
+      if (kind === undefined || draft.surface === undefined || !rulesOf(kind).surfaces.includes(draft.surface)) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
+    }
     if ("restyle" in draft) {
       const next = restyled(card.value, draft.surface);
-      if (kind === undefined || next === undefined || !rulesOf(kind).surfaces.includes(draft.surface)) {
+      if (next === undefined) {
         refused.push({ ...ref, code: "surface_invalid" });
         continue;
       }
@@ -309,12 +317,22 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: next.code, ...(next.field === undefined ? {} : { field: next.field }) });
         continue;
       }
+      // As a restyle: a stored surface this version does not know is drawn filled, so choosing filled keeps it.
+      const surface =
+        draft.surface !== undefined && draft.surface !== (surfaceOf(card.value) ?? "filled")
+          ? draft.surface
+          : undefined;
+      const record = surface === undefined ? next.record : restyled(next.record, surface);
+      if (record === undefined) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
       steps.push({
         index,
         rkey: draft.rkey,
         kind: "edit",
         cid: draft.cid,
-        ...(next.changed ? { write: { op: "update", rkey: draft.rkey, record: next.record } } : {}),
+        ...(next.changed || surface !== undefined ? { write: { op: "update", rkey: draft.rkey, record } } : {}),
         ...placed,
       });
       continue;

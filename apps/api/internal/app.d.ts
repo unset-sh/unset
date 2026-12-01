@@ -1389,6 +1389,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                 show?: "carousel" | "mosaic" | "one";
                                 kind: "pictures";
                             };
+                            surface?: "filled" | "outlined" | "plain";
                             layout?: {
                                 x: number;
                                 y: number;

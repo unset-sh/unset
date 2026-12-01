@@ -1157,6 +1157,55 @@ describe("saveOwnedDocuments", () => {
     expect(writes[0]?.[0]?.record).toEqual(links);
   });
 
+  test("content with a surface writes both in one record, and the stored surface alone writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const items = [{ uri: "https://example.com", label: "Site" }];
+    const both = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", title: "New", items }, surface: "outlined" }],
+      NOW,
+    );
+    expect(both.refused).toEqual([]);
+    expect(writes[0]?.[0]?.record).toEqual({
+      ...links,
+      surface: "outlined",
+      content: { ...links.content, title: "New" },
+    });
+
+    // Only the surface changed: the record is written with the content as stored.
+    await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", items }, surface: "plain" }],
+      NOW,
+    );
+    expect(writes[1]?.[0]?.record).toEqual({ ...links, surface: "plain" });
+
+    // Filled is what a card with no stored surface draws, so nothing is written.
+    const same = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", items }, surface: "filled" }],
+      NOW,
+    );
+    expect(same.saved).toEqual([{ rkey: "3jzfcijpj2z2p", cid: CID, index: 0 }]);
+    expect(writes).toHaveLength(2);
+  });
+
+  test("content with a surface its kind does not offer is surface_invalid, and writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const code = { ...card, content: { $type: "sh.unset.card.code", text: "let x = 1" } };
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": code }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "code", text: "let y = 2" }, surface: "filled" }],
+      NOW,
+    );
+    expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2p", index: 0, code: "surface_invalid" }]);
+    expect(writes).toEqual([]);
+  });
+
   test("content of another kind than the stored card's is kind_mismatch, and writes nothing", async () => {
     const writes: DocumentWrite[][] = [];
     const result = await saveOwnedDocuments(

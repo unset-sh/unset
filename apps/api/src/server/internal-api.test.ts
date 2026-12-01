@@ -804,7 +804,7 @@ describe("saving the caller's cards", () => {
     }
   });
 
-  test("a content write that also says place or restyle is a content write, and a refusal names its field", async () => {
+  test("a content write that also says place or restyle is a content write with its surface, and a refusal names its field", async () => {
     const LINKS = `at://${ME}/sh.unset.card/3jzfcijpj2z2l`;
     const links = {
       $type: "sh.unset.card",
@@ -839,6 +839,7 @@ describe("saving the caller's cards", () => {
     expect(written).toEqual([
       {
         ...links,
+        surface: "outlined",
         content: {
           $type: "sh.unset.card.links",
           title: "Elsewhere",
