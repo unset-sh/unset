@@ -32,6 +32,7 @@
     toSend,
   } from "./drafts.ts";
   import { MAX_SAVE_BYTES } from "./limits.ts";
+  import { type Problem, problemsOf } from "./refusals.ts";
 
   let { data, form }: PageProps = $props();
 
@@ -51,6 +52,13 @@
   /** What the save that is out sent for each card, by draft id; null when no save is out. */
   let saving = $state.raw<ReadonlyMap<string, Sent> | null>(null);
   let tooLarge = $state(false);
+  /** The cards the last save left unwritten and why, by draft id. A card shows its own while its words are the ones sent. */
+  let problems = $state.raw<ReadonlyMap<string, Problem>>(new Map());
+  const problemOf = (draft: Draft): Problem | undefined => {
+    const found = problems.get(draft.id);
+    return found !== undefined && found.text === draft.text ? found : undefined;
+  };
+  const unwritten = $derived(documents.filter((draft) => !draft.deleted && problemOf(draft) !== undefined).length);
   /** The card just added, which takes the caret once its editor exists. */
   let focusOn = $state<string | null>(null);
   /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
@@ -85,7 +93,9 @@
     tooLarge || sessionEnded || failure !== ""
       ? "" // The "Not saved" alert is role="alert" and says it itself.
       : changed.length > 0
-        ? "Unsaved changes."
+        ? unwritten > 0
+          ? `${unwritten === 1 ? "A card" : `${unwritten} cards`} not saved.`
+          : "Unsaved changes."
         : dirty
           ? "Nothing to save."
           : saved
@@ -131,6 +141,7 @@
     tooLarge = false;
     failure = "";
     sessionEnded = false;
+    problems = new Map();
   }
 
   const save: SubmitFunction = ({ formData, cancel }) => {
@@ -150,6 +161,7 @@
     const sent = new Map(changed.map((entry) => [entry.id, entry]));
     saving = sent;
     justSaved = false;
+    problems = new Map();
     return async ({ result, update }) => {
       try {
         // An error (the gate's plain-text 429 or 503, a crash, no network) would swap in the error page and lose
@@ -163,7 +175,8 @@
         if (result.type === "success") {
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
           documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent, deleted);
-          justSaved = true;
+          problems = form?.save ? problemsOf(form.save, sent) : new Map();
+          justSaved = problems.size === 0;
         }
       } finally {
         saving = null;
@@ -324,6 +337,13 @@
                   autofocus={draft.id === focusOn}
                 />
               </CardMenu>
+              {@const problem = problemOf(draft)}
+              {#if problem !== undefined}
+                <Alert.Root role="group" aria-label="{name} not saved" data-tone="danger">
+                  <Alert.Title>{name} not saved</Alert.Title>
+                  <Alert.Description>{problem.reason}</Alert.Description>
+                </Alert.Root>
+              {/if}
             {/if}
           </CardCell>
         {/each}
@@ -358,7 +378,16 @@
         {:else if changed.length > 0}
           <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning">
             <Alert.Title>Unsaved changes</Alert.Title>
-            <Alert.Description>This page has changes to save.</Alert.Description>
+            <Alert.Description>
+              {#if unwritten > 0}
+                {unwritten === 1 ? "A card" : `${unwritten} cards`} couldn't be saved. The reason is under {unwritten ===
+                1
+                  ? "it"
+                  : "each"}. Your words are still here.
+              {:else}
+                This page has changes to save.
+              {/if}
+            </Alert.Description>
             <Alert.Action>
               <Button type="submit" size="xs" disabled={saving !== null}>Save</Button>
               <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
