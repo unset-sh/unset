@@ -62,7 +62,10 @@
     forms[command.id]?.requestSubmit();
   }
 
-  /** The page's action that waits for the palette to close, so a dialog it opens is not left to the palette's focus. */
+  /**
+   * The page's action that waits for the palette to close, so a dialog it opens is not left to the palette's focus.
+   * Opening the palette forgets it, so a close that never reached `afterClose` cannot run it on a later close.
+   */
   let pending: PageAction | null = null;
   function runOnPage(command: PageAction): void {
     pending = command;
@@ -138,6 +141,7 @@
   <Dialog.Content
     class="cn-command-dialog top-1/3 translate-y-0 overflow-hidden p-0"
     showCloseButton={false}
+    onOpenAutoFocus={() => (pending = null)}
     onCloseAutoFocus={afterClose}
   >
     <!-- Inside Content: Bits UI renders Title and Description unconditionally, so outside it a closed dialog would
