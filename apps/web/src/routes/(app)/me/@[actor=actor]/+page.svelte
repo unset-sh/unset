@@ -380,7 +380,8 @@
             <Alert.Title>Unsaved changes</Alert.Title>
             <Alert.Description>
               {#if unwritten > 0}
-                {unwritten === 1 ? "A card" : `${unwritten} cards`} couldn't be saved. The reason is under {unwritten === 1
+                {unwritten === 1 ? "A card" : `${unwritten} cards`} couldn't be saved. The reason is under {unwritten ===
+                1
                   ? "it"
                   : "each"}. Your words are still here.
               {:else}
