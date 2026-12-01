@@ -336,7 +336,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-pictures][data-layout="edit"] {grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior-y:contain;padding:.5rem;border-radius:inherit}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > * {aspect-ratio:1;height:auto;border-radius:var(--radius-sm)}
 [data-recipes="true"] button[data-picture] {padding:0;border:0;font-family:inherit;cursor:pointer}
-[data-recipes="true"] button[data-picture] > img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* A tile's drawing (an <img> after its placeholder icon) covers the tile; while it loads the sunken tile and icon show
+   through. On an error the consumer drops the <img>, leaving the placeholder. */
+[data-recipes="true"] [data-picture] > img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 [data-recipes="true"] [data-pictures] button[data-picture]:focus-visible {outline-offset:-2px}
 /* Picture upload (the build thread's brief, 2026-12-01). A picture with no drawing yet names its file in a caption
    (data-caption, holding the name and the size as two spans) along the tile's bottom edge, each line cut with an
