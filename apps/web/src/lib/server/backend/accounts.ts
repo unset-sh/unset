@@ -268,9 +268,12 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.users({ actor }).profile.get({ fetch: { signal: deadline } });
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { documents, ...profile } = result.data;
-        if (!documents.every((document) => document.text.trim() !== "")) throw new AppError("service.unavailable");
-        return { ok: true, profile, documents };
+        // `documents` repeats the text cards, for readers from before `cards`; web reads `cards`.
+        const { documents: _documents, cards, ...profile } = result.data;
+        if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
+          throw new AppError("service.unavailable");
+        }
+        return { ok: true, profile, cards };
       }),
 
     profile: (token, deadline) =>

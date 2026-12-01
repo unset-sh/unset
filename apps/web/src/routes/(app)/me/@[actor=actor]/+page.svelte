@@ -8,11 +8,14 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
+  import type { PublicCard } from "#lib/card-board/cards.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon, type IconName } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
+  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { cardName } from "#lib/components/profile/cards/registry.ts";
   import { type CardActions, cardContribution, SURFACE_NAMES } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
@@ -20,10 +23,8 @@
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
-  import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
   import { offerPageAction } from "#lib/shell/commands.ts";
@@ -136,9 +137,10 @@
             ? "Saved."
             : "",
   );
-  // Every card on a page is a text card so far.
+  // Every card the editor holds is a text card so far.
   const textRules = () => CARD_TYPES.text;
-  const publicPlaced = $derived(arrange(data.publicDocuments, (document) => document.layout ?? null, textRules));
+  const publicRules = (card: PublicCard) => CARD_TYPES[card.kind];
+  const publicPlaced = $derived(arrange(data.publicCards, (card) => card.layout ?? null, publicRules));
 
   /** Says `message`, again when it repeats the last one: a live region reads a change, and the same text is none. */
   async function announce(message: string) {
@@ -722,20 +724,10 @@
       ownPage={data.profile.did}
     />
     {#if data.asPublic}
-      {#if data.publicDocuments.length > 0}
-        <CardBoard placed={publicPlaced} rulesOf={textRules} keyOf={(_: unknown, index: number) => index}>
-          {#snippet cell({ item, position, count }: Shown<PageProps["data"]["publicDocuments"][number]>)}
-            <Card.Root>
-              <!-- A card's words scroll inside its cell, so the region takes focus to scroll from the keyboard. -->
-              <Card.Content
-                data-board-scroll
-                tabindex={0}
-                role="region"
-                aria-label="Text card, {position + 1} of {count}"
-              >
-                <MarkdownDocument content={item.text} />
-              </Card.Content>
-            </Card.Root>
+      {#if data.publicCards.length > 0}
+        <CardBoard placed={publicPlaced} rulesOf={publicRules} keyOf={(_: unknown, index: number) => index}>
+          {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
+            <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
           {/snippet}
         </CardBoard>
       {:else}

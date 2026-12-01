@@ -63,7 +63,9 @@ const state = {
   profileWriteDropped: false,
   profileReadDropped: false,
   /** What the public read (`/users/:actor/profile`) answers: a profile and its public cards, or a failure. */
-  publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
+  publicPage: undefined as
+    | { displayName?: string; description?: string; documents: { text: string }[]; others?: object[] }
+    | undefined,
   publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
   notifications: [] as { id: string; reason: string; topic: null; sentAt: string; seen: boolean }[],
@@ -106,6 +108,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
       documents: shown.documents,
+      cards: [...shown.documents.map(({ text }) => ({ kind: "text", text })), ...(shown.others ?? [])],
     });
   }
   const live = token !== undefined && state.tokens.has(token);

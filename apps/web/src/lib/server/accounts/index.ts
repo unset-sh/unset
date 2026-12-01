@@ -3,6 +3,7 @@
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
+import type { PublicCard } from "../../card-board/cards.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
@@ -17,9 +18,6 @@ export type Profile = {
   readonly displayName?: string;
   readonly description?: string;
 };
-
-/** One markdown card on a public page. The text is the document source; `layout` is its place on the page's grid. */
-export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
 
 /** One markdown card the owner can save, with the CID the editor opened, its place on the grid and its surface. */
 export type OwnedDocument = {
@@ -143,11 +141,11 @@ export type Accounts = {
    * cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** A public profile for a DID or handle, and the markdown cards on its public page. No session. */
+  /** A public profile for a DID or handle, and every card on its public page that web can draw, in page order. No session. */
   publicProfile(
     actor: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; profile: Profile; documents: readonly PublicDocument[] } | Refusal>;
+  ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[] } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
