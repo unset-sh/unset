@@ -346,8 +346,9 @@
   }
 
   /**
-   * Once the add dialog closes on a new card, the card takes focus and comes into view once the page shows it. Bits UI
-   * first gives focus back where it was, which stays if the cell is not there.
+   * Once the add dialog closes on a new card, the card (selected by addCard, so its handles show) takes focus and
+   * scrolls to the middle of the window once the page shows it, smoothly unless motion is unwelcome. Bits UI first
+   * gives focus back where it was, which stays if the cell is not there.
    */
   async function focusAdded() {
     const id = focusAfterAdd;
@@ -357,7 +358,7 @@
     const cell = document.getElementById(id);
     if (cell === null) return;
     cell.focus({ preventScroll: true });
-    cell.scrollIntoView({ block: "nearest" });
+    cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
   }
 
   /**
