@@ -778,15 +778,6 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             handle: string;
                             displayName?: string;
                             description?: string;
-                            documents: {
-                                text: string;
-                                layout?: {
-                                    x: number;
-                                    y: number;
-                                    w: number;
-                                    h: number;
-                                };
-                            }[];
                             cards: ({
                                 kind: "text";
                                 surface?: "filled" | "outlined" | "plain";
@@ -1223,18 +1214,6 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                 kind: "unknown";
                                 surface?: "filled" | "outlined" | "plain";
                             })[];
-                            documents: {
-                                rkey: string;
-                                cid: string;
-                                text: string;
-                                layout?: {
-                                    x: number;
-                                    y: number;
-                                    w: number;
-                                    h: number;
-                                };
-                                surface?: "filled" | "outlined" | "plain";
-                            }[];
                         };
                         400: {
                             type: "about:blank";
