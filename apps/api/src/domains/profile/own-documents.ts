@@ -1,7 +1,7 @@
 // The signed-in member's cards, and one commit of what they changed. Visibility does not hide them here. Every kind
-// this version knows (card-kinds.ts) can be placed, deleted and given another surface; only markdown cards have their
-// content written. com.atproto.repo.applyWrites is that commit: each write is a whole record or a delete, and a card
-// whose content and surface did not change is omitted. The page record is rewritten only when its entries change: a
+// this version knows (card-kinds.ts) can be placed, deleted and given another surface; markdown cards have their text
+// written, and links and contact cards their content (./save-content.ts). com.atproto.repo.applyWrites is that
+// commit: each write is a whole record or a delete, and a card whose content and surface did not change is omitted. The page record is rewritten only when its entries change: a
 // card added or deleted, or a named card moved or laid out anew (./page-commit.ts has the order rule). A missing card
 // is a conflict, not a create. The route has already required may(update) on the caller's own profile.
 //
@@ -10,7 +10,8 @@
 // to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor
 // opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
 // names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so do a place-only
-// entry, which orders or lays out a card without its content, and a restyle, which changes only its surface.
+// entry, which orders or lays out a card without its content, a restyle, which changes only its surface, and a content
+// write.
 import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
 import { documentCommit, type CardWrite, type CommitRefusal, sameLayout } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
@@ -18,6 +19,7 @@ import type { CardRepo } from "./card-repo.ts";
 import { type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
+import { type CardContent, saveContent, type SaveContentCode } from "./save-content.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type OwnerDocument = {
@@ -61,7 +63,17 @@ export type DocumentRestyle = {
   readonly surface: Surface;
   readonly layout?: CardLayout | null;
 };
-export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle;
+/**
+ * A stored links or contact card's content, in the owner's read shape, written over the stored content; its surface
+ * and other fields are kept. It is placed as a place-only entry is. Its CID must still be the one the editor opened.
+ */
+export type DocumentContent = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly content: CardContent;
+  readonly layout?: CardLayout | null;
+};
+export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
 /**
@@ -86,7 +98,10 @@ export type DraftRef = { readonly rkey: string; readonly index: number };
  * surface the card's kind does not offer (pictures and code have no filled; an unknown kind offers none), or a card
  * that breaks the lexicon.
  */
-export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed" | "layout_invalid" | "surface_invalid";
+export type RefusalCode =
+  SaveDocumentCode | SaveContentCode | CommitRefusal | "not_listed" | "layout_invalid" | "surface_invalid";
+/** A refused draft; a content write names the refused `field` inside its content when there is one (save-content.ts). */
+export type Refusal = DraftRef & { readonly code: RefusalCode; readonly field?: string };
 
 export type OwnedSave = {
   /** Each edit now stored, with the card's CID, the same one when only the page changed. */
@@ -94,7 +109,7 @@ export type OwnedSave = {
   readonly deleted: readonly DraftRef[];
   /** Changed on the PDS since the editor opened it, or a commit that may have landed: reload before saving again. */
   readonly conflicts: readonly DraftRef[];
-  readonly refused: readonly (DraftRef & { readonly code: RefusalCode })[];
+  readonly refused: readonly Refusal[];
   /** Not written: saving again is safe. */
   readonly unsaved: readonly DraftRef[];
   readonly stopped?: Stopped;
@@ -192,7 +207,7 @@ export async function saveOwnedDocuments(
   const saved: { rkey: string; cid: string; index: number }[] = [];
   const deleted: DraftRef[] = [];
   const conflicts: DraftRef[] = [];
-  const refused: (DraftRef & { code: RefusalCode })[] = [];
+  const refused: Refusal[] = [];
   const unsaved: DraftRef[] = [];
   const answer = (stopped?: Stopped): OwnedSave => ({
     saved,
@@ -281,9 +296,13 @@ export async function saveOwnedDocuments(
       conflicts.push(ref);
       continue;
     }
-    // An edit saves a text card; any other entry keeps the stored card's kind.
+    // An edit saves a text card; any other entry keeps the stored card's kind, which a content write must name.
     const record = parsedCard(card.value);
     const kind = "text" in draft ? "text" : record === undefined ? undefined : ownerCardBody(record).kind;
+    if ("content" in draft && kind !== draft.content.kind) {
+      refused.push({ ...ref, code: "kind_mismatch" });
+      continue;
+    }
     if (misplaced(kind)) {
       refused.push({ ...ref, code: "layout_invalid" });
       continue;
@@ -302,6 +321,22 @@ export async function saveOwnedDocuments(
         kind: "edit",
         cid: draft.cid,
         ...(same ? {} : { write: { op: "update", rkey: draft.rkey, record: next } }),
+        ...placed,
+      });
+      continue;
+    }
+    if ("content" in draft) {
+      const next = saveContent(card.value, draft.content);
+      if (!next.ok) {
+        refused.push({ ...ref, code: next.code, ...(next.field === undefined ? {} : { field: next.field }) });
+        continue;
+      }
+      steps.push({
+        index,
+        rkey: draft.rkey,
+        kind: "edit",
+        cid: draft.cid,
+        ...(next.changed ? { write: { op: "update", rkey: draft.rkey, record: next.record } } : {}),
         ...placed,
       });
       continue;

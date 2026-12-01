@@ -1061,6 +1061,175 @@ describe("saveOwnedDocuments", () => {
     expect(result.saved).toEqual([]);
   });
 
+  test("a links and a contact card's content is written with its surface and other fields kept", async () => {
+    const writes: DocumentWrite[][] = [];
+    const styled = { ...links, surface: "plain", content: { ...links.content, note: "kept" } };
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE, { uri: OTHER }]),
+        ...cardsOf({ "3jzfcijpj2z2p": styled, "3jzfcijpj2z2b": contact }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: {
+            kind: "links",
+            title: "Elsewhere",
+            show: "icons",
+            items: [{ uri: "https://example.org", label: "Org", icon: "website" }],
+          },
+          layout: { x: 0, y: 0, w: 2, h: 2 },
+        },
+        {
+          rkey: "3jzfcijpj2z2b",
+          cid: CID,
+          content: {
+            kind: "contact",
+            heading: "Say hello",
+            buttons: [
+              { type: "email", address: "ada@example.com", label: "Write" },
+              { type: "link", uri: "https://cal.example/ada", preset: "book-call" },
+            ],
+          },
+        },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([
+      { rkey: "3jzfcijpj2z2p", cid: cidOf("3jzfcijpj2z2p"), index: 0 },
+      { rkey: "3jzfcijpj2z2b", cid: cidOf("3jzfcijpj2z2b"), index: 1 },
+    ]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.collection} ${write.rkey}`)).toEqual([
+      "update sh.unset.card 3jzfcijpj2z2p",
+      "update sh.unset.card 3jzfcijpj2z2b",
+      "update sh.unset.actor.page self",
+    ]);
+    expect(writes[0]?.[0]?.record).toEqual({
+      ...styled,
+      content: {
+        $type: "sh.unset.card.links",
+        note: "kept",
+        title: "Elsewhere",
+        show: "icons",
+        items: [{ uri: "https://example.org", label: "Org", icon: "website" }],
+      },
+    });
+    expect(writes[0]?.[1]?.record).toEqual({
+      ...contact,
+      content: {
+        $type: "sh.unset.card.contact",
+        heading: "Say hello",
+        buttons: [
+          { $type: "sh.unset.card.contact#email", address: "ada@example.com", label: "Write" },
+          { $type: "sh.unset.card.contact#link", uri: "https://cal.example/ada", preset: "book-call" },
+        ],
+      },
+    });
+  });
+
+  test("content already stored writes no card, and a field the body leaves out is removed", async () => {
+    const writes: DocumentWrite[][] = [];
+    const titled = { ...links, content: { ...links.content, title: "Old" } };
+    const same = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: { kind: "links", items: [{ uri: "https://example.com", label: "Site" }] },
+        },
+      ],
+      NOW,
+    );
+    expect(same.saved).toEqual([{ rkey: "3jzfcijpj2z2p", cid: CID, index: 0 }]);
+    expect(writes).toEqual([]);
+    await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": titled }), ...recording(writes) }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: { kind: "links", items: [{ uri: "https://example.com", label: "Site" }] },
+        },
+      ],
+      NOW,
+    );
+    expect(writes[0]?.[0]?.record).toEqual(links);
+  });
+
+  test("content of another kind than the stored card's is kind_mismatch, and writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE, { uri: NOTE }]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "contact", buttons: [] } },
+        { rkey: "3jzfcijpj2z2a", cid: CID, content: { kind: "links", items: [] } },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "kind_mismatch", index: 0 },
+      { rkey: "3jzfcijpj2z2a", code: "kind_mismatch", index: 1 },
+    ]);
+  });
+
+  test("a refused content field is named by its path, and the other drafts still save", async () => {
+    const writes: DocumentWrite[][] = [];
+    const site = { uri: "https://example.com" };
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE, { uri: OTHER }, { uri: NOTE }]),
+        ...cardsOf({ "3jzfcijpj2z2p": links, "3jzfcijpj2z2b": contact }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: { kind: "links", items: [site, site, { uri: "javascript:alert(1)" }] },
+        },
+        {
+          rkey: "3jzfcijpj2z2b",
+          cid: CID,
+          content: { kind: "contact", buttons: [{ type: "email", address: "ada@example.com?cc=eve@example.com" }] },
+        },
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Still saved" },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "uri_scheme", index: 0, field: "items/2/uri" },
+      { rkey: "3jzfcijpj2z2b", code: "email_invalid", index: 1, field: "buttons/0/address" },
+    ]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: cidOf("3jzfcijpj2z2a"), index: 2 }]);
+    expect(writes[0]?.map((write) => write.rkey)).toEqual(["3jzfcijpj2z2a"]);
+  });
+
+  test("a content write on a stale CID conflicts and writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE]),
+        loadCard: async () => ({ ok: true, value: links, cid: NEXT }),
+        ...recording(writes),
+      }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", items: [] } }],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2p", index: 0 }]);
+  });
+
   test("a card both edited and placed is refused the second time as card_repeated", async () => {
     const writes: DocumentWrite[][] = [];
     const result = await saveOwnedDocuments(

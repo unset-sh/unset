@@ -46,6 +46,45 @@ const Surface = t.Optional(t.UnionEnum(SURFACES));
 const FramedSurface = t.UnionEnum(FRAMED_SURFACES);
 
 /**
+ * A links card's body (sh.unset.card.links) without its surface; `least` items at least. The owner's content write
+ * (src/modules/page/model.ts) takes it too.
+ */
+export const linksFields = (least: number) => ({
+  title: t.Optional(t.String({ maxLength: 1000 })),
+  show: t.Optional(t.UnionEnum(LINKS_SHOW)),
+  items: t.Array(
+    closed({
+      uri: Uri,
+      label: t.Optional(t.String({ maxLength: 1000 })),
+      description: t.Optional(t.String({ maxLength: 2000 })),
+      icon: t.Optional(t.UnionEnum(LINK_ICONS)),
+    }),
+    { minItems: least, maxItems: 20 },
+  ),
+});
+/** A contact card's body (sh.unset.card.contact) without its surface, as `linksFields` is. */
+export const contactFields = {
+  heading: t.Optional(t.String({ maxLength: 1200 })),
+  text: t.Optional(t.String({ maxLength: 4000 })),
+  buttons: t.Array(
+    t.Union([
+      closed({
+        type: t.Literal("link"),
+        uri: Uri,
+        preset: t.Optional(t.UnionEnum(CONTACT_PRESETS)),
+        label: t.Optional(t.String({ maxLength: 400 })),
+      }),
+      closed({
+        type: t.Literal("email"),
+        address: t.String({ maxLength: 254 }),
+        label: t.Optional(t.String({ maxLength: 400 })),
+      }),
+    ]),
+    { maxItems: 5 },
+  ),
+};
+
+/**
  * One card as a reader shows it, by `kind` (the content's lexicon type, named for web), with `placed`'s fields on
  * every kind: the layout on a public page, and the record key and CID too for the owner (src/modules/page/model.ts).
  * A kind this version does not know is not sent here. A card with nothing to show is not sent to a reader; the owner's
@@ -72,45 +111,8 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(
       images: t.Array(ImageUse, { minItems: least, maxItems: 100 }),
       show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
     }),
-    closed({
-      kind: t.Literal("links"),
-      ...placed,
-      surface: Surface,
-      title: t.Optional(t.String({ maxLength: 1000 })),
-      show: t.Optional(t.UnionEnum(LINKS_SHOW)),
-      items: t.Array(
-        closed({
-          uri: Uri,
-          label: t.Optional(t.String({ maxLength: 1000 })),
-          description: t.Optional(t.String({ maxLength: 2000 })),
-          icon: t.Optional(t.UnionEnum(LINK_ICONS)),
-        }),
-        { minItems: least, maxItems: 20 },
-      ),
-    }),
-    closed({
-      kind: t.Literal("contact"),
-      ...placed,
-      surface: Surface,
-      heading: t.Optional(t.String({ maxLength: 1200 })),
-      text: t.Optional(t.String({ maxLength: 4000 })),
-      buttons: t.Array(
-        t.Union([
-          closed({
-            type: t.Literal("link"),
-            uri: Uri,
-            preset: t.Optional(t.UnionEnum(CONTACT_PRESETS)),
-            label: t.Optional(t.String({ maxLength: 400 })),
-          }),
-          closed({
-            type: t.Literal("email"),
-            address: t.String({ maxLength: 254 }),
-            label: t.Optional(t.String({ maxLength: 400 })),
-          }),
-        ]),
-        { maxItems: 5 },
-      ),
-    }),
+    closed({ kind: t.Literal("links"), ...placed, surface: Surface, ...linksFields(least) }),
+    closed({ kind: t.Literal("contact"), ...placed, surface: Surface, ...contactFields }),
     closed({
       kind: t.Literal("code"),
       ...placed,

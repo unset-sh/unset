@@ -836,8 +836,6 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     h: number;
                                 };
                             } | {
-                                kind: "links";
-                                surface?: "filled" | "outlined" | "plain";
                                 title?: string;
                                 show?: "icons" | "list";
                                 items: {
@@ -846,6 +844,8 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     description?: string;
                                     icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
                                 }[];
+                                kind: "links";
+                                surface?: "filled" | "outlined" | "plain";
                                 layout?: {
                                     x: number;
                                     y: number;
@@ -853,8 +853,6 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     h: number;
                                 };
                             } | {
-                                kind: "contact";
-                                surface?: "filled" | "outlined" | "plain";
                                 heading?: string;
                                 text?: string;
                                 buttons: ({
@@ -867,6 +865,8 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     address: string;
                                     label?: string;
                                 })[];
+                                kind: "contact";
+                                surface?: "filled" | "outlined" | "plain";
                                 layout?: {
                                     x: number;
                                     y: number;
@@ -1082,8 +1082,6 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     h: number;
                                 };
                             } | {
-                                kind: "links";
-                                surface?: "filled" | "outlined" | "plain";
                                 title?: string;
                                 show?: "icons" | "list";
                                 items: {
@@ -1092,6 +1090,8 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     description?: string;
                                     icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
                                 }[];
+                                kind: "links";
+                                surface?: "filled" | "outlined" | "plain";
                                 rkey: string;
                                 cid: string;
                                 layout?: {
@@ -1101,8 +1101,6 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     h: number;
                                 };
                             } | {
-                                kind: "contact";
-                                surface?: "filled" | "outlined" | "plain";
                                 heading?: string;
                                 text?: string;
                                 buttons: ({
@@ -1115,6 +1113,8 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     address: string;
                                     label?: string;
                                 })[];
+                                kind: "contact";
+                                surface?: "filled" | "outlined" | "plain";
                                 rkey: string;
                                 cid: string;
                                 layout?: {
@@ -1316,6 +1316,40 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         } | {
                             rkey: string;
                             cid: string;
+                            content: {
+                                title?: string;
+                                show?: "icons" | "list";
+                                items: {
+                                    uri: string;
+                                    label?: string;
+                                    description?: string;
+                                    icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
+                                }[];
+                                kind: "links";
+                            } | {
+                                heading?: string;
+                                text?: string;
+                                buttons: ({
+                                    type: "link";
+                                    uri: string;
+                                    preset?: "book-call" | "hire" | "subscribe";
+                                    label?: string;
+                                } | {
+                                    type: "email";
+                                    address: string;
+                                    label?: string;
+                                })[];
+                                kind: "contact";
+                            };
+                            layout?: {
+                                x: number;
+                                y: number;
+                                w: number;
+                                h: number;
+                            } | null;
+                        } | {
+                            rkey: string;
+                            cid: string;
                             restyle: true;
                             surface: "filled" | "outlined" | "plain";
                             layout?: {
@@ -1356,8 +1390,9 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             }[];
                             refused: {
                                 rkey: string;
-                                code: "card_repeated" | "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "layout_invalid" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid";
+                                code: "card_repeated" | "content_invalid" | "document_empty" | "document_invalid" | "email_invalid" | "image_address" | "image_repeat" | "kind_mismatch" | "layout_invalid" | "list_too_long" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid" | "text_too_long" | "uri_scheme";
                                 index: number;
+                                field?: string;
                             }[];
                             unsaved: {
                                 rkey: string;
