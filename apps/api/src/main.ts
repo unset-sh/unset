@@ -10,6 +10,7 @@ import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import {
   createAuth,
@@ -19,7 +20,7 @@ import {
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
-import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
+import { atproto, createNetGuard, guardedFetch, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -36,6 +37,7 @@ import { createSealer } from "./adapters/seal/index.ts";
 import { createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
 import { createImageUploads } from "./domains/image/upload.ts";
+import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
@@ -249,6 +251,12 @@ serve(
     pages,
     cards: createCardRepo(pdsCall),
     images,
+    libraryImages: createPublicImages({
+      fetch: libraryFetch(guard),
+      // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
+      fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+      plcUrl,
+    }),
     notifications,
     authorizer,
     webOrigin: config.WEB_ORIGIN,

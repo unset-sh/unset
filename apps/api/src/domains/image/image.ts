@@ -2,7 +2,7 @@
 // on it (sh.unset.embed.defs#crop). The shapes and limits are the lexicons', through the code @unset-sh/lexicons
 // generates (packages/lexicons). The lexicon cannot say that a window fits the image and matches its aspect in pixels;
 // acceptedCrop does, and readers show the full frame for a window that fails.
-import { fromJson, sh } from "@unset-sh/lexicons";
+import { blobCid, bytesMatchCid, fromJson, sh } from "@unset-sh/lexicons";
 
 const defs = sh.unset.embed.defs;
 const image = sh.unset.embed.image;
@@ -94,4 +94,23 @@ export function newImageRecord(
     createdAt,
   };
   return parseImageRecord(record).ok ? record : undefined;
+}
+
+/** The lexicon's largest file (sh.unset.embed.image `image.maxSize`). */
+export const MAX_FILE_BYTES = 1_500_000;
+
+/** A WebP file starts `RIFF`, four length bytes, `WEBP` (RFC 9649 section 2.4). */
+const isWebp = (bytes: Uint8Array) =>
+  bytes.length >= 12 &&
+  new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" &&
+  new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP";
+
+/**
+ * Whether `bytes`, read from a PDS, are the file the image record names and may be shown as a WebP: within the
+ * lexicon's size, WebP by their own first bytes (the declared type may be wrong), and the very bytes the blob's CID
+ * hashes, so they never change for that record version.
+ */
+export async function isRecordFile(record: sh.unset.embed.image.Main, bytes: Uint8Array): Promise<boolean> {
+  if (bytes.length > MAX_FILE_BYTES || !isWebp(bytes)) return false;
+  return bytesMatchCid(blobCid(record.image), bytes);
 }
