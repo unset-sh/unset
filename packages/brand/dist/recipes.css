@@ -280,10 +280,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    data-count on the count keeps its digits from shifting as they change. */
 [data-recipes="true"] [data-slot="textarea"][data-source] {font-family:var(--font-mono);font-size:.875rem;line-height:1.6;background:var(--surface-sunken);border-color:var(--line-strong);padding:.75rem;min-height:12rem;flex:1;resize:vertical;tab-size:2}
 [data-recipes="true"] [data-count] {font-variant-numeric:tabular-nums}
-/* Focused, a source textarea darkens its own fill a shade instead of drawing the blue focus outline (brand's
-   :focus-visible rule) or ring (Alex, 2026-12-01). An
-   invalid one keeps its danger ring; forced colours keep a system outline. */
-[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible:not([aria-invalid="true"]) {outline:none;box-shadow:none;background:color-mix(in oklab,var(--surface-sunken),var(--foreground) 7%)}
+/* Focused, a source textarea darkens its own fill a shade and its border turns from the strong line to a 2px line in the
+   text colour (at least 3:1 against the resting border in both themes), instead of brand's blue focus outline or ring
+   (Alex, 2026-12-01). An invalid one keeps its danger ring; forced colours keep a system outline. */
+[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible:not([aria-invalid="true"]) {outline:none;border-color:var(--foreground);box-shadow:inset 0 0 0 1px var(--foreground);background:color-mix(in oklab,var(--surface-sunken),var(--foreground) 7%)}
 /* The card editor's words likewise draw no focus ring of their own: the selected cell's ring already marks the card. */
 [data-recipes="true"] .milkdown .ProseMirror:focus-visible {outline:none}
 @media(forced-colors:active){[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible {outline:2px solid Highlight;outline-offset:1px}}
