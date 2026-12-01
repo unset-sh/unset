@@ -147,7 +147,7 @@
         onopen={(open) => edit.onopen(open ? "add" : null)}
         label="Add a skill"
         padding={edit.padding}
-        closeFocus={takeAdded}
+        closeFocus={() => takeAdded() ?? edit.formFocus()}
       >
         {#snippet trigger(props)}
           <button {...props} type="button" data-role="add-item"><Icon name="add" size={16} />Add skill</button>
