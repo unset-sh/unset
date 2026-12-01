@@ -4,15 +4,15 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-import { cases } from "../gallery/cases.ts";
-import { renderPreview } from "../src/index.ts";
+import { avatarCases, cases } from "../gallery/cases.ts";
+import { type AvatarResult, type RenderResult, renderAvatar, renderPreview } from "../src/index.ts";
 
 const expected = new URL("../gallery/expected/", import.meta.url);
 const out = new URL("../gallery/out/", import.meta.url);
 
-for (const { id, input, options } of cases) {
+function matches(id: string, draw: () => Promise<AvatarResult | RenderResult>) {
   test(`${id} matches its expected drawing`, async () => {
-    const result = await renderPreview(input, options);
+    const result = await draw();
     assert.ok(result.ok, result.ok ? "" : result.reason);
     const kept = readFileSync(new URL(`${id}.png`, expected));
     if (kept.equals(result.png)) return;
@@ -24,8 +24,11 @@ for (const { id, input, options } of cases) {
   });
 }
 
+for (const { id, input, options } of cases) matches(id, () => renderPreview(input, options));
+for (const { id, input, options } of avatarCases) matches(id, () => renderAvatar(input, options));
+
 test("case ids are unique and every expected drawing has a case", () => {
-  const ids = cases.map(({ id }) => id);
+  const ids = [...cases, ...avatarCases].map(({ id }) => id);
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual(readdirSync(expected).sort(), ids.map((id) => `${id}.png`).sort());
 });

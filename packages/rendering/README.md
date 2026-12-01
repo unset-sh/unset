@@ -22,6 +22,7 @@ per template, one way of rendering.
 | Surface                         | What it is                                                                                              | State                               |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | Link previews                   | The 1200 x 630 image shown when a profile, post or article link is shared                               | Built: `profile`, `post`, `article` |
+| Generated avatars               | A member's `ascii-framed-v1` avatar as a 512 x 512 PNG, circle or square, Light or Dark, for their PDS  | Built: `avatar`                     |
 | Embeds                          | A profile badge or a post or article shown inside someone else's page, with attribution and a link back | Planned next                        |
 | Share cards                     | An image a member saves and posts elsewhere, in story, square and wide sizes, usually with a QR code    | Planned                             |
 | QR codes and contact cards      | A profile as a scannable code or a contact file, for print, events and phones                           | Planned                             |
@@ -99,6 +100,29 @@ The validated tag is passed to the renderer unchanged; validation does not guara
 `"light"`; left out, each template uses the theme it was designed in (profile and article Light, post Dark).
 A handle comes without its at sign.
 
+### A generated avatar
+
+`renderAvatar` draws the generated avatar web shows for a member with no picture, as a 512 x 512 PNG to store where
+a picture is expected. The app lays it out with `@unset-sh/avatar` and hands over the result; this package does not
+read DIDs.
+
+```ts
+import { avatarFor, glyphsOf } from "@unset-sh/avatar";
+import { renderAvatar } from "@unset-sh/rendering";
+
+const avatar = avatarFor(did);
+const result = await renderAvatar(
+  { ink: avatar.ink, shape: "circle", glyphs: glyphsOf(avatar, "circle") },
+  { theme: "dark" },
+);
+```
+
+It is drawn as web's `generated-avatar.svelte` draws it with brand's `data-generated-avatar` recipe: the mono family
+at weight 600 on the avatar ground, symbols in the chart colour the ink names, the frame, ring and dots in the line
+colour and accents in the link colour. A circle is round and a square has corners of an eighth of its side (web's
+10px at 80px); outside them is transparent. Left out, the theme is Light. A glyph list `glyphsOf` could not have
+laid out (more than 64 glyphs, a character it never draws, a point outside the 100 x 100 view box) is refused.
+
 ## What it promises
 
 - **No reach.** No network connection, no environment variable, no clock, no random value, and no file except
@@ -147,9 +171,9 @@ bun run gallery:update   # records the drawings as the new expected ones, on pur
 
 ```
 src/
-├── index.ts            the only public entry: renderPreview, version, the types
+├── index.ts            the only public entry: renderPreview, renderAvatar, version, the types
 ├── contract/           what the app can say: types, limits, and the one place input is read and checked
-├── templates/          profile, post, article: one file each, plus the frame they share
+├── templates/          profile, post, article: one file each, plus the frame they share; and avatar
 ├── layout/             the small tree a template returns, and the initials for the letter avatar
 ├── brand.ts            the only file that reads @unset-sh/brand
 ├── fonts.ts            every font file, and the order each kind of text tries them in
