@@ -33,5 +33,12 @@ export type ItemEditor<C extends ItemContent = ItemContent> = {
   padding: { top: number; bottom: number };
 };
 
+/**
+ * The role of an item's form. Bits UI 2.20.6's Popover.Content sets none (node_modules/bits-ui/dist/bits/popover/
+ * popover.svelte.js), so item-popover.svelte sets it, with the form's name: a labelled dialog, which the editor's
+ * selection also recognises as part of the card (the route's selection.ts).
+ */
+export const ITEM_FORM_ROLE = "dialog";
+
 /** The id of an item's element, or of the add row's. */
 export const itemId = (editor: Pick<ItemEditor, "id">, which: number | "add"): string => `${editor.id}-item-${which}`;

@@ -64,6 +64,7 @@
   import { cardTextRefusal, MAX_SAVE_BYTES, MAX_TEXT_GRAPHEMES } from "./limits.ts";
   import { type Problem, problemsOf } from "./refusals.ts";
   import { opOf } from "./save-form.ts";
+  import { keepsSelection } from "./selection.ts";
 
   let { data, form }: PageProps = $props();
 
@@ -554,9 +555,6 @@
     ArrowDown: { across: 0, down: 1 },
   };
   const STEPS: Record<string, Move> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-  /** Where a press or focus keeps the selected card: a card, the add tile, a menu, a dialog or the save bar. */
-  const KEEPS_SELECTION =
-    '[data-board-cell], [data-board-add], [role="menu"], [role="dialog"], [role="alertdialog"], #save-bar';
   const SIZE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete Shift+F10";
   /** The keys a card takes, as aria-keyshortcuts names them: on a tablet or a phone a card moves only up and down. */
   const keysOf = (columns: number) =>
@@ -629,7 +627,7 @@
   function deselectOutside(event: PointerEvent) {
     if (selected === null || !(event.target instanceof Element)) return;
     // A press on a card or the add tile keeps it; one in the gaps between cards or an empty cell lets go, as elsewhere.
-    if (event.target.closest(KEEPS_SELECTION) === null) selected = null;
+    if (!keepsSelection(event.target)) selected = null;
   }
 
   /**
@@ -639,7 +637,7 @@
    */
   function deselectOnLeave(event: FocusEvent, draft: Draft) {
     const to = event.relatedTarget;
-    if (selected !== draft.id || !(to instanceof Element) || to.closest(KEEPS_SELECTION) !== null) return;
+    if (selected !== draft.id || !(to instanceof Element) || keepsSelection(to)) return;
     selected = null;
   }
 
