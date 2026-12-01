@@ -94,7 +94,7 @@ function publicCards(refs: readonly CardRef[], cards: ReadonlyMap<string, unknow
 /**
  * The main page's cards, and its markdown cards alone as `documents`, which web still reads. A missing page is
  * empty. A page or card the PDS could not return fails the read, so an outage is not shown as a page with cards
- * missing. A card that is not there is skipped.
+ * missing. A card that is not there is skipped. The cards are read in parallel.
  */
 export async function publicPage(
   did: string,
@@ -117,9 +117,10 @@ export async function publicPage(
     }
   }
   const refs = cardRefs(did, stored.value);
+  // All cards at once: one at a time, a full page (100 cards) took 100 round trips to the PDS per view.
+  const reads = await Promise.all(refs.map(async (ref) => ({ ref, record: await read(CARD_COLLECTION, ref.rkey) })));
   const cards = new Map<string, unknown>();
-  for (const ref of refs) {
-    const record = await read(CARD_COLLECTION, ref.rkey);
+  for (const { ref, record } of reads) {
     if (!record.ok) {
       switch (record.reason) {
         case "not_found":

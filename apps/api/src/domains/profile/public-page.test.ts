@@ -201,6 +201,19 @@ describe("publicPage documents", () => {
         : { ok: false as const, reason: "failed" as const };
     expect(await publicDocuments(DID, read)).toEqual({ ok: false, reason: "failed" });
   });
+
+  test("the cards are read at once, not one after another, and keep page order", async () => {
+    const { promise: allAsked, resolve: askedAll } = Promise.withResolvers<void>();
+    let asked = 0;
+    const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+      if (collection === PAGE_COLLECTION) return { ok: true, value: page([PICTURES, NOTE]) };
+      // Each card's answer waits until both have been asked for, so a one-at-a-time read never finishes.
+      if (++asked === 2) askedAll();
+      await allAsked;
+      return { ok: true, value: rkey.endsWith("b") ? note("Second") : note("First") };
+    };
+    expect(await publicDocuments(DID, read)).toEqual({ ok: true, documents: [{ text: "Second" }, { text: "First" }] });
+  });
 });
 
 describe("publicPage cards", () => {
