@@ -1,8 +1,8 @@
 <!--
-  A card's actions: one set of rows (card-actions.ts), shown by a dropdown on the card's "More" button, which keyboard
-  and touch reach, and by the site's right-click menu (components/shell/context-menu.svelte) for a right-click anywhere
-  on the card's frame. The card hands the shell its rows with `contextActions` (#lib/shell/context-menu.ts); Bits UI
-  owns the dropdown's keyboard, focus and ARIA (bits-ui 2.20.6 DropdownMenu).
+  The card's "More" button: a dropdown of the same rows (card-actions.ts) the site's right-click menu shows for the card
+  (the page hands the shell those with `contextActions` on the card's cell), so keyboard and touch reach every one.
+  Bits UI owns the dropdown's keyboard, focus and ARIA (bits-ui 2.20.6 DropdownMenu). Closing it gives focus back to
+  the card's cell, or to the control a row named.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
@@ -10,8 +10,8 @@
   import ActionRows from "#lib/components/shell/action-rows.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
-  import { type ContextAction, contextActions } from "#lib/shell/context-menu.ts";
-  import { type CardActions, cardContribution, cardGroups } from "./card-actions.ts";
+  import type { ContextAction } from "#lib/shell/context-menu.ts";
+  import { type CardActions, cardGroups } from "./card-actions.ts";
 
   let {
     label,
@@ -27,8 +27,7 @@
   const run = (action: ContextAction) => void action.onSelect();
 
   function closeFocus(event: Event) {
-    const next = actions.closeFocus();
-    if (next === null) return;
+    const next = actions.closeFocus() ?? actions.cell;
     event.preventDefault();
     void tick().then(() => document.getElementById(next)?.focus());
   }
@@ -38,7 +37,7 @@
   The More button is brand's board actions button (data-board-actions) over the card's top end corner. Brand shows it
   on keyboard focus, and on the selected card on a touch screen; a mouse reaches the same rows with a right-click.
 -->
-<div data-board-content {@attach contextActions((target) => cardContribution(actions, target))} class="relative">
+<div data-board-content class="relative">
   {@render children()}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>

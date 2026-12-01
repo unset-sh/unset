@@ -10,11 +10,18 @@ import {
   parseLayoutField,
   placeAfter,
   resized,
+  sized,
 } from "./layout.ts";
 
 const at = (x: number, y: number, w: number, h = 1): CardLayout => ({ x, y, w, h });
 /** A card that may take any size, so the grid's own rules show on their own. */
-const ANY: CardRules = { min: { w: 1, h: 1 }, max: { w: 5, h: 4 }, initial: { w: 1, h: 1 }, stretches: false };
+const ANY: CardRules = {
+  min: { w: 1, h: 1 },
+  max: { w: 5, h: 4 },
+  initial: { w: 1, h: 1 },
+  stretches: false,
+  surfaces: [],
+};
 const TEXT = CARD_TYPES.text;
 const placesOf = (layouts: readonly (CardLayout | null)[], rules: CardRules = ANY) =>
   arrange(
@@ -183,5 +190,18 @@ describe("resized", () => {
   test("growing up takes the rows above and pushes the card there below it", () => {
     const places = [at(0, 0, 2, 2), at(0, 2, 2, 2)];
     expect(resized(places, 1, "nw", 0, 1, TEXT)).toEqual([at(0, 3, 2, 2), at(0, 0, 2, 3)]);
+  });
+});
+
+describe("sized", () => {
+  test("takes the size where it is, pushing a card it now covers down", () => {
+    const places = [at(0, 0, 2, 2), at(2, 0, 2, 2)];
+    expect(sized(places, 0, { w: 3, h: 3 }, TEXT)).toEqual([at(0, 0, 3, 3), at(2, 3, 2, 2)]);
+    expect(sized(places, 0, { w: 2, h: 2 }, TEXT)).toBeNull();
+  });
+
+  test("moves left when the new width runs past the last column, and keeps to the type's limits", () => {
+    expect(sized([at(3, 0, 2, 2)], 0, { w: 4, h: 2 }, TEXT)).toEqual([at(1, 0, 4, 2)]);
+    expect(sized([at(0, 0, 2, 2)], 0, { w: 1, h: 9 }, TEXT)).toEqual([at(0, 0, 2, 4)]);
   });
 });

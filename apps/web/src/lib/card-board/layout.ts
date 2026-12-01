@@ -187,6 +187,23 @@ export function resized(
 }
 
 /**
+ * The places after the card at `at` takes `size` (its menu's size grid), within its type's `rules`, or null when that
+ * changes nothing. It keeps its first row and column unless the new width runs past the last column, and then moves
+ * left until it fits; a card it now covers is pushed down, as `resized` does.
+ */
+export function sized(
+  places: readonly CardLayout[],
+  at: number,
+  size: CardSize,
+  rules: CardRules,
+): CardLayout[] | null {
+  const from = places[at];
+  if (from === undefined) return null;
+  const { w, h } = clampedSize(size, rules, COLUMNS);
+  return settled(places, at, { x: Math.min(from.x, COLUMNS - w), y: from.y, w, h }, false);
+}
+
+/**
  * The places once the card at `at` takes `to`, or null when that changes nothing. Every other card keeps its place
  * unless the moved one covers it, and then it is pushed down until it fits. With `under`, the other cards claim their
  * places first, so the moved card goes under the one it lands on instead. Empty rows close up.
