@@ -51,13 +51,18 @@ type NotificationCodes =
 function documentBody(document: DocumentDraft) {
   if (!("content" in document)) return document;
   const { content } = document;
-  return {
-    ...document,
-    content:
-      content.kind === "links"
-        ? { ...content, items: [...content.items] }
-        : { ...content, buttons: [...content.buttons] },
-  };
+  switch (content.kind) {
+    case "links":
+      return { ...document, content: { ...content, items: [...content.items] } };
+    case "contact":
+      return { ...document, content: { ...content, buttons: [...content.buttons] } };
+    case "skills":
+      return { ...document, content: { ...content, items: [...content.items] } };
+    case "projects":
+      return { ...document, content: { ...content, items: [...content.items] } };
+    case "code":
+      return { ...document, content };
+  }
 }
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>

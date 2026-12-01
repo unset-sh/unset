@@ -1,7 +1,7 @@
 // Brand's gallery code block highlighter (packages/brand/site/gallery/src/lib/registry/lib/highlighter.ts), adapted for
 // web: Biome's formatting, exactOptionalPropertyTypes for grammarState, the GrammarState re-export so only this folder
 // imports shiki, and brand's own Moss & clay themes (@unset-sh/brand/syntax/, packages/brand/README.md) in place of
-// the gallery's github-light and github-dark.
+// the gallery's github-light and github-dark. Web adds LANGUAGES and languageOfFile, for a code card's language.
 import {
   createHighlighterCore,
   type GrammarState,
@@ -40,6 +40,24 @@ const aliases: Record<string, keyof typeof languages> = {
   yml: "yaml",
   zsh: "bash",
 };
+
+/** A language this highlighter knows, by the lowercase name a code card stores (code.json `language`). */
+export type Language = keyof typeof languages;
+
+/** The languages this highlighter knows. */
+export const LANGUAGES = Object.keys(languages) as Language[];
+
+/**
+ * The language a file's name says by its extension ("headline.css" is css, "app.ts" typescript), or null when it says
+ * none this highlighter knows: what a code card with no language is highlighted as (code.json `language`: absent
+ * means readers guess from the file name).
+ */
+export function languageOfFile(fileName: string | undefined): Language | null {
+  const dot = fileName?.lastIndexOf(".") ?? -1;
+  if (fileName === undefined || dot <= 0) return null;
+  const language = getLanguage(fileName.slice(dot + 1));
+  return language === "ansi" ? null : language;
+}
 
 // The `name` in each brand theme file.
 const LIGHT = "unset-moss-clay-light";

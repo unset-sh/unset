@@ -1,9 +1,10 @@
-// What the editor gives a card body whose items it changes (a links card, a contact card): which item's form is open,
-// how to change the card's content, and what the last save said about it. The page owns the drafts and the open form,
+// What the editor gives a card body whose items it changes in place (links, contact buttons, skills, projects): which
+// item's form is open, how to change the card's content, and what the last save said about it. The page owns the drafts and the open form,
 // so a right-click row and the save bar reach the same state as a click on the item.
 
 import type { ItemContent } from "#lib/card-board/content.ts";
 
+/** What a card body needs to edit its items, of a card whose content is `C`. */
 export type ItemEditor<C extends ItemContent = ItemContent> = {
   /** The base of the ids the card's items take (`itemId`), so the page can hand focus to one. */
   id: string;
@@ -27,6 +28,8 @@ export type ItemEditor<C extends ItemContent = ItemContent> = {
   onchange: (content: C, change: { message: string; undo?: string; focus?: string }) => void;
   /** Where focus goes when an item's right-click menu closes (#lib/shell/context-menu.ts `closeFocus`). */
   closeFocus: () => string | null;
+  /** Where focus goes when the card's form closes: its cell when a menu row opened the form, else null (its item). */
+  formFocus: () => string | null;
   /** Why the last save did not write the card, and the field it named, while the card holds what that save sent. */
   problem: { reason: string; field?: string } | undefined;
   /** The room the window's sticky header and floating save bar take, in pixels, which an item's form keeps clear of. */

@@ -36,7 +36,8 @@ const REASONS: Readonly<Record<string, string>> = {
   list_too_long: "This card has too many items. Remove one, then save again.",
   content_invalid: "Something in this card can't be saved. Change what you last edited in it, then save again.",
   image_address: "A picture in this card isn't one from your library. Remove it, or pick one from your library.",
-  image_repeat: "A picture is used more than once on your page. Keep it in one place.",
+  image_repeat: "A picture is used more than once in this card. Remove the repeat, then save again.",
+  image_new: "A picture here isn't one this card already had. Remove it, then save again.",
   page_full: "Your page is full. Delete a card to make room, then save again.",
   surface_invalid: "This card doesn't come in that style. Pick another style from its menu, then save again.",
 };

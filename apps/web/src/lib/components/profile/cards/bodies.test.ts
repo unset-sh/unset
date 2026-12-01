@@ -17,7 +17,10 @@ const size = (w: number, h: number) => ({ w, h });
 const pictures = (count: number, show?: CardOf<"pictures">["show"]): CardOf<"pictures"> => ({
   kind: "pictures",
   surface: "outlined",
-  images: Array.from({ length: count }, (_, at) => ({ alt: `Picture ${at + 1}` })),
+  images: Array.from({ length: count }, (_, at) => ({
+    image: { uri: `at://did:plc:example/sh.unset.image/${at}`, cid: `cid-${at}` },
+    alt: `Picture ${at + 1}`,
+  })),
   ...(show === undefined ? {} : { show }),
 });
 

@@ -2,7 +2,15 @@
 import { describe, expect, test } from "vitest";
 import { CARD_TYPES, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
-import { type CardActions, cardContribution, cardGroups, itemGroups, sizesOf } from "./card-actions.ts";
+import {
+  type CardActions,
+  cardContribution,
+  cardGroups,
+  itemGroups,
+  LINKS_SHOW_OPTIONS,
+  showChoices,
+  sizesOf,
+} from "./card-actions.ts";
 
 const card = (change: Partial<CardActions> = {}): CardActions => ({
   rules: CARD_TYPES.text,
@@ -104,7 +112,7 @@ describe("a card's items", () => {
           addLabel: "Add link",
           canAdd: true,
           onadd: () => (added += 1),
-          show: { value: "list", onshow: (value) => shown.push(value) },
+          show: showChoices(LINKS_SHOW_OPTIONS, "list", (value) => shown.push(value)),
         },
       }),
     );
@@ -126,6 +134,17 @@ describe("a card's items", () => {
     ]);
     for (const action of show) void action.onSelect();
     expect(shown).toEqual(["icons"]);
+  });
+
+  test("a code card's menu opens its form first", () => {
+    let opened = 0;
+    const groups = cardGroups(
+      wordless({ rules: CARD_TYPES.code, edit: { label: "Edit code…", onedit: () => opened++ } }),
+    );
+    expect(groups[0]?.actions.map((a) => a.label)).toEqual(["Edit code…"]);
+    void groups[0]?.actions[0]?.onSelect();
+    expect(opened).toBe(1);
+    expect(groups[1]?.heading).toBe("Move");
   });
 
   test("the add row stays, disabled, once the card is full", () => {
