@@ -51,20 +51,21 @@ if [ ! -d "$ROOT/.agents/jev/node_modules/@typesafe-ai/sdk" ]; then
 fi
 
 # Cloud project threads start in the folder above the repositories, so .claude/settings.json here is never read and
-# the router never runs. Install the same hook in the user settings too; with --user-hook the router stands down when
-# the session's project is this repository, so a prompt is routed once. Other user settings are kept.
+# the router never runs. Install the same hook in the user settings and in the settings of that parent folder (the
+# cached container may rebuild ~/.claude at session start, while the checkout folder is kept); with --user-hook the
+# router stands down when the session's project is this repository, so a prompt is routed once. Other settings are kept.
 python3 - "$ROOT" <<'PY'
 import json, os, sys
 root = sys.argv[1]
-path = os.path.expanduser("~/.claude/settings.json")
-settings = json.load(open(path)) if os.path.exists(path) else {}
 command = {"type": "command", "command": "node", "args": [f"{root}/.agents/jev/router/route.ts", "--user-hook"], "timeout": 30}
-groups = settings.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
-if not any(command in group.get("hooks", []) for group in groups):
-    groups.append({"hooks": [command]})
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as out:
-        json.dump(settings, out, indent=2)
+for path in (os.path.expanduser("~/.claude/settings.json"), os.path.join(os.path.dirname(root), ".claude/settings.json")):
+    settings = json.load(open(path)) if os.path.exists(path) else {}
+    groups = settings.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+    if not any(command in group.get("hooks", []) for group in groups):
+        groups.append({"hooks": [command]})
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as out:
+            json.dump(settings, out, indent=2)
 PY
 
 # Build the code-only graph from the recipe in graphify/index.json, as on macOS.

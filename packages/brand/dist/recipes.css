@@ -256,10 +256,11 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
 
 /* The generated avatar (ascii-framed-v1, Alex, 2026-12-01, the avatar design handoff): an inline SVG marked
-   data-generated-avatar, its glyphs <text> elements. A person's is a circle (data-shape="circle"), a community's a square
-   (data-shape="square") whose corner follows the drawn size (data-corner small below 24px, medium to 63px, large from
-   64px). The consumer picks the ink (data-ink 1 to 5, the chart colours); frame glyphs, the ring and dots are
-   data-part="frame", accent glyphs data-part="accent". */
+   data-generated-avatar, its glyphs <text> elements. It carries both drawings of one build, data-variant="square" and
+   data-variant="circle", and takes the shape of the element it sits in (Alex, 2026-12-01): the circle inside a round
+   container (.rounded-full), otherwise the square, whose corner follows the drawn size (data-corner small below 24px,
+   medium to 63px, large from 64px). The consumer picks the ink (data-ink 1 to 5, the chart colours); frame glyphs,
+   the ring and dots are data-part="frame", accent glyphs data-part="accent". */
 [data-generated-avatar] {display:block;flex-shrink:0;background:var(--avatar-ground);fill:var(--chart-1);font-family:var(--font-mono);font-weight:600;border-radius:5px}
 [data-generated-avatar][data-ink="2"] {fill:var(--chart-2)}
 [data-generated-avatar][data-ink="3"] {fill:var(--chart-3)}
@@ -269,6 +270,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-generated-avatar] [data-part="accent"] {fill:var(--link)}
 [data-generated-avatar][data-corner="small"] {border-radius:3px}
 [data-generated-avatar][data-corner="large"] {border-radius:10px}
-[data-generated-avatar][data-shape="circle"] {border-radius:50%}
+[data-generated-avatar] [data-variant="circle"], .rounded-full > [data-generated-avatar] [data-variant="square"] {display:none}
+.rounded-full > [data-generated-avatar] {border-radius:50%} .rounded-full > [data-generated-avatar] [data-variant="circle"] {display:inline}
 /* Forced colours: the ground and glyphs take system colours, whatever the ink (hence the [data-ink] selector). */
 @media(forced-colors:active){[data-generated-avatar]:is([data-ink],:not([data-ink])) {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}
