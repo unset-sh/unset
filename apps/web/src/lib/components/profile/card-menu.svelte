@@ -1,27 +1,25 @@
 <!--
-  A card's actions, in two menus that hold the same rows: a right-click (or long-press) context menu on the card's
-  frame, and a dropdown on the card's visible "More" button, which keyboard and touch reach without a long-press. Bits
-  UI owns both menus' keyboard, focus and ARIA (bits-ui 2.20.6 ContextMenu and DropdownMenu). The rows: moving the card
-  on the page's grid, its surface as a radio group, and Delete. The page decides what each one does.
+  A card's actions: one set of rows, shown by a dropdown on the card's visible "More" button, which keyboard and touch
+  reach, and by the site's right-click menu (components/shell/context-menu.svelte) for a right-click anywhere on the
+  card's frame. The card hands the shell its rows with `contextActions` (#lib/shell/context-menu.ts); Bits UI owns the
+  dropdown's keyboard, focus and ARIA (bits-ui 2.20.6 DropdownMenu). The rows: moving the card on the page's grid, its
+  surface as a radio group, and Delete. The page decides what each one does.
 
-  Inside the words the same context menu opens with the words' own rows first: cut, copy, paste, select all, and the
-  block types (what the editor offers is `words`, from ui/markdown-body). A page cannot offer spelling
-  suggestions, so Shift + right-click keeps the browser's own menu, and says so in the menu. Bits' trigger always
-  prevents the default menu and starts a 700 ms long-press (dist/bits/menu/menu.svelte.js, ContextMenuTriggerState
-  `oncontextmenu`, `onpointerdown`); the long-press would take touch selection from the editor, so `onpointerdown`
-  skips an event from editable text, and so does `oncontextmenu` for Shift and for a touch long-press
-  (`opensWordsMenu`). The Menu key and Shift+F10 send a context-menu event that Bits opens at the caret.
+  Inside the words the menu opens with the words' own rows first: cut, copy, paste, select all, and the block types
+  (what the editor offers is `words`, from ui/markdown-body). A page cannot offer spelling suggestions, so the menu's
+  hint says Shift + right-click keeps the browser's own.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { isSurface, type Surface, SURFACES } from "#lib/card-surface.ts";
   import { Icon, type IconName } from "#lib/components/icon/index.js";
+  import ActionRows from "#lib/components/shell/action-rows.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
-  import { BLOCKS, opensWordsMenu, type WordsActions } from "#lib/components/ui/markdown-body/index.ts";
+  import { BLOCKS, type WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import type { Move } from "#lib/page-grid.ts";
+  import { type ContextAction, type ContextGroup, type Contribution, contextActions } from "#lib/shell/context-menu.ts";
 
   let {
     label,
@@ -71,150 +69,97 @@
   ];
   const NAMES: Record<Surface, string> = { filled: "Filled", outlined: "Outlined", plain: "Plain" };
 
-  const chosen = {
-    get value(): string {
-      return surface;
-    },
-    set value(next: string) {
-      if (!isSurface(next) || next === surface) return;
-      surface = next;
-      onsurface(NAMES[next]);
-    },
+  function cardGroups(): ContextGroup[] {
+    return [
+      {
+        // A move that can never work at this width is left out; one that cannot work from here stays, disabled.
+        actions: MOVES.filter(({ across }) => !across || wide.current).map(({ move, label: name, icon }) => ({
+          label: name,
+          icon,
+          disabled: !canMove(move),
+          onSelect: () => onmove(move),
+        })),
+      },
+      {
+        heading: "Style",
+        actions: SURFACES.map((value) => ({
+          label: NAMES[value],
+          checked: value === surface,
+          onSelect: () => {
+            if (!isSurface(value) || value === surface) return;
+            surface = value;
+            onsurface(NAMES[value]);
+          },
+        })),
+      },
+      { actions: [{ label: "Delete", icon: "delete", destructive: true, onSelect: ondelete }] },
+    ];
+  }
+
+  /** A clipboard row that, when the browser refuses, tells assistive technology what to do instead. */
+  const clipboard = (action: "cut" | "copy" | "paste", live: WordsActions) => async () => {
+    if (!(await live[action]())) onnote("The browser did not allow that. Use the keyboard shortcut instead.");
   };
 
-  /** Whether the open context menu came from inside the words, and whether any were selected then. */
-  let fromWords = $state(false);
-  let hasSelection = $state(false);
+  function wordsGroups(live: WordsActions): ContextGroup[] {
+    const selected = live.hasSelection();
+    return [
+      {
+        actions: [
+          { label: "Cut", disabled: !selected, onSelect: clipboard("cut", live) },
+          { label: "Copy", disabled: !selected, onSelect: clipboard("copy", live) },
+          { label: "Paste", onSelect: clipboard("paste", live) },
+          { label: "Select all", onSelect: () => live.selectAll() },
+        ],
+      },
+      {
+        heading: "Turn into",
+        actions: BLOCKS.map(({ kind, label: name }) => ({ label: name, onSelect: () => live.block(kind) })),
+      },
+    ];
+  }
+
+  /** What a right-click on the card offers the shell: the words' rows first, when the click was in the words. */
+  const provide = (target: Element): Contribution => {
+    const inWords = words !== null && target.closest('[contenteditable="true"]') !== null;
+    return {
+      groups: [...(inWords ? wordsGroups(words) : []), ...cardGroups()],
+      closeFocus: onclosefocus,
+      hint: inWords ? "Shift + right-click for the browser's menu, with spelling suggestions." : undefined,
+    };
+  };
+
+  const run = (action: ContextAction) => void action.onSelect();
 
   function closeFocus(event: Event) {
     const next = onclosefocus();
-    if (next === null) {
-      // A menu opened from the words hands focus back to them, where the caret was.
-      if (fromWords) {
-        event.preventDefault();
-        words?.focus();
-      }
-      return;
-    }
+    if (next === null) return;
     event.preventDefault();
     void tick().then(() => document.getElementById(next)?.focus());
   }
-
-  async function clipboard(action: "cut" | "copy" | "paste") {
-    if (words === null || (await words[action]())) return;
-    onnote("The browser did not allow that. Use the keyboard shortcut instead.");
-  }
-
-  const inWords = (event: Event) => event.target instanceof Element && event.target.closest('[contenteditable="true"]');
-
-  /**
-   * Bits' trigger props, with the long-press left out for editable text and the context-menu event left to the browser
-   * where `opensWordsMenu` says so, and without the trigger's one style attribute, `pointer-events: auto;`
-   * (context-menu-trigger.svelte), which the page's CSP refuses (vite.config.ts, `style-src-attr`). The wrapper's
-   * `pointer-events-auto` class gives the same rule.
-   */
-  function framed(props: Record<string, unknown>): Record<string, unknown> {
-    const { style: _style, ...rest } = props;
-    const open = props.oncontextmenu;
-    return {
-      ...rest,
-      oncontextmenu: (event: MouseEvent): void => {
-        const inside = inWords(event) !== null;
-        if (inside && (words === null || !opensWordsMenu(event))) return;
-        fromWords = inside;
-        hasSelection = inside && words !== null && words.hasSelection();
-        if (typeof open === "function") open(event);
-      },
-      onpointerdown: (event: Event): void => {
-        if (!inWords(event) && typeof props.onpointerdown === "function") props.onpointerdown(event);
-      },
-    };
-  }
 </script>
 
-{#snippet rows(Menu: typeof ContextMenu | typeof DropdownMenu)}
-  {#if Menu === ContextMenu && fromWords && words !== null}
-    <Menu.Group>
-      <Menu.Item disabled={!hasSelection} onSelect={() => void clipboard("cut")}>Cut</Menu.Item>
-      <Menu.Item disabled={!hasSelection} onSelect={() => void clipboard("copy")}>Copy</Menu.Item>
-      <Menu.Item onSelect={() => void clipboard("paste")}>Paste</Menu.Item>
-      <Menu.Item onSelect={() => words.selectAll()}>Select all</Menu.Item>
-    </Menu.Group>
-    <Menu.Separator />
-    <Menu.Group>
-      <Menu.GroupHeading>Turn into</Menu.GroupHeading>
-      {#each BLOCKS as { kind, label: name } (kind)}
-        <Menu.Item onSelect={() => words.block(kind)}>{name}</Menu.Item>
-      {/each}
-    </Menu.Group>
-    <Menu.Separator />
-  {/if}
-  <Menu.Group>
-    {#each MOVES as { move, label: name, icon, across } (move)}
-      <!-- A move that can never work at this width is left out; one that cannot work from here stays, disabled. -->
-      {#if !across || wide.current}
-        <Menu.Item disabled={!canMove(move)} onSelect={() => onmove(move)}>
-          <Icon name={icon} size={16} />
-          {name}
-        </Menu.Item>
-      {/if}
-    {/each}
-  </Menu.Group>
-  <Menu.Separator />
-  <Menu.RadioGroup bind:value={chosen.value}>
-    <Menu.GroupHeading>Style</Menu.GroupHeading>
-    {#each SURFACES as value (value)}
-      <Menu.RadioItem {value}>{NAMES[value]}</Menu.RadioItem>
-    {/each}
-  </Menu.RadioGroup>
-  <Menu.Separator />
-  <Menu.Group>
-    <Menu.Item variant="destructive" onSelect={ondelete}>
-      <Icon name="delete" size={16} />
-      Delete
-    </Menu.Item>
-  </Menu.Group>
-  {#if Menu === ContextMenu && fromWords}
-    <Menu.Separator />
-    <Menu.Group>
-      <Menu.GroupHeading>Shift + right-click for the browser's menu, with spelling suggestions.</Menu.GroupHeading>
-    </Menu.Group>
-  {/if}
-{/snippet}
-
-<ContextMenu.Root>
-  <ContextMenu.Trigger>
-    {#snippet child({ props })}
-      <!-- The More button sits over the card's top end corner, so the card's content keeps clear of it. -->
-      <div
-        {...framed(props)}
-        class="pointer-events-auto relative flex min-w-0 flex-1 flex-col [&_[data-slot=card-content]]:pe-12"
-      >
-        {@render children()}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props: trigger })}
-              <Button
-                {...trigger}
-                id={moreId}
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                class="absolute end-2 top-2"
-                aria-label="{label} actions"
-              >
-                <Icon name="more" size={16} />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content class="w-56" align="end" collisionPadding={8} onCloseAutoFocus={closeFocus}>
-            {@render rows(DropdownMenu)}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-      </div>
-    {/snippet}
-  </ContextMenu.Trigger>
-  <ContextMenu.Content class="w-56" collisionPadding={8} onCloseAutoFocus={closeFocus}>
-    {@render rows(ContextMenu)}
-  </ContextMenu.Content>
-</ContextMenu.Root>
+<!-- The More button sits over the card's top end corner, so the card's content keeps clear of it. -->
+<div {@attach contextActions(provide)} class="relative flex min-w-0 flex-1 flex-col [&_[data-slot=card-content]]:pe-12">
+  {@render children()}
+  <DropdownMenu.Root>
+    <DropdownMenu.Trigger>
+      {#snippet child({ props })}
+        <Button
+          {...props}
+          id={moreId}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          class="absolute end-2 top-2"
+          aria-label="{label} actions"
+        >
+          <Icon name="more" size={16} />
+        </Button>
+      {/snippet}
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content class="w-56" align="end" collisionPadding={8} onCloseAutoFocus={closeFocus}>
+      <ActionRows Menu={DropdownMenu} groups={cardGroups()} {run} />
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
+</div>

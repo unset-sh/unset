@@ -44,16 +44,6 @@ export type Kit = {
   selectAll: typeof SelectAll;
 };
 
-/**
- * Whether a context-menu event inside the words opens our menu. Shift keeps the browser's own menu (spelling
- * suggestions, which a page cannot offer; Firefox does not even send the event then), and a touch long-press keeps the
- * browser's selection handles. The Menu key and Shift+F10 arrive as an event with no button and no Shift (measured in Playwright's
- * Chromium: button -1, shiftKey false), so the keyboard opens our menu.
- */
-export function opensWordsMenu(event: { shiftKey: boolean; pointerType?: string }): boolean {
-  return !event.shiftKey && event.pointerType !== "touch";
-}
-
 export function createWordsActions(crepe: Crepe, kit: Kit): WordsActions {
   const { editorViewCtx, callCommand, commonmark } = kit;
   const view = () => crepe.editor.action((ctx) => ctx.get(editorViewCtx));

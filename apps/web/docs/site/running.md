@@ -140,6 +140,12 @@ without script, the search buttons open a panel that says the same. The shell's 
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 
+Right-clicking (or the Menu key, or Shift + F10) anywhere in the shell opens one site menu: on a link, **Open in new tab** and
+**Copy link address**; on selected text, **Copy**; on a card's frame or words, the card's actions, with the editor's cut, copy, paste
+and block types inside the words; elsewhere, **Back**, **Reload** and **Copy link to this page**. Shift + right-click always opens the
+browser's own menu, and so does a right-click in a text field and a touch long-press. A page adds actions to an element with
+`contextActions` in `src/lib/shell/context-menu.ts`; the shell's menu (`components/shell/context-menu.svelte`) collects them.
+
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone, which scrolls sideways when it is wider than the screen. **Profile** edits the display name and description. **Privacy** chooses
 who sees the profile. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
