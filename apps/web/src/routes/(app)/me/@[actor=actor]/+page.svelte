@@ -193,12 +193,17 @@
 
   /**
    * Ctrl+S or Command+S saves while there is something to save and no save is out, instead of saving the web page.
-   * An open dialog (Discard's question, the add dialog) or a key something else has taken keeps it.
+   * A key something else has taken is left alone. While a dialog is open (Discard's question, the add dialog) the key
+   * saves nothing, and does not open the browser's Save Page either.
    */
   function saveShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
-    if (data.asPublic || confirmingDiscard || adding || changed.length === 0 || saving !== null) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s" || data.asPublic) return;
+    if (confirmingDiscard || adding) {
+      event.preventDefault();
+      return;
+    }
+    if (changed.length === 0 || saving !== null) return;
     event.preventDefault();
     saveForm?.requestSubmit();
   }
