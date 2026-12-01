@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { DocumentWrite } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { readOwnedDocuments, saveOwnedDocuments } from "./own-documents.ts";
+import { type DocumentDraft, type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "./own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -31,6 +31,12 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
     loadPage: async () => ({ ok: true, value: page }),
     loadCard: async () => ({ ok: true, value: card, cid: CID }),
     allocateRkey: () => NEW,
+    uploadPicture: () => {
+      throw new Error("no picture is uploaded");
+    },
+    recordCid: () => {
+      throw new Error("no record CID is computed");
+    },
     applyWrites: async () => ({ ok: true, records: [{ rkey: NEW, cid: NEXT }] }),
     ...overrides,
   };
@@ -1430,5 +1436,212 @@ describe("saveOwnedDocuments", () => {
     );
     expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
     expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2z", code: "not_listed", index: 1 }]);
+  });
+});
+
+describe("saveOwnedDocuments with draft pictures", () => {
+  const RKEY = "3jzfcijpj2z2p";
+  const IMAGE_RKEY = "3jzfcijpj2z2i";
+  const DRAFT = "11111111-1111-4111-8111-111111111111";
+  const IMAGE_CID = "bafyreigjanqq26oyaxpl7dyoow62sxcdd7rjpayxhaldi4eufqk44aoo2m";
+  const FILE = {
+    $type: "blob",
+    ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
+    mimeType: "image/webp",
+    size: 3,
+  } as const;
+  const stored = {
+    ...card,
+    content: {
+      $type: "sh.unset.card.pictures",
+      images: [{ image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2h`, cid: CID }, alt: "A shoreline" }],
+    },
+  };
+  const kept = { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2h`, cid: CID }, alt: "A shoreline" };
+  const file = { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 };
+  const drafts = (answer: Awaited<ReturnType<DraftPictures["draft"]>>) => {
+    const asked: string[] = [];
+    return { asked, pictures: { draft: async (_did: Did, id: string) => (asked.push(id), answer) } };
+  };
+  /** A repo whose page lists the pictures card, and whose commit answers each record's CID (images IMAGE_CID). */
+  const pictureRepo = (writes: DocumentWrite[][], overrides: Partial<CardRepo> = {}) =>
+    repo({
+      loadPage: async () => ({ ok: true, value: { ...page, cards: [{ uri: `at://${DID}/sh.unset.card/${RKEY}` }] } }),
+      loadCard: async () => ({ ok: true, value: stored, cid: CID }),
+      allocateRkey: () => IMAGE_RKEY,
+      uploadPicture: async () => ({ ok: true, file: FILE }),
+      recordCid: async () => IMAGE_CID,
+      applyWrites: async (_did, batch) => {
+        writes.push([...batch]);
+        return {
+          ok: true,
+          records: batch.map((write) => ({ rkey: write.rkey, cid: write.rkey === IMAGE_RKEY ? IMAGE_CID : NEXT })),
+        };
+      },
+      ...overrides,
+    });
+  const save = (images: readonly unknown[]) => [
+    { rkey: RKEY, cid: CID, content: { kind: "pictures", images } } as unknown as DocumentDraft,
+  ];
+
+  test("a_draft_becomes_a_library_image_in_the_same_commit_as_its_card", async () => {
+    const writes: DocumentWrite[][] = [];
+    const uploaded: Uint8Array[] = [];
+    const { asked, pictures } = drafts(file);
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { uploadPicture: async (_did, webp) => (uploaded.push(webp), { ok: true, file: FILE }) }),
+      DID,
+      save([kept, { draft: DRAFT, alt: "Harbour", crop: { aspect: "1:1", x: 0, y: 0, width: 7500, height: 10000 } }]),
+      NOW,
+      pictures,
+    );
+    expect(asked).toEqual([DRAFT]);
+    expect(uploaded).toEqual([file.webp]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.map((write) => [write.op, write.collection, write.rkey])).toEqual([
+      ["update", "sh.unset.card", RKEY],
+      ["create", "sh.unset.embed.image", IMAGE_RKEY],
+    ]);
+    expect(writes[0]?.[1]?.record).toEqual({
+      $type: "sh.unset.embed.image",
+      image: FILE,
+      aspectRatio: { width: 640, height: 480 },
+      createdAt: NOW,
+    });
+    expect((writes[0]?.[0]?.record as { content: { images: unknown[] } }).content.images).toEqual([
+      kept,
+      {
+        image: { uri: `at://${DID}/sh.unset.embed.image/${IMAGE_RKEY}`, cid: IMAGE_CID },
+        alt: "Harbour",
+        crop: { aspect: "1:1", x: 0, y: 0, width: 7500, height: 10000 },
+      },
+    ]);
+    expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
+  });
+
+  test("a_new_pictures_card_publishes_its_drafts_in_the_same_commit", async () => {
+    const writes: DocumentWrite[][] = [];
+    const keys = [IMAGE_RKEY, NEW];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { allocateRkey: () => keys.shift() ?? "3jzfcijpj2z2x" }),
+      DID,
+      [
+        {
+          rkey: "",
+          cid: "",
+          content: { kind: "pictures", images: [{ draft: DRAFT, alt: "Harbour" }] },
+        } as unknown as DocumentDraft,
+      ],
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(result.refused).toEqual([]);
+    expect(writes[0]?.map((write) => [write.op, write.collection, write.rkey])).toEqual([
+      ["create", "sh.unset.card", NEW],
+      ["update", "sh.unset.actor.page", "self"],
+      ["create", "sh.unset.embed.image", IMAGE_RKEY],
+    ]);
+    expect((writes[0]?.[0]?.record as { content: unknown }).content).toEqual({
+      $type: "sh.unset.card.pictures",
+      images: [{ image: { uri: `at://${DID}/sh.unset.embed.image/${IMAGE_RKEY}`, cid: IMAGE_CID }, alt: "Harbour" }],
+    });
+    expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
+  });
+
+  test("a_draft_that_is_gone_is_refused_by_field_and_nothing_is_sent", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { uploadPicture: () => Promise.reject(new Error("no upload")) }),
+      DID,
+      save([kept, { draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts(undefined).pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "image_draft_missing", field: "images/1" }]);
+  });
+
+  test("without_a_draft_store_a_draft_is_gone", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(pictureRepo(writes), DID, save([{ draft: DRAFT, alt: "" }]), NOW);
+    expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "image_draft_missing", field: "images/0" }]);
+  });
+
+  test("a_draft_store_that_does_not_answer_leaves_the_card_unsaved", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes),
+      DID,
+      save([{ draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts("unavailable").pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.unsaved).toEqual([{ rkey: RKEY, index: 0 }]);
+    expect(result.stopped).toBeUndefined();
+  });
+
+  test("an_upload_the_grant_does_not_cover_stops_the_save", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { uploadPicture: async () => ({ ok: false, failure: "scope_missing" }) }),
+      DID,
+      save([{ draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.unsaved).toEqual([{ rkey: RKEY, index: 0 }]);
+    expect(result.stopped).toBe("scope_missing");
+  });
+
+  test("one_draft_used_twice_is_one_library_image", async () => {
+    const writes: DocumentWrite[][] = [];
+    const projects = {
+      ...card,
+      content: { $type: "sh.unset.card.projects", items: [{ title: "One" }, { title: "Two" }] },
+    };
+    const { asked, pictures } = drafts(file);
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { loadCard: async () => ({ ok: true, value: projects, cid: CID }) }),
+      DID,
+      [
+        {
+          rkey: RKEY,
+          cid: CID,
+          content: {
+            kind: "projects",
+            items: [
+              { title: "One", image: { draft: DRAFT, alt: "Front" } },
+              { title: "Two", image: { draft: DRAFT, alt: "Back" } },
+            ],
+          },
+        } as unknown as DocumentDraft,
+      ],
+      NOW,
+      pictures,
+    );
+    expect(asked).toEqual([DRAFT]);
+    expect(writes[0]?.filter((write) => write.collection === "sh.unset.embed.image")).toHaveLength(1);
+    expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
+  });
+
+  test("a_commit_that_answers_another_image_cid_is_a_conflict", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, {
+        applyWrites: async (_did, batch) => (
+          writes.push([...batch]),
+          { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) }
+        ),
+      }),
+      DID,
+      save([{ draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(writes).toHaveLength(1);
+    expect(result.saved).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: RKEY, index: 0 }]);
   });
 });

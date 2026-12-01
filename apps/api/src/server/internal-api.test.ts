@@ -10,6 +10,14 @@ import type { OAuthClientMetadata } from "../modules/session/service.ts";
 
 /** A browser nonce: 32 bytes, base64url. */
 const NONCE = `${"A".repeat(42)}Q`;
+/** A picture upload's body is the picture's bytes; every other body is JSON. */
+const PICTURE = new Uint8Array([0xff, 0xd8, 0xff]);
+const requestBody = (body: unknown): { headers?: Record<string, string>; body?: Uint8Array | string } =>
+  body === undefined
+    ? {}
+    : body instanceof Uint8Array
+      ? { headers: { "content-type": "application/octet-stream" }, body }
+      : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
 const get = (app: ReturnType<typeof internalApi>, path: string) => app.handle(new Request(`http://backend${path}`));
 
 describe("OAuth client discovery", () => {
@@ -1342,15 +1350,12 @@ describe("route access", () => {
     "PATCH /me/passkeys/:id": { name: "Key" },
     "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
     "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
+    "POST /me/images": PICTURE,
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
-    const body = bodyFor[route];
     return app.handle(
-      new Request(`http://backend${path.replaceAll(":id", "01")}`, {
-        method,
-        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-      }),
+      new Request(`http://backend${path.replaceAll(":id", "01")}`, { method, ...requestBody(bodyFor[route]) }),
     );
   };
 
@@ -1422,34 +1427,105 @@ describe("route access", () => {
 
   // Each module's routes are mounted under the origin gate (internal-api.ts), so a module cannot leave it out.
   test("every route refuses a cookie from another origin before it runs", async () => {
-    const bodies: Record<string, unknown> = {
-      "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
-      "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
-      "PATCH /me/profile": { displayName: "Alice" },
-      "PATCH /me/page": { visibility: "public" },
-      "PATCH /me/page/documents": { documents: [] },
-      "POST /me/passkeys": { ceremony: "c", response: {} },
-      "PATCH /me/passkeys/:id": { name: "Key" },
-      "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
-      "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
-    };
     const app = internalApi(testDeps());
     for (const route of Object.keys(ROUTE_ACCESS)) {
       const [method, path] = route.split(" ") as [string, string];
-      const body = bodies[route];
+      const body = bodyFor[route];
       const response = await app.handle(
         new Request(`http://backend${path}`, {
           method,
-          headers: {
-            cookie: "x=1",
-            origin: "https://evil.example",
-            ...(body === undefined ? {} : { "content-type": "application/json" }),
-          },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          ...requestBody(body),
+          headers: { cookie: "x=1", origin: "https://evil.example", ...requestBody(body).headers },
         }),
       );
       expect({ route, status: response.status }).toEqual({ route, status: 403 });
       expect(((await problemOf(response)) as { code: string }).code).toBe("untrusted_origin");
     }
+  });
+});
+
+describe("a picture upload", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const allowed = { may: async () => "allow" as const };
+  const DRAFT = { id: "11111111-1111-4111-8111-111111111111", width: 640, height: 480 };
+  const upload = (app: ReturnType<typeof internalApi>, bytes: Uint8Array = PICTURE) =>
+    app.handle(new Request("http://backend/me/images", { method: "POST", ...requestBody(bytes) }));
+  const codeOf = async (response: Response) => ((await problemOf(response)) as { code: string }).code;
+
+  test("becomes_a_draft_for_the_session_did_from_the_exact_bytes", async () => {
+    const seen: { did: Did; bytes: number[] }[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        images: {
+          open: true,
+          upload: async (did, bytes) => {
+            seen.push({ did, bytes: [...bytes] });
+            return { ok: true, draft: DRAFT };
+          },
+        },
+      }),
+    );
+    const response = await upload(app);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(DRAFT);
+    expect(seen).toEqual([{ did: ME, bytes: [...PICTURE] }]);
+  });
+
+  test("a_deployment_that_takes_no_uploads_refuses_before_reading_the_picture", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, images: { open: false } }));
+    const response = await upload(app);
+    expect(response.status).toBe(403);
+    expect(await codeOf(response)).toBe("uploads_off");
+  });
+
+  test("an_empty_body_is_no_picture", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, images: { open: true } }));
+    expect((await upload(app, new Uint8Array(0))).status).toBe(422);
+  });
+
+  test("each_refusal_is_its_status_and_code", async () => {
+    const cases = [
+      ["unsupported", 422],
+      ["animated", 422],
+      ["unreadable", 422],
+      ["too_detailed", 422],
+      ["too_large", 413],
+      ["too_many", 429],
+      ["busy", 503],
+      ["unavailable", 503],
+      ["uploads_off", 403],
+    ] as const;
+    for (const [code, status] of cases) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          images: { open: true, upload: async () => ({ ok: false, code }) },
+        }),
+      );
+      const response = await upload(app);
+      expect({ code, status: response.status, body: await codeOf(response) }).toEqual({ code, status, body: code });
+    }
+  });
+
+  test("a_second_upload_while_one_runs_is_busy_and_the_first_still_lands", async () => {
+    let finish: (value: { ok: true; draft: typeof DRAFT }) => void = () => {};
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        images: { open: true, upload: () => new Promise((done) => (finish = done)) },
+      }),
+    );
+    const first = upload(app);
+    await Bun.sleep(5);
+    const second = await upload(app);
+    expect(second.status).toBe(503);
+    expect(await codeOf(second)).toBe("busy");
+    finish({ ok: true, draft: DRAFT });
+    expect((await first).status).toBe(201);
   });
 });

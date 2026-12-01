@@ -908,7 +908,7 @@
     <p><a href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}>Back to editing</a></p>
   {/if}
 {:else}
-  <form method="POST" action="?/save" class="flex flex-col gap-6" bind:this={saveForm} use:enhance={save}>
+  <form method="POST" action="?/save" class="flex flex-col gap-4" bind:this={saveForm} use:enhance={save}>
     {#if data.error}<p>{data.error}</p>{/if}
     <ProfileHeader
       name={data.name}

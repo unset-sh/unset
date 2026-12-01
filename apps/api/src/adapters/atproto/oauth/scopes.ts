@@ -21,8 +21,20 @@ export const PAGE_NSIDS = [PROFILE_NSID, "sh.unset.actor.page", "sh.unset.card"]
 /** The generated avatar's pictures, uploaded as PNG blobs. Asked for, not part of REQUIRED_GRANT. */
 export const AVATAR_BLOB_SCOPE = "blob:image/png";
 
+/**
+ * Card pictures (domains/profile/own-documents.ts): a draft's WebP file and the library image record that holds it.
+ * Asked for, not part of REQUIRED_GRANT: a member signed in before they were asked for keeps their session, and a save
+ * that adds a picture stops with `scope_missing` until they sign in again.
+ */
+export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
+
 /** What the client requests and declares in its metadata. */
-export const SCOPE = ["atproto", ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`), AVATAR_BLOB_SCOPE].join(" ");
+export const SCOPE = [
+  "atproto",
+  ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
+  AVATAR_BLOB_SCOPE,
+  ...PICTURE_SCOPES,
+].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };
 const repoWrite = (collection: string): Requirement[] =>

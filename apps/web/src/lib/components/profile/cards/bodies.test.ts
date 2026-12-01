@@ -60,7 +60,8 @@ describe("link icons and labels", () => {
   test("every name draws one of brand's icons", () => {
     expect(linkIcon({ uri: "https://matrix.to/#/@ada:example.org" })).toBe("tabler:brand-matrix");
     expect(linkIcon({ uri: "https://ada.example", icon: "link" })).toBe("link");
-    expect(linkIcon({ uri: "https://tangled.sh/@ada" })).toBe("tabler:world");
+    expect(linkIcon({ uri: "https://tangled.sh/@ada" })).toBe("simple:tangled");
+    expect(linkIcon({ uri: "https://leaflet.pub/ada" })).toBe("tabler:world");
   });
 
   test("a link without a label says its host", () => {

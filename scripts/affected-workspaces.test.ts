@@ -124,6 +124,7 @@ describe("this repository", () => {
       ["brand", []],
       ["card-grid", []],
       ["db", []],
+      ["image-worker", []],
       ["lexicons", []],
       ["rendering", ["@unset-sh/brand"]],
       ["web", ["@unset-sh/api", "@unset-sh/avatar", "@unset-sh/brand", "@unset-sh/card-grid"]],
@@ -189,6 +190,7 @@ describe("script output", () => {
         "brand=true",
         "card-grid=false",
         "db=false",
+        "image-worker=false",
         "lexicons=false",
         "rendering=true",
         "web=true",
@@ -207,6 +209,7 @@ describe("script output", () => {
         "brand=false",
         "card-grid=false",
         "db=false",
+        "image-worker=false",
         "lexicons=false",
         "rendering=false",
         "web=true",
@@ -225,6 +228,7 @@ describe("script output", () => {
         "brand=true",
         "card-grid=true",
         "db=true",
+        "image-worker=true",
         "lexicons=true",
         "rendering=true",
         "web=true",
@@ -314,9 +318,9 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
   });
 
-  test("api starts Postgres, OpenFGA and RustFS, access starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
+  test("api starts Postgres, OpenFGA, RustFS and Valkey, access starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
     const imagesByJob = {
-      api: ["openfga", "postgres", "rustfs"],
+      api: ["openfga", "postgres", "rustfs", "valkey"],
       access: ["openfga"],
       avatar: [],
       web: ["valkey"],

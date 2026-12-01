@@ -1348,6 +1348,16 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                             width: number;
                                             height: number;
                                         };
+                                    } | {
+                                        draft: string;
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
                                     };
                                 }[];
                                 kind: "projects";
@@ -1368,11 +1378,21 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                         width: number;
                                         height: number;
                                     };
+                                } | {
+                                    draft: string;
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
                                 };
                                 publishedAt?: string;
                                 kind: "article";
                             } | {
-                                images: {
+                                images: ({
                                     image: {
                                         uri: string;
                                         cid: string;
@@ -1385,7 +1405,17 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                         width: number;
                                         height: number;
                                     };
-                                }[];
+                                } | {
+                                    draft: string;
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                })[];
                                 show?: "carousel" | "mosaic" | "one";
                                 kind: "pictures";
                             };
@@ -1439,7 +1469,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             }[];
                             refused: {
                                 rkey: string;
-                                code: "card_repeated" | "content_invalid" | "document_empty" | "document_invalid" | "email_invalid" | "image_address" | "image_new" | "image_repeat" | "kind_mismatch" | "layout_invalid" | "list_too_long" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid" | "text_too_long" | "uri_scheme";
+                                code: "card_repeated" | "content_invalid" | "document_empty" | "document_invalid" | "email_invalid" | "image_address" | "image_draft_missing" | "image_new" | "image_repeat" | "kind_mismatch" | "layout_invalid" | "list_too_long" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid" | "text_too_long" | "uri_scheme";
                                 index: number;
                                 field?: string;
                             }[];
@@ -1646,6 +1676,88 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         title: "Service Unavailable";
                         status: 503;
                         code: "authorization_unavailable" | "pds_unreachable";
+                    };
+                };
+                error: never;
+            };
+        };
+    };
+} & {
+    me: {
+        images: {
+            post: {
+                body: ArrayBuffer;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    201: {
+                        id: string;
+                        width: number;
+                        height: number;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "untrusted_origin" | "uploads_off";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    413: {
+                        type: "about:blank";
+                        title: "Content Too Large";
+                        status: 413;
+                        code: "payload_too_large" | "too_large";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "animated" | "invalid_request" | "too_detailed" | "unreadable" | "unsupported";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    429: {
+                        type: "about:blank";
+                        title: "Too Many Requests";
+                        status: 429;
+                        code: "too_many";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "busy" | "unavailable";
                     };
                 };
                 error: never;

@@ -77,7 +77,7 @@
     {/if}
     <span data-article-meta>
       {articleHost(card.uri)}{#if day !== undefined && card.publishedAt !== undefined}
-        · <time datetime={card.publishedAt}>{day}</time>{/if}
+        &nbsp;· <time datetime={card.publishedAt}>{day}</time>{/if}
     </span>
   </div>
 </Card.Content>

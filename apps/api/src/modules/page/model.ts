@@ -9,6 +9,7 @@ import {
   cardSchema,
   codeFields,
   contactFields,
+  ImageWrite,
   linksFields,
   picturesFields,
   projectsFields,
@@ -45,6 +46,7 @@ const RefusalCode = t.Union([
   t.Literal("uri_scheme"),
   t.Literal("email_invalid"),
   t.Literal("image_new"),
+  t.Literal("image_draft_missing"),
   t.Literal("text_too_long"),
   t.Literal("list_too_long"),
   t.Literal("content_invalid"),
@@ -62,16 +64,17 @@ const Text = t.String({ minLength: 1, maxLength: 80_000 });
  * A card's content, by `kind`, in the shape the owner's read gives it without `surface`; a markdown card keeps its
  * text edit. Lists and code text may be empty, as the read's may. Fields are bounded at the lexicon's lengths, and
  * crops at its ranges; graphemes, bytes, schemes, addresses, datetimes and images not on the card are the domain's to
- * refuse by field.
+ * refuse by field. An image use may name a draft (`{draft, alt, crop?}`, from `POST /me/images`), which the save
+ * publishes to the member's PDS as a library image in the same commit.
  */
 const Content = t.Union([
   closed({ kind: t.Literal("links"), ...linksFields(0) }),
   closed({ kind: t.Literal("contact"), ...contactFields }),
   closed({ kind: t.Literal("code"), ...codeFields(0) }),
   closed({ kind: t.Literal("skills"), ...skillsFields(0) }),
-  closed({ kind: t.Literal("projects"), ...projectsFields(0) }),
-  closed({ kind: t.Literal("article"), ...articleFields }),
-  closed({ kind: t.Literal("pictures"), ...picturesFields(0) }),
+  closed({ kind: t.Literal("projects"), ...projectsFields(0, ImageWrite) }),
+  closed({ kind: t.Literal("article"), ...articleFields(ImageWrite) }),
+  closed({ kind: t.Literal("pictures"), ...picturesFields(0, ImageWrite) }),
 ]);
 
 /** What every owner card carries: its record key, the CID the editor must swap on, and its layout on the page. */

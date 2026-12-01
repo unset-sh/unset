@@ -54,6 +54,15 @@ bun run auth:generate # rewrite src/adapters/auth/schema.ts with Better Auth's C
 
 Postgres tests need a server and fail without one. From the repository root, `docker compose up -d`, then
 `PGHOST=127.0.0.1`, `PGUSER=postgres` and `PGPASSWORD=local-only`.
+The picture draft tests (`src/adapters/valkey/`) need the same compose file's Valkey:
+`VALKEY_URL=redis://127.0.0.1:6379` and `VALKEY_PASSWORD=local-only-valkey-password-for-tests`.
+
+`POST /me/images` takes a picture of up to 30 MB, the one route allowed past the 32 KiB body cap
+(`src/server/serve.ts`). It sends the picture to `apps/image-worker` and keeps the WebP as a draft in Valkey for a
+day. A save that names a draft in a card's content (`{draft, alt, crop?}`) sends its file to the member's PDS and
+creates its library image (sh.unset.embed.image) in the same commit as the card. Uploads stay off unless `IMAGE_WORKER_URL` and `VALKEY_URL` are both set, and only local and test origins take
+them until pictures are checked. Outside `dev` the worker is reached over mutual TLS (`IMAGE_WORKER_CA` with the
+API's `INTERNAL_TLS_CERT`) and Valkey needs `VALKEY_PASSWORD`.
 
 The image is built from the repository root: `docker build -f apps/api/Dockerfile .`.
 

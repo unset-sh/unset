@@ -76,7 +76,7 @@ const refusal = (code: SaveContentCode, field?: string): ContentRefusal =>
   field === undefined ? { ok: false, code } : { ok: false, code, field };
 
 /** An image's identity: its library record's uri and the CID the use pins. */
-const imageKey = (use: ImageUse) => `${use.image.uri} ${use.image.cid}`;
+export const imageKey = (use: ImageUse) => `${use.image.uri} ${use.image.cid}`;
 
 /** The images the editor read on the card: the only ones a save may name. */
 function imagesOf(read: CardBody): ReadonlySet<string> {
@@ -275,12 +275,14 @@ function withoutSurface(body: CardBody): Readonly<Record<string, unknown>> {
 }
 
 /**
- * The stored card with `content` written in, or the first refusal. `changed` is false when the content is the body
+ * The stored card with `content` written in, or the first refusal. `published` holds the images (uri and CID, as
+ * `imageKey` joins them) this save adds to the library from the member's drafts: a use may name them too. `changed` is false when the content is the body
  * the editor read, so the save writes nothing.
  */
 export function saveContent(
   stored: unknown,
   content: CardContent,
+  published: ReadonlySet<string> = new Set(),
 ):
   | { readonly ok: true; readonly record: Readonly<Record<string, unknown>>; readonly changed: boolean }
   | ContentRefusal {
@@ -293,7 +295,7 @@ export function saveContent(
   if (read.kind !== content.kind) return refusal("kind_mismatch");
   if (isDeepStrictEqual(content, withoutSurface(read))) return { ok: true, record, changed: false };
   const { $type, fields } = lexiconContent(content, content.kind === "contact" ? unknownButtonsOf(storedContent) : []);
-  const early = readerRefusal(content, imagesOf(read));
+  const early = readerRefusal(content, new Set([...imagesOf(read), ...published]));
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
   const next = { ...record, content: { ...kept, $type, ...fields } };
@@ -302,16 +304,17 @@ export function saveContent(
 }
 
 /**
- * A new card of the content's kind, checked as a content write is. It has no images to keep, so any image use is
- * `image_new` until uploads land. Lists may be empty: the lexicon allows it, the owner's read lists the card, and
- * readers hide it until it has something to show (card-kinds.ts `cardBody`).
+ * A new card of the content's kind, checked as a content write is. It has no images of its own, so an image use must
+ * name one in `published`, which this save adds from the member's drafts. Lists may be empty: the lexicon allows it,
+ * the owner's read lists the card, and readers hide it until it has something to show (card-kinds.ts `cardBody`).
  */
 export function createContent(
   content: CardContent,
   now: string,
   surface?: string,
+  published: ReadonlySet<string> = new Set(),
 ): { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | ContentRefusal {
-  const early = readerRefusal(content, new Set());
+  const early = readerRefusal(content, published);
   if (early !== undefined) return early;
   const { $type, fields } = lexiconContent(content, []);
   const record = {

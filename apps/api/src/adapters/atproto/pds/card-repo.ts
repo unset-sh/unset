@@ -1,6 +1,8 @@
 // The member's cards, over their OAuth session. A save is one applyWrites of the records that changed, swapped on the
 // repo commit.
 import { TID } from "@atproto/common-web";
+import { recordCid } from "@unset-sh/lexicons";
+import { createWebpUpload } from "./blob-upload.ts";
 import { MAIN_PAGE_ADDRESS } from "./page-store.ts";
 import type { CardLoad, CardRepo } from "../../../domains/profile/card-repo.ts";
 import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
@@ -46,6 +48,10 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
     // The lexicon's card key is a TID. TID.nextStr is monotonic within a process, so two cards in one save never share
     // one (@atproto/common-web 0.5.20 dist/tid.js keeps the last timestamp and a counter as module state).
     allocateRkey: () => TID.nextStr(),
+    uploadPicture: createWebpUpload(pdsCall),
+    // The PDS computes the same CID when it stores the record (@unset-sh/lexicons `recordCid`). The save checks the CID
+    // the commit answers against this one.
+    recordCid,
     async applyWrites(did, writes, swapCommit) {
       const result = await applyRecordWrites(pdsCall, context(), did, writes, swapCommit);
       // A timeout or a server error may come after the commit landed. A 429 or the session lock timing out does not.

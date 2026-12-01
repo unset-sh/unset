@@ -1,7 +1,7 @@
 // P2.04 (scopes.ts): what the client asks for and what a sign-in must have been granted.
 import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
-import { AVATAR_BLOB_SCOPE, grantCovers, SCOPE } from "./scopes.ts";
+import { AVATAR_BLOB_SCOPE, grantCovers, PICTURE_SCOPES, SCOPE } from "./scopes.ts";
 
 describe("scopes", () => {
   test("scopes_parse_all", () => {
@@ -36,24 +36,28 @@ describe("scopes", () => {
     });
   });
 
-  test("only_the_collections_written_today_and_png_uploads_are_asked_for", () => {
+  test("only_the_collections_written_today_and_png_and_webp_uploads_are_asked_for", () => {
     expect(SCOPE).toBe(
-      "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png",
+      "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
+        "blob:image/webp repo:sh.unset.embed.image",
     );
   });
 
-  test("the_blob_scope_allows_png_uploads_and_nothing_else", () => {
+  test("the_blob_scopes_allow_png_and_webp_uploads_and_nothing_else", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
     expect(permissions.allowsBlob({ mime: "image/png" })).toBe(true);
+    expect(permissions.allowsBlob({ mime: "image/webp" })).toBe(true);
     expect(permissions.allowsBlob({ mime: "image/jpeg" })).toBe(false);
+    expect(permissions.allowsRepo({ collection: "sh.unset.embed.image", action: "create" })).toBe(true);
   });
 
-  test("grantCovers_a_grant_from_before_the_blob_scope", () => {
-    // The avatar upload is optional: a session granted before it was asked for still starts.
+  test("grantCovers_a_grant_from_before_the_blob_and_picture_scopes", () => {
+    // The avatar and card pictures are optional: a session granted before they were asked for still starts.
     const before = SCOPE.split(" ")
-      .filter((token) => token !== AVATAR_BLOB_SCOPE)
+      .filter((token) => token !== AVATAR_BLOB_SCOPE && !(PICTURE_SCOPES as readonly string[]).includes(token))
       .join(" ");
     expect(new ScopePermissions(before.split(" ")).allowsBlob({ mime: "image/png" })).toBe(false);
+    expect(new ScopePermissions(before.split(" ")).allowsBlob({ mime: "image/webp" })).toBe(false);
     expect(grantCovers(before)).toEqual({ ok: true });
   });
 
