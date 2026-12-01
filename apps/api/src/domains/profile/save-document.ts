@@ -2,24 +2,12 @@
 // picture destination that is not one of those links is refused, including a browser blob: URL and an http(s) address.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { parseDocument } from "../image/document.ts";
+import { SURFACES, type Surface } from "./card-kinds.ts";
 import { CARD_COLLECTION, DOCUMENT_TYPE } from "./public-page.ts";
 
 const card = sh.unset.card;
 
 export type SaveDocumentCode = "document_invalid" | "image_address" | "image_repeat" | "document_empty";
-
-/** The string literals of a lexicon string type, without its open `UnknownString` member. */
-type KnownValues<T> = T extends string ? (string extends T ? never : T) : never;
-
-/**
- * The surfaces sh.unset.card `surface` knows. The generated code carries the lexicon's knownValues only as a type,
- * so this list is checked against it: a value the lexicon does not know fails to compile. Absent, or a value not
- * here, is drawn filled.
- */
-export const SURFACES = ["filled", "outlined", "plain"] as const satisfies readonly KnownValues<
-  sh.unset.card.Main["surface"]
->[];
-export type Surface = (typeof SURFACES)[number];
 
 /** The stored card's surface when it is one this version knows. */
 export function surfaceOf(value: unknown): Surface | undefined {

@@ -15,7 +15,8 @@ import { documentCommit, type CardWrite, type CommitRefusal, sameLayout } from "
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type CardLayout, cardRefs, DOCUMENT_TYPE } from "./public-page.ts";
-import { createDocument, saveDocument, type SaveDocumentCode, type Surface, surfaceOf } from "./save-document.ts";
+import type { Surface } from "./card-kinds.ts";
+import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type OwnerDocument = {

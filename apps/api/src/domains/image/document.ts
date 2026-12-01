@@ -77,7 +77,7 @@ function isLibraryImage(uri: string): boolean {
 }
 
 /** The uses with only their lexicon fields, or undefined when a crop fails parseCrop. */
-function imageUses(refs: readonly sh.unset.embed.defs.ImageRef[]): readonly ImageUse[] | undefined {
+export function imageUses(refs: readonly sh.unset.embed.defs.ImageRef[]): readonly ImageUse[] | undefined {
   const uses: ImageUse[] = [];
   for (const ref of refs) {
     const use = { image: { uri: ref.image.uri, cid: ref.image.cid }, alt: ref.alt };

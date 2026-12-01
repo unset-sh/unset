@@ -787,6 +787,173 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     h: number;
                                 };
                             }[];
+                            cards: ({
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "text";
+                                surface?: "filled" | "outlined" | "plain";
+                                text: string;
+                                images?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
+                            } | {
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "pictures";
+                                surface: "outlined" | "plain";
+                                images: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
+                                show?: "carousel" | "mosaic" | "one";
+                            } | {
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "links";
+                                surface?: "filled" | "outlined" | "plain";
+                                title?: string;
+                                show?: "icons" | "list";
+                                items: {
+                                    uri: string;
+                                    label?: string;
+                                    description?: string;
+                                    icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
+                                }[];
+                            } | {
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "contact";
+                                surface?: "filled" | "outlined" | "plain";
+                                heading?: string;
+                                text?: string;
+                                buttons: ({
+                                    type: "link";
+                                    uri: string;
+                                    preset?: "book-call" | "hire" | "subscribe";
+                                    label?: string;
+                                } | {
+                                    type: "email";
+                                    address: string;
+                                    label?: string;
+                                })[];
+                            } | {
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "code";
+                                surface: "outlined" | "plain";
+                                fileName?: string;
+                                language?: string;
+                                text: string;
+                            } | {
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "projects";
+                                surface?: "filled" | "outlined" | "plain";
+                                title?: string;
+                                show?: "full" | "titles";
+                                items: {
+                                    title: string;
+                                    tag?: string;
+                                    description?: string;
+                                    uri?: string;
+                                    image?: {
+                                        image: {
+                                            uri: string;
+                                            cid: string;
+                                        };
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
+                                    };
+                                }[];
+                            } | {
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "skills";
+                                surface?: "filled" | "outlined" | "plain";
+                                items: string[];
+                            } | {
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "article";
+                                surface?: "filled" | "outlined" | "plain";
+                                uri: string;
+                                title: string;
+                                description?: string;
+                                cover?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                };
+                                publishedAt?: string;
+                            })[];
                         };
                         400: {
                             type: "about:blank";
