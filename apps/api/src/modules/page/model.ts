@@ -100,7 +100,8 @@ export const OwnedDocumentsBody = closed({
  * cards does not carry their content. `restyle: true`, with a rkey, CID, `surface` and an optional `layout`, places a
  * card of any kind and writes its record with only `surface` changed. `content`, with a rkey and CID, writes a card's
  * content (any kind but markdown), its other fields kept, and places it as `place` does; an optional `surface` changes
- * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface.
+ * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface. With an empty
+ * rkey and CID it creates a card of the content's kind, its lists possibly empty, answered with its new rkey and CID.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -119,8 +120,8 @@ export const DocumentEditBody = closed({
       // that also names either keeps its content; and restyle comes before place, so an entry that names both keeps
       // its surface. `content` is this member's marker: it is required.
       closed({
-        rkey: Rkey,
-        cid: Cid,
+        rkey: RkeyOrNew,
+        cid: CidOrNew,
         content: Content,
         surface: t.Optional(Surface),
         layout: t.Optional(t.Nullable(Layout)),

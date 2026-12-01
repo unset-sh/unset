@@ -301,6 +301,28 @@ export function saveContent(
   return invalid ?? { ok: true, record: next, changed: true };
 }
 
+/**
+ * A new card of the content's kind, checked as a content write is. It has no images to keep, so any image use is
+ * `image_new` until uploads land. Lists may be empty: the lexicon allows it, the owner's read lists the card, and
+ * readers hide it until it has something to show (card-kinds.ts `cardBody`).
+ */
+export function createContent(
+  content: CardContent,
+  now: string,
+  surface?: string,
+): { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | ContentRefusal {
+  const early = readerRefusal(content, new Set());
+  if (early !== undefined) return early;
+  const { $type, fields } = lexiconContent(content, []);
+  const record = {
+    $type: CARD_COLLECTION,
+    content: { $type, ...fields },
+    ...(surface === undefined ? {} : { surface }),
+    createdAt: now,
+  };
+  return lexiconRefusal(record) ?? { ok: true, record };
+}
+
 /** The lexicon's first issue with the whole record, as a refusal naming its field, or undefined when it is valid. */
 function lexiconRefusal(record: Readonly<Record<string, unknown>>): ContentRefusal | undefined {
   const parsed = card.$safeParse(fromJson({ ...record, $type: CARD_COLLECTION }));

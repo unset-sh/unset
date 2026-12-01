@@ -742,13 +742,11 @@ describe("saving the caller's cards", () => {
     expect(written).toEqual([{ ...links, surface: "plain" }]);
   });
 
-  test("a content write names a stored card, its CID and a kind this version writes, with known values only", async () => {
+  test("a content write names a kind this version writes, with known values only", async () => {
     // testDeps' cards fail the test if called, so reaching one fails here.
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
     const site = { uri: "https://example.com" };
     for (const documents of [
-      [{ rkey: "", cid: "", content: { kind: "links", items: [site] } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: "", content: { kind: "links", items: [site] } }],
       // A markdown card keeps its text edit, and a kind this version does not know is not written.
       [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "text", text: "Shore" } }],
       [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "unknown" } }],
@@ -854,6 +852,44 @@ describe("saving the caller's cards", () => {
     expect(((await refused.json()) as { refused: unknown }).refused).toEqual([
       { rkey: "3jzfcijpj2z2l", code: "uri_scheme", index: 0, field: "items/0/uri" },
     ]);
+  });
+
+  test("content with an empty rkey and CID creates a card, and an rkey without a CID or the reverse is a malformed save", async () => {
+    const written: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          latestCommit: async () => ({ ok: true, cid: CID }),
+          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [] } }),
+          allocateRkey: () => "3jzfcijpj2z2n",
+          applyWrites: async (_did, writes) => {
+            written.push(...writes.map((write) => write.record));
+            return { ok: true, records: [{ rkey: "3jzfcijpj2z2n", cid: "bafyrei-next" }] };
+          },
+        },
+      }),
+    );
+    const response = await save(app, [
+      { rkey: "", cid: "", content: { kind: "skills", items: ["Svelte"] }, surface: "outlined" },
+    ]);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { saved: unknown }).saved).toEqual([
+      { rkey: "3jzfcijpj2z2n", cid: "bafyrei-next", index: 0 },
+    ]);
+    expect(written[0]).toMatchObject({
+      $type: "sh.unset.card",
+      surface: "outlined",
+      content: { $type: "sh.unset.card.skills", items: ["Svelte"] },
+    });
+    for (const [rkey, cid] of [
+      ["", CID],
+      ["3jzfcijpj2z2l", ""],
+    ]) {
+      const malformed = await save(app, [{ rkey, cid, content: { kind: "skills", items: [] } }]);
+      expect(malformed.status).toBe(400);
+    }
   });
 
   test("a pictures content write reorders the card's images, and a new image is refused by its place", async () => {
