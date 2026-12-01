@@ -305,16 +305,19 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-carousel-arrows] {display:flex;gap:.25rem}
 [data-recipes="true"] [data-carousel-count] {font:500 .75rem var(--font-mono);font-variant-numeric:tabular-nums;background:var(--background);color:var(--foreground);padding:.25rem .5rem;border-radius:var(--radius-sm)}
 /* Links: data-link-list on a <ul> of rows (icon, label in a <span>, data-arrow at the end), or data-link-icons on a
-   <ul> of icon-only tiles, each link with its accessible name. */
+   <ul> of icon-only tiles, each link with its accessible name. In the editor each item may be a <button> instead of a link. */
 [data-recipes="true"] [data-link-list] {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
-[data-recipes="true"] [data-link-list] a {display:flex;align-items:center;gap:.7rem;min-height:2.75rem;padding:.55rem .25rem;border-bottom:1px solid var(--line);color:var(--foreground);text-decoration:none;font-size:.95rem}
-[data-recipes="true"] [data-link-list] li:last-child a {border-bottom:0}
-[data-recipes="true"] [data-link-list] a:hover span {text-decoration:underline;text-underline-offset:3px}
+[data-recipes="true"] [data-link-list] :is(a,button) {display:flex;align-items:center;gap:.7rem;min-height:2.75rem;padding:.55rem .25rem;border-bottom:1px solid var(--line);color:var(--foreground);text-decoration:none;font-size:.95rem}
+[data-recipes="true"] [data-link-list] li:last-child :is(a,button) {border-bottom:0}
+[data-recipes="true"] [data-link-list] :is(a,button):hover span {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-link-list] [data-arrow] {margin-left:auto;color:var(--muted-foreground)}
 [data-recipes="true"] [data-link-icons] {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-content:start}
-[data-recipes="true"] [data-link-icons] a {display:grid;place-items:center;height:2.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--foreground)}
-[data-recipes="true"] [data-link-icons] a:hover {border-color:var(--line-strong)}
+[data-recipes="true"] [data-link-icons] :is(a,button) {display:grid;place-items:center;height:2.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--foreground)}
+[data-recipes="true"] [data-link-icons] :is(a,button):hover {border-color:var(--line-strong)}
 [data-recipes="true"] [data-link-icons] svg {width:1.25rem;height:1.25rem}
+/* In the editor an item is a <button> that opens its form: drawn as the link row or tile, full width, in the text face. */
+[data-recipes="true"] [data-link-list] button {width:100%;font-family:inherit;line-height:inherit;text-align:start;background:transparent;border-width:0 0 1px;cursor:pointer}
+[data-recipes="true"] [data-link-icons] button {width:100%;cursor:pointer}
 /* Contact: data-contact stacks its text, data-contact-actions holds the buttons at the bottom. */
 [data-recipes="true"] [data-contact] {display:flex;flex-direction:column;gap:.7rem;height:100%}
 [data-recipes="true"] [data-contact-actions] {display:flex;flex-wrap:wrap;gap:.5rem;margin-top:auto}
