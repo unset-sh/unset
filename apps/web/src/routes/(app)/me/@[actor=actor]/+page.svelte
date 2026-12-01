@@ -303,15 +303,18 @@
     });
   });
 
-  /** Adds a text card after the others, selected, and closes the dialog, which hands it focus. */
-  function addCard() {
+  /**
+   * Adds a card of `type` after the others, selected, and closes the dialog, which hands it focus. Only a text card
+   * can be made so far, so a type the editor cannot make does not compile here.
+   */
+  function addCard(type: "text") {
     const draft = added(documents);
     documents.push(draft);
     selected = draft.id;
     fresh = prefersReducedMotion.current ? null : draft.id;
     focusAfterAdd = cellId(draft);
     adding = false;
-    const { w, h } = CARD_TYPES.text.initial;
+    const { w, h } = CARD_TYPES[type].initial;
     void announce(`${CARD_NAME}, ${w} wide, ${h} tall added. Not saved yet.`);
   }
 
@@ -858,10 +861,16 @@
     </Dialog.Header>
     <div class="grid gap-2">
       {#each KINDS as kind (kind.type)}
+        {@const type = kind.type}
         <!-- Only a text card can be made so far. -->
-        <Button type="button" variant="outline" disabled={kind.type !== "text"} onclick={addCard}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={type !== "text"}
+          onclick={type === "text" ? () => addCard(type) : undefined}
+        >
           <Icon name={kind.icon} />
-          {kind.name}{kind.type === "text" ? "" : " (later)"}
+          {kind.name}{type === "text" ? "" : " (later)"}
         </Button>
       {/each}
     </div>
