@@ -4,6 +4,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
+import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
@@ -22,7 +23,8 @@ export type Profile = {
 /**
  * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
  * creates the card; an absent layout or surface keeps the stored one. A place only orders and lays out a saved card of
- * any kind. A restyle changes only its surface (and its layout when one is given). A delete names the CID it opened.
+ * any kind. A restyle changes only its surface (and its layout when one is given). A content entry writes what a saved
+ * card of a kind with items holds but its surface (#lib/card-board/content.ts). A delete names the CID it opened.
  */
 export type DocumentDraft =
   | {
@@ -33,6 +35,7 @@ export type DocumentDraft =
       readonly surface?: Surface;
     }
   | { readonly rkey: string; readonly cid: string; readonly place: true; readonly layout?: CardLayout }
+  | { readonly rkey: string; readonly cid: string; readonly content: ItemContent; readonly layout?: CardLayout }
   | {
       readonly rkey: string;
       readonly cid: string;
@@ -47,7 +50,13 @@ export type DocumentSave = {
   readonly deleted: readonly { readonly rkey: string; readonly index: number }[];
   /** Changed since the editor opened it, or a commit that may have landed: reload before saving again. */
   readonly conflicts: readonly { readonly rkey: string; readonly index: number }[];
-  readonly refused: readonly { readonly rkey: string; readonly code: string; readonly index: number }[];
+  /** `field`, for a content entry, names the field refused inside its content ("items/3/uri"). */
+  readonly refused: readonly {
+    readonly rkey: string;
+    readonly code: string;
+    readonly index: number;
+    readonly field?: string;
+  }[];
   /** Not written; saving again is safe. A new card's rkey is empty in every list but `saved`. */
   readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";

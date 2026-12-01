@@ -1,5 +1,5 @@
 // GET and POST /me/@<actor>: the signed-in member's page, every card of every kind. Save sends changed text cards, new
-// cards with an empty rkey, restyled and deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
+// cards with an empty rkey, the content of cards whose items changed, restyled and deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
 // and surface when they changed. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor
 // stores next. A save that fails, or a session that ended, stays on the page with the words unsaved. `?view=public`
 // previews the public read.
@@ -83,6 +83,7 @@ export const actions = {
       body.append("text", "text" in document ? document.text : "");
       body.append("layout", "layout" in document && document.layout !== undefined ? layoutField(document.layout) : "");
       body.append("surface", "surface" in document && document.surface !== undefined ? document.surface : "");
+      body.append("content", "content" in document ? JSON.stringify(document.content) : "");
     }
     if (new TextEncoder().encode(body.toString()).length > MAX_SAVE_BYTES) {
       return fail(413, { error: messageOf("http.payload_too_large"), save: null });

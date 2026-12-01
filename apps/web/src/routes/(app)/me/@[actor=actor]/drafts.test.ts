@@ -526,3 +526,53 @@ describe("draftsAfterDrag", () => {
     });
   });
 });
+
+describe("a card's items", () => {
+  const links = {
+    kind: "links" as const,
+    title: "Elsewhere",
+    items: [{ uri: "https://a.example/" }, { uri: "https://b.example/", label: "B" }],
+    rkey: "3links",
+    cid: "cid-l",
+  };
+  const changed = { kind: "links" as const, title: "Elsewhere", items: [{ uri: "https://b.example/", label: "B" }] };
+
+  test("a links card opens with its content, and any other kind with none", () => {
+    expect(openedDraft(links).content).toEqual({ kind: "links", title: "Elsewhere", items: links.items });
+    expect(openedDraft(first).content).toBeNull();
+  });
+
+  test("changed items go as a content entry, with the layout only when it changed", () => {
+    const draft = openedDraft(links);
+    expect(toSend([{ ...draft, content: { ...changed, items: [...links.items] } }], [links])).toEqual([]);
+    expect(toSend([{ ...draft, content: changed }], [links])).toEqual([
+      { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed },
+    ]);
+    expect(toSend([{ ...draft, content: changed, layout: full(0) }], [links])).toEqual([
+      { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed, layout: full(0) },
+    ]);
+  });
+
+  test("a card whose items and surface both changed sends its items first, its restyle with the next save", () => {
+    const local = [{ ...openedDraft(links), content: changed, surface: "plain" as const }];
+    const [entry] = toSend(local, [links]);
+    expect(entry).toEqual({ id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed });
+    const written = { ...links, ...changed, cid: "cid-l2" };
+    const next = draftsAfterSave([written], local, new Map([[links.rkey, entry as Sent]]), new Set());
+    expect(next).toEqual([{ ...openedDraft(written), surface: "plain" }]);
+    expect(toSend(next, [written])).toEqual([
+      { id: links.rkey, rkey: links.rkey, cid: "cid-l2", restyle: true, surface: "plain" },
+    ]);
+  });
+
+  test("content the card holds under a new CID is taken as opened; other content keeps the opened CID", () => {
+    const local = [{ ...openedDraft(links), content: changed }];
+    const sent = new Map<string, Sent>([
+      [links.rkey, { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed }],
+    ]);
+    const written = { ...links, ...changed, cid: "cid-l2" };
+    expect(draftsAfterSave([written], local, sent, new Set())).toEqual([openedDraft(written)]);
+    const elsewhere = { ...links, title: "Changed elsewhere", cid: "cid-l3" };
+    expect(draftsAfterSave([elsewhere], local, sent, new Set())).toEqual(local);
+  });
+});

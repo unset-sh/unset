@@ -9,6 +9,7 @@
   import { page } from "$app/state";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
+  import { contentOf, type ItemContent, LINKS_LIMITS, type LinksContent } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
@@ -16,10 +17,13 @@
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
+  import { type ItemEditor, itemId } from "#lib/components/profile/cards/item-editor.ts";
+  import LinksBody from "#lib/components/profile/cards/links-body.svelte";
   import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
     cardContribution,
+    type ItemsActions,
     cardGroups,
     SURFACE_NAMES,
   } from "#lib/components/profile/card-actions.ts";
@@ -73,13 +77,14 @@
   let saving = $state.raw<ReadonlyMap<string, Sent> | null>(null);
   let tooLarge = $state(false);
   /**
-   * The cards the last save left unwritten and why, by draft id. A card that sent words shows its own while its words
-   * are the ones sent; any other shows it until the next save.
+   * The cards the last save left unwritten and why, by draft id. A card that sent words or content shows its own while
+   * it holds what was sent; any other shows it until the next save.
    */
   let problems = $state.raw<ReadonlyMap<string, Problem>>(new Map());
   const problemOf = (draft: Draft): Problem | undefined => {
     const found = problems.get(draft.id);
-    return found !== undefined && (found.text === undefined || found.text === draft.text) ? found : undefined;
+    if (found === undefined || (found.text !== undefined && found.text !== draft.text)) return undefined;
+    return found.content === undefined || found.content === JSON.stringify(draft.content) ? found : undefined;
   };
   /** A card's name, by its place in the page's reading order. */
   const nameAt = (index: number) => `Card ${index + 1}`;
@@ -110,8 +115,9 @@
   /** The last save went through. */
   let justSaved = $state(false);
   /**
-   * The card the member last deleted, which the save bar's Undo brings back, and the drafts as that delete left them.
-   * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
+   * What the member last deleted (a card, or an item of one), which the save bar's Undo brings back: what to call it,
+   * the drafts before and after, and the id that takes focus once it is back. Undo stays, with no time limit (WCAG 2.2
+   * SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
    */
   let undoable = $state.raw<{ what: string; before: Draft[]; after: string; focus: string } | null>(null);
   const canUndo = $derived(undoable !== null && JSON.stringify(documents) === undoable.after);
@@ -187,9 +193,11 @@
       draft.text = draft.opened;
       draft.layout = draft.openedLayout;
       draft.surface = draft.openedSurface;
+      draft.content = contentOf(draft.card);
       draft.deleted = false;
     }
     undoable = null;
+    openItem = null;
     tooLarge = false;
     failure = "";
     sessionEnded = false;
@@ -390,6 +398,62 @@
 
   /** The card the member is working on: brand draws its ring and the pointer's handles. Null when none is. */
   let selected = $state<string | null>(null);
+
+  /** The item whose form is open, in the card with that draft id: its index, or "add" for a new one. */
+  let openItem = $state<{ id: string; which: number | "add" } | null>(null);
+  /** Where the sticky header ends in the window, measured when an item's form opens, which keeps clear of it. */
+  let headerBottom = $state(0);
+  /** The room an item's form keeps clear of: the header at the top, the save bar and its gap at the bottom. */
+  const itemPadding = $derived({ top: headerBottom, bottom: showNotice ? barHeight + 20 : 0 });
+
+  /** Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. */
+  function openForm(draft: Draft, which: number | "add" | null) {
+    if (which === null) {
+      if (openItem?.id === draft.id) openItem = null;
+      return;
+    }
+    headerBottom = document.querySelector("[data-shell-header]")?.getBoundingClientRect().bottom ?? 0;
+    selected = draft.id;
+    openItem = { id: draft.id, which };
+  }
+
+  /**
+   * Gives the card new content, and says so. A change `undo` names (a removed item) is offered back in the save bar,
+   * as a deleted card is; one a right-click row made hands focus to `focus` once the menu closes.
+   */
+  function changeContent(
+    draft: Draft,
+    content: ItemContent,
+    change: { message: string; undo?: string; focus?: string },
+  ) {
+    const before = change.undo === undefined ? null : $state.snapshot(documents);
+    draft.content = content;
+    if (before !== null && change.undo !== undefined) {
+      undoable = { what: change.message, before, after: JSON.stringify(documents), focus: change.undo };
+    }
+    if (change.focus !== undefined) focusAfterMenu = change.focus;
+    void announce(`${change.message}. Not saved yet.`);
+  }
+
+  /** What a links card's body needs to edit its links in place. */
+  function linksEditor(draft: Draft, content: LinksContent): ItemEditor<LinksContent> {
+    const problem = problemOf(draft);
+    return {
+      id: cellId(draft),
+      cell: cellId(draft),
+      content,
+      active: selected === draft.id,
+      open: openItem?.id === draft.id ? openItem.which : null,
+      onopen: (which) => openForm(draft, which),
+      onchange: (next, change) => changeContent(draft, next, change),
+      closeFocus: takeFocusAfterMenu,
+      problem:
+        problem === undefined
+          ? undefined
+          : { reason: problem.reason, ...(problem.field === undefined ? {} : { field: problem.field }) },
+      padding: itemPadding,
+    };
+  }
   /** The card a pointer is dragging, and the drafts as they stood when the drag began, to go back to on Escape. */
   let dragging = $state<string | null>(null);
   let beforeDrag: { drafts: Draft[]; latest: Draft[]; kind: Gesture["kind"] } | null = null;
@@ -550,7 +614,13 @@
       void tick().then(() => document.getElementById(next)?.focus());
     } else if (event.key === "Enter" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      words[draft.id]?.focus();
+      // A text card's words, or the first of a card's items (its add row when it has none).
+      if (draft.content === null) words[draft.id]?.focus();
+      else
+        (
+          document.getElementById(itemId({ id: cellId(draft) }, 0)) ??
+          document.getElementById(itemId({ id: cellId(draft) }, "add"))
+        )?.focus();
     }
   }
 
@@ -627,8 +697,9 @@
   /**
    * While the member edits, a link in a text card goes nowhere: a click, a middle click or a drag of it would leave
    * the page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
-   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". Every
-   * other card is inert while the member edits (ProfileCard `editing`), so its links take no events at all.
+   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". A links
+   * card's links have no address while the member edits (links-body.svelte), and every other card is inert (ProfileCard
+   * `editing`), so their links take no events at all.
    */
   function inertLink(event: MouseEvent | DragEvent) {
     if (data.asPublic || !(event.target instanceof Element)) return;
@@ -697,11 +768,30 @@
       ondelete: () => (focusAfterMenu = remove(draft)),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
+      ...(draft.content?.kind === "links" ? { items: linksActions(draft, draft.content) } : {}),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
     };
   }
+  /** A links card's menu rows for its links: add one, and how the card shows them. */
+  function linksActions(draft: Draft, content: LinksContent): ItemsActions {
+    return {
+      addLabel: "Add link",
+      canAdd: content.items.length < LINKS_LIMITS.items,
+      onadd: () => openForm(draft, "add"),
+      show: {
+        value: content.show ?? "list",
+        onshow: (show) =>
+          changeContent(
+            draft,
+            { ...content, show },
+            { message: `Links shown as ${show === "list" ? "a list" : "icons"}` },
+          ),
+      },
+    };
+  }
+
   /** The cell's right-click menu, Shift+F10 and the menu key included, as an attachment spread with its attributes. */
   const cellMenu = createAttachmentKey();
 </script>
@@ -746,6 +836,7 @@
         <input type="hidden" name="text" value={"text" in entry ? entry.text : ""} />
         <input type="hidden" name="layout" value={"layout" in entry && entry.layout ? layoutField(entry.layout) : ""} />
         <input type="hidden" name="surface" value={"surface" in entry ? (entry.surface ?? "") : ""} />
+        <input type="hidden" name="content" value={"content" in entry ? JSON.stringify(entry.content) : ""} />
       {/each}
       <p class="sr-only" role="status">{announcement}</p>
       <p class="sr-only" role="status">{noticeText}</p>
@@ -754,7 +845,7 @@
         {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card or reach a card's links, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -811,6 +902,16 @@
                     <Empty.Description>Unset can't show it. You can move, resize or delete it here.</Empty.Description>
                   </Empty.Header>
                 </Empty.Root>
+              </Card.Root>
+            {:else if card.kind === "links" && draft.content?.kind === "links"}
+              <!-- Its links open their forms here, so it is not inert. -->
+              <Card.Root data-surface={draft.surface}>
+                <LinksBody
+                  card={{ ...card, ...draft.content }}
+                  label={name}
+                  size={place}
+                  editor={linksEditor(draft, draft.content)}
+                />
               </Card.Root>
             {:else}
               <!-- Drawn as the public page draws it, inert, until its items can be edited here. -->

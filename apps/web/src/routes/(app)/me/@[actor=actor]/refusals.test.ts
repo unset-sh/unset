@@ -46,6 +46,43 @@ describe("problemsOf", () => {
     expect(found.get("a")?.reason).toMatch(/changed somewhere else/);
   });
 
+  test("names the field a content entry's refusal names, with the content it sent", () => {
+    const content = { kind: "links" as const, items: [{ uri: "ftp://a.example/" }] };
+    const withContent = new Map<string, Sent>([
+      ["f", { id: "f", rkey: "r-f", cid: "c", content }],
+      ["g", { id: "g", rkey: "r-g", cid: "c", content }],
+    ]);
+    const found = problemsOf(
+      {
+        conflicts: [{ index: 1 }],
+        refused: [{ index: 0, code: "uri_scheme", field: "items/0/uri" }],
+      },
+      withContent,
+    );
+    expect(found.get("f")).toEqual({
+      reason: reasonOf("uri_scheme", false),
+      content: JSON.stringify(content),
+      field: "items/0/uri",
+    });
+    expect(found.get("g")).toEqual({
+      reason: expect.stringMatching(/changed somewhere else/),
+      content: JSON.stringify(content),
+    });
+  });
+
+  test("each content refusal code has its own reason", () => {
+    const general = reasonOf("not_a_code", false);
+    for (const code of [
+      "kind_mismatch",
+      "uri_scheme",
+      "email_invalid",
+      "text_too_long",
+      "list_too_long",
+      "content_invalid",
+    ])
+      expect(reasonOf(code, false), code).not.toBe(general);
+  });
+
   test("an unknown code gets the general reason", () => {
     expect(reasonOf("card_repeated", true)).toMatch(/couldn't be saved. Copy your words/);
     expect(reasonOf("card_repeated", false)).not.toMatch(/words/);
