@@ -4,19 +4,21 @@
   field that adds a new one (whose description starts empty, as the old text described another picture); and its
   description. Choosing a file sends it at once (ItemEditor `upload`); while it goes the field says so, and once added
   the picture is a draft the form's Done keeps (content.ts DraftImage) and the next save publishes. The page cannot draw
-  a picture (its CSP allows no blob: image), so a draft shows its file's name and size, and a picture already saved
-  shows its description. Why a file was not added shows under the field. The description is held as typed; the form
-  trims it on Done (content.ts withAlt).
+  a draft (its CSP allows no blob: image), so a draft shows its file's name and size, and a picture already saved is
+  drawn in its tile (picture-placeholder.svelte) and named by its description. Why a file was not added shows under the
+  field. The description is held as typed; the form trims it on Done (content.ts withAlt).
 -->
 <script lang="ts">
   import { untrack } from "svelte";
   import { altError, draftUse, type ImageWrite, isDraftImage, PICTURES_LIMITS } from "#lib/card-board/content.ts";
+  import { drawingOf } from "#lib/card-board/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/card-board/upload.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
 
   let {
@@ -98,9 +100,7 @@
   {#if use !== undefined}
     <!-- Brand's data-picture-now row: the picture's tile, what it is, and Remove. -->
     <div data-picture-now>
-      <div data-picture role="img" aria-label={use.alt.trim() === "" ? `${label} without a description` : use.alt}>
-        <Icon name="tabler:photo" />
-      </div>
+      <PicturePlaceholder alt={use.alt} src={drawingOf(use)} {label} />
       <p id="{id}-now"><span>{now[0]}</span><span>{now[1]}</span></p>
       <Button
         type="button"

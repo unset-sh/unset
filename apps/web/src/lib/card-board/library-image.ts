@@ -32,3 +32,11 @@ export function libraryImageUrl(image: { readonly uri: string; readonly cid: str
   if (address === undefined) return undefined;
   return `/images/${encodeURIComponent(address.did)}/${address.rkey}/${address.cid}`;
 }
+
+/**
+ * Where a card's image use is drawn from: a library image's URL. A draft (`{draft}`), which the page cannot draw (its
+ * CSP allows no blob: image), and a reference to anything else have none, and show as their placeholder.
+ */
+export const drawingOf = (
+  use: { readonly image: { readonly uri: string; readonly cid: string } } | { readonly draft: string },
+): string | undefined => ("image" in use ? libraryImageUrl(use.image) : undefined);
