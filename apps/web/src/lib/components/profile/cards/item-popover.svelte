@@ -11,6 +11,11 @@
   below; flip's fallback is the opposite side only, so it never opens beside the item. `collisionPadding` keeps it clear
   of the sticky header and the floating save bar, whose room the page measures. Brand's content keeps its own portal,
   fixed positioning and z-50, and Floating UI's autoUpdate moves it with the item as the page scrolls.
+  Bits' shift moves the form only along the item (`crossAxis: false`, use-floating-layer.svelte.js), so a form taller
+  than the room on either side ran off the window and its item with it. The form is capped at the room Floating UI's
+  size middleware measures on the side it opens (`--bits-popover-content-available-height`, bits-ui 2.20.6
+  internal/floating-svelte/floating-utils.svelte.js) and scrolls inside itself, as the gallery's dropdown menu does;
+  and the item is brought into view as its form opens, so there is room for it and it is not hidden at once.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
@@ -43,6 +48,12 @@
   /** A gap of the page's 0.5rem on every side, past the header and the save bar. */
   const GAP = 8;
 
+  // Scrolls the window and the item's own list only as far as the item needs; html's scroll-padding keeps it below
+  // the sticky header.
+  $effect(() => {
+    if (open) document.getElementById(id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+
   function afterClose(event: Event) {
     const next = closeFocus?.() ?? null;
     if (next === null) return;
@@ -62,6 +73,7 @@
     role={ITEM_FORM_ROLE}
     aria-label={label}
     hideWhenDetached
+    class="max-h-(--bits-popover-content-available-height) overflow-y-auto"
     onCloseAutoFocus={afterClose}
   >
     {@render children()}

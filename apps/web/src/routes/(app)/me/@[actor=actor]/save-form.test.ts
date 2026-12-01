@@ -102,6 +102,32 @@ describe("draftsOfForm", () => {
     for (const entry of refused) expect(draftsOfForm(form(entry)), JSON.stringify(entry)).toBeNull();
   });
 
+  test("reads a skills, projects or code card's content, a project's picture kept", () => {
+    const skills = { kind: "skills", items: ["Svelte"] };
+    const projects = {
+      kind: "projects",
+      show: "titles",
+      items: [{ title: "Bridge", image: { image: { uri: "at://did:plc:a/sh.unset.image/1", cid: "bafy" }, alt: "" } }],
+    };
+    const code = { kind: "code", fileName: "a.css", text: "a {}" };
+    expect(
+      draftsOfForm(
+        form(
+          { op: "content", rkey: "3a", cid: "c1", content: JSON.stringify(skills) },
+          { op: "content", rkey: "3b", cid: "c2", content: JSON.stringify(projects) },
+          { op: "content", rkey: "3c", cid: "c3", content: JSON.stringify(code), surface: "plain" },
+        ),
+      ),
+    ).toEqual([
+      { rkey: "3a", cid: "c1", content: skills },
+      { rkey: "3b", cid: "c2", content: projects },
+      { rkey: "3c", cid: "c3", content: code, surface: "plain" },
+    ]);
+    expect(
+      draftsOfForm(form({ op: "content", rkey: "3a", cid: "c1", content: JSON.stringify({ kind: "code" }) })),
+    ).toBeNull();
+  });
+
   test("refuses fields repeated unevenly", () => {
     const data = form({ rkey: "3a", cid: "c1", text: "x" });
     data.append("surface", "plain");

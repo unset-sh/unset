@@ -10,10 +10,27 @@ import { BLOCKS, type WordsActions } from "#lib/components/ui/markdown-editor/wo
 import type { ContextGroup, Contribution } from "#lib/shell/context-menu.ts";
 
 /** How a links card can show its links, as its menu names them. */
-const SHOWS = [
-  { value: "list", label: "List" },
-  { value: "icons", label: "Icons" },
+export const LINKS_SHOW_OPTIONS = [
+  ["list", "List"],
+  ["icons", "Icons"],
 ] as const;
+
+/** How a projects card can show its projects, as its menu names them. */
+export const PROJECTS_SHOW_OPTIONS = [
+  ["full", "With descriptions"],
+  ["titles", "Titles only"],
+] as const;
+
+/** One way a card can show what it holds, as its menu's Show submenu lists it. */
+export type ShowChoice = { label: string; checked: boolean; onSelect: () => void };
+
+/** The choices of `options` ([value, label]), `value` checked; choosing another calls `onshow` with it. */
+export const showChoices = <V extends string>(
+  options: readonly (readonly [V, string])[],
+  value: V,
+  onshow: (value: V) => void,
+): ShowChoice[] =>
+  options.map(([option, label]) => ({ label, checked: option === value, onSelect: () => onshow(option) }));
 
 /** The items of a card that has them (links, contact buttons), as the card's menus see them. */
 export type ItemsActions = {
@@ -22,8 +39,8 @@ export type ItemsActions = {
   /** Whether the card has room for another item. */
   canAdd: boolean;
   onadd: () => void;
-  /** How a links card shows its links, which its menu offers as a choice; absent for a kind with no choice. */
-  show?: { value: "list" | "icons"; onshow: (value: "list" | "icons") => void };
+  /** How the card shows its items, which its menu offers as a choice (showChoices); absent for a kind with none. */
+  show?: readonly ShowChoice[];
 };
 
 /** One card as its menu sees it, read when a menu opens. */
@@ -53,6 +70,8 @@ export type CardActions = {
   onmarkdown?: (from: "words" | "file") => void;
   /** The card's items, for a card that has them. */
   items?: ItemsActions;
+  /** Opens the one form for all a card holds (a code card's "Edit code…"), for a card that has one. */
+  edit?: { label: string; onedit: () => void };
   /** Says something to assistive technology, when the browser refuses a clipboard action. */
   onnote: (message: string) => void;
   /** The id of the card's cell, where focus goes back when a menu closes. */
@@ -98,15 +117,17 @@ const markdownGroups = ({ onmarkdown }: CardActions): ContextGroup[] =>
         },
       ];
 
-/** The row that adds an item to a card that has items, first in its menus. */
-const addGroups = ({ items }: CardActions): ContextGroup[] =>
-  items === undefined
+/** The row that opens a card's form, or adds an item to a card that has items, first in its menus. */
+function addGroups({ items, edit }: CardActions): ContextGroup[] {
+  if (edit !== undefined) return [{ actions: [{ label: edit.label, icon: "edit", onSelect: edit.onedit }] }];
+  return items === undefined
     ? []
     : [{ actions: [{ label: items.addLabel, icon: "add", disabled: !items.canAdd, onSelect: items.onadd }] }];
+}
 
 /**
- * The card's rows for its More button and a right-click outside its words: adding an item, a text card's words as
- * Markdown, then its place.
+ * The card's rows for its More button and a right-click outside its words: opening its form or adding an item, a text
+ * card's words as Markdown, then its place.
  */
 export const cardGroups = (card: CardActions): ContextGroup[] => [
   ...addGroups(card),
@@ -201,15 +222,15 @@ function placeGroups(card: CardActions): ContextGroup[] {
   ];
 }
 
-/** How a links card shows its links, as a choice among its displays, folded into a submenu next to Style. */
-const showGroup = ({ value, onshow }: NonNullable<ItemsActions["show"]>): ContextGroup => ({
+/** How a card shows its items, as a choice among its displays, folded into a submenu next to Style. */
+const showGroup = (choices: readonly ShowChoice[]): ContextGroup => ({
   heading: "Show",
   submenu: true,
-  actions: SHOWS.map((show) => ({
-    label: show.label,
-    checked: show.value === value,
+  actions: choices.map(({ label, checked, onSelect }) => ({
+    label,
+    checked,
     onSelect: () => {
-      if (show.value !== value) onshow(show.value);
+      if (!checked) onSelect();
     },
   })),
 });

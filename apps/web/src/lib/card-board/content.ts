@@ -1,13 +1,15 @@
-// What the editor may change inside a card of a kind with items, and the checks it makes before a save sends it. A
-// save sends a card's content whole, in the shape the owner's read gives it without `surface` (apps/api src/domains/
-// profile/save-content.ts `CardContent`). The API answers a show or icon value it does not know, or a string longer
-// than its schema allows, by refusing the whole save (422, apps/api src/modules/page/model.ts and src/modules/profile/
-// model.ts `linksFields`, `contactFields`), so the editor offers only known values and holds each field within the lexicon's limits
-// (packages/lexicons/lexicons/sh/unset/card/links.json, contact.json): graphemes, which a member counts, and UTF-8 bytes, which the
+// What the editor may change inside a card of a kind with items (links, contact buttons, skills, projects) or a code
+// card's file, and the checks it makes before a save sends it. A save sends a card's content whole, in the shape the
+// owner's read gives it without `surface` (apps/api src/domains/profile/save-content.ts `CardContent`), a project's
+// picture included as it was read. The API answers a show or icon value it does not know, or a string longer than its
+// schema allows, by refusing the whole save (422, apps/api src/modules/page/model.ts and src/modules/profile/model.ts
+// `linksFields`, `contactFields`, `skillsFields`, `projectsFields`, `codeFields`), so the editor offers only known
+// values and holds each field within the lexicon's limits (packages/lexicons/lexicons/sh/unset/card/links.json,
+// contact.json, skills.json, projects.json, code.json): graphemes, which a member counts, and UTF-8 bytes, which the
 // lexicon's maxLength counts and which are never fewer than the UTF-16 code units the API's schema counts.
 
 import { graphemeCount } from "#lib/profile-limits.ts";
-import type { CardOf, ContactButton, LinkIconName, LinkItem, OwnedBody } from "./cards.ts";
+import type { CardOf, ContactButton, ImageUse, LinkIconName, LinkItem, OwnedBody, ProjectItem } from "./cards.ts";
 
 /** A links card's content: what a save sends for it. */
 export type LinksContent = Omit<CardOf<"links">, "surface" | "layout">;
@@ -15,8 +17,17 @@ export type LinksContent = Omit<CardOf<"links">, "surface" | "layout">;
 /** A contact card's content: what a save sends for it. */
 export type ContactContent = Omit<CardOf<"contact">, "surface" | "layout">;
 
-/** The content of a card whose items the editor changes. */
-export type ItemContent = LinksContent | ContactContent;
+/** A skills card's content: what a save sends for it. */
+export type SkillsContent = Omit<CardOf<"skills">, "surface" | "layout">;
+
+/** A projects card's content: what a save sends for it. */
+export type ProjectsContent = Omit<CardOf<"projects">, "surface" | "layout">;
+
+/** A code card's content: what a save sends for it. */
+export type CodeContent = Omit<CardOf<"code">, "surface" | "layout">;
+
+/** The content of a card the editor changes in place: its items, or a code card's file. */
+export type ItemContent = LinksContent | ContactContent | SkillsContent | ProjectsContent | CodeContent;
 
 /** A limit on a text field: at most `bytes` UTF-8 bytes and, when given, `graphemes` user-perceived characters. */
 export type TextLimit = { readonly bytes: number; readonly graphemes?: number };
@@ -39,6 +50,32 @@ export const CONTACT_LIMITS = {
   address: { bytes: 254 },
   label: { graphemes: 40, bytes: 400 },
 } as const satisfies Record<string, number | TextLimit>;
+
+/** The lexicon's limits for a skills card (skills.json). */
+export const SKILLS_LIMITS = {
+  items: 30,
+  skill: { graphemes: 40, bytes: 400 },
+} as const satisfies Record<string, number | TextLimit>;
+
+/** The lexicon's limits for a projects card (projects.json). */
+export const PROJECTS_LIMITS = {
+  items: 15,
+  title: { graphemes: 100, bytes: 1000 },
+  itemTitle: { graphemes: 120, bytes: 1200 },
+  tag: { graphemes: 40, bytes: 400 },
+  description: { graphemes: 300, bytes: 3000 },
+  uri: { bytes: 2000 },
+} as const satisfies Record<string, number | TextLimit>;
+
+/** The lexicon's limits for a code card (code.json). */
+export const CODE_LIMITS = {
+  fileName: { graphemes: 100, bytes: 400 },
+  language: { bytes: 32 },
+  text: { graphemes: 10_000, bytes: 40_000 },
+} as const satisfies Record<string, TextLimit>;
+
+/** How a projects card can show its projects (projects.json `show`): with their descriptions, or titles only. */
+export const PROJECTS_SHOWS = ["full", "titles"] as const;
 
 /** The presets a contact link may take (contact.json `knownValues`), each with its own words and icon. */
 export const CONTACT_PRESETS = ["book-call", "hire", "subscribe"] as const;
@@ -67,18 +104,28 @@ export function withinLimit(text: string, limit: TextLimit): boolean {
   return limit.graphemes === undefined || graphemeCount(text) <= limit.graphemes;
 }
 
-/** The content of `body` when the editor changes its items, or null for a card of another kind. */
+/** The content of `body` when the editor changes it in place, or null for a card of another kind. */
 export function contentOf(body: OwnedBody): ItemContent | null {
-  if (body.kind !== "links" && body.kind !== "contact") return null;
-  const { surface: _surface, ...content } = body;
-  return content;
+  switch (body.kind) {
+    case "links":
+    case "contact":
+    case "skills":
+    case "projects":
+    case "code": {
+      const { surface: _surface, ...content } = body;
+      return content;
+    }
+    default:
+      return null;
+  }
 }
 
 /**
  * Whether two contents hold the same. Content keeps the key order the owner's read gives it (apps/api src/domains/
  * profile/card-kinds.ts: a card's kind, title or heading and text, show, then its list; a link's uri, label,
- * description, icon; a button's type, address or uri, preset, label), which contentOf keeps and every builder here
- * follows, so their JSON compares them.
+ * description, icon; a button's type, address or uri, preset, label; a project's title, tag, description, uri, image;
+ * a code card's kind, fileName, language, text), which contentOf keeps and every builder here follows, so their JSON
+ * compares them.
  */
 export const sameContent = (a: ItemContent | null, b: ItemContent | null): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -86,6 +133,14 @@ export const sameContent = (a: ItemContent | null, b: ItemContent | null): boole
 /** A links card's content shown as `show`, with its keys in the read's order. */
 export const withShow = (content: LinksContent, show: (typeof LINKS_SHOWS)[number]): LinksContent => ({
   kind: "links",
+  ...(content.title === undefined ? {} : { title: content.title }),
+  show,
+  items: content.items,
+});
+
+/** A projects card's content shown as `show`, with its keys in the read's order. */
+export const withProjectsShow = (content: ProjectsContent, show: (typeof PROJECTS_SHOWS)[number]): ProjectsContent => ({
+  kind: "projects",
   ...(content.title === undefined ? {} : { title: content.title }),
   show,
   items: content.items,
@@ -100,12 +155,9 @@ export function movedItem<T>(list: readonly T[], from: number, to: number): T[] 
   return next;
 }
 
-/** `list` without the entry at `at`. */
-export const withoutItem = <T>(list: readonly T[], at: number): T[] => list.filter((_, index) => index !== at);
-
-/** `list` with `entry` at `at`, in place of the one there, or after the last when `at` is the list's length. */
+/** `list` with `entry` at `at`, in place of the one there (ES2023 `with`), or after the last at the list's length. */
 export const withItem = <T>(list: readonly T[], at: number, entry: T): T[] =>
-  at >= list.length ? [...list, entry] : list.map((each, index) => (index === at ? entry : each));
+  at >= list.length ? [...list, entry] : list.with(at, entry);
 
 /**
  * The item a refusal's `field` names inside the content ("items/3/uri": item 3, its `uri`), or undefined when it names
@@ -221,6 +273,105 @@ export function buttonOf(fields: ButtonFields): ContactButton {
   };
 }
 
+/** What is wrong with a skill as typed, or undefined when it can be saved. */
+export function skillError(skill: string): string | undefined {
+  const text = skill.trim();
+  if (text === "") return "Enter the skill.";
+  if (!withinLimit(text, SKILLS_LIMITS.skill)) return `Use at most ${SKILLS_LIMITS.skill.graphemes} characters.`;
+  return undefined;
+}
+
+/** What a project's form holds while the member edits it. */
+export type ProjectFields = { title: string; tag: string; description: string; uri: string };
+
+export const projectFields = (item?: ProjectItem): ProjectFields => ({
+  title: item?.title ?? "",
+  tag: item?.tag ?? "",
+  description: item?.description ?? "",
+  uri: item?.uri ?? "",
+});
+
+/** What is wrong with each field of a project's form, by field; empty when the project can be saved. */
+export function projectErrors(fields: ProjectFields): Partial<Record<keyof ProjectFields, string>> {
+  const errors: Partial<Record<keyof ProjectFields, string>> = {};
+  const title = fields.title.trim();
+  const uri = fields.uri.trim();
+  if (title === "") errors.title = "Enter the project's title.";
+  else if (!withinLimit(title, PROJECTS_LIMITS.itemTitle)) {
+    errors.title = `Use at most ${PROJECTS_LIMITS.itemTitle.graphemes} characters.`;
+  }
+  if (!withinLimit(fields.tag.trim(), PROJECTS_LIMITS.tag)) {
+    errors.tag = `Use at most ${PROJECTS_LIMITS.tag.graphemes} characters.`;
+  }
+  if (!withinLimit(fields.description.trim(), PROJECTS_LIMITS.description)) {
+    errors.description = `Use at most ${PROJECTS_LIMITS.description.graphemes} characters.`;
+  }
+  if (uri !== "" && !isWebAddress(uri)) errors.uri = "Use an address that starts with https:// or http://.";
+  else if (!withinLimit(uri, PROJECTS_LIMITS.uri)) errors.uri = "That address is too long.";
+  return errors;
+}
+
+/**
+ * The project the form makes, keeping its picture (which the form does not change) in the read's key order: title,
+ * tag, description, uri, image. An empty tag, description or address is none.
+ */
+export function projectOf(fields: ProjectFields, was?: ProjectItem): ProjectItem {
+  const tag = fields.tag.trim();
+  const description = fields.description.trim();
+  const uri = fields.uri.trim();
+  return {
+    title: fields.title.trim(),
+    ...(tag === "" ? {} : { tag }),
+    ...(description === "" ? {} : { description }),
+    ...(uri === "" ? {} : { uri }),
+    ...(was?.image === undefined ? {} : { image: was.image }),
+  };
+}
+
+/**
+ * What a code card's form holds while the member edits it. An empty `language` is automatic: none is saved, and
+ * readers guess it from the file name.
+ */
+export type CodeFields = { fileName: string; language: string; text: string };
+
+/** Code with its line ends as a text box gives them back: `\n` only (HTML's textarea value normalises them). */
+const textBoxLines = (text: string): string => text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+
+export const codeFields = (content: CodeContent): CodeFields => ({
+  fileName: content.fileName ?? "",
+  language: content.language ?? "",
+  text: textBoxLines(content.text),
+});
+
+/** What is wrong with each field of a code card's form, by field; empty when it can be saved. */
+export function codeErrors(fields: CodeFields): Partial<Record<keyof CodeFields, string>> {
+  const errors: Partial<Record<keyof CodeFields, string>> = {};
+  if (!withinLimit(fields.fileName.trim(), CODE_LIMITS.fileName)) {
+    errors.fileName = `Use at most ${CODE_LIMITS.fileName.graphemes} characters.`;
+  }
+  if (!withinLimit(fields.language, CODE_LIMITS.language)) errors.language = "Pick a language from the list.";
+  if (fields.text.trim() === "") errors.text = "Add some code, or delete the card.";
+  else if (!withinLimit(fields.text, CODE_LIMITS.text)) {
+    errors.text = `Use at most ${CODE_LIMITS.text.graphemes.toLocaleString("en")} characters.`;
+  }
+  return errors;
+}
+
+/**
+ * The code card the form makes, in the read's key order. The code is kept as typed, its spaces included; code the
+ * member left as it was (`was`) keeps its stored line ends, which the text box gave back as `\n`, so opening the form
+ * and pressing Done changes nothing.
+ */
+export function codeOf(fields: CodeFields, was: CodeContent): CodeContent {
+  const fileName = fields.fileName.trim();
+  return {
+    kind: "code",
+    ...(fileName === "" ? {} : { fileName }),
+    ...(fields.language === "" ? {} : { language: fields.language }),
+    text: fields.text === textBoxLines(was.text) ? was.text : fields.text,
+  };
+}
+
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json =>
@@ -272,10 +423,74 @@ function contactOfJson(value: Json): ContactContent | null {
   return buttons.every((button) => buttonOfJson(button) !== null) ? (value as ContactContent) : null;
 }
 
+const CROP_ASPECTS = ["1:1", "9:16", "16:9"] as const;
+
+/** Whether `value` is an integer from `least` to `most`. */
+const integer = (value: unknown, least: number, most: number): boolean =>
+  Number.isInteger(value) && (value as number) >= least && (value as number) <= most;
+
+/** An image use as the API's schema takes it (apps/api src/modules/profile/model.ts `ImageUse`, `Crop`), or null. */
+function imageUseOf(value: unknown): ImageUse | null {
+  if (!isObject(value) || !onlyKeys(value, ["image", "alt", "crop"])) return null;
+  const { image, alt, crop } = value;
+  if (!isObject(image) || !onlyKeys(image, ["uri", "cid"])) return null;
+  if (typeof image.uri !== "string" || !optionalString(image.uri, 8192, 1)) return null;
+  if (typeof image.cid !== "string" || !optionalString(image.cid, 256, 1)) return null;
+  if (typeof alt !== "string" || !optionalString(alt, 6000)) return null;
+  if (crop === undefined) return value as ImageUse;
+  if (!isObject(crop) || !onlyKeys(crop, ["aspect", "x", "y", "width", "height"])) return null;
+  if (crop.aspect === undefined || !known(CROP_ASPECTS, crop.aspect)) return null;
+  const inFrame = integer(crop.x, 0, 9999) && integer(crop.y, 0, 9999);
+  return inFrame && integer(crop.width, 1, 10_000) && integer(crop.height, 1, 10_000) ? (value as ImageUse) : null;
+}
+
+function skillsOfJson(value: Json): SkillsContent | null {
+  if (!onlyKeys(value, ["kind", "items"])) return null;
+  const { items } = value;
+  if (!Array.isArray(items) || items.length > SKILLS_LIMITS.items) return null;
+  const valid = items.every((item) => typeof item === "string" && optionalString(item, SKILLS_LIMITS.skill.bytes));
+  return valid ? (value as SkillsContent) : null;
+}
+
+function projectOfJson(value: unknown): ProjectItem | null {
+  if (!isObject(value) || !onlyKeys(value, ["title", "tag", "description", "uri", "image"])) return null;
+  const { title, tag, description, uri, image } = value;
+  if (typeof title !== "string" || !optionalString(title, PROJECTS_LIMITS.itemTitle.bytes)) return null;
+  if (!optionalString(tag, PROJECTS_LIMITS.tag.bytes)) return null;
+  if (!optionalString(description, PROJECTS_LIMITS.description.bytes)) return null;
+  if (uri !== undefined && (typeof uri !== "string" || !optionalString(uri, PROJECTS_LIMITS.uri.bytes, 1))) return null;
+  if (uri !== undefined && !isWebAddress(uri)) return null;
+  return image === undefined || imageUseOf(image) !== null ? (value as ProjectItem) : null;
+}
+
+function projectsOfJson(value: Json): ProjectsContent | null {
+  if (!onlyKeys(value, ["kind", "title", "show", "items"])) return null;
+  const { title, show, items } = value;
+  if (!optionalString(title, PROJECTS_LIMITS.title.bytes) || !known(PROJECTS_SHOWS, show)) return null;
+  if (!Array.isArray(items) || items.length > PROJECTS_LIMITS.items) return null;
+  return items.every((item) => projectOfJson(item) !== null) ? (value as ProjectsContent) : null;
+}
+
+function codeOfJson(value: Json): CodeContent | null {
+  if (!onlyKeys(value, ["kind", "fileName", "language", "text"])) return null;
+  const { fileName, language, text } = value;
+  if (!optionalString(fileName, CODE_LIMITS.fileName.bytes)) return null;
+  if (!optionalString(language, CODE_LIMITS.language.bytes)) return null;
+  return typeof text === "string" && optionalString(text, CODE_LIMITS.text.bytes) ? (value as CodeContent) : null;
+}
+
+function linksOfJson(value: Json): LinksContent | null {
+  if (!onlyKeys(value, ["kind", "title", "show", "items"])) return null;
+  const { title, show, items } = value;
+  if (!optionalString(title, LINKS_LIMITS.title.bytes) || !known(LINKS_SHOWS, show)) return null;
+  if (!Array.isArray(items) || items.length > LINKS_LIMITS.items) return null;
+  return items.every((item) => linkItemOf(item) !== null) ? (value as LinksContent) : null;
+}
+
 /**
  * A card's content as the save form carries it (JSON), or null when it is not one the API would take as a whole (an
- * unknown key, kind, show, icon, button type or preset value, a field of the wrong type, a list over its limit, or a
- * string over the API schema's length) or not one the editor makes: an address that is not http or https, or an email
+ * unknown key, kind, show, icon, button type, preset or crop aspect value, a field of the wrong type, a list over its
+ * limit, a string over the API schema's length, or a crop number outside its range) or not one the editor makes: an address that is not http or https, or an email
  * that is not one plain address, which the action refuses before the API is called. Grapheme and byte limits the API
  * answers card by card.
  */
@@ -287,11 +502,18 @@ export function parseContent(json: string): ItemContent | null {
     return null;
   }
   if (!isObject(value)) return null;
-  if (value.kind === "contact") return contactOfJson(value);
-  if (value.kind !== "links" || !onlyKeys(value, ["kind", "title", "show", "items"])) return null;
-  const { title, show, items } = value;
-  if (!optionalString(title, LINKS_LIMITS.title.bytes) || !known(LINKS_SHOWS, show)) return null;
-  if (!Array.isArray(items) || items.length > LINKS_LIMITS.items) return null;
-  if (!items.every((item) => linkItemOf(item) !== null)) return null;
-  return value as LinksContent;
+  switch (value.kind) {
+    case "links":
+      return linksOfJson(value);
+    case "contact":
+      return contactOfJson(value);
+    case "skills":
+      return skillsOfJson(value);
+    case "projects":
+      return projectsOfJson(value);
+    case "code":
+      return codeOfJson(value);
+    default:
+      return null;
+  }
 }

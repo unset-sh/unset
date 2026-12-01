@@ -3,6 +3,10 @@ import {
   buttonErrors,
   buttonFields,
   buttonOf,
+  type CodeContent,
+  codeErrors,
+  codeFields,
+  codeOf,
   type ContactContent,
   contentOf,
   itemField,
@@ -14,10 +18,16 @@ import {
   type LinksContent,
   movedItem,
   parseContent,
+  projectErrors,
+  projectFields,
+  projectOf,
+  type ProjectsContent,
   sameContent,
+  skillError,
+  type SkillsContent,
   withinLimit,
   withItem,
-  withoutItem,
+  withProjectsShow,
   withShow,
 } from "./content.ts";
 
@@ -73,7 +83,6 @@ describe("list changes", () => {
   });
 
   test("removes, replaces and appends", () => {
-    expect(withoutItem(["a", "b", "c"], 1)).toEqual(["a", "c"]);
     expect(withItem(["a", "b"], 1, "x")).toEqual(["a", "x"]);
     expect(withItem(["a", "b"], 2, "x")).toEqual(["a", "b", "x"]);
   });
@@ -264,5 +273,164 @@ describe("a contact button's form", () => {
   test("a plain address is one address and nothing else", () => {
     expect(isPlainAddress("me@example.com")).toBe(true);
     expect(isPlainAddress("me@example.com?body=hi")).toBe(false);
+  });
+});
+
+const skills: SkillsContent = { kind: "skills", items: ["Svelte", "Typography"] };
+
+const picture = {
+  image: { uri: "at://did:plc:example/sh.unset.image/a", cid: "bafy-a" },
+  alt: "A bridge at dusk",
+  crop: { aspect: "16:9", x: 0, y: 10, width: 1600, height: 900 },
+} as const;
+
+const projects: ProjectsContent = {
+  kind: "projects",
+  title: "Work",
+  items: [
+    { title: "Bridge", tag: "2026", description: "A footbridge.", uri: "https://example.com/bridge", image: picture },
+    { title: "Tower" },
+  ],
+};
+
+const code: CodeContent = { kind: "code", fileName: "headline.css", language: "css", text: "h1 {\n  margin: 0;\n}\n" };
+
+describe("a skills card's content", () => {
+  test("is its body without the surface, and parses back", () => {
+    expect(contentOf({ ...skills, surface: "outlined" })).toEqual(skills);
+    expect(parseContent(JSON.stringify(skills))).toEqual(skills);
+    expect(parseContent(JSON.stringify({ kind: "skills", items: [] }))).toEqual({ kind: "skills", items: [] });
+  });
+
+  test("refuses what the API would refuse as a whole", () => {
+    const bad = (value: unknown) => parseContent(JSON.stringify(value));
+    expect(bad({ kind: "skills" })).toBeNull();
+    expect(bad({ ...skills, title: "Skills" })).toBeNull();
+    expect(bad({ kind: "skills", items: [3] })).toBeNull();
+    expect(bad({ kind: "skills", items: ["x".repeat(401)] })).toBeNull();
+    expect(bad({ kind: "skills", items: Array.from({ length: 31 }, () => "x") })).toBeNull();
+  });
+
+  test("a skill needs words, within the lexicon's 40 characters", () => {
+    expect(skillError("  ")).toBe("Enter the skill.");
+    expect(skillError("x".repeat(41))).toBe("Use at most 40 characters.");
+    expect(skillError(" Rust ")).toBeUndefined();
+  });
+});
+
+describe("a projects card's content", () => {
+  test("is its body without the surface, a project's picture included, and parses back", () => {
+    expect(contentOf({ ...projects, surface: "plain" })).toEqual(projects);
+    expect(parseContent(JSON.stringify(projects))).toEqual(projects);
+  });
+
+  test("shows with descriptions or titles only, in the read's key order", () => {
+    const titles = withProjectsShow(projects, "titles");
+    expect(Object.keys(titles)).toEqual(["kind", "title", "show", "items"]);
+    expect(sameContent(titles, { kind: "projects", title: "Work", show: "titles", items: projects.items })).toBe(true);
+    expect(Object.keys(withProjectsShow({ kind: "projects", items: [] }, "full"))).toEqual(["kind", "show", "items"]);
+  });
+
+  test("refuses what the API would refuse as a whole, and an address the editor never makes", () => {
+    const bad = (value: unknown) => parseContent(JSON.stringify(value));
+    const item = (extra: object) => bad({ kind: "projects", items: [{ title: "A", ...extra }] });
+    expect(bad({ ...projects, show: "grid" })).toBeNull();
+    expect(bad({ kind: "projects", items: Array.from({ length: 16 }, () => ({ title: "A" })) })).toBeNull();
+    expect(bad({ kind: "projects", items: [{}] })).toBeNull();
+    expect(item({ title: "x".repeat(1201) })).toBeNull();
+    expect(item({ tag: "x".repeat(401) })).toBeNull();
+    expect(item({ description: "x".repeat(3001) })).toBeNull();
+    expect(item({ uri: "" })).toBeNull();
+    expect(item({ uri: "ftp://example.com/" })).toBeNull();
+    expect(item({ year: "2026" })).toBeNull();
+    expect(item({ image: { alt: "No record" } })).toBeNull();
+    expect(item({ image: { ...picture, extra: true } })).toBeNull();
+    expect(item({ image: { ...picture, image: { uri: "", cid: "bafy" } } })).toBeNull();
+    expect(item({ image: { ...picture, crop: { ...picture.crop, aspect: "4:3" } } })).toBeNull();
+    expect(item({ image: { ...picture, crop: { ...picture.crop, width: 0 } } })).toBeNull();
+    expect(item({ image: { ...picture, crop: { ...picture.crop, x: 1.5 } } })).toBeNull();
+    expect(item({ image: { image: picture.image, alt: "" } })).not.toBeNull();
+  });
+
+  test("a project's form starts as the project holds it", () => {
+    expect(projectFields(projects.items[0])).toEqual({
+      title: "Bridge",
+      tag: "2026",
+      description: "A footbridge.",
+      uri: "https://example.com/bridge",
+    });
+    expect(projectFields()).toEqual({ title: "", tag: "", description: "", uri: "" });
+  });
+
+  test("a project needs a title, an http(s) address if any, and fields within the lexicon's limits", () => {
+    const fields = projectFields();
+    expect(projectErrors(fields)).toEqual({ title: "Enter the project's title." });
+    expect(projectErrors({ ...fields, title: "A", uri: "ftp://example.com/" })).toEqual({
+      uri: "Use an address that starts with https:// or http://.",
+    });
+    expect(
+      projectErrors({ title: "x".repeat(121), tag: "x".repeat(41), description: "x".repeat(301), uri: "" }),
+    ).toEqual({
+      title: "Use at most 120 characters.",
+      tag: "Use at most 40 characters.",
+      description: "Use at most 300 characters.",
+    });
+    expect(projectErrors({ ...fields, title: "A", uri: `https://example.com/${"x".repeat(2000)}` })).toEqual({
+      uri: "That address is too long.",
+    });
+  });
+
+  test("the project the form makes keeps its picture, drops empty fields and follows the read's key order", () => {
+    const was = projects.items[0];
+    const made = projectOf({ title: " Bridge ", tag: "", description: " Rebuilt. ", uri: "" }, was);
+    expect(made).toEqual({ title: "Bridge", description: "Rebuilt.", image: picture });
+    expect(Object.keys(projectOf(projectFields(was), was))).toEqual(["title", "tag", "description", "uri", "image"]);
+    expect(
+      sameContent(projects, { ...projects, items: [projectOf(projectFields(was), was), { title: "Tower" }] }),
+    ).toBe(true);
+  });
+});
+
+describe("a code card's content", () => {
+  test("is its body without the surface, and parses back", () => {
+    expect(contentOf({ ...code, surface: "outlined" })).toEqual(code);
+    expect(parseContent(JSON.stringify(code))).toEqual(code);
+    expect(parseContent(JSON.stringify({ kind: "code", text: "" }))).toEqual({ kind: "code", text: "" });
+  });
+
+  test("refuses what the API would refuse as a whole", () => {
+    const bad = (value: unknown) => parseContent(JSON.stringify(value));
+    expect(bad({ kind: "code" })).toBeNull();
+    expect(bad({ ...code, title: "x" })).toBeNull();
+    expect(bad({ ...code, fileName: "x".repeat(401) })).toBeNull();
+    expect(bad({ ...code, language: "x".repeat(33) })).toBeNull();
+    expect(bad({ ...code, text: "x".repeat(40_001) })).toBeNull();
+  });
+
+  test("the form keeps the code as typed, and automatic is no language", () => {
+    expect(codeFields({ kind: "code", text: "x" })).toEqual({ fileName: "", language: "", text: "x" });
+    expect(codeOf(codeFields(code), code)).toEqual(code);
+    expect(Object.keys(codeOf(codeFields(code), code))).toEqual(["kind", "fileName", "language", "text"]);
+    expect(codeOf({ fileName: " ", language: "", text: "  indented\n" }, code)).toEqual({
+      kind: "code",
+      text: "  indented\n",
+    });
+  });
+
+  test("stored CRLF code opens as the text box gives it, and goes back unchanged unless it is edited", () => {
+    const crlf: CodeContent = { kind: "code", text: "a {\r\n  b: c;\r\n}\r" };
+    const fields = codeFields(crlf);
+    expect(fields.text).toBe("a {\n  b: c;\n}\n");
+    expect(sameContent(codeOf(fields, crlf), crlf)).toBe(true);
+    expect(codeOf({ ...fields, text: "a {}\n" }, crlf).text).toBe("a {}\n");
+  });
+
+  test("the file name and the code stay within the lexicon's limits", () => {
+    expect(codeErrors(codeFields(code))).toEqual({});
+    expect(codeErrors({ ...codeFields(code), text: " \n " })).toEqual({ text: "Add some code, or delete the card." });
+    expect(codeErrors({ fileName: "x".repeat(101), language: "", text: "👍".repeat(10_001) })).toEqual({
+      fileName: "Use at most 100 characters.",
+      text: "Use at most 10,000 characters.",
+    });
   });
 });

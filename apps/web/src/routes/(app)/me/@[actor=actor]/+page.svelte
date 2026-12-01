@@ -9,7 +9,17 @@
   import { page } from "$app/state";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
-  import { CONTACT_LIMITS, contentOf, type ItemContent, LINKS_LIMITS, withShow } from "#lib/card-board/content.ts";
+  import {
+    type CodeContent,
+    CONTACT_LIMITS,
+    contentOf,
+    type ItemContent,
+    LINKS_LIMITS,
+    PROJECTS_LIMITS,
+    SKILLS_LIMITS,
+    withProjectsShow,
+    withShow,
+  } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
@@ -18,14 +28,20 @@
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { type ItemEditor, itemId } from "#lib/components/profile/cards/item-editor.ts";
+  import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
   import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
   import LinksBody from "#lib/components/profile/cards/links-body.svelte";
+  import ProjectsBody from "#lib/components/profile/cards/projects-body.svelte";
+  import SkillsBody from "#lib/components/profile/cards/skills-body.svelte";
   import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
     cardContribution,
     type ItemsActions,
     cardGroups,
+    LINKS_SHOW_OPTIONS,
+    PROJECTS_SHOW_OPTIONS,
+    showChoices,
     SURFACE_NAMES,
   } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
@@ -227,7 +243,7 @@
   function saveShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s" || data.asPublic) return;
-    if (confirmingDiscard || adding || editingMarkdown) {
+    if (confirmingDiscard || adding || editingMarkdown || editingCode) {
       event.preventDefault();
       return;
     }
@@ -408,8 +424,17 @@
   /** The room an item's form keeps clear of: the header at the top, the save bar and its gap at the bottom. */
   const itemPadding = $derived({ top: headerBottom, bottom: showNotice ? barHeight + 20 : 0 });
 
-  /** Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. */
-  function openForm(draft: Draft, which: number | "add" | null) {
+  /**
+   * The cell that takes focus when the open form closes, because a menu row opened it: Bits would hand focus back to
+   * that row, which is gone by then. Null when the item itself opened it, which takes focus back.
+   */
+  let focusAfterForm: string | null = null;
+
+  /**
+   * Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. A form a menu
+   * row opens (`fromMenu`) gives focus to the card's cell when it closes, as the code form does.
+   */
+  function openForm(draft: Draft, which: number | "add" | null, fromMenu = false) {
     if (which === null) {
       if (openItem?.id === draft.id) openItem = null;
       return;
@@ -417,6 +442,13 @@
     headerBottom = document.querySelector("[data-shell-header]")?.getBoundingClientRect().bottom ?? 0;
     selected = draft.id;
     openItem = { id: draft.id, which };
+    focusAfterForm = fromMenu ? cellId(draft) : null;
+  }
+
+  function takeFocusAfterForm(): string | null {
+    const next = focusAfterForm;
+    focusAfterForm = null;
+    return next;
   }
 
   /**
@@ -437,7 +469,7 @@
     void announce(`${change.message}. Not saved yet.`);
   }
 
-  /** What a card's body needs to edit its items in place (a links card's links, a contact card's buttons). */
+  /** What a card's body needs to edit its items in place (links, contact buttons, skills, projects). */
   function itemEditor<C extends ItemContent>(draft: Draft, content: C): ItemEditor<C> {
     const problem = problemOf(draft);
     return {
@@ -449,6 +481,7 @@
       onopen: (which) => openForm(draft, which),
       onchange: (next, change) => changeContent(draft, next, change),
       closeFocus: takeFocusAfterMenu,
+      formFocus: takeFocusAfterForm,
       problem:
         problem === undefined
           ? undefined
@@ -613,8 +646,9 @@
       void tick().then(() => document.getElementById(next)?.focus());
     } else if (event.key === "Enter" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      // A text card's words, or the first of a card's items (its add row when it has none).
+      // A text card's words, a code card's form, or the first of a card's items (its add row when it has none).
       if (draft.content === null) words[draft.id]?.focus();
+      else if (draft.content.kind === "code") editCode(draft);
       else
         (
           document.getElementById(itemId({ id: cellId(draft) }, 0)) ??
@@ -697,8 +731,9 @@
    * While the member edits, a link in a text card goes nowhere: a click, a middle click or a drag of it would leave
    * the page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
    * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". A links
-   * card's links and a contact card's buttons have no address while the member edits (links-body.svelte,
-   * contact-body.svelte), and every other card is inert (ProfileCard `editing`), so their links take no events at all.
+   * card's links, a contact card's buttons and a projects card's projects have no address while the member edits
+   * (links-body.svelte, contact-body.svelte, projects-body.svelte), and every other card is inert (ProfileCard
+   * `editing`), so their links take no events at all.
    */
   function inertLink(event: MouseEvent | DragEvent) {
     if (data.asPublic || !(event.target instanceof Element)) return;
@@ -734,6 +769,35 @@
     else words[draft.id]?.focus();
   }
 
+  /** A code card's form is open, and the id of the card it is for, which Done rewrites. */
+  let editingCode = $state(false);
+  let codeFor: string | null = null;
+  let codeDialog = $state<ReturnType<typeof CodeDialog>>();
+
+  /** Opens the code card's form on what it holds now, with why the last save refused it while it holds that. */
+  function editCode(draft: Draft) {
+    if (draft.content?.kind !== "code") return;
+    const problem = problemOf(draft);
+    codeFor = draft.id;
+    selected = draft.id;
+    codeDialog?.show(draft.content, problem === undefined ? undefined : { key: problem.field, reason: problem.reason });
+  }
+
+  /** The card the code form is for, looked up when needed: a reload while it was open may have replaced the drafts. */
+  const codeDraft = () => documents.find((each) => each.id === codeFor);
+
+  function applyCode(content: CodeContent) {
+    const draft = codeDraft();
+    if (draft !== undefined) changeContent(draft, content, { message: "Code changed" });
+  }
+
+  /** The card takes focus back once its form closes, whether or not it changed. */
+  function closeCode() {
+    const draft = codeDraft();
+    codeFor = null;
+    if (draft !== undefined) document.getElementById(cellId(draft))?.focus();
+  }
+
   function takeFocusAfterMenu(): string | null {
     const next = focusAfterMenu;
     focusAfterMenu = null;
@@ -767,36 +831,47 @@
       ondelete: () => (focusAfterMenu = remove(draft)),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
-      ...(draft.content === null ? {} : { items: itemsActions(draft, draft.content) }),
+      ...(draft.content === null || draft.content.kind === "code" ? {} : { items: itemsActions(draft, draft.content) }),
+      ...(draft.content?.kind === "code" ? { edit: { label: "Edit code…", onedit: () => editCode(draft) } } : {}),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
     };
   }
   /**
-   * A card's menu rows for its items: add one (a link, a button), and how a links card shows its links. A links card
-   * that has as many as it can take keeps the row, disabled.
+   * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links or projects card
+   * shows them. A card that has as many as it can take keeps the row, disabled.
    */
-  function itemsActions(draft: Draft, content: ItemContent): ItemsActions {
-    if (content.kind === "contact") {
-      return {
-        addLabel: "Add button",
-        canAdd: content.buttons.length < CONTACT_LIMITS.buttons,
-        onadd: () => openForm(draft, "add"),
-      };
+  function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent>): ItemsActions {
+    const onadd = () => openForm(draft, "add", true);
+    switch (content.kind) {
+      case "contact":
+        return { addLabel: "Add button", canAdd: content.buttons.length < CONTACT_LIMITS.buttons, onadd };
+      case "skills":
+        return { addLabel: "Add skill", canAdd: content.items.length < SKILLS_LIMITS.items, onadd };
+      case "projects":
+        return {
+          addLabel: "Add project",
+          canAdd: content.items.length < PROJECTS_LIMITS.items,
+          onadd,
+          show: showChoices(PROJECTS_SHOW_OPTIONS, content.show ?? "full", (show) =>
+            changeContent(draft, withProjectsShow(content, show), {
+              message: `Projects shown ${show === "full" ? "with descriptions" : "as titles only"}`,
+            }),
+          ),
+        };
+      case "links":
+        return {
+          addLabel: "Add link",
+          canAdd: content.items.length < LINKS_LIMITS.items,
+          onadd,
+          show: showChoices(LINKS_SHOW_OPTIONS, content.show ?? "list", (show) =>
+            changeContent(draft, withShow(content, show), {
+              message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
+            }),
+          ),
+        };
     }
-    return {
-      addLabel: "Add link",
-      canAdd: content.items.length < LINKS_LIMITS.items,
-      onadd: () => openForm(draft, "add"),
-      show: {
-        value: content.show ?? "list",
-        onshow: (show) =>
-          changeContent(draft, withShow(content, show), {
-            message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
-          }),
-      },
-    };
   }
 
   /** The cell's right-click menu, Shift+F10 and the menu key included, as an attachment spread with its attributes. */
@@ -852,7 +927,7 @@
         {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card or reach a card's links or buttons, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills or projects, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -930,6 +1005,34 @@
                   editor={itemEditor(draft, draft.content)}
                 />
               </Card.Root>
+            {:else if card.kind === "skills" && draft.content?.kind === "skills"}
+              <!-- Its skills open their forms here, so it is not inert. -->
+              <Card.Root data-surface={draft.surface}>
+                <SkillsBody
+                  card={{ ...card, ...draft.content }}
+                  label={name}
+                  size={place}
+                  editor={itemEditor(draft, draft.content)}
+                />
+              </Card.Root>
+            {:else if card.kind === "projects" && draft.content?.kind === "projects"}
+              <!-- Its projects open their forms here, so it is not inert. -->
+              <Card.Root data-surface={draft.surface}>
+                <ProjectsBody
+                  card={{ ...card, ...draft.content }}
+                  label={name}
+                  editor={itemEditor(draft, draft.content)}
+                />
+              </Card.Root>
+            {:else if card.kind === "code" && draft.content?.kind === "code"}
+              <!-- Drawn as it stands now, inert: its form opens from its menu or Enter on its cell (CodeDialog). -->
+              <ProfileCard
+                card={{ ...card, ...draft.content }}
+                label={name}
+                size={place}
+                surface={draft.surface}
+                editing
+              />
             {:else}
               <!-- Drawn as the public page draws it, inert, until its items can be edited here. -->
               <ProfileCard {card} label={name} size={place} surface={draft.surface} editing />
@@ -1105,6 +1208,8 @@
   onapply={applyMarkdown}
   onclose={closeMarkdown}
 />
+
+<CodeDialog bind:this={codeDialog} bind:open={editingCode} onapply={applyCode} onclose={closeCode} />
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
   <AlertDialog.Content>

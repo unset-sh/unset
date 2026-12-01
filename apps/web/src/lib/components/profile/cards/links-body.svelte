@@ -13,16 +13,10 @@
   follows the list while the card is selected and has room. Why the last save refused the card shows under it while no form is open.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import type { CardSize } from "@unset-sh/card-grid";
   import type { CardOf, LinkItem } from "#lib/card-board/cards.ts";
-  import {
-    itemField,
-    LINKS_LIMITS,
-    type LinksContent,
-    movedItem,
-    withItem,
-    withoutItem,
-  } from "#lib/card-board/content.ts";
+  import { itemField, LINKS_LIMITS, type LinksContent, movedItem, withItem } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -60,7 +54,12 @@
       { ...edit.content, items: withItem(edit.content.items, at, item) },
       { message: adding ? "Link added" : "Link changed" },
     );
-    if (adding) added = itemId(edit, at);
+    if (adding) {
+      // The add form's close hands focus to the new item (takeAdded). An add that fills the card also takes the add
+      // row away, form and all, so focus is put there once the page shows it too.
+      added = itemId(edit, at);
+      void tick().then(() => document.getElementById(itemId(edit, at))?.focus());
+    }
     edit.onopen(null);
   }
 
@@ -81,7 +80,7 @@
           );
         },
         onremove: () => {
-          const next = withoutItem(list, index);
+          const next = list.toSpliced(index, 1);
           const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
           edit.onchange(
             { ...edit.content, items: next },
@@ -187,7 +186,7 @@
         onopen={(open) => edit.onopen(open ? "add" : null)}
         label="Add a link"
         padding={edit.padding}
-        closeFocus={takeAdded}
+        closeFocus={() => takeAdded() ?? edit.formFocus()}
       >
         {#snippet trigger(props)}
           <button {...props} type="button" data-role="add-item"><Icon name="add" size={16} />Add link</button>

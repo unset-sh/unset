@@ -76,6 +76,8 @@ describe("problemsOf", () => {
       "kind_mismatch",
       "uri_scheme",
       "email_invalid",
+      "image_new",
+      "image_repeat",
       "text_too_long",
       "list_too_long",
       "content_invalid",
