@@ -93,7 +93,7 @@
   const CARD_NAME = "Text card";
   /**
    * The card the member last deleted, which the save bar's Undo brings back, and the drafts as that delete left them.
-   * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or save: any change to the drafts ends it.
+   * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
    */
   let undoable = $state.raw<{ deleted: Deleted; after: string } | null>(null);
   const canUndo = $derived(undoable !== null && JSON.stringify(documents) === undoable.after);
@@ -194,28 +194,37 @@
 
   /**
    * Ctrl+S or Command+S saves while there is something to save and no save is out, instead of saving the web page.
-   * An open dialog (Discard's question, the add dialog) or a key something else has taken keeps it.
+   * A key something else has taken is left alone. While a dialog is open (Discard's question, the add dialog) the key
+   * saves nothing, and does not open the browser's Save Page either.
    */
   function saveShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
-    if (data.asPublic || confirmingDiscard || adding || editingMarkdown || changed.length === 0 || saving !== null) {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s" || data.asPublic) return;
+    if (confirmingDiscard || adding || editingMarkdown) {
+      event.preventDefault();
       return;
     }
+    if (changed.length === 0 || saving !== null) return;
     event.preventDefault();
     saveForm?.requestSubmit();
   }
 
   /** The floating save bar's height, while it shows. */
   let barHeight = $state(0);
-  // Whatever scrolls into view (a focused control, a card the keyboard moved) stops above the floating save bar
-  // (WCAG 2.2 SC 2.4.11 Focus Not Obscured). The bar sits 1rem above the window's bottom edge (its bottom-4). The
-  // page's Content-Security-Policy refuses style attributes, so the padding is set through the CSSOM.
+  // The room the floating save bar takes at the window's bottom: its height and the 1.25rem it floats above the edge
+  // (its bottom-5). Whatever scrolls into view (a focused control, a card the keyboard moved) stops above it (WCAG 2.2
+  // SC 2.4.11 Focus Not Obscured), and a spacer at the page's end lets the last row of cards scroll clear of it. The
+  // page's Content-Security-Policy refuses style attributes, so the room is set through the CSSOM, as a custom
+  // property the spacer's height reads.
   $effect(() => {
     if (!showNotice || barHeight === 0) return;
     const root = document.documentElement.style;
-    root.setProperty("scroll-padding-bottom", `calc(${barHeight}px + 1rem)`);
-    return () => root.removeProperty("scroll-padding-bottom");
+    root.setProperty("--save-bar-space", `calc(${barHeight}px + 1.25rem)`);
+    root.setProperty("scroll-padding-bottom", "var(--save-bar-space)");
+    return () => {
+      root.removeProperty("scroll-padding-bottom");
+      root.removeProperty("--save-bar-space");
+    };
   });
 
   /**
@@ -247,7 +256,6 @@
     // What this save sends, as the action will read it. The drafts can change while it is out.
     const sent = new Map(changed.map((entry) => [entry.id, entry]));
     saving = sent;
-    undoable = null;
     justSaved = false;
     problems = new Map();
     return async ({ result, update }) => {
@@ -261,6 +269,8 @@
         }
         await update({ reset: false });
         if (result.type === "success") {
+          // The save has answered for the delete; one that did not go through keeps its Undo in the "Not saved" bar.
+          undoable = null;
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
           documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent, deleted);
           problems = form?.save ? problemsOf(form.save, sent) : new Map();
@@ -280,19 +290,26 @@
   };
 
   /**
-   * The kinds of card the add dialog lists, by their type in the board's rules (the design review's mockup). Only a
-   * text card can be made so far; the others are listed, unavailable, so the member sees what is coming.
+   * The kinds of card the add dialog lists, by their type in the board's rules, with the names and descriptions of the
+   * design review's mockup (RULES). Only a text card can be made so far; the others are listed under "Coming later",
+   * unavailable, so the member sees what is coming.
    */
   const KINDS = [
-    { type: "text", name: "Text", icon: "tabler:file-text" },
-    { type: "pictures", name: "Pictures", icon: "tabler:photo" },
-    { type: "links", name: "Links", icon: "tabler:link" },
-    { type: "contact", name: "Contact", icon: "tabler:mail" },
-    { type: "code", name: "Code", icon: "tabler:code" },
-    { type: "projects", name: "Projects", icon: "tabler:folder" },
-    { type: "skills", name: "Skills", icon: "tabler:tags" },
-    { type: "article", name: "Article", icon: "tabler:file-description" },
-  ] as const satisfies readonly { type: keyof typeof CARD_TYPES; name: string; icon: IconName }[];
+    { type: "text", name: "Text", icon: "tabler:file-text", description: "Writing, headings and lists" },
+    { type: "pictures", name: "Pictures", icon: "tabler:photo", description: "One picture, a mosaic or a carousel" },
+    { type: "links", name: "Links", icon: "tabler:link", description: "Your sites and accounts, with their icons" },
+    { type: "contact", name: "Contact", icon: "tabler:mail", description: "Buttons to reach you" },
+    { type: "code", name: "Code", icon: "tabler:code", description: "A snippet with a copy button" },
+    { type: "projects", name: "Projects", icon: "tabler:folder", description: "Repositories, one per cell" },
+    { type: "skills", name: "Skills", icon: "tabler:tags", description: "Tags that fold into +N" },
+    { type: "article", name: "Article", icon: "tabler:news", description: "A post with its cover" },
+  ] as const satisfies readonly {
+    type: keyof typeof CARD_TYPES;
+    name: string;
+    icon: IconName;
+    description: string;
+  }[];
+  type Kind = (typeof KINDS)[number];
 
   /** The add dialog is open: from the add tile, N on the board, or the palette's "Add a card". */
   let adding = $state(false);
@@ -330,8 +347,9 @@
   }
 
   /**
-   * Once the add dialog closes on a new card, the card takes focus and comes into view once the page shows it. Bits UI
-   * first gives focus back where it was, which stays if the cell is not there.
+   * Once the add dialog closes on a new card, the card (selected by addCard, so its handles show) takes focus and
+   * scrolls to the middle of the window once the page shows it, smoothly unless motion is unwelcome. Bits UI first
+   * gives focus back where it was, which stays if the cell is not there.
    */
   async function focusAdded() {
     const id = focusAfterAdd;
@@ -341,7 +359,7 @@
     const cell = document.getElementById(id);
     if (cell === null) return;
     cell.focus({ preventScroll: true });
-    cell.scrollIntoView({ block: "nearest" });
+    cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
   }
 
   /**
@@ -803,8 +821,16 @@
       </CardBoard>
     {/if}
     {#if showNotice}
-      <!-- A bar that stays at the bottom of the window, so it is in view wherever the member is on the page. -->
-      <div id="save-bar" class="sticky bottom-4 z-10" bind:offsetHeight={barHeight}>
+      <!-- Room at the page's end, so the last row of cards and their handles scroll clear of the bar. -->
+      <div aria-hidden="true" class="h-(--save-bar-space)"></div>
+      <!-- A bar that floats at the bottom of the window, so it is in view wherever the member is on the page. It
+           slides in (tw-animate-css 1.4.0 animate-in and slide-in-from-bottom), and appears at once when motion is
+           unwelcome (Tailwind's motion-reduce variant, prefers-reduced-motion: reduce). -->
+      <div
+        id="save-bar"
+        class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
+        bind:offsetHeight={barHeight}
+      >
         {#if tooLarge || sessionEnded || failure !== ""}
           <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
             <Alert.Title>Not saved</Alert.Title>
@@ -874,6 +900,14 @@
   </form>
 {/if}
 
+{#snippet kindRow(kind: Kind)}
+  <Icon name={kind.icon} />
+  <span class="flex min-w-0 flex-col">
+    <span class="font-semibold">{kind.name}</span>
+    <span class="truncate text-sm font-normal text-muted-foreground">{kind.description}</span>
+  </span>
+{/snippet}
+
 {#snippet saveButton(disabled: boolean)}
   <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
     >Save <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
@@ -900,19 +934,31 @@
         Pick a type. It appears on your page as a draft; change its size and style there, then save.
       </Dialog.Description>
     </Dialog.Header>
-    <div class="grid gap-2">
+    <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
+    <div class="grid gap-1">
       {#each KINDS as kind (kind.type)}
         {@const type = kind.type}
-        <!-- Only a text card can be made so far. -->
-        <Button
-          type="button"
-          variant="outline"
-          disabled={type !== "text"}
-          onclick={type === "text" ? () => addCard(type) : undefined}
-        >
-          <Icon name={kind.icon} />
-          {kind.name}{type === "text" ? "" : " (later)"}
-        </Button>
+        {#if type === "text"}
+          <Button
+            type="button"
+            variant="ghost"
+            class="h-auto justify-start gap-3 py-2 text-left"
+            onclick={() => addCard(type)}
+          >
+            {@render kindRow(kind)}
+          </Button>
+        {/if}
+      {/each}
+    </div>
+    <h3 id="add-card-later" class="px-2 pt-2 text-xs font-medium text-muted-foreground">Coming later</h3>
+    <div role="group" aria-labelledby="add-card-later" class="grid gap-1">
+      {#each KINDS as kind (kind.type)}
+        {#if kind.type !== "text"}
+          <Button type="button" variant="ghost" class="h-auto justify-start gap-3 py-2 text-left" disabled>
+            {@render kindRow(kind)}
+            <span class="ml-auto text-xs font-normal text-muted-foreground">Later</span>
+          </Button>
+        {/if}
       {/each}
     </div>
   </Dialog.Content>
