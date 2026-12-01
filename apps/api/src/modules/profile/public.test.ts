@@ -15,7 +15,6 @@ describe("GET /users/:actor/profile", () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "handle.invalid", displayName: "Ada" },
-      documents: [],
       cards: [],
     }));
     expect(response.status).toBe(200);
@@ -23,25 +22,28 @@ describe("GET /users/:actor/profile", () => {
       did: DID,
       handle: "handle.invalid",
       displayName: "Ada",
-      documents: [],
       cards: [],
     });
   });
 
-  test("returns the markdown documents in order, as source text", async () => {
+  test("returns markdown cards in order, as source text", async () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "ada.example.com", description: "Writes about coasts." },
-      documents: [{ text: "# First" }, { text: "Second, with *emphasis*." }],
-      cards: [],
+      cards: [
+        { kind: "text", text: "# First" },
+        { kind: "text", text: "Second, with *emphasis*." },
+      ],
     }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       did: DID,
       handle: "ada.example.com",
       description: "Writes about coasts.",
-      documents: [{ text: "# First" }, { text: "Second, with *emphasis*." }],
-      cards: [],
+      cards: [
+        { kind: "text", text: "# First" },
+        { kind: "text", text: "Second, with *emphasis*." },
+      ],
     });
   });
 
@@ -84,7 +86,6 @@ describe("GET /users/:actor/profile", () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "ada.example.com" },
-      documents: [{ text: "# First", layout: { x: 0, y: 0, w: 2, h: 2 } }],
       cards,
     }));
     expect(response.status).toBe(200);

@@ -689,7 +689,6 @@ describe("saving the caller's cards", () => {
         { kind: "skills", rkey: "3jzfcijpj2z2e", cid: CID, items: [] },
         { kind: "unknown", rkey: "3jzfcijpj2z2u", cid: CID, surface: "plain", layout: { x: 0, y: 0, w: 1, h: 1 } },
       ],
-      documents: [],
     });
   });
 
@@ -731,7 +730,6 @@ describe("saving the caller's cards", () => {
           items: [{ uri: "https://example.com" }],
         },
       ],
-      documents: [],
     });
     // An entry that names both markers is a restyle, so its surface is never dropped.
     const response = await save(app, [

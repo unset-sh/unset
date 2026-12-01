@@ -22,13 +22,6 @@ import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "
 import { type CardContent, saveContent, type SaveContentCode } from "./save-content.ts";
 import type { StoreFailure } from "./store.ts";
 
-export type OwnerDocument = {
-  readonly rkey: string;
-  readonly cid: string;
-  readonly text: string;
-  readonly layout?: CardLayout;
-  readonly surface?: Surface;
-};
 /**
  * A card to save: its text, its layout on the page (null removes it) and its surface. An absent layout or surface
  * keeps the stored one. An empty rkey and CID create the card.
@@ -87,8 +80,7 @@ export type OwnerCard = (CardBody | UnknownCard) & {
 };
 
 export type OwnedRead =
-  | { readonly ok: true; readonly cards: readonly OwnerCard[]; readonly documents: readonly OwnerDocument[] }
-  | { readonly ok: false; readonly reason: StoreFailure };
+  { readonly ok: true; readonly cards: readonly OwnerCard[] } | { readonly ok: false; readonly reason: StoreFailure };
 
 /** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
 export type DraftRef = { readonly rkey: string; readonly index: number };
@@ -153,21 +145,7 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
     if (body === undefined) continue;
     cards.push({ ...body, rkey: ref.rkey, cid: card.cid, ...(ref.layout === undefined ? {} : { layout: ref.layout }) });
   }
-  // `documents` keeps its old shape: markdown cards with text. A blank one is listed only in `cards`.
-  const documents = cards.flatMap((card): OwnerDocument[] =>
-    card.kind !== "text" || card.text.trim() === ""
-      ? []
-      : [
-          {
-            rkey: card.rkey,
-            cid: card.cid,
-            text: card.text,
-            ...(card.layout === undefined ? {} : { layout: card.layout }),
-            ...(card.surface === undefined ? {} : { surface: card.surface }),
-          },
-        ],
-  );
-  return { ok: true, cards, documents };
+  return { ok: true, cards };
 }
 
 function textOf(value: unknown): string {

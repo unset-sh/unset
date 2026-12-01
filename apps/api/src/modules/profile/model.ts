@@ -155,18 +155,14 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(
 const PublicCard = cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false });
 
 /**
- * A public profile plus the cards on its main page, in page order, each with its layout there. `documents` repeats
- * the markdown cards alone, as web read them before `cards`; it goes once web reads `cards`. Text is the document
- * source, not HTML.
+ * A public profile plus the cards on its main page, in page order, each with its layout there. Text is the document source,
+ * not HTML.
  */
 export const PublicProfileBody = closed({
   did: t.String({ minLength: 1 }),
   handle: t.String({ minLength: 1 }),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
-  documents: t.Array(closed({ text: t.String({ minLength: 1, maxLength: 80_000 }), layout: t.Optional(Layout) }), {
-    maxItems: 100,
-  }),
   cards: t.Array(PublicCard, { maxItems: 100 }),
 });
 /**

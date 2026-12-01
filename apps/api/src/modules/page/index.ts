@@ -54,8 +54,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           description:
             "Reads the caller's main page and the cards it lists, including a page that is not public. `cards` " +
             "holds every card a reader would show, in page order, in the public profile's shape (`kind`, `surface`, " +
-            "the typed body, `layout`), each with its record key and the CID a later save must swap on. `documents` " +
-            "repeats the markdown cards alone until web reads `cards`.",
+            "the typed body, `layout`), each with its record key and the CID a later save must swap on.",
           tags: ["page"],
         },
       },
@@ -67,10 +66,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         if (decision === "deny") return status(403, problem(403, "forbidden"));
         const result = await readOwnedDocuments(cards, session.did);
         if (result.ok) {
-          return {
-            cards: result.cards.map((card) => ({ ...card })),
-            documents: result.documents.map((document) => ({ ...document })),
-          };
+          return { cards: result.cards.map((card) => ({ ...card })) };
         }
         const { reason } = result;
         switch (reason) {

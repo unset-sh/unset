@@ -43,12 +43,10 @@ describe("readOwnedDocuments", () => {
     expect(await readOwnedDocuments(repo({ loadPage: async () => ({ ok: true, value: placed }) }), DID)).toEqual({
       ok: true,
       cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", layout }],
-      documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", layout }],
     });
     expect(await readOwnedDocuments(repo(), DID)).toEqual({
       ok: true,
       cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore" }],
-      documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore" }],
     });
   });
 
@@ -108,7 +106,6 @@ describe("readOwnedDocuments", () => {
         { kind: "links", rkey: "3jzfcijpj2z2e", cid: "bafyrei-3jzfcijpj2z2e", items: [] },
         { kind: "text", rkey: "3jzfcijpj2z2a", cid: "bafyrei-3jzfcijpj2z2a", text: "Shore" },
       ],
-      documents: [{ rkey: "3jzfcijpj2z2a", cid: "bafyrei-3jzfcijpj2z2a", text: "Shore" }],
     });
   });
 });
@@ -124,18 +121,16 @@ test("each card carries its surface when it is one this version knows", async ()
     ).toEqual({
       ok: true,
       cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", ...shown }],
-      documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", ...shown }],
     });
   }
 });
 
-test("a blank markdown card is listed in cards but left out of documents", async () => {
+test("a blank markdown card is listed in cards", async () => {
   const blank = { ...card, content: { ...card.content, text: "  " } };
   expect(await readOwnedDocuments(repo({ loadCard: async () => ({ ok: true, value: blank, cid: CID }) }), DID)).toEqual(
     {
       ok: true,
       cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "  " }],
-      documents: [],
     },
   );
 });
@@ -161,7 +156,6 @@ test("a card the lexicon accepts but whose body is broken is listed as unknown, 
       { kind: "unknown", rkey: "3jzfcijpj2z2a", cid: CID },
       { kind: "unknown", rkey: "3jzfcijpj2z2r", cid: CID, surface: "plain" },
     ],
-    documents: [],
   });
   // An article is at least 2 wide; the loosest limits take 1×1.
   const placed = await saveOwnedDocuments(

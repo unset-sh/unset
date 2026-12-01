@@ -281,8 +281,7 @@ describe("backend accounts", () => {
       { kind: "skills", items: [], rkey: "3jzfcijpj2z2b", cid: "baftwo", layout: { x: 0, y: 2, w: 2, h: 1 } },
       { kind: "unknown", rkey: "3jzfcijpj2z2c", cid: "bafthree", surface: "plain" },
     ];
-    const documents = [{ rkey: "3jzfcijpj2z2a", cid: "bafyone", text: "" }];
-    const { accounts, seen } = over(200, { cards, documents });
+    const { accounts, seen } = over(200, { cards });
     expect(await accounts.ownCards(TOKEN, deadline())).toEqual({ ok: true, cards });
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/page/documents");
     for (const odd of [
@@ -291,28 +290,22 @@ describe("backend accounts", () => {
       { kind: "skills", items: [], rkey: "", cid: "baffour" },
       { kind: "skills", items: [], rkey: "3jzfcijpj2z2d", cid: "" },
     ]) {
-      await expect(over(200, { cards: [odd], documents: [] }).accounts.ownCards(TOKEN, deadline())).rejects.toThrow(
-        AppError,
-      );
+      await expect(over(200, { cards: [odd] }).accounts.ownCards(TOKEN, deadline())).rejects.toThrow(AppError);
     }
   });
 
   test("a public profile is read with no session", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "handle.invalid", displayName: "Ada" };
-    const documents = [{ text: "A day on the coast." }];
     const cards = [
       { kind: "text", text: "A day on the coast." },
       { kind: "skills", items: ["Svelte"], layout: { x: 0, y: 2, w: 2, h: 1 } },
     ];
-    const { accounts, seen } = over(200, { ...profile, documents, cards });
+    const { accounts, seen } = over(200, { ...profile, cards });
     expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards });
     expect(seen[0]?.headers.has("authorization")).toBe(false);
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
     await expect(
-      over(200, { ...profile, documents, cards: [{ kind: "text", text: " " }] }).accounts.publicProfile(
-        "x",
-        deadline(),
-      ),
+      over(200, { ...profile, cards: [{ kind: "text", text: " " }] }).accounts.publicProfile("x", deadline()),
     ).rejects.toThrow(AppError);
     const missing = over(404, problem(404, "not_found")).accounts;
     expect(await missing.publicProfile("missing.example", deadline())).toEqual({ ok: false, code: "http.not_found" });
