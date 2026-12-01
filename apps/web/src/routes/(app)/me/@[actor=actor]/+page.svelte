@@ -29,15 +29,18 @@
   import type { PageProps, SubmitFunction } from "./$types";
   import {
     addedDraft,
+    type Deleted,
     type Draft,
     type SavedCard,
     type Sent,
     draftsAfterReload,
     draftsAfterSave,
+    draftsAfterDelete,
     draftsAfterDrag,
     draftsAfterMove,
     draftsAfterResize,
     draftsAfterSize,
+    draftsAfterUndo,
     edited,
     openedDrafts,
     saveBytes,
@@ -78,7 +81,7 @@
   /** What the save bar says of each card the last save left unwritten: its name and why. */
   const unwritten = $derived(
     placed.flatMap(({ item, index }) => {
-      const problem = item.deleted ? undefined : problemOf(item);
+      const problem = problemOf(item);
       return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved: ${problem.reason}`];
     }),
   );
@@ -92,6 +95,14 @@
   let announcement = $state("");
   /** The last save went through. */
   let justSaved = $state(false);
+  /** A card's name, by its kind, as the save bar and announcements say it. Every card is a text card so far. */
+  const CARD_NAME = "Text card";
+  /**
+   * The card the member last deleted, which the save bar's Undo brings back, and the drafts as that delete left them.
+   * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or save: any change to the drafts ends it.
+   */
+  let undoable = $state.raw<{ deleted: Deleted; after: string } | null>(null);
+  const canUndo = $derived(undoable !== null && JSON.stringify(documents) === undoable.after);
 
   // A reload that is not a save's (a theme change runs invalidateAll, and so does the way back from the public view)
   // merges in the reloaded cards for drafts with no edits. A save's own reload is reconciled once update() returns,
@@ -114,7 +125,9 @@
   let sessionEnded = $derived(form?.save?.stopped === "session_ended");
   let failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
   const saved = $derived(justSaved && !dirty);
-  const showNotice = $derived(!data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty || saved));
+  const showNotice = $derived(
+    !data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty || saved || canUndo),
+  );
   /** What the notice says now. The region below is always on the page, so a change of its text is read out. */
   const noticeText = $derived(
     tooLarge || sessionEnded || failure !== ""
@@ -165,6 +178,7 @@
       draft.surface = draft.openedSurface;
       draft.deleted = false;
     }
+    undoable = null;
     tooLarge = false;
     failure = "";
     sessionEnded = false;
@@ -212,6 +226,7 @@
     // What this save sends, as the action will read it. The drafts can change while it is out.
     const sent = new Map(changed.map((entry) => [entry.id, entry]));
     saving = sent;
+    undoable = null;
     justSaved = false;
     problems = new Map();
     return async ({ result, update }) => {
@@ -250,7 +265,6 @@
   }
 
   const cellId = (draft: Draft) => `card-${draft.id}`;
-  const undoId = (draft: Draft) => `card-undo-${draft.id}`;
   const MOVED: Record<Move, string> = {
     left: "moved left",
     right: "moved right",
@@ -314,38 +328,41 @@
   }
 
   /**
-   * The cell after the card's on the screen that is not being deleted, or the add tile: where focus goes once the card
-   * is deleted. The cells are in the order the board shows them (card-board.svelte).
+   * The cell after the card's on the screen, or the add tile: where focus goes once the card is deleted. The cells are
+   * in the order the board shows them (card-board.svelte).
    */
   function nextFocus(draft: Draft): string {
     const cells = [...document.querySelectorAll("[data-board-cell]")].map((cell) => cell.id);
-    const kept = new Set(documents.filter((each) => !each.deleted && each.id !== draft.id).map(cellId));
-    return cells.slice(cells.indexOf(cellId(draft)) + 1).find((id) => kept.has(id)) ?? "add-card";
+    return cells[cells.indexOf(cellId(draft)) + 1] ?? "add-card";
   }
 
   /**
-   * Removes the card and answers the id of the control that takes focus next. A card never saved goes at once, and
-   * focus moves to the next card or the add tile; a saved card stays, marked, until the save, and its Undo takes focus.
+   * Deletes the card, which leaves the grid at once, offers Undo in the save bar, and answers the id of the control
+   * that takes focus next: the next card, or the add tile.
    */
-  function remove(draft: Draft, name: string): string {
-    if (draft.rkey === "") {
-      // A card never saved has nothing to delete: it just goes.
-      const next = nextFocus(draft);
-      void relayout(() => (documents = documents.filter((each) => each.id !== draft.id)));
-      selected = null;
-      void announce(`${name} removed.`);
-      return next;
-    }
-    draft.deleted = true;
-    void announce(`${name} will be deleted when you save.`);
-    return undoId(draft);
+  function remove(draft: Draft): string {
+    const next = nextFocus(draft);
+    const result = draftsAfterDelete($state.snapshot(documents), draft.id);
+    if (result === null) return cellId(draft);
+    undoable = { deleted: result.deleted, after: JSON.stringify(result.drafts) };
+    selected = null;
+    void announce(`${CARD_NAME} deleted. Not saved yet.`);
+    void relayout(() => (documents = result.drafts));
+    return next;
   }
 
-  async function undo(draft: Draft, name: string) {
-    draft.deleted = false;
-    void announce(`${name} kept.`);
-    await tick();
-    document.getElementById(cellId(draft))?.focus();
+  /** Brings back the card the member last deleted, where it was, and gives it focus. */
+  async function undo() {
+    if (!canUndo || undoable === null) return;
+    const { deleted } = undoable;
+    undoable = null;
+    const next = draftsAfterUndo($state.snapshot(documents), deleted);
+    await relayout(() => (documents = next));
+    selected = deleted.draft.id;
+    const cell = document.getElementById(cellId(deleted.draft));
+    cell?.focus({ preventScroll: true });
+    cell?.scrollIntoView({ block: "nearest" });
+    void announce("Restored.");
   }
 
   const ARROWS: Record<string, { across: number; down: number }> = {
@@ -390,7 +407,7 @@
       }
       return;
     }
-    if (event.target !== cell || draft.deleted || event.ctrlKey || event.metaKey) return;
+    if (event.target !== cell || event.ctrlKey || event.metaKey) return;
     const arrow = ARROWS[event.key];
     const step = STEPS[event.key];
     if (arrow !== undefined && step !== undefined && event.altKey && !event.shiftKey) {
@@ -412,7 +429,7 @@
       else reveal(draft, shownNow);
     } else if (event.key === "Delete" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      const next = remove(draft, name);
+      const next = remove(draft);
       void tick().then(() => document.getElementById(next)?.focus());
     } else if (event.key === "Enter" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
@@ -514,7 +531,7 @@
         draft.surface = surface;
         void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
       },
-      ondelete: () => (focusAfterMenu = remove(draft, name)),
+      ondelete: () => (focusAfterMenu = remove(draft)),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
@@ -591,15 +608,13 @@
             id: cellId(draft),
             "data-selected": selected === draft.id || undefined,
             "data-dragging": dragging === draft.id || undefined,
-            "aria-keyshortcuts": draft.deleted ? undefined : keysOf(columns),
+            "aria-keyshortcuts": keysOf(columns),
             onfocusin: () => (selected = draft.id),
             onfocusout: (event: FocusEvent) => deselectOnLeave(event, draft),
             onclick: () => (selected = draft.id),
             // A right-click selects the card before the site's menu opens on it with the card's rows.
             oncontextmenu: () => (selected = draft.id),
-            [cellMenu]: draft.deleted
-              ? undefined
-              : contextActions((target) => cardContribution(actionsOf(entry), target)),
+            [cellMenu]: contextActions((target) => cardContribution(actionsOf(entry), target)),
             onkeydown: (event: KeyboardEvent & { currentTarget: HTMLElement }) =>
               keyOnCell(event, draft, nameAt(index), columns),
           };
@@ -608,36 +623,23 @@
         {#snippet cell(entry: Shown<Draft>)}
           {@const { item: draft, index, columns } = entry}
           {@const name = nameAt(index)}
-          {#if draft.deleted}
-            <!-- Not an alert: the status line below has already said it. -->
-            <Alert.Root role="group" aria-label="{name} deleted" data-tone="info" class="flex-1">
-              <Alert.Title>{name} deleted</Alert.Title>
-              <Alert.Description>It goes when you save. Not saved yet.</Alert.Description>
-              <Alert.Action>
-                <Button id={undoId(draft)} type="button" variant="outline" size="xs" onclick={() => undo(draft, name)}
-                  >Undo</Button
-                >
-              </Alert.Action>
-            </Alert.Root>
-          {:else}
-            {#if selected === draft.id}
-              <BoardHandles
-                onstart={(kind: Gesture["kind"]) => startDrag(draft, kind)}
-                ondrag={(gesture: Gesture) => previewDrag(draft, gesture, columns)}
-                onend={(kept: boolean) => void endDrag(draft, kept, name)}
-              />
-            {/if}
-            <CardMenu label={name} actions={actionsOf(entry)}>
-              <TextCard
-                bind:value={draft.text}
-                bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
-                surface={draft.surface}
-                label={name}
-                placeholder="Write…"
-                autofocus={draft.id === focusOn}
-              />
-            </CardMenu>
+          {#if selected === draft.id}
+            <BoardHandles
+              onstart={(kind: Gesture["kind"]) => startDrag(draft, kind)}
+              ondrag={(gesture: Gesture) => previewDrag(draft, gesture, columns)}
+              onend={(kept: boolean) => void endDrag(draft, kept, name)}
+            />
           {/if}
+          <CardMenu label={name} actions={actionsOf(entry)}>
+            <TextCard
+              bind:value={draft.text}
+              bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
+              surface={draft.surface}
+              label={name}
+              placeholder="Write…"
+              autofocus={draft.id === focusOn}
+            />
+          </CardMenu>
         {/snippet}
         {#snippet add(classes: string)}
           <button id="add-card" type="button" data-board-add class={classes} onclick={addCard}>
@@ -669,24 +671,31 @@
               {@render saveButton(changed.length === 0 || saving !== null)}
             </Alert.Action>
           </Alert.Root>
-        {:else if unsaved}
+        {:else if unsaved || canUndo}
           <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning" data-elevated>
-            <Alert.Title>Unsaved changes</Alert.Title>
+            <Alert.Title>{canUndo ? `${CARD_NAME} deleted` : "Unsaved changes"}</Alert.Title>
             <Alert.Description>
               {#if unwritten.length > 0}
                 <ul>
                   {#each unwritten as line (line)}<li>{line}</li>{/each}
                 </ul>
                 Your words are still here.
-              {:else}
+              {:else if unsaved}
                 Your page has changes to save.
+              {:else}
+                Nothing to save.
               {/if}
             </Alert.Description>
             <Alert.Action>
-              <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
-                >Discard</Button
-              >
-              {@render saveButton(saving !== null)}
+              {#if canUndo}
+                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+              {/if}
+              {#if unsaved}
+                <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
+                  >Discard</Button
+                >
+                {@render saveButton(saving !== null)}
+              {/if}
             </Alert.Action>
           </Alert.Root>
         {:else if dirty}
