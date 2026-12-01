@@ -77,4 +77,5 @@ export const backendConfig = defineEntrypointConfig({
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
 
+/** @public */
 export type BackendConfig = Config<typeof backendConfig.fields>;

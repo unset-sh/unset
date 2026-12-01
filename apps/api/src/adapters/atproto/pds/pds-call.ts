@@ -10,6 +10,7 @@ import { className, opFailure, restoreOutcome, statusOf } from "./pds-errors.ts"
 
 /** Book inputs `PDS_CALL_TIMEOUT_MS` and `PDS_UPLOAD_TIMEOUT_MS`. A route passes `timeoutMs` for an upload. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
+/** @public For the picture upload route, which passes it as `timeoutMs`. */
 export const PDS_UPLOAD_TIMEOUT_MS = 30_000;
 
 export type PdsResult<T> =
