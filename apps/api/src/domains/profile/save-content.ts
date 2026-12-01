@@ -298,17 +298,44 @@ export function saveContent(
   const early = readerRefusal(content, new Set([...imagesOf(read), ...published]));
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
-  const next = { ...kept, $type, ...fields };
-  const parsed = card.$safeParse(fromJson({ ...record, $type: CARD_COLLECTION, content: next }));
-  if (!parsed.success) {
-    const issue = parsed.reason.issues[0];
-    if (issue === undefined) return refusal("content_invalid");
-    const field = fieldOf(issue.path);
-    if (issue.code !== "too_big") return refusal("content_invalid", field);
-    if (Array.isArray(issue.input)) return refusal("list_too_long", field);
-    return refusal(typeof issue.input === "string" ? "text_too_long" : "content_invalid", field);
-  }
-  return { ok: true, record: { ...record, content: next }, changed: true };
+  const next = { ...record, content: { ...kept, $type, ...fields } };
+  const invalid = lexiconRefusal(next);
+  return invalid ?? { ok: true, record: next, changed: true };
+}
+
+/**
+ * A new card of the content's kind, checked as a content write is. It has no images of its own, so an image use must
+ * name one in `published`, which this save adds from the member's drafts. Lists may be empty: the lexicon allows it,
+ * the owner's read lists the card, and readers hide it until it has something to show (card-kinds.ts `cardBody`).
+ */
+export function createContent(
+  content: CardContent,
+  now: string,
+  surface?: string,
+  published: ReadonlySet<string> = new Set(),
+): { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | ContentRefusal {
+  const early = readerRefusal(content, published);
+  if (early !== undefined) return early;
+  const { $type, fields } = lexiconContent(content, []);
+  const record = {
+    $type: CARD_COLLECTION,
+    content: { $type, ...fields },
+    ...(surface === undefined ? {} : { surface }),
+    createdAt: now,
+  };
+  return lexiconRefusal(record) ?? { ok: true, record };
+}
+
+/** The lexicon's first issue with the whole record, as a refusal naming its field, or undefined when it is valid. */
+function lexiconRefusal(record: Readonly<Record<string, unknown>>): ContentRefusal | undefined {
+  const parsed = card.$safeParse(fromJson({ ...record, $type: CARD_COLLECTION }));
+  if (parsed.success) return undefined;
+  const issue = parsed.reason.issues[0];
+  if (issue === undefined) return refusal("content_invalid");
+  const field = fieldOf(issue.path);
+  if (issue.code !== "too_big") return refusal("content_invalid", field);
+  if (Array.isArray(issue.input)) return refusal("list_too_long", field);
+  return refusal(typeof issue.input === "string" ? "text_too_long" : "content_invalid", field);
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
