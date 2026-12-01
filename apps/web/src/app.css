@@ -6,9 +6,9 @@
 @import "@unset-sh/brand/shadcn.css";
 @import "@unset-sh/brand/tailwind.css";
 @import "@unset-sh/brand/recipes.css";
-/* Every class #lib/page-grid.ts cellClass can give a card on the page grid: built from numbers at run time, so Tailwind
-   does not find them in the source (https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities).
-   The rows match ROW_CLASSES and the spans MAX_SPAN there; page-grid.test.ts checks that they agree. */
+/* Every class #lib/card-board/layout.ts cellClass can give a card on the page grid: built from numbers at run time, so
+   Tailwind does not find them in the source (https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities).
+   The rows match ROW_CLASSES and the spans MAX_SPAN there; card-board/layout.test.ts checks that they agree. */
 @source inline("lg:col-start-{1..5} lg:col-span-{1..5} lg:row-start-{1..100} lg:row-span-{1..12}");
 /* Brand's README: dark, and the system theme on a device that prefers dark. */
 @custom-variant dark {

@@ -5,8 +5,8 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { Icon } from "#lib/components/icon/index.js";
-  import CardCell from "#lib/components/profile/card-cell.svelte";
-  import CardGrid from "#lib/components/profile/card-grid.svelte";
+  import BoardCell from "#lib/components/profile/board-cell.svelte";
+  import CardBoard from "#lib/components/profile/card-board.svelte";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -16,7 +16,7 @@
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
-  import { arrange, layoutField, type Move } from "#lib/page-grid.ts";
+  import { arrange, layoutField, type Move } from "#lib/card-board/layout.ts";
   import type { PageProps, SubmitFunction } from "./$types";
   import {
     type Draft,
@@ -275,17 +275,17 @@
     />
     {#if data.asPublic}
       {#if data.publicDocuments.length > 0}
-        <CardGrid>
+        <CardBoard>
           {#each publicPlaced as { item, index, place } (index)}
-            <CardCell {place}>
+            <BoardCell {place}>
               <Card.Root class="flex-1">
                 <Card.Content>
                   <MarkdownDocument content={item.text} />
                 </Card.Content>
               </Card.Root>
-            </CardCell>
+            </BoardCell>
           {/each}
-        </CardGrid>
+        </CardBoard>
       {:else}
         <p>Nothing on this page is public.</p>
       {/if}
@@ -300,10 +300,10 @@
       {/each}
       <p class="sr-only" role="status">{announcement}</p>
       <p class="sr-only" role="status">{noticeText}</p>
-      <CardGrid>
+      <CardBoard>
         {#each placed as { item: draft, place }, position (draft.id)}
           {@const name = `Card ${position + 1}`}
-          <CardCell {place}>
+          <BoardCell {place}>
             {#if draft.deleted}
               <!-- Not an alert: the status line below has already said it. -->
               <Alert.Root role="group" aria-label="{name} deleted" data-tone="info" class="flex-1">
@@ -351,9 +351,9 @@
                 </Alert.Root>
               {/if}
             {/if}
-          </CardCell>
+          </BoardCell>
         {/each}
-      </CardGrid>
+      </CardBoard>
       <Button id="add-card" type="button" variant="outline" class="w-full" onclick={addCard}>
         <Icon name="add" size={16} />
         Add a card

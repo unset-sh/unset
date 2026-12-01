@@ -18,7 +18,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import { BLOCKS, type WordsActions } from "#lib/components/ui/markdown-body/index.ts";
-  import type { Move } from "#lib/page-grid.ts";
+  import type { Move } from "#lib/card-board/layout.ts";
   import { type ContextAction, type ContextGroup, type Contribution, contextActions } from "#lib/shell/context-menu.ts";
 
   let {
@@ -57,7 +57,7 @@
     children: Snippet;
   } = $props();
 
-  // The grid has one column below Tailwind's lg breakpoint (card-grid.svelte), where only up and down change anything.
+  // The grid has one column below Tailwind's lg breakpoint (card-board.svelte), where only up and down change anything.
   const wide = new MediaQuery("min-width: 64rem");
   const MOVES: readonly { move: Move; label: string; icon: IconName; across?: true }[] = [
     { move: "left", label: "Move left", icon: "tabler:arrow-left", across: true },

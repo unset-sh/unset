@@ -3,7 +3,7 @@
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "../../card-surface.ts";
-import type { CardLayout } from "../../page-grid.ts";
+import type { CardLayout } from "../../card-board/layout.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
  * This checks transport only; the API decides authenticity. */

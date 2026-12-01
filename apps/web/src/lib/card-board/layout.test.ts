@@ -11,7 +11,7 @@ import {
   moved,
   parseLayoutField,
   ROW_CLASSES,
-} from "./page-grid.ts";
+} from "./layout.ts";
 
 const at = (x: number, y: number, w: number, h = 1): CardLayout => ({ x, y, w, h });
 const placesOf = (layouts: readonly (CardLayout | null)[]) =>
@@ -103,7 +103,7 @@ describe("cellClass", () => {
   });
 
   test("app.css lists every class it can give", () => {
-    const css = readFileSync(join(import.meta.dirname, "..", "app.css"), "utf8");
+    const css = readFileSync(join(import.meta.dirname, "..", "..", "app.css"), "utf8");
     expect(css).toContain(
       `@source inline("lg:col-start-{1..5} lg:col-span-{1..5} lg:row-start-{1..${ROW_CLASSES}} lg:row-span-{1..${MAX_SPAN}}");`,
     );

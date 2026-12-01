@@ -1,5 +1,5 @@
 import type { Surface } from "#lib/card-surface.ts";
-import { arrange, type CardLayout, inDisplayOrder, type Move, moved, sameLayout } from "#lib/page-grid.ts";
+import { arrange, type CardLayout, inDisplayOrder, type Move, moved, sameLayout } from "#lib/card-board/layout.ts";
 
 /**
  * A card as the editor holds it: the record it opened from (`rkey`, `cid` and each `opened…` field) and how it stands
@@ -123,9 +123,9 @@ export function toSend(drafts: readonly Draft[]): Sent[] {
 }
 
 /**
- * The drafts once the card `id` makes `move` (page-grid.ts `moved`), or null when the move changes nothing. Every card
- * takes the place it is drawn at, so the grid saves as it looks, and the drafts take the grid's order, top row first,
- * so the reading order a narrow screen and a save use is the order the wide grid shows.
+ * The drafts once the card `id` makes `move` (card-board/layout.ts `moved`), or null when the move changes nothing.
+ * Every card takes the place it is drawn at, so the grid saves as it looks, and the drafts take the grid's order, top
+ * row first, so the reading order a narrow screen and a save use is the order the wide grid shows.
  */
 export function draftsAfterMove(drafts: readonly Draft[], id: string, move: Move): Draft[] | null {
   const placed = shown(drafts);
