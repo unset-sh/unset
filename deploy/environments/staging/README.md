@@ -187,6 +187,29 @@ redirect. It contains public keys only. Other paths may retain Pangolin authenti
 the browser route `/auth/callback`; test expiry/re-authentication preserving the callback query and nonce
 before relying on that gate. Do not require public client certificates on the metadata hostname.
 
+## Deploy through Coolify
+
+The "Deploy to Staging" workflow (`.github/workflows/deploy-staging.yml`) writes `UNSET_COMMIT`,
+`API_IMAGE_DIGEST` and `WEB_IMAGE_DIGEST` into the Coolify application, starts its deploy and waits. Everything
+else is set in Coolify once and stays. This is the one-time setup; none of it has been verified on Coolify yet.
+
+- **Application:** Docker Compose build pack from this repository's `staging` branch, compose file
+  `deploy/environments/staging/compose.yaml`. Coolify's [compose guide](https://coolify.io/docs/applications/builds/docker-compose)
+  does not mention `extends`, `!override`, file-backed `secrets:` or `internal: true` networks. Use "Raw (deploy
+  file as-is)" so Coolify leaves networks and labels alone, and read the first deployment's rendered file before
+  trusting it. A one-shot service needs `restart: "no"`, which `migrate` has: Coolify sets
+  `restart: unless-stopped` on a service without one.
+- **Variables to set in Coolify (not written by the workflow):** `STAGING_SECRETS_DIR`, `ACME_EMAIL`,
+  `ACME_STORAGE_DIR`, `ACME_CA_SERVER` (optional), `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. The workflow
+  owns the other three. Compose refuses to start while a required one is empty.
+- **On the Coolify server, by hand:** the secret files under `STAGING_SECRETS_DIR` (table above), the ACME
+  directory, the `unset-staging-connector` network with the Pangolin connector attached, and a `docker login
+  ghcr.io` with a read-only token for the private staging images. Coolify keeps no registry token of its own.
+- **First boot:** run the commands in [Initialize and start](#initialize-and-start) once, in that order, on the
+  server. Store and model IDs go into the Coolify variables before the first workflow run. Later deploys only
+  change the three digest/commit variables.
+- **GitHub:** the `COOLIFY_TOKEN` secret (deploy and write permissions) in the `staging` environment.
+
 ## Verify and recover
 
 Verify the trusted certificate through Pangolin and from the connector network, including explicit
