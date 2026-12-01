@@ -15,6 +15,7 @@
   import { Icon } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
@@ -719,6 +720,7 @@
             <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
           {/snippet}
         </CardBoard>
+        <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>
       {:else}
         <p>Nothing on this page is public.</p>
       {/if}

@@ -4,6 +4,7 @@
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { cardName } from "#lib/components/profile/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import type { PageProps } from "./$types";
@@ -24,3 +25,4 @@
     <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
   {/snippet}
 </CardBoard>
+<p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>

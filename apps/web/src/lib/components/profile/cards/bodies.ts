@@ -103,5 +103,12 @@ export function publishedDay(publishedAt: string | undefined): string | undefine
   return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(date);
 }
 
+/**
+ * The id of the page's one visually hidden note, "Opens in a new tab.", which every link a card opens in a new tab
+ * names with aria-describedby (WCAG 2.2 G201), so an icon-only link with its own aria-label says it too. The page that
+ * draws the cards renders the note once.
+ */
+export const NEW_TAB_NOTE = "new-tab-note";
+
 /** The host an article lives on, as its card names it. */
 export const articleHost = (uri: string): string => hostOf(uri) ?? uri;
