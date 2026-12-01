@@ -21,3 +21,19 @@ export const UploadRefused = {
   429: Problem(429, ["too_many"]),
   503: Problem(503, ["authorization_unavailable", "busy", "unavailable"]),
 } as const;
+
+/**
+ * A library image's address: the owner's DID (`actor`, as in every /users/:actor route, but only a DID), the record key and the record version (CID) a card's use names
+ * (sh.unset.embed.defs#imageRef). Each is checked again by the DID resolver and the PDS; these bound the request.
+ */
+export const LibraryImageParams = closed({
+  actor: t.String({ minLength: 8, maxLength: 2048, pattern: "^did:[a-z]+:[A-Za-z0-9._:%-]+$" }),
+  rkey: t.String({ minLength: 1, maxLength: 512, pattern: "^[A-Za-z0-9._:~-]+$" }),
+  cid: t.String({ minLength: 8, maxLength: 256, pattern: "^b[a-z2-7]+$" }),
+});
+
+export const LibraryImageRefused = {
+  404: Problem(404, ["not_found"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["pds_unreachable"]),
+} as const;

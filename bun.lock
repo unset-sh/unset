@@ -180,6 +180,7 @@
       "name": "@unset-sh/lexicons",
       "dependencies": {
         "@atproto/lex-cbor": "0.1.11",
+        "@atproto/lex-data": "0.1.11",
         "@atproto/lex-json": "0.1.11",
         "@atproto/lex-schema": "0.3.2",
       },

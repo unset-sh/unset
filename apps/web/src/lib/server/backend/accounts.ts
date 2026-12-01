@@ -33,6 +33,7 @@ type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
+type LibraryImageCodes = CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 type DocumentCodes = CodesOf<Api["me"]["page"]["documents"]["get"]> | CodesOf<Api["me"]["page"]["documents"]["patch"]>;
 type PasskeyCodes =
@@ -116,6 +117,12 @@ const PUBLIC_PROFILE = {
   failed: "service.unavailable",
   invalid_request: "http.not_found",
 } as const satisfies Record<PublicProfileCodes, ErrorCode>;
+const LIBRARY_IMAGE = {
+  not_found: "http.not_found",
+  pds_unreachable: "service.unavailable",
+  failed: "service.unavailable",
+  invalid_request: "http.not_found",
+} as const satisfies Record<LibraryImageCodes, ErrorCode>;
 const PAGE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
@@ -326,6 +333,18 @@ export function createBackendAccounts(options: {
           throw new AppError("service.unavailable");
         }
         return { ok: true, profile, cards };
+      }),
+
+    libraryImage: ({ did, rkey, cid }, deadline) =>
+      call(async () => {
+        const result = await api
+          .users({ actor: did })
+          .images({ rkey })({ cid })
+          .get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
+        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
+        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
+        return { ok: true, bytes: result.data };
       }),
 
     profile: (token, deadline) =>

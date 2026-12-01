@@ -321,6 +321,37 @@ describe("backend accounts", () => {
     });
   });
 
+  test("a_library_image_is_its_bytes_from_the_address_with_no_session", async () => {
+    const file = new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80]);
+    const image = {
+      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+      rkey: "3jzfcijpj2z2i",
+      cid: "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm",
+    };
+    const seen: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(String(input));
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      return new Response(file, { headers: { "content-type": "application/octet-stream" } });
+    }) as typeof fetch;
+    const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
+    const read = await accounts.libraryImage(image, deadline());
+    expect(read.ok && new Uint8Array(read.bytes)).toEqual(file);
+    expect(seen).toEqual([
+      `http://backend.internal:3000/users/${encodeURIComponent(image.did)}/images/${image.rkey}/${image.cid}`,
+    ]);
+    expect(await over(404, problem(404, "not_found")).accounts.libraryImage(image, deadline())).toEqual({
+      ok: false,
+      code: "http.not_found",
+    });
+    expect(await over(502, problem(502, "failed")).accounts.libraryImage(image, deadline())).toEqual({
+      ok: false,
+      code: "service.unavailable",
+    });
+    // A JSON answer to an image is out of contract.
+    await expect(over(200, { bytes: [] }).accounts.libraryImage(image, deadline())).rejects.toThrow(AppError);
+  });
+
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
     const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT };
     const { accounts, seen } = over(200, session);
