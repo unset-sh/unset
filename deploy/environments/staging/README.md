@@ -204,7 +204,7 @@ else is set in Coolify once and stays. This is the one-time setup; none of it ha
   owns the other three. Compose refuses to start while a required one is empty.
 - **On the Coolify server, by hand:** the secret files under `STAGING_SECRETS_DIR` (table above), the ACME
   directory, the `unset-staging-connector` network with the Pangolin connector attached, and a `docker login
-  ghcr.io` with a read-only token for the private staging images. Coolify keeps no registry token of its own.
+ghcr.io` with a read-only token for the private staging images. Coolify keeps no registry token of its own.
 - **First boot:** run the commands in [Initialize and start](#initialize-and-start) once, in that order, on the
   server. Store and model IDs go into the Coolify variables before the first workflow run. Later deploys only
   change the three digest/commit variables.
