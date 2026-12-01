@@ -80,10 +80,26 @@ spelling suggestions.
 Right-clicking an item inside a card (a link, a button, a skill, a project, a picture) puts that item's rows first:
 **Edit**, **Move up**, **Move down** and **Remove**.
 
+## Adding a card
+
+**Add a card** (the add tile after your cards, **N** on the board, or the command palette) opens a dialog that lists
+every kind of card. Picking one adds it as a draft after your other cards, at its kind's starting size, selected, and
+says so ("Links, 1 wide, 2 tall added. Not saved yet."). Focus then goes where you start filling it:
+
+- **Text**: the card. Press Enter to write in it. An empty text card isn't saved.
+- **Links, Contact, Skills, Projects**: the card's add row, so Enter opens the form for its first item.
+- **Pictures**: the card. It starts empty, because pictures can't be added until upload exists.
+- **Code**: the code form opens. Cancel leaves the card empty; you can fill it in later or delete it.
+- **Article**: the article form opens, because an article needs an address and a title before it can be saved.
+  Closing the form without them (Cancel, Escape or a click outside) takes the card away again, and focus goes back
+  to the add tile.
+
+A new card of any kind but text is saved even when its lists are empty. Visitors don't see a card until it has
+something to show. Pictures and code cards start Outlined, as those kinds don't come Filled.
+
 ## Editing items, by kind of card
 
-Only a text card can be added today (see the last section). Cards of the other kinds that already exist on your page
-can be edited in place. An item is edited in a small form with **Done** and **Cancel**. Each form checks its limits as
+Cards of every kind but text are edited in place. An item is edited in a small form with **Done** and **Cancel**. Each form checks its limits as
 you type after the first Done, and puts focus on the field that is wrong. Limits come from the lexicon and live in
 `src/lib/card-board/content.ts`.
 
@@ -108,7 +124,7 @@ Removing an item or a card can be undone from the save bar until your next chang
 Changes appear in a bar at the bottom of the window. It always stays in view, and the page leaves room under it.
 
 - **Save** (or Ctrl+S) writes every changed card in one request. Only one save runs at a time.
-- **Discard** asks first, then puts the page back as it was when you opened it.
+- **Discard** asks first, then puts the page back as it was when you opened it: cards you added go too.
 - **Undo** brings back the last deleted card or item. It has no time limit, and stops when you make another change or
   a save goes through.
 - Leaving the page with unsaved changes asks first. Switching to the public view does not.
@@ -131,7 +147,6 @@ A save can fail in these ways; in each, your changes stay on the page.
   waits for the upload route (`POST /me/images`), so there is no add tile rather than one that does nothing.
 - **Card titles.** The editor has no field for a card's own title (links, projects), or for a contact card's heading
   and words. Whatever the card already holds is kept.
-- **Adding cards other than text.** The add dialog lists the other kinds under "Coming later", unavailable.
 
 ## For maintainers
 
@@ -161,13 +176,18 @@ the entry for each card:
 | `op`      | When                                                         | Carries                                                    |
 | --------- | ------------------------------------------------------------ | ---------------------------------------------------------- |
 | `edit`    | A text card is new, or its words changed.                    | The words; layout and surface if changed.                  |
-| `content` | A saved card's items changed.                                | The card's content as JSON; layout and surface if changed. |
+| `content` | A saved card's items changed, or a new card of another kind. | The card's content as JSON; layout and surface if changed. |
 | `restyle` | Only the surface changed.                                    | The surface.                                               |
 | `place`   | Another card moved or reordered, and this one didn't change. | Its layout, so the page keeps the order.                   |
 | `delete`  | A saved card was deleted.                                    | Nothing else.                                              |
 
+A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
+entry with the card's layout and surface for any other kind. A new article goes only once its form has an address and
+a title.
+
 The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
-`refusals.ts` maps back to the card. See `apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
+`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index;
+`draftsAfterSave` in `drafts.ts` takes them only when the card at that `rkey` holds what was sent. See `apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
 
 ### Tests
 

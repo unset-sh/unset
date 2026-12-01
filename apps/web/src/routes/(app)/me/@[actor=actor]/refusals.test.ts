@@ -34,7 +34,8 @@ describe("problemsOf", () => {
     expect(found.get("c")?.reason).not.toMatch(/words/);
     expect(found.get("d")).toEqual({ reason: reasonOf("surface_invalid", false) });
     expect(found.get("d")?.reason).toMatch(/style/);
-    expect(found.get("e")?.reason).toBe("This card couldn't be saved. Reload the page and try again.");
+    expect(found.get("e")).toEqual({ reason: reasonOf("layout_invalid", false) });
+    expect(found.get("e")?.reason).toMatch(/size/);
   });
 
   test("leaves out an index the save never sent", () => {

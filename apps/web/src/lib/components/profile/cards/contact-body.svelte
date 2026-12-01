@@ -10,6 +10,7 @@
   be edited. Its buttons join the tab order only while the card is selected, after the card's cell. An add row
   (brand's data-role="add-item") follows them while the card is selected and has room. Why the last save refused the
   card shows under it while no form is open.
+  In the editor a card with no buttons says so in the gallery's Empty, which brand styles; readers hide it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -19,6 +20,7 @@
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
@@ -122,6 +124,11 @@
     {/if}
   {:else}
     {@const edit = editor}
+    {#if buttons.length === 0}
+      <Empty.Root>
+        <Empty.Header><Empty.Description>No buttons yet.</Empty.Description></Empty.Header>
+      </Empty.Root>
+    {/if}
     <Card.Footer data-contact-actions>
       {#each buttons as button, index (index)}
         {@const { label: words, icon } = contactButton(button)}

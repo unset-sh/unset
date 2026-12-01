@@ -1,13 +1,14 @@
 // What the editor may change inside a card of a kind with items (links, contact buttons, skills, projects, pictures), a
-// code card's file or an article's words, and the checks it makes before a save sends it. A save sends a card's
-// content whole, in the shape the owner's read gives it without `surface` (apps/api src/domains/profile/save-content.ts
-// `CardContent`), every image use (a project's picture, an article's cover, each picture's library image and crop)
-// included as it was read. The API answers a show or icon value it does not know, or a string longer than its schema
-// allows, by refusing the whole save (422, apps/api src/modules/page/model.ts and src/modules/profile/model.ts
-// `linksFields`, `contactFields`, `skillsFields`, `projectsFields`, `picturesFields`, `codeFields`, `articleFields`), so
-// the editor offers only known values and holds each field within the lexicon's limits (packages/lexicons/lexicons/sh/
-// unset/card/*.json): graphemes, which a member counts, and UTF-8 bytes, which the lexicon's maxLength counts and which
-// are never fewer than the UTF-16 code units the API's schema counts.
+// code card's file or an article's words, and the checks it makes before a save sends it. A save sends a card's content
+// whole, for a saved card or for a new one it creates, in the shape the owner's read gives it without `surface`
+// (apps/api src/domains/profile/save-content.ts `CardContent`), every image use (a project's picture, an article's
+// cover, each picture's library image and crop) included as it was read. The API answers a show or icon value it does
+// not know, or a string longer than its schema allows, by refusing the whole save (422, apps/api
+// src/modules/page/model.ts and src/modules/profile/model.ts `linksFields`, `contactFields`, `skillsFields`,
+// `projectsFields`, `picturesFields`, `codeFields`, `articleFields`), so the editor offers only known values and holds
+// each field within the lexicon's limits (packages/lexicons/lexicons/sh/unset/card/*.json): graphemes, which a member
+// counts, and UTF-8 bytes, which the lexicon's maxLength counts and which are never fewer than the UTF-16 code units
+// the API's schema counts.
 
 import { graphemeCount } from "#lib/profile-limits.ts";
 import type { CardOf, ContactButton, ImageUse, LinkIconName, LinkItem, OwnedBody, ProjectItem } from "./cards.ts";

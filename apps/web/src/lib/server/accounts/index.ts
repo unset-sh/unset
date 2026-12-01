@@ -24,7 +24,8 @@ export type Profile = {
  * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
  * creates the card; an absent layout or surface keeps the stored one. A place only orders and lays out a saved card of
  * any kind. A restyle changes only its surface (and its layout when one is given). A content entry writes what a saved
- * card of a kind with items holds (#lib/card-board/content.ts), and its surface when one is given. A delete names the CID it opened.
+ * card of any kind but text holds (#lib/card-board/content.ts), and its surface when one is given; with an empty rkey
+ * and CID it creates a card of that kind, with its layout and surface. A delete names the CID it opened.
  */
 export type DocumentDraft =
   | {

@@ -8,6 +8,7 @@
   also moves or removes it. Its skills join the tab order only while the card is selected, after the card's cell, so
   Tab crosses an unselected card in one stop. An add row (brand's data-role="add-item") follows the chips while the card
   is selected and has room. Why the last save refused the card shows under it while no form is open.
+  In the editor a card with no skills says so in the gallery's Empty, which brand styles; readers hide it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -16,6 +17,7 @@
   import { itemField, movedItem, SKILLS_LIMITS, type SkillsContent, withItem } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
@@ -107,6 +109,11 @@
 {:else}
   {@const edit = editor}
   <Card.Content data-board-scroll>
+    {#if card.items.length === 0}
+      <Empty.Root>
+        <Empty.Header><Empty.Description>No skills yet.</Empty.Description></Empty.Header>
+      </Empty.Root>
+    {/if}
     <ul data-chips aria-label={label}>
       {#each card.items as skill, index (index)}
         <li>
