@@ -5,15 +5,15 @@
 import { l } from '@atproto/lex-schema'
 import * as EmbedDefs from '../embed/defs.defs.ts'
 
-const $nsid = 'sh.unset.card.showcase'
+const $nsid = 'sh.unset.card.projects'
 
 type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** A card body: a showcase of titled items such as projects, writing or talks. */
+/** A card body: titled items such as projects, writing or talks. */
 type Main = {
-  $type?: 'sh.unset.card.showcase'
+  $type?: 'sh.unset.card.projects'
 
   /**
    * Heading shown above the items.
@@ -21,9 +21,9 @@ type Main = {
   title?: string
 
   /**
-   * How readers arrange the items. Absent or unknown means carousel.
+   * How much of each item readers show: its description too, or titles only. Absent or unknown means full.
    */
-  layout?: 'list' | 'carousel' | 'grid' | l.UnknownString
+  show?: 'full' | 'titles' | l.UnknownString
 
   /**
    * In display order.
@@ -33,7 +33,7 @@ type Main = {
 
 export type { Main }
 
-/** A card body: a showcase of titled items such as projects, writing or talks. */
+/** A card body: titled items such as projects, writing or talks. */
 const main = /*#__PURE__*/ l.typedObject<Main>(
   $nsid,
   'main',
@@ -41,10 +41,10 @@ const main = /*#__PURE__*/ l.typedObject<Main>(
     title: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string({ maxGraphemes: 100, maxLength: 1000 }),
     ),
-    layout: /*#__PURE__*/ l.optional(
+    show: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
-        knownValues: ['list', 'carousel', 'grid']
+        knownValues: ['full', 'titles']
       }>({ maxLength: 32 }),
     ),
     items: /*#__PURE__*/ l.array(
@@ -76,7 +76,7 @@ export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
 
 /** One item. */
 type Item = {
-  $type?: 'sh.unset.card.showcase#item'
+  $type?: 'sh.unset.card.projects#item'
 
   /**
    * The item's title.

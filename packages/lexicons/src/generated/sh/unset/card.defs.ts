@@ -4,10 +4,13 @@
 
 import { l } from '@atproto/lex-schema'
 import * as MdDefs from './md/defs.defs.ts'
-import * as EmbedDefs from './embed/defs.defs.ts'
+import * as CardPictures from './card/pictures.defs.ts'
 import * as CardLinks from './card/links.defs.ts'
-import * as CardButtons from './card/buttons.defs.ts'
-import * as CardShowcase from './card/showcase.defs.ts'
+import * as CardContact from './card/contact.defs.ts'
+import * as CardCode from './card/code.defs.ts'
+import * as CardProjects from './card/projects.defs.ts'
+import * as CardSkills from './card/skills.defs.ts'
+import * as CardArticle from './card/article.defs.ts'
 
 const $nsid = 'sh.unset.card'
 
@@ -20,17 +23,21 @@ type Main = {
   $type: 'sh.unset.card'
 
   /**
-   * What the card holds: a markdown document, pictures from the library, links, buttons, or a showcase. The links, buttons, and showcase names are sh.unset.card.* and may be revised before these lexicons are published.
+   * What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, or an article. Readers hide a card whose kind they do not know.
    */
   content:
     | l.$Typed<MdDefs.Document>
-    | l.$Typed<EmbedDefs.Pictures>
+    | l.$Typed<CardPictures.Main>
     | l.$Typed<CardLinks.Main>
-    | l.$Typed<CardButtons.Main>
-    | l.$Typed<CardShowcase.Main>
+    | l.$Typed<CardContact.Main>
+    | l.$Typed<CardCode.Main>
+    | l.$Typed<CardProjects.Main>
+    | l.$Typed<CardSkills.Main>
+    | l.$Typed<CardArticle.Main>
+    | l.Unknown$TypedObject
 
   /**
-   * How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled.
+   * How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures and code have no filled surface: readers draw filled as outlined.
    */
   surface?: 'filled' | 'outlined' | 'plain' | l.UnknownString
 
@@ -52,18 +59,25 @@ const main = /*#__PURE__*/ l.record<'tid', Main>(
         /*#__PURE__*/ l.typedRef<MdDefs.Document>(
           (() => MdDefs.document) as any,
         ),
-        /*#__PURE__*/ l.typedRef<EmbedDefs.Pictures>(
-          (() => EmbedDefs.pictures) as any,
+        /*#__PURE__*/ l.typedRef<CardPictures.Main>(
+          (() => CardPictures.main) as any,
         ),
         /*#__PURE__*/ l.typedRef<CardLinks.Main>((() => CardLinks.main) as any),
-        /*#__PURE__*/ l.typedRef<CardButtons.Main>(
-          (() => CardButtons.main) as any,
+        /*#__PURE__*/ l.typedRef<CardContact.Main>(
+          (() => CardContact.main) as any,
         ),
-        /*#__PURE__*/ l.typedRef<CardShowcase.Main>(
-          (() => CardShowcase.main) as any,
+        /*#__PURE__*/ l.typedRef<CardCode.Main>((() => CardCode.main) as any),
+        /*#__PURE__*/ l.typedRef<CardProjects.Main>(
+          (() => CardProjects.main) as any,
+        ),
+        /*#__PURE__*/ l.typedRef<CardSkills.Main>(
+          (() => CardSkills.main) as any,
+        ),
+        /*#__PURE__*/ l.typedRef<CardArticle.Main>(
+          (() => CardArticle.main) as any,
         ),
       ],
-      true,
+      false,
     ),
     surface: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{

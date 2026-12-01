@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.card.skills",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["items"],
+      "description": "A card body: short tags naming skills or topics. Readers may fold the ones that do not fit into a count.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxLength": 30,
+          "items": {
+            "type": "string",
+            "maxGraphemes": 40,
+            "maxLength": 400
+          },
+          "description": "The tags, in display order."
+        }
+      }
+    }
+  }
+}

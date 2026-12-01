@@ -5,7 +5,7 @@
     "main": {
       "type": "object",
       "required": ["items"],
-      "description": "A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites.",
+      "description": "A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they draw the link's named icon, else their own icon for a known site.",
       "properties": {
         "title": {
           "type": "string",
@@ -13,11 +13,11 @@
           "maxLength": 1000,
           "description": "Heading shown above the links."
         },
-        "layout": {
+        "show": {
           "type": "string",
           "maxLength": 32,
-          "knownValues": ["list", "carousel", "grid"],
-          "description": "How readers arrange the links. Absent or unknown means list."
+          "knownValues": ["list", "icons"],
+          "description": "How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list."
         },
         "items": {
           "type": "array",
@@ -54,10 +54,10 @@
           "description": "One line about the link."
         },
         "icon": {
-          "type": "blob",
-          "accept": ["image/png", "image/jpeg", "image/webp"],
-          "maxSize": 100000,
-          "description": "A small square icon for the link, uploaded with it. Readers check and re-encode it, and show it no larger than an icon. Absent: the reader's own icon for a known site, or none."
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["website", "email", "link", "bluesky", "github", "tangled", "leaflet", "mastodon", "matrix"],
+          "description": "Which icon readers draw for the link, from their own set. Absent means readers choose one from the link's address; an unknown value means a plain link icon."
         }
       }
     }
