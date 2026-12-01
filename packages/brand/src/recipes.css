@@ -172,6 +172,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] :is([data-board-cell], [data-board-cell] > [data-board-content]) > [data-slot="card"] {flex:1;min-width:0;overflow:hidden}
 /* A card whose content is its own surface (pictures, code) runs to its edge: no padding, and no fill to choose. */
 [data-recipes="true"] [data-slot="card"][data-bleed] {padding:0;gap:0}
+/* Inside a card, Empty (an empty list card in the editor) keeps a card's inset instead of upstream's page-sized
+   3rem, so a narrow card holds its line. */
+[data-recipes="true"] [data-slot="card"] [data-slot="empty"] {padding:1rem;gap:.5rem}
 /* A bled card's own surface (code, pictures) takes the card's corners, so it reads as the card. */
 [data-recipes="true"] [data-slot="card"][data-bleed] > :is([data-code],[data-pictures]) {border-radius:inherit}
 /* A bled card's message (a refused save, under its pictures) keeps the card's inset edge the body gave up. */
