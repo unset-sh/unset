@@ -21,7 +21,7 @@ export function parseNotificationId(raw: string | null): NotificationId | null {
 }
 
 /**
- * The ids a "Dismiss selected" form sends: those with a UUID's shape, each once, at most DISMISS_MAX.
+ * The ids a "Dismiss selected" form sends: those with a UUID's shape, each once, at most PAGE_LIMIT.
  * Anything else is dropped, so a form naming nothing valid dismisses nothing.
  */
 export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
@@ -29,7 +29,7 @@ export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
   for (const value of raw) {
     const id = parseNotificationId(value);
     if (id !== null) ids.add(id);
-    if (ids.size === DISMISS_MAX) break;
+    if (ids.size === PAGE_LIMIT) break;
   }
   return [...ids];
 }
@@ -58,12 +58,9 @@ export type Entry = {
   readonly seen: boolean;
 };
 
-/** The bell's panel shows this many. */
-export const BELL_LIMIT = 5;
 /** The page shows this many. Dismiss all covers older ones too: it names a time, not a list. */
 export const PAGE_LIMIT = 50;
 /** One "Dismiss selected" names at most this many: everything the page lists. */
-export const DISMISS_MAX = PAGE_LIMIT;
 /** The badge counts this far, then reads "9+". */
 export const COUNT_CAP = 10;
 /** No entry outlives this, dismissed or not. The API's sweep deletes older rows. */
@@ -104,9 +101,6 @@ export type NotificationList = {
 
 /** How many entries a read for a list of `limit` takes: enough to show it, count the badge and know of more. */
 export const readSize = (limit: number): number => Math.max(limit, COUNT_CAP) + 1;
-
-/** The bell's read size. */
-export const BELL_READ = readSize(BELL_LIMIT);
 
 /**
  * Up to `limit` entries and the badge's count, from a newest-first read of `readSize(limit)` entries. The unseen

@@ -1,0 +1,77 @@
+// Finds unused files, exports and dependencies (https://knip.dev, schema from knip 6.48.0). `bun run unused` runs it
+// from `bun run check`. A line here is a reason Knip cannot see a use; give the reason beside it.
+{
+  "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
+  // Brand keeps its own checks and its gallery. Agent knowledge, vendored skills and the generated lexicon code
+  // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in web's
+  // ui/source.json, so none of them is application source.
+  "ignoreWorkspaces": ["packages/brand"],
+  "ignore": [
+    ".agents/**",
+    "**/boundary-fixtures/**",
+    "packages/lexicons/src/generated/**",
+    "packages/lexicons/types/**",
+  ],
+  // Tests run by `bun test` are entries; Knip's Bun plugin does not find them without a `bun test` script.
+  // An export used only inside its own file is still read; the check is for exports nothing uses.
+  "ignoreExportsUsedInFile": true,
+  // A folder's index.ts is its public surface: dependency-cruiser makes other folders import through it, and it
+  // lists what callers may use, some of it (the egress policies, the keyring reader) before a second caller exists.
+  // Its unused re-exports are left to its owner; the same names elsewhere are still checked.
+  "ignoreIssues": { "**/index.ts": ["exports", "types"] },
+  // Tools the tests start or the host provides.
+  "ignoreBinaries": ["openssl", "server.ts"],
+  // SvelteKit generates ./$types beside each route (`svelte-kit sync`); `#kit/handler` and `#kit/manifest` are web's
+  // build output (apps/web/package.json imports). Neither exists in a checkout that has not run the build.
+  "ignoreUnresolved": ["\\./\\$types", "^#kit/"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.ts",
+        // The staging compose file mounts it as the OpenFGA store bootstrap command.
+        "deploy/services/openfga/create-store.ts",
+      ],
+    },
+    "apps/api": {
+      // The depcruise `parser: "swc"` in .dependency-cruiser.cjs loads @swc/core by name, because dependency-cruiser
+      // 18.7.2 reads TypeScript only through typescript <7.
+      "ignoreDependencies": ["@swc/core"],
+      "entry": [
+        "src/**/*.test.ts",
+        // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
+        "scripts/app-type.ts",
+        // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
+        "src/adapters/auth/cli-config.ts",
+      ],
+    },
+    "apps/web": {
+      // The shadcn-svelte files are pinned by hash (ui/source.json) and offer every part of a component, used or
+      // not. They are entries, so what they import counts as used and their own exports are not reported.
+      "entry": [
+        "src/**/*.test.ts",
+        "scripts/**/*.ts",
+        "src/lib/components/ui/**",
+        // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.
+        "src/lib/highlight/highlighter.ts",
+        "src/lib/hooks/use-highlighted-code.svelte.ts",
+      ],
+      // svelte-check --tsgo loads the TypeScript 7 checker from this package by name. `import type {} from
+      // "trusted-types"` (markdown-editor) is the global types in @types/trusted-types, which is listed.
+      "ignoreDependencies": ["@typescript/native", "trusted-types"],
+    },
+    "packages/access": { "entry": ["src/**/*.test.ts"] },
+    "packages/lexicons": {
+      "entry": ["src/**/*.test.ts"],
+      // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins
+      // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
+      "ignoreDependencies": ["@atproto/lex"],
+    },
+    "packages/rendering": {
+      // src/index.ts is the package entry: its exports map names dist/index.js, built from it.
+      "entry": ["src/index.ts", "src/**/*.test.ts", "tests/**/*.test.ts"],
+      // @unset-sh/brand is read through import.meta.resolve in src/brand.ts, and the Fontsource packages by
+      // typeface name in src/fonts.ts, so no import names them.
+      "ignoreDependencies": ["@unset-sh/brand", "@fontsource-variable/jetbrains-mono"],
+    },
+  },
+}

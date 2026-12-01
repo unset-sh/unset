@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   COUNT_CAP,
-  DISMISS_MAX,
   type Entry,
   listOf,
   type Notification,
@@ -25,8 +24,8 @@ const entry = (n: number, seen = false): Entry => ({
 describe("notifications", () => {
   test("a dismiss form keeps valid ids once and at most the page", () => {
     expect(parseNotificationIds([id(1), "x", id(2), id(1), "", `${id(3)} `])).toEqual([id(1), id(2)]);
-    const many = Array.from({ length: DISMISS_MAX + 5 }, (_, n) => id(n + 1));
-    expect(parseNotificationIds(many)).toEqual(many.slice(0, DISMISS_MAX));
+    const many = Array.from({ length: PAGE_LIMIT + 5 }, (_, n) => id(n + 1));
+    expect(parseNotificationIds(many)).toEqual(many.slice(0, PAGE_LIMIT));
     expect(parseNotificationIds([])).toEqual([]);
   });
 

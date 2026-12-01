@@ -16,6 +16,9 @@ services:
   migrate:
     <<: *api
     command: ["src/adapters/postgres/migrate-cli.ts"]
+    # Run once. Without this, Coolify (which sets `restart: unless-stopped` on a service that has none) would run the
+    # migration again each time it exits (https://coolify.io/docs/applications/builds/docker-compose).
+    restart: "no"
     # The API's image probe is not a probe for a one-shot command.
     healthcheck:
       disable: true

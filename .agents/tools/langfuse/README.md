@@ -81,6 +81,11 @@ and denied write, unknown-tool and resource calls. That check used the previous
 identity. This change did not repeat the handshake, and the dedicated key was
 not live-checked. The project is new; no user trace data was read.
 
+## Sending traces
+
+The adapter above only reads. To send Claude Code sessions to this Langfuse project, follow
+[Trace Claude Code sessions in Langfuse](claude-code-tracing.md).
+
 ## Why an adapter
 
 Both clients now support dynamic HTTP authentication helpers:

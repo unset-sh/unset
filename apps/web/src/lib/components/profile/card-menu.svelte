@@ -11,19 +11,19 @@
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
   import { isSurface, type Surface, SURFACES } from "#lib/card-surface.ts";
   import { Icon, type IconName } from "#lib/components/icon/index.js";
   import ActionRows from "#lib/components/shell/action-rows.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import { BLOCKS, type WordsActions } from "#lib/components/ui/markdown-body/index.ts";
-  import type { Move } from "#lib/page-grid.ts";
+  import type { Move } from "#lib/card-board/layout.ts";
   import { type ContextAction, type ContextGroup, type Contribution, contextActions } from "#lib/shell/context-menu.ts";
 
   let {
     label,
     surface = $bindable(),
+    across,
     canMove,
     onmove,
     ondelete,
@@ -37,6 +37,11 @@
     /** The card's name, as the More button announces it ("Card 2 actions"). */
     label: string;
     surface: Surface;
+    /**
+     * Whether the board shows the desktop's five columns, where a card has a column and a width. A tablet or a phone
+     * packs the cards in order (#lib/card-board/packing.ts), where only up and down change anything.
+     */
+    across: boolean;
     /** Whether `move` changes the grid, read when a menu opens. */
     canMove: (move: Move) => boolean;
     onmove: (move: Move) => void;
@@ -57,8 +62,6 @@
     children: Snippet;
   } = $props();
 
-  // The grid has one column below Tailwind's lg breakpoint (card-grid.svelte), where only up and down change anything.
-  const wide = new MediaQuery("min-width: 64rem");
   const MOVES: readonly { move: Move; label: string; icon: IconName; across?: true }[] = [
     { move: "left", label: "Move left", icon: "tabler:arrow-left", across: true },
     { move: "right", label: "Move right", icon: "tabler:arrow-right", across: true },
@@ -73,7 +76,7 @@
     return [
       {
         // A move that can never work at this width is left out; one that cannot work from here stays, disabled.
-        actions: MOVES.filter(({ across }) => !across || wide.current).map(({ move, label: name, icon }) => ({
+        actions: MOVES.filter(({ across: sideways }) => !sideways || across).map(({ move, label: name, icon }) => ({
           label: name,
           icon,
           disabled: !canMove(move),
@@ -140,7 +143,7 @@
 </script>
 
 <!-- The More button sits over the card's top end corner, so the card's content keeps clear of it. -->
-<div {@attach contextActions(provide)} class="relative flex min-w-0 flex-1 flex-col [&_[data-slot=card-content]]:pe-12">
+<div data-board-content {@attach contextActions(provide)} class="relative [&_[data-slot=card-content]]:pe-12">
   {@render children()}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
