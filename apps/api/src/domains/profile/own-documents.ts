@@ -65,8 +65,8 @@ export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | Docu
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
 /**
- * A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`: empty cards kept, an unknown kind without a
- * body), with the record key, the CID a save swaps on, and its layout on the page.
+ * A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`: empty cards kept, an unknown kind or a
+ * broken card as `unknown` without a body), with the record key, the CID a save swaps on, and its layout on the page.
  */
 export type OwnerCard = (CardBody | UnknownCard) & {
   readonly rkey: string;
@@ -132,7 +132,7 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
       return { ok: false, reason: card.failure };
     }
     if (card.cid === null) continue;
-    // A card that breaks the lexicon, or whose body is broken, is left out; an empty or unknown one is listed.
+    // A card that breaks the lexicon is left out; an empty, unknown or broken one is listed.
     const record = parsedCard(card.value);
     const body = record === undefined ? undefined : ownerCardBody(record);
     if (body === undefined) continue;
@@ -282,7 +282,7 @@ export async function saveOwnedDocuments(
     }
     // An edit saves a text card; any other entry keeps the stored card's kind.
     const record = parsedCard(card.value);
-    const kind = "text" in draft ? "text" : record === undefined ? undefined : ownerCardBody(record)?.kind;
+    const kind = "text" in draft ? "text" : record === undefined ? undefined : ownerCardBody(record).kind;
     if (misplaced(kind)) {
       refused.push({ ...ref, code: "layout_invalid" });
       continue;

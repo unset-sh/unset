@@ -129,6 +129,39 @@ test("each card carries its surface when it is one this version knows", async ()
   }
 });
 
+test("a card the lexicon accepts but whose body is broken is listed as unknown, and placed at the loosest limits", async () => {
+  const ARTICLE = `at://${DID}/sh.unset.card/3jzfcijpj2z2r`;
+  // Markdown whose picture is not a library image, and an article whose address is not http(s).
+  const values: Record<string, unknown> = {
+    "3jzfcijpj2z2a": { ...card, content: { ...card.content, text: "![x](https://example.com/x.png)" } },
+    "3jzfcijpj2z2r": {
+      ...card,
+      surface: "plain",
+      content: { $type: "sh.unset.card.article", uri: "javascript:alert(1)", title: "Essay" },
+    },
+  };
+  const broken = repo({
+    loadPage: async () => ({ ok: true, value: { ...page, cards: [{ uri: NOTE }, { uri: ARTICLE }] } }),
+    loadCard: async (_did, rkey) => ({ ok: true, value: values[rkey], cid: CID }),
+  });
+  expect(await readOwnedDocuments(broken, DID)).toEqual({
+    ok: true,
+    cards: [
+      { kind: "unknown", rkey: "3jzfcijpj2z2a", cid: CID },
+      { kind: "unknown", rkey: "3jzfcijpj2z2r", cid: CID, surface: "plain" },
+    ],
+    documents: [],
+  });
+  // An article is at least 2 wide; the loosest limits take 1×1.
+  const placed = await saveOwnedDocuments(
+    broken,
+    DID,
+    [{ rkey: "3jzfcijpj2z2r", cid: CID, place: true, layout: { x: 0, y: 0, w: 1, h: 1 } }],
+    NOW,
+  );
+  expect(placed.refused).toEqual([]);
+});
+
 describe("saveOwnedDocuments", () => {
   test("an unlisted card is refused and a stale CID conflicts, with no write", async () => {
     const writes: DocumentWrite[][] = [];

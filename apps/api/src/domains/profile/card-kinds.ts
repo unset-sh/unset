@@ -183,19 +183,21 @@ export function cardBody(record: CardRecord): CardBody | undefined {
   return typeof body === "string" ? undefined : body;
 }
 
-/** A card whose content kind this version does not know: the owner sees it, to place or delete, without a body. */
+/**
+ * A card the owner's editor cannot show: a kind this version does not know, or a known kind whose body is broken. The
+ * owner sees it, to place or delete, without a body.
+ */
 export type UnknownCard = { readonly kind: "unknown"; readonly surface?: Surface };
 
 /**
  * The body the owner's editor shows for a validated card: an empty card too (no pictures, links, buttons, items, or
- * blank text), so it can be filled or deleted, and a kind this version does not know as `unknown`. A link that is not
- * http or https is still dropped. Undefined when the card is broken: a document whose pictures are not library images,
- * a picture with a broken crop, or an article whose address is not http or https.
+ * blank text), so it can be filled or deleted. A kind this version does not know, and a broken card (a document
+ * whose pictures are not library images, a picture with a broken crop, an article whose address is not http or https),
+ * is `unknown`, so it keeps its place. A link that is not http or https is still dropped.
  */
-export function ownerCardBody(record: CardRecord): CardBody | UnknownCard | undefined {
+export function ownerCardBody(record: CardRecord): CardBody | UnknownCard {
   const body = bodyOf(record, true);
-  if (body === "hidden") return undefined;
-  if (body !== "unknown") return body;
+  if (typeof body !== "string") return body;
   const surface = known(SURFACES, record.surface);
   return { kind: "unknown", ...(surface === undefined ? {} : { surface }) };
 }
