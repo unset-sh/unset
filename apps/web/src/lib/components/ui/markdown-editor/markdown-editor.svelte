@@ -293,13 +293,6 @@
     overscroll-behavior: contain;
   }
 
-  /* The words show where the keyboard is (WCAG 2.4.7): Crepe draws only a caret. */
-  .markdown-editor-host :global(.milkdown .ProseMirror:focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: 4px;
-    border-radius: var(--radius-sm);
-  }
-
   /* The code block's language picker and Copy button: a target of at least 24px (WCAG 2.5.8; Crepe draws 20px) that
      shows where the keyboard is (WCAG 2.4.7; Crepe removes the outline). */
   .markdown-editor-host :global(.milkdown .milkdown-code-block .tools .language-button),
