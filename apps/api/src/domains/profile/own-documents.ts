@@ -138,8 +138,9 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
     if (body === undefined) continue;
     cards.push({ ...body, rkey: ref.rkey, cid: card.cid, ...(ref.layout === undefined ? {} : { layout: ref.layout }) });
   }
+  // `documents` keeps its old shape: markdown cards with text. A blank one is listed only in `cards`.
   const documents = cards.flatMap((card): OwnerDocument[] =>
-    card.kind !== "text"
+    card.kind !== "text" || card.text.trim() === ""
       ? []
       : [
           {

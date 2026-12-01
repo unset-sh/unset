@@ -81,7 +81,8 @@ export const DocumentEditBody = closed({
       closed({ rkey: Rkey, cid: Cid, delete: t.Literal(true) }),
       // `restyle: true` and `place: true` are required, as `delete: true` is: Elysia removes the fields a union member
       // does not name, so an entry with no marker would also take in any edit the edit shape refuses, its text dropped.
-      // Restyle comes before place, so an entry that names both keeps its surface.
+      // Members match in order: delete wins over any other marker, and restyle comes before place, so an entry that
+      // names both keeps its surface.
       closed({
         rkey: Rkey,
         cid: Cid,
