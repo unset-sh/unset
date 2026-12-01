@@ -19,8 +19,6 @@
 		/** The editable text's accessible name, or the id of the element that names it. */
 		label?: string;
 		labelledby?: string;
-		/** Put the caret in the editor once it has been created, as for a card just added. */
-		autofocus?: boolean;
 		/** What the card's right-click menu runs on the words; null until the editor exists. */
 		actions?: WordsActions | null | undefined;
 	};
@@ -34,7 +32,6 @@
 		readonly = false,
 		label,
 		labelledby,
-		autofocus = false,
 		actions = $bindable(null),
 		class: className,
 		"data-slot": dataSlot = "markdown-editor",
@@ -213,7 +210,6 @@
 			naming = repairAccessibility(root);
 			live = { crepe, replaceAll };
 			actions = createWordsActions(crepe, { editorViewCtx, callCommand, commonmark, selectAll });
-			if (autofocus) crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 		})();
 
 		return () => {
