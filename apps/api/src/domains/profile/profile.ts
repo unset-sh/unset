@@ -1,10 +1,12 @@
 // The profile: what a member writes about themselves on their page, kept as their own sh.unset.actor.profile record.
-// The member edits its display name and description; the avatar comes with the image work. Adapted from Undefined6799/unset@60228f5 domains/profile/profile.ts. The record's
+// The member edits its display name and description; the API adds their generated avatar (./generated-avatar.ts) and
+// never replaces a picture they set. Adapted from Undefined6799/unset@60228f5 domains/profile/profile.ts. The record's
 // shape and limits are the lexicon's, through the code @unset-sh/lexicons generates from it (packages/lexicons);
 // the generated validator counts graphemes and UTF-8 bytes as https://atproto.com/specs/lexicon "string" defines
 // maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
 // handle"), so unlike the old app an emptied name removes the field rather than being refused.
 import { fromJson, sh } from "@unset-sh/lexicons";
+import type { GeneratedAvatar } from "./generated-avatar.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
 
 const profile = sh.unset.actor.profile;
@@ -127,4 +129,18 @@ export function withEdit(
   }
   const createdAt = typeof stored.createdAt === "string" ? stored.createdAt : now;
   return { ok: true, record: { ...fields, $type: PROFILE_COLLECTION, createdAt } };
+}
+
+/** Whether the stored record already names a generated avatar, whatever it holds (withEdit judges that). */
+export function holdsGeneratedAvatar(stored: unknown): boolean {
+  return storedObject(stored).generatedAvatar !== undefined;
+}
+
+/**
+ * `record` with the generated avatar, and its dark circle as `avatar` when the record has no picture: one the member
+ * set is never replaced. A record that already names a generated avatar (another save got there first) is unchanged.
+ */
+export function withGeneratedAvatar(record: ProfileRecord, avatar: GeneratedAvatar): ProfileRecord {
+  if (record.generatedAvatar !== undefined) return record;
+  return { ...record, generatedAvatar: avatar, ...(record.avatar === undefined ? { avatar: avatar.circleDark } : {}) };
 }
