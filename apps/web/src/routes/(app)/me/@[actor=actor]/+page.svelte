@@ -2,6 +2,7 @@
   import { flushSync, tick, untrack } from "svelte";
   import { createAttachmentKey } from "svelte/attachments";
   import { prefersReducedMotion } from "svelte/motion";
+  import { browser } from "$app/env";
   import { enhance } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -10,7 +11,7 @@
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Icon, type IconName } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import { type CardActions, cardContribution, SURFACE_NAMES } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
@@ -19,22 +20,28 @@
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { Kbd } from "#lib/components/ui/kbd/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
+  import { offerPageAction } from "#lib/shell/commands.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import type { PageProps, SubmitFunction } from "./$types";
   import {
     addedDraft,
+    type Deleted,
     type Draft,
     type SavedCard,
     type Sent,
     draftsAfterReload,
     draftsAfterSave,
+    draftsAfterDelete,
     draftsAfterDrag,
     draftsAfterMove,
     draftsAfterResize,
     draftsAfterSize,
+    draftsAfterUndo,
     edited,
     openedDrafts,
     saveBytes,
@@ -69,20 +76,26 @@
   /** What the save bar says of each card the last save left unwritten: its name and why. */
   const unwritten = $derived(
     placed.flatMap(({ item, index }) => {
-      const problem = item.deleted ? undefined : problemOf(item);
+      const problem = problemOf(item);
       return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved: ${problem.reason}`];
     }),
   );
   /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
   let words = $state<Record<string, WordsActions | null | undefined>>({});
-  /** The card just added, which takes the caret once its editor exists. */
-  let focusOn = $state<string | null>(null);
   /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
   let focusAfterMenu: string | null = null;
   /** What the last card action did, read out by assistive technology. */
   let announcement = $state("");
   /** The last save went through. */
   let justSaved = $state(false);
+  /** A card's name, by its kind, as the save bar and announcements say it. Every card is a text card so far. */
+  const CARD_NAME = "Text card";
+  /**
+   * The card the member last deleted, which the save bar's Undo brings back, and the drafts as that delete left them.
+   * Undo stays, with no time limit (WCAG 2.2 SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
+   */
+  let undoable = $state.raw<{ deleted: Deleted; after: string } | null>(null);
+  const canUndo = $derived(undoable !== null && JSON.stringify(documents) === undoable.after);
 
   // A reload that is not a save's (a theme change runs invalidateAll, and so does the way back from the public view)
   // merges in the reloaded cards for drafts with no edits. A save's own reload is reconciled once update() returns,
@@ -105,7 +118,9 @@
   let sessionEnded = $derived(form?.save?.stopped === "session_ended");
   let failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
   const saved = $derived(justSaved && !dirty);
-  const showNotice = $derived(!data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty || saved));
+  const showNotice = $derived(
+    !data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty || saved || canUndo),
+  );
   /** What the notice says now. The region below is always on the page, so a change of its text is read out. */
   const noticeText = $derived(
     tooLarge || sessionEnded || failure !== ""
@@ -156,10 +171,72 @@
       draft.surface = draft.openedSurface;
       draft.deleted = false;
     }
+    undoable = null;
     tooLarge = false;
     failure = "";
     sessionEnded = false;
     problems = new Map();
+  }
+
+  /** The save bar's own form, which Ctrl+S (Command+S on a Mac) submits from anywhere on the page. */
+  let saveForm = $state<HTMLFormElement>();
+  /**
+   * The browser's platform: the User-Agent Client Hints brand where the browser has one ("macOS"), else
+   * navigator.platform ("MacIntel", "iPhone"), which MDN gives for choosing between ⌘ and Ctrl in a shortcut's label.
+   */
+  const platform = browser
+    ? ((navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ??
+      navigator.platform)
+    : "";
+  /** The save shortcut as the Save button shows it; aria-keyshortcuts names both to assistive technology. */
+  const saveKeys = /^(mac|iphone|ipad)/i.test(platform) ? "⌘ S" : "Ctrl S";
+
+  /**
+   * Ctrl+S or Command+S saves while there is something to save and no save is out, instead of saving the web page.
+   * A key something else has taken is left alone. While a dialog is open (Discard's question, the add dialog) the key
+   * saves nothing, and does not open the browser's Save Page either.
+   */
+  function saveShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s" || data.asPublic) return;
+    if (confirmingDiscard || adding) {
+      event.preventDefault();
+      return;
+    }
+    if (changed.length === 0 || saving !== null) return;
+    event.preventDefault();
+    saveForm?.requestSubmit();
+  }
+
+  /** The floating save bar's height, while it shows. */
+  let barHeight = $state(0);
+  // The room the floating save bar takes at the window's bottom: its height and the 1.25rem it floats above the edge
+  // (its bottom-5). Whatever scrolls into view (a focused control, a card the keyboard moved) stops above it (WCAG 2.2
+  // SC 2.4.11 Focus Not Obscured), and a spacer at the page's end lets the last row of cards scroll clear of it. The
+  // page's Content-Security-Policy refuses style attributes, so the room is set through the CSSOM, as a custom
+  // property the spacer's height reads.
+  $effect(() => {
+    if (!showNotice || barHeight === 0) return;
+    const root = document.documentElement.style;
+    root.setProperty("--save-bar-space", `calc(${barHeight}px + 1.25rem)`);
+    root.setProperty("scroll-padding-bottom", "var(--save-bar-space)");
+    return () => {
+      root.removeProperty("scroll-padding-bottom");
+      root.removeProperty("--save-bar-space");
+    };
+  });
+
+  /**
+   * A browser scrolls only to bring a focused element into the window, so focus that moves to a card or the add tile
+   * already in the window, under the bar, stays there: Chromium does not apply the scroll padding then. While the bar
+   * shows, the card (or the tile) that takes focus is scrolled into view, which the padding stops above the bar.
+   */
+  function revealFocus(event: FocusEvent) {
+    // The words' editor scrolls its own caret into view; a tall card scrolled to its nearest edge would lose it.
+    if (!showNotice || !(event.target instanceof HTMLElement) || event.target.isContentEditable) return;
+    event.target
+      .closest("[data-card-board] :is([data-board-cell], [data-board-add])")
+      ?.scrollIntoView({ block: "nearest" });
   }
 
   const save: SubmitFunction = ({ formData, cancel }) => {
@@ -191,6 +268,8 @@
         }
         await update({ reset: false });
         if (result.type === "success") {
+          // The save has answered for the delete; one that did not go through keeps its Undo in the "Not saved" bar.
+          undoable = null;
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
           documents = draftsAfterSave(data.documents, $state.snapshot(documents), sent, deleted);
           problems = form?.save ? problemsOf(form.save, sent) : new Map();
@@ -209,14 +288,95 @@
     };
   };
 
-  function addCard() {
+  /**
+   * The kinds of card the add dialog lists, by their type in the board's rules, with the names and descriptions of the
+   * design review's mockup (RULES). Only a text card can be made so far; the others are listed under "Coming later",
+   * unavailable, so the member sees what is coming.
+   */
+  const KINDS = [
+    { type: "text", name: "Text", icon: "tabler:file-text", description: "Writing, headings and lists" },
+    { type: "pictures", name: "Pictures", icon: "tabler:photo", description: "One picture, a mosaic or a carousel" },
+    { type: "links", name: "Links", icon: "tabler:link", description: "Your sites and accounts, with their icons" },
+    { type: "contact", name: "Contact", icon: "tabler:mail", description: "Buttons to reach you" },
+    { type: "code", name: "Code", icon: "tabler:code", description: "A snippet with a copy button" },
+    { type: "projects", name: "Projects", icon: "tabler:folder", description: "Repositories, one per cell" },
+    { type: "skills", name: "Skills", icon: "tabler:tags", description: "Tags that fold into +N" },
+    { type: "article", name: "Article", icon: "tabler:news", description: "A post with its cover" },
+  ] as const satisfies readonly {
+    type: keyof typeof CARD_TYPES;
+    name: string;
+    icon: IconName;
+    description: string;
+  }[];
+  type Kind = (typeof KINDS)[number];
+
+  /** The add dialog is open: from the add tile, N on the board, or the palette's "Add a card". */
+  let adding = $state(false);
+  /** The card just added: brand rises it in once (data-new), unless motion is unwelcome. */
+  let fresh = $state<string | null>(null);
+  /** The cell that takes focus once the add dialog closes on the card it added. */
+  let focusAfterAdd: string | null = null;
+
+  // The palette offers "Add a card" while the editor is open.
+  $effect(() => {
+    if (data.asPublic || data.profile === null) return;
+    return offerPageAction({
+      id: "add-card",
+      group: "do",
+      label: "Add a card",
+      icon: "add",
+      keywords: ["new card"],
+      run: () => (adding = true),
+    });
+  });
+
+  /**
+   * Adds a card of `type` after the others, selected, and closes the dialog, which hands it focus. Only a text card
+   * can be made so far, so a type the editor cannot make does not compile here.
+   */
+  function addCard(type: "text") {
     const draft = added(documents);
     documents.push(draft);
-    focusOn = draft.id;
+    selected = draft.id;
+    fresh = prefersReducedMotion.current ? null : draft.id;
+    focusAfterAdd = cellId(draft);
+    adding = false;
+    const { w, h } = CARD_TYPES[type].initial;
+    void announce(`${CARD_NAME}, ${w} wide, ${h} tall added. Not saved yet.`);
+  }
+
+  /**
+   * Once the add dialog closes on a new card, the card (selected by addCard, so its handles show) takes focus and
+   * scrolls to the middle of the window once the page shows it, smoothly unless motion is unwelcome. Bits UI first
+   * gives focus back where it was, which stays if the cell is not there.
+   */
+  async function focusAdded() {
+    const id = focusAfterAdd;
+    focusAfterAdd = null;
+    if (id === null) return;
+    await tick();
+    const cell = document.getElementById(id);
+    if (cell === null) return;
+    cell.focus({ preventScroll: true });
+    cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
+  }
+
+  /**
+   * N opens the add dialog while focus is on the board, outside a field or the words: a one-key shortcut that works
+   * only where it is focused (WCAG 2.2 SC 2.1.4). Ctrl+N and Command+N stay the browser's.
+   */
+  function addShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "n") return;
+    const target = event.target;
+    if (data.asPublic || dragging !== null || !(target instanceof HTMLElement)) return;
+    if (target.closest("[data-card-board]") === null || target.isContentEditable) return;
+    if (target.matches("input, textarea, select")) return;
+    event.preventDefault();
+    adding = true;
   }
 
   const cellId = (draft: Draft) => `card-${draft.id}`;
-  const undoId = (draft: Draft) => `card-undo-${draft.id}`;
   const MOVED: Record<Move, string> = {
     left: "moved left",
     right: "moved right",
@@ -280,38 +440,41 @@
   }
 
   /**
-   * The cell after the card's on the screen that is not being deleted, or the add tile: where focus goes once the card
-   * is deleted. The cells are in the order the board shows them (card-board.svelte).
+   * The cell after the card's on the screen, or the add tile: where focus goes once the card is deleted. The cells are
+   * in the order the board shows them (card-board.svelte).
    */
   function nextFocus(draft: Draft): string {
     const cells = [...document.querySelectorAll("[data-board-cell]")].map((cell) => cell.id);
-    const kept = new Set(documents.filter((each) => !each.deleted && each.id !== draft.id).map(cellId));
-    return cells.slice(cells.indexOf(cellId(draft)) + 1).find((id) => kept.has(id)) ?? "add-card";
+    return cells[cells.indexOf(cellId(draft)) + 1] ?? "add-card";
   }
 
   /**
-   * Removes the card and answers the id of the control that takes focus next. A card never saved goes at once, and
-   * focus moves to the next card or the add tile; a saved card stays, marked, until the save, and its Undo takes focus.
+   * Deletes the card, which leaves the grid at once, offers Undo in the save bar, and answers the id of the control
+   * that takes focus next: the next card, or the add tile.
    */
-  function remove(draft: Draft, name: string): string {
-    if (draft.rkey === "") {
-      // A card never saved has nothing to delete: it just goes.
-      const next = nextFocus(draft);
-      void relayout(() => (documents = documents.filter((each) => each.id !== draft.id)));
-      selected = null;
-      void announce(`${name} removed.`);
-      return next;
-    }
-    draft.deleted = true;
-    void announce(`${name} will be deleted when you save.`);
-    return undoId(draft);
+  function remove(draft: Draft): string {
+    const next = nextFocus(draft);
+    const result = draftsAfterDelete($state.snapshot(documents), draft.id);
+    if (result === null) return cellId(draft);
+    undoable = { deleted: result.deleted, after: JSON.stringify(result.drafts) };
+    selected = null;
+    void announce(`${CARD_NAME} deleted. Not saved yet.`);
+    void relayout(() => (documents = result.drafts));
+    return next;
   }
 
-  async function undo(draft: Draft, name: string) {
-    draft.deleted = false;
-    void announce(`${name} kept.`);
-    await tick();
-    document.getElementById(cellId(draft))?.focus();
+  /** Brings back the card the member last deleted, where it was, and gives it focus. */
+  async function undo() {
+    if (!canUndo || undoable === null) return;
+    const { deleted } = undoable;
+    undoable = null;
+    const next = draftsAfterUndo($state.snapshot(documents), deleted);
+    await relayout(() => (documents = next));
+    selected = deleted.draft.id;
+    const cell = document.getElementById(cellId(deleted.draft));
+    cell?.focus({ preventScroll: true });
+    cell?.scrollIntoView({ block: "nearest" });
+    void announce("Restored.");
   }
 
   const ARROWS: Record<string, { across: number; down: number }> = {
@@ -356,7 +519,7 @@
       }
       return;
     }
-    if (event.target !== cell || draft.deleted || event.ctrlKey || event.metaKey) return;
+    if (event.target !== cell || event.ctrlKey || event.metaKey) return;
     const arrow = ARROWS[event.key];
     const step = STEPS[event.key];
     if (arrow !== undefined && step !== undefined && event.altKey && !event.shiftKey) {
@@ -378,7 +541,7 @@
       else reveal(draft, shownNow);
     } else if (event.key === "Delete" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      const next = remove(draft, name);
+      const next = remove(draft);
       void tick().then(() => document.getElementById(next)?.focus());
     } else if (event.key === "Enter" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
@@ -456,6 +619,16 @@
     document.getElementById(cellId(draft))?.focus({ preventScroll: true });
   }
 
+  /**
+   * While the member edits, a link in a card goes nowhere: a click, a middle click or a drag of it would leave the
+   * page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
+   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false".
+   */
+  function inertLink(event: MouseEvent | DragEvent) {
+    if (data.asPublic || !(event.target instanceof Element)) return;
+    if (event.target.closest("[data-card-board] a[href]") !== null) event.preventDefault();
+  }
+
   function takeFocusAfterMenu(): string | null {
     const next = focusAfterMenu;
     focusAfterMenu = null;
@@ -473,14 +646,20 @@
       canMove: (how: Move) => draftsAfterMove(documents, draft.id, how) !== null,
       words: words[draft.id] ?? null,
       onmove: (how: Move) => {
-        if (move(draft, how) !== null) focusAfterMenu = cellId(draft);
+        const shownNow = move(draft, how);
+        if (shownNow === null) return;
+        focusAfterMenu = cellId(draft);
+        reveal(draft, shownNow);
       },
-      onsize: (size: CardSize) => void resize(draft, size, name),
+      onsize: (size: CardSize) => {
+        const shownNow = resize(draft, size, name);
+        if (shownNow !== null) reveal(draft, shownNow);
+      },
       onsurface: (surface: Surface) => {
         draft.surface = surface;
         void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
       },
-      ondelete: () => (focusAfterMenu = remove(draft, name)),
+      ondelete: () => (focusAfterMenu = remove(draft)),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
@@ -500,7 +679,7 @@
     <p><a href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}>Back to editing</a></p>
   {/if}
 {:else}
-  <form method="POST" action="?/save" class="flex flex-col gap-6" use:enhance={save}>
+  <form method="POST" action="?/save" class="flex flex-col gap-6" bind:this={saveForm} use:enhance={save}>
     {#if data.error}<p>{data.error}</p>{/if}
     <ProfileHeader
       name={data.name}
@@ -547,7 +726,7 @@
         rulesOf={textRules}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in it and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in it and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `Text card, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -556,15 +735,18 @@
             id: cellId(draft),
             "data-selected": selected === draft.id || undefined,
             "data-dragging": dragging === draft.id || undefined,
-            "aria-keyshortcuts": draft.deleted ? undefined : keysOf(columns),
+            "data-new": fresh === draft.id || undefined,
+            // Brand's rise-in is shown once: the next render of the cell is an ordinary one.
+            onanimationend: () => {
+              if (fresh === draft.id) fresh = null;
+            },
+            "aria-keyshortcuts": keysOf(columns),
             onfocusin: () => (selected = draft.id),
             onfocusout: (event: FocusEvent) => deselectOnLeave(event, draft),
             onclick: () => (selected = draft.id),
             // A right-click selects the card before the site's menu opens on it with the card's rows.
             oncontextmenu: () => (selected = draft.id),
-            [cellMenu]: draft.deleted
-              ? undefined
-              : contextActions((target) => cardContribution(actionsOf(entry), target)),
+            [cellMenu]: contextActions((target) => cardContribution(actionsOf(entry), target)),
             onkeydown: (event: KeyboardEvent & { currentTarget: HTMLElement }) =>
               keyOnCell(event, draft, nameAt(index), columns),
           };
@@ -573,50 +755,53 @@
         {#snippet cell(entry: Shown<Draft>)}
           {@const { item: draft, index, columns } = entry}
           {@const name = nameAt(index)}
-          {#if draft.deleted}
-            <!-- Not an alert: the status line below has already said it. -->
-            <Alert.Root role="group" aria-label="{name} deleted" data-tone="info" class="flex-1">
-              <Alert.Title>{name} deleted</Alert.Title>
-              <Alert.Description>It goes when you save. Not saved yet.</Alert.Description>
-              <Alert.Action>
-                <Button id={undoId(draft)} type="button" variant="outline" size="xs" onclick={() => undo(draft, name)}
-                  >Undo</Button
-                >
-              </Alert.Action>
-            </Alert.Root>
-          {:else}
-            {#if selected === draft.id}
-              <BoardHandles
-                onstart={(kind: Gesture["kind"]) => startDrag(draft, kind)}
-                ondrag={(gesture: Gesture) => previewDrag(draft, gesture, columns)}
-                onend={(kept: boolean) => void endDrag(draft, kept, name)}
-              />
-            {/if}
-            <CardMenu label={name} actions={actionsOf(entry)}>
-              <TextCard
-                bind:value={draft.text}
-                bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
-                surface={draft.surface}
-                label={name}
-                placeholder="Write…"
-                autofocus={draft.id === focusOn}
-              />
-            </CardMenu>
+          {#if selected === draft.id}
+            <BoardHandles
+              onstart={(kind: Gesture["kind"]) => startDrag(draft, kind)}
+              ondrag={(gesture: Gesture) => previewDrag(draft, gesture, columns)}
+              onend={(kept: boolean) => void endDrag(draft, kept, name)}
+            />
           {/if}
+          <CardMenu label={name} actions={actionsOf(entry)}>
+            <TextCard
+              bind:value={draft.text}
+              bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
+              surface={draft.surface}
+              label={name}
+              placeholder="Write…"
+            />
+          </CardMenu>
         {/snippet}
         {#snippet add(classes: string)}
-          <button id="add-card" type="button" data-board-add class={classes} onclick={addCard}>
+          <button
+            id="add-card"
+            type="button"
+            data-board-add
+            class={classes}
+            aria-haspopup="dialog"
+            aria-keyshortcuts="N"
+            onclick={() => (adding = true)}
+          >
             <Icon name="add" size={16} />
             Add a card
+            <Kbd aria-hidden="true">N</Kbd>
           </button>
         {/snippet}
       </CardBoard>
     {/if}
     {#if showNotice}
-      <!-- A bar that stays at the bottom of the window, so it is in view wherever the member is on the page. -->
-      <div id="save-bar" class="sticky bottom-4 z-10 -mx-2 shadow-md">
+      <!-- Room at the page's end, so the last row of cards and their handles scroll clear of the bar. -->
+      <div aria-hidden="true" class="h-(--save-bar-space)"></div>
+      <!-- A bar that floats at the bottom of the window, so it is in view wherever the member is on the page. It
+           slides in (tw-animate-css 1.4.0 animate-in and slide-in-from-bottom), and appears at once when motion is
+           unwelcome (Tailwind's motion-reduce variant, prefers-reduced-motion: reduce). -->
+      <div
+        id="save-bar"
+        class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
+        bind:offsetHeight={barHeight}
+      >
         {#if tooLarge || sessionEnded || failure !== ""}
-          <Alert.Root id="save-notice" tabindex={-1} data-tone="danger">
+          <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
             <Alert.Title>Not saved</Alert.Title>
             <Alert.Description>
               {#if tooLarge}
@@ -628,34 +813,45 @@
               {/if}
             </Alert.Description>
             <Alert.Action>
-              <Button type="submit" size="xs" disabled={changed.length === 0 || saving !== null}>Save</Button>
+              <!-- A card deleted after the failure can still come back. -->
+              {#if canUndo}
+                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+              {/if}
               <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
                 >Discard</Button
               >
+              {@render saveButton(changed.length === 0 || saving !== null)}
             </Alert.Action>
           </Alert.Root>
-        {:else if unsaved}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning">
-            <Alert.Title>Unsaved changes</Alert.Title>
+        {:else if unsaved || canUndo}
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning" data-elevated>
+            <Alert.Title>{canUndo ? `${CARD_NAME} deleted` : "Unsaved changes"}</Alert.Title>
             <Alert.Description>
               {#if unwritten.length > 0}
                 <ul>
                   {#each unwritten as line (line)}<li>{line}</li>{/each}
                 </ul>
                 Your words are still here.
+              {:else if unsaved}
+                Your page has changes to save.
               {:else}
-                This page has changes to save.
+                Nothing to save.
               {/if}
             </Alert.Description>
             <Alert.Action>
-              <Button type="submit" size="xs" disabled={saving !== null}>Save</Button>
-              <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
-                >Discard</Button
-              >
+              {#if canUndo}
+                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+              {/if}
+              {#if unsaved}
+                <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
+                  >Discard</Button
+                >
+                {@render saveButton(saving !== null)}
+              {/if}
             </Alert.Action>
           </Alert.Root>
         {:else if dirty}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info">
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info" data-elevated>
             <Alert.Title>Nothing to save</Alert.Title>
             <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
             <Alert.Action>
@@ -663,7 +859,7 @@
             </Alert.Action>
           </Alert.Root>
         {:else if saved}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success">
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success" data-elevated>
             <Alert.Title>Saved</Alert.Title>
             <Alert.Description>Your page is up to date.</Alert.Description>
           </Alert.Root>
@@ -673,7 +869,69 @@
   </form>
 {/if}
 
+{#snippet kindRow(kind: Kind)}
+  <Icon name={kind.icon} />
+  <span class="flex min-w-0 flex-col">
+    <span class="font-semibold">{kind.name}</span>
+    <span class="truncate text-sm font-normal text-muted-foreground">{kind.description}</span>
+  </span>
+{/snippet}
+
+{#snippet saveButton(disabled: boolean)}
+  <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
+    >Save <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
+  >
+{/snippet}
+
 <svelte:document onpointerdown={deselectOutside} />
+<svelte:window
+  onfocusin={revealFocus}
+  onclickcapture={inertLink}
+  onauxclickcapture={inertLink}
+  ondragstartcapture={inertLink}
+  onkeydown={(event) => {
+    saveShortcut(event);
+    addShortcut(event);
+  }}
+/>
+
+<Dialog.Root bind:open={adding}>
+  <Dialog.Content onCloseAutoFocus={focusAdded}>
+    <Dialog.Header>
+      <Dialog.Title>Add a card</Dialog.Title>
+      <Dialog.Description>
+        Pick a type. It appears on your page as a draft; change its size and style there, then save.
+      </Dialog.Description>
+    </Dialog.Header>
+    <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
+    <div class="grid gap-1">
+      {#each KINDS as kind (kind.type)}
+        {@const type = kind.type}
+        {#if type === "text"}
+          <Button
+            type="button"
+            variant="ghost"
+            class="h-auto justify-start gap-3 py-2 text-left"
+            onclick={() => addCard(type)}
+          >
+            {@render kindRow(kind)}
+          </Button>
+        {/if}
+      {/each}
+    </div>
+    <h3 id="add-card-later" class="px-2 pt-2 text-xs font-medium text-muted-foreground">Coming later</h3>
+    <div role="group" aria-labelledby="add-card-later" class="grid gap-1">
+      {#each KINDS as kind (kind.type)}
+        {#if kind.type !== "text"}
+          <Button type="button" variant="ghost" class="h-auto justify-start gap-3 py-2 text-left" disabled>
+            {@render kindRow(kind)}
+            <span class="ml-auto text-xs font-normal text-muted-foreground">Later</span>
+          </Button>
+        {/if}
+      {/each}
+    </div>
+  </Dialog.Content>
+</Dialog.Root>
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
   <AlertDialog.Content>
