@@ -356,7 +356,8 @@
   // A press anywhere but the board, a menu, a dialog or the save bar lets go of the selected card.
   function deselectOutside(event: PointerEvent) {
     if (selected === null || !(event.target instanceof Element)) return;
-    const kept = '[data-card-board], [role="menu"], [role="dialog"], [role="alertdialog"], #save-bar';
+    // A press on a card or the add tile keeps it; one in the gaps between cards or an empty cell lets go, as elsewhere.
+    const kept = '[data-board-cell], [data-board-add], [role="menu"], [role="dialog"], [role="alertdialog"], #save-bar';
     if (event.target.closest(kept) === null) selected = null;
   }
 

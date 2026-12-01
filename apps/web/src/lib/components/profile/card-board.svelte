@@ -116,7 +116,6 @@
         class={classes.get(index)}
         tabindex={editing ? 0 : undefined}
         aria-label={editing ? labelOf?.(entry) : undefined}
-        aria-describedby={editing && help !== undefined ? helpId : undefined}
         {...attributesOf?.(entry)}
       >
         {@render cell(entry)}
