@@ -822,3 +822,152 @@ test("an article without an address and a title is not a change yet", () => {
   expect(edited(article)).toBe(false);
   expect(edited({ ...article, content: { kind: "article", uri: "https://a.example/", title: "A" } })).toBe(true);
 });
+
+describe("a picture added as a draft", () => {
+  const DRAFT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
+  const OTHER = "1b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6c";
+  const kept = { image: { uri: "at://did:plc:me/sh.unset.image/a", cid: "bafy-a" }, alt: "A bridge" };
+  const published = { uri: "at://did:plc:me/sh.unset.image/b", cid: "bafy-b" };
+  const pictures = {
+    kind: "pictures" as const,
+    surface: "outlined" as const,
+    images: [kept],
+    rkey: "3pics",
+    cid: "cid-p1",
+  };
+  const withDraft = { kind: "pictures" as const, images: [kept, { draft: DRAFT, alt: "The tide" }] };
+  const sentFor = (rkey: string, cid: string, content: Draft["content"] & object): Map<string, Sent> =>
+    new Map([[rkey, { id: rkey, rkey, cid, content }]]);
+
+  test("goes as a content entry naming its draft", () => {
+    const local = [{ ...openedDraft(pictures), content: withDraft }];
+    expect(toSend(local, [pictures])).toEqual([
+      { id: pictures.rkey, rkey: pictures.rkey, cid: pictures.cid, content: withDraft },
+    ]);
+  });
+
+  test("once saved, names the library image it became, so the next save sends nothing", () => {
+    const local = [{ ...openedDraft(pictures), content: withDraft }];
+    const written = { ...pictures, cid: "cid-p2", images: [kept, { image: published, alt: "The tide" }] };
+    const next = draftsAfterSave([written], local, sentFor(pictures.rkey, pictures.cid, withDraft), new Set());
+    expect(next).toEqual([openedDraft(written)]);
+    expect(toSend(next, [written])).toEqual([]);
+  });
+
+  test("described again while the save was out, keeps the new description on the published image", () => {
+    const local = [
+      { ...openedDraft(pictures), content: { ...withDraft, images: [kept, { draft: DRAFT, alt: "Low tide" }] } },
+    ];
+    const written = { ...pictures, cid: "cid-p2", images: [kept, { image: published, alt: "The tide" }] };
+    const [next] = draftsAfterSave([written], local, sentFor(pictures.rkey, pictures.cid, withDraft), new Set());
+    expect(next?.cid).toBe("cid-p2");
+    expect(next?.content).toEqual({ kind: "pictures", images: [kept, { image: published, alt: "Low tide" }] });
+    expect(toSend(next === undefined ? [] : [next], [written])).toEqual([
+      {
+        id: pictures.rkey,
+        rkey: pictures.rkey,
+        cid: "cid-p2",
+        content: { kind: "pictures", images: [kept, { image: published, alt: "Low tide" }] },
+      },
+    ]);
+  });
+
+  test("not written (refused, an expired draft), stays a draft on the CID it opened", () => {
+    const local = [{ ...openedDraft(pictures), content: withDraft }];
+    const next = draftsAfterSave([pictures], local, sentFor(pictures.rkey, pictures.cid, withDraft), new Set());
+    expect(next).toEqual(local);
+  });
+
+  test("a card that holds other pictures than were sent was changed elsewhere, and keeps the CID it opened", () => {
+    const local = [{ ...openedDraft(pictures), content: withDraft }];
+    const elsewhere = { ...pictures, cid: "cid-p3", images: [kept, { image: published, alt: "Something else" }] };
+    expect(draftsAfterSave([elsewhere], local, sentFor(pictures.rkey, pictures.cid, withDraft), new Set())).toEqual(
+      local,
+    );
+  });
+
+  test("on a new card, takes the card the answer names and its library images", () => {
+    const added = {
+      ...addedDraft([], "draft-p", "pictures"),
+      content: {
+        kind: "pictures" as const,
+        images: [
+          { draft: DRAFT, alt: "" },
+          { draft: OTHER, alt: "Dunes" },
+        ],
+      },
+    };
+    const sent = new Map(toSend([added], []).map((entry) => [entry.id, entry]));
+    const other = { uri: "at://did:plc:me/sh.unset.image/c", cid: "bafy-c" };
+    const card: OwnedCard = {
+      kind: "pictures",
+      surface: "outlined",
+      images: [
+        { image: published, alt: "" },
+        { image: other, alt: "Dunes" },
+      ],
+      rkey: "3newp",
+      cid: "cid-n1",
+      layout: { x: 0, y: 0, w: 2, h: 1 },
+    };
+    const [next] = draftsAfterSave([card], [added], sent, new Set(), [{ rkey: "3newp", index: 0 }]);
+    expect(next?.rkey).toBe("3newp");
+    expect(next?.content).toEqual({
+      kind: "pictures",
+      images: [
+        { image: published, alt: "" },
+        { image: other, alt: "Dunes" },
+      ],
+    });
+    expect(next === undefined ? [] : toSend([next], [card])).toEqual([]);
+  });
+
+  test("as a project's picture or an article's cover, becomes its library image once saved", () => {
+    const projects = {
+      kind: "projects" as const,
+      items: [{ title: "Bridge" }, { title: "Tower" }],
+      rkey: "3proj",
+      cid: "cid-j1",
+    };
+    const sentProjects = {
+      kind: "projects" as const,
+      items: [{ title: "Bridge", image: { draft: DRAFT, alt: "Steel" } }, { title: "Tower" }],
+    };
+    const writtenProjects = {
+      ...projects,
+      cid: "cid-j2",
+      items: [{ title: "Bridge", image: { image: published, alt: "Steel" } }, { title: "Tower" }],
+    };
+    expect(
+      draftsAfterSave(
+        [writtenProjects],
+        [{ ...openedDraft(projects), content: sentProjects }],
+        sentFor(projects.rkey, projects.cid, sentProjects),
+        new Set(),
+      ),
+    ).toEqual([openedDraft(writtenProjects)]);
+
+    const article = {
+      kind: "article" as const,
+      uri: "https://a.example/post",
+      title: "On bridges",
+      rkey: "3art",
+      cid: "cid-r1",
+    };
+    const sentArticle = {
+      kind: "article" as const,
+      uri: article.uri,
+      title: article.title,
+      cover: { draft: DRAFT, alt: "" },
+    };
+    const writtenArticle = { ...article, cid: "cid-r2", cover: { image: published, alt: "" } };
+    expect(
+      draftsAfterSave(
+        [writtenArticle],
+        [{ ...openedDraft(article), content: sentArticle }],
+        sentFor(article.rkey, article.cid, sentArticle),
+        new Set(),
+      ),
+    ).toEqual([openedDraft(writtenArticle)]);
+  });
+});

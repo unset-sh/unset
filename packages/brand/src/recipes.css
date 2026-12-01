@@ -350,11 +350,16 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-pictures][data-layout="edit"] [data-role="missing-alt"] {inset-inline-start:.25rem;inset-block-start:.25rem;max-width:calc(100% - .5rem);padding:0 .3rem;font-size:.625rem;line-height:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > [data-role="add-item"] {flex-direction:column;gap:.25rem;min-height:0;padding:.5rem;font-size:.75rem;line-height:1rem;text-align:center;overflow:hidden;overflow-wrap:anywhere}
 /* A picture field in an item's form (a project's picture, an article's cover). Its current picture is one row,
-   data-picture-now: a 3rem tile (data-picture), what it is (cut to two lines), and Remove at the end. */
+   data-picture-now: a 3rem tile (data-picture), what it is (cut to two lines, or given as one-row lines), and Remove
+   at the end. */
 [data-recipes="true"] [data-picture-now] {display:grid;grid-template-columns:3rem minmax(0,1fr) auto;align-items:center;gap:.75rem}
 [data-recipes="true"] [data-picture-now] > [data-picture] {width:3rem;height:3rem;border-radius:var(--radius-sm)}
 [data-recipes="true"] [data-picture-now] > [data-picture] > svg {width:1.25rem;height:1.25rem}
 [data-recipes="true"] [data-picture-now] > :nth-child(2) {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+/* Given as lines (spans: the file's name, then its size and state), each line keeps to one row, cut with an ellipsis,
+   so a long name never pushes the size out of sight. */
+[data-recipes="true"] [data-picture-now] > :nth-child(2):has(> span) {display:grid}
+[data-recipes="true"] [data-picture-now] > :nth-child(2) > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 [data-recipes="true"] [data-more] {background:var(--foreground);color:var(--background);font-weight:700;font-size:1.25rem;font-variant-numeric:tabular-nums}
 [data-recipes="true"] [data-carousel-controls] {position:absolute;inset:auto .6rem .6rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem;pointer-events:none}
 [data-recipes="true"] [data-carousel-controls] > * {pointer-events:auto}

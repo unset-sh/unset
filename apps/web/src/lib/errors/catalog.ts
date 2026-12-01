@@ -1,6 +1,6 @@
 // The one error-code catalog (from the old app's shared/errors). Only these codes ever reach a URL, a response or a log.
 
-type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 429 | 500 | 503;
+type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 422 | 429 | 500 | 503;
 
 /**
  * Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A
@@ -40,6 +40,21 @@ export const ERROR_CODES = {
   "profile.conflict": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
+  /** The member signed in before the page could ask for pictures (POST /me/page/documents `scope_missing`). */
+  "profile.sign_in_again": { status: 403, public: true },
+  // Adding a picture (POST /me/images).
+  "picture.off": { status: 403, public: true },
+  "picture.forbidden": { status: 403, public: true },
+  "picture.too_large": { status: 413, public: true },
+  "picture.unsupported": { status: 422, public: true },
+  "picture.animated": { status: 422, public: true },
+  "picture.unreadable": { status: 422, public: true },
+  "picture.too_detailed": { status: 422, public: true },
+  "picture.too_many": { status: 429, public: true },
+  "picture.busy": { status: 503, public: true },
+  /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
+  "picture.crowded": { status: 503, public: true },
+  "picture.unavailable": { status: 503, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },

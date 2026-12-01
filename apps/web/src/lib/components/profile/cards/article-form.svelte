@@ -1,8 +1,8 @@
 <!--
-  The form an article card opens in the editor (item-popover.svelte): the article's address, title, description and the
-  day it came out. The fields start as the card holds them, and Done hands back the article they make (content.ts
-  articleOf, which keeps its cover as it is, and its stored time while the day stays), or says what is wrong next to
-  each field and puts focus on the first; Cancel and Escape leave the card as it was. A field the last save refused
+  The form an article card opens in the editor (item-popover.svelte): the article's address, title, description, the
+  day it came out and its cover (picture-field.svelte, which adds a new one as a draft). The fields start as the card
+  holds them, and Done hands back the article they make (content.ts articleOf, which keeps its stored time while the
+  day stays), or says what is wrong next to each field and puts focus on the first; Cancel and Escape leave the card as it was. A field the last save refused
   shows why under it while it holds the value that was refused, unless the member's own check says something else.
 -->
 <script lang="ts">
@@ -11,25 +11,34 @@
     ARTICLE_LIMITS,
     type ArticleContent,
     type ArticleFields,
+    altError,
     articleErrors,
     articleFields,
     articleOf,
+    type ImageWrite,
+    withAlt,
   } from "#lib/card-board/content.ts";
+  import type { Uploaded } from "#lib/card-board/upload.ts";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import PictureField from "./picture-field.svelte";
 
   let {
     content,
     refused,
     onapply,
+    upload,
+    uploaded,
   }: {
     content: ArticleContent;
-    /** The field the last save refused ("uri", "publishedAt"), and why. */
+    /** The field the last save refused ("uri", "publishedAt", "cover"), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (content: ArticleContent) => void;
+    upload: (file: File) => Promise<Uploaded>;
+    uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
   } = $props();
 
   /** The fields in the order the form shows them, which is the order Done looks for the first wrong one. */
@@ -46,6 +55,11 @@
   /** The fields as the card held them when the form opened: what the last save sent, while its refusal shows. */
   const opened = articleFields(untrack(() => content));
   const fields = $state({ ...opened });
+  let cover = $state<ImageWrite | undefined>(untrack(() => content.cover));
+  /** Why the last save refused the cover ("cover", or a part of it such as "cover/alt"). */
+  const coverRefused = $derived(
+    refused?.key === "cover" || refused?.key?.startsWith("cover/") === true ? refused.reason : undefined,
+  );
   /** Done was pressed once: from then on each field says what is wrong with it as the member types. */
   let checked = $state(false);
   /**
@@ -74,8 +88,11 @@
     checked = true;
     readDate();
     const wrong = { ...articleErrors(fields), ...(partDate ? { published: PART_DATE } : {}) };
-    const first = ORDER.find((key) => wrong[key] !== undefined);
-    if (first === undefined) onapply(articleOf(fields, content));
+    const first =
+      ORDER.find((key) => wrong[key] !== undefined) ??
+      (cover !== undefined && altError(cover.alt) !== undefined ? "cover-alt" : undefined);
+    if (first === undefined)
+      onapply(articleOf(fields, content, cover === undefined ? undefined : withAlt(cover, cover.alt)));
     else void tick().then(() => document.getElementById(`${id}-${first}`)?.focus());
   }
 </script>
@@ -141,6 +158,7 @@
         <Field.Error id="{id}-published-error">{errorOf("published")}</Field.Error>
       {/if}
     </Field.Field>
+    <PictureField id="{id}-cover" label="Cover" bind:use={cover} {checked} refused={coverRefused} {upload} {uploaded} />
   </Field.Group>
   <div class="flex justify-end gap-2">
     <Popover.Close>

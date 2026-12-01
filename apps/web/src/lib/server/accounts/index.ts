@@ -4,6 +4,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
+import type { LibraryImageAddress } from "../../card-board/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 
@@ -68,6 +69,12 @@ export type DocumentSave = {
   readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
+
+/**
+ * A picture the API converted and keeps for a day (POST /me/images): the id a save's image use names as `draft`, and
+ * the stored file's size in pixels.
+ */
+export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
 
 /** Who sees a member's profile: everyone, signed-in members, or only them. */
 export type Visibility = "public" | "signed-in" | "owner-only";
@@ -160,6 +167,11 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[] } | Refusal>;
+  /**
+   * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
+   * Backend checked it is that file and WebP; the bytes never change for that address. No session.
+   */
+  libraryImage(image: LibraryImageAddress, deadline: AbortSignal): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
@@ -179,6 +191,11 @@ export type Accounts = {
     documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
+  /**
+   * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+   * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
+   */
+  uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
   setVisibility(

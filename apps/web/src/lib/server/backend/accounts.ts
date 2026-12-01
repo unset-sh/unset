@@ -33,6 +33,7 @@ type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
+type LibraryImageCodes = CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 type DocumentCodes = CodesOf<Api["me"]["page"]["documents"]["get"]> | CodesOf<Api["me"]["page"]["documents"]["patch"]>;
 type PasskeyCodes =
@@ -41,6 +42,8 @@ type PasskeyCodes =
   | CodesOf<Api["me"]["passkey-registrations"]["post"]>
   | CodesOf<Api["me"]["passkeys"][":id"]["patch"]>
   | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>;
+type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
+type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["get"]>
@@ -114,6 +117,12 @@ const PUBLIC_PROFILE = {
   failed: "service.unavailable",
   invalid_request: "http.not_found",
 } as const satisfies Record<PublicProfileCodes, ErrorCode>;
+const LIBRARY_IMAGE = {
+  not_found: "http.not_found",
+  pds_unreachable: "service.unavailable",
+  failed: "service.unavailable",
+  invalid_request: "http.not_found",
+} as const satisfies Record<LibraryImageCodes, ErrorCode>;
 const PAGE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
@@ -129,13 +138,31 @@ const PAGE = {
 const DOCUMENT = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
-  scope_missing: "login.scope_insufficient",
+  scope_missing: "profile.sign_in_again",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
   pds_unreachable: "profile.pds_unavailable",
   failed: "profile.pds_unavailable",
   invalid_request: "profile.invalid",
 } as const satisfies Record<DocumentCodes, ErrorCode>;
+const IMAGES = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  forbidden: "picture.forbidden",
+  authorization_unavailable: "picture.unavailable",
+  uploads_off: "picture.off",
+  payload_too_large: "picture.too_large",
+  too_large: "picture.too_large",
+  invalid_request: "picture.unsupported",
+  unsupported: "picture.unsupported",
+  animated: "picture.animated",
+  unreadable: "picture.unreadable",
+  too_detailed: "picture.too_detailed",
+  too_many: "picture.too_many",
+  busy: "picture.busy",
+  unavailable: "picture.unavailable",
+  failed: "picture.unavailable",
+} as const satisfies Record<ImageCodes, ErrorCode>;
 const PASSKEY = {
   no_session: "login.session_ended",
   forbidden: "security.forbidden",
@@ -187,6 +214,16 @@ function mapped(error: { value: unknown }, table: Readonly<Record<string, ErrorC
   const known = code !== null && Object.hasOwn(table, code) ? table[code] : undefined;
   if (known === undefined) throw new AppError("service.unavailable");
   return refusal(known, code !== null && ENDED.has(code));
+}
+
+/** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/images/model.ts `DraftBody`). */
+function isDraft(value: unknown): value is ImageAnswer {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, width, height } = value as Record<string, unknown>;
+  const side = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 2560;
+  return (
+    typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) && side(width) && side(height)
+  );
 }
 
 /** Runs one call; anything that throws on the way (a body Eden cannot read) is `service.unavailable`, cause kept. */
@@ -298,6 +335,18 @@ export function createBackendAccounts(options: {
         return { ok: true, profile, cards };
       }),
 
+    libraryImage: ({ did, rkey, cid }, deadline) =>
+      call(async () => {
+        const result = await api
+          .users({ actor: did })
+          .images({ rkey })({ cid })
+          .get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
+        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
+        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
+        return { ok: true, bytes: result.data };
+      }),
+
     profile: (token, deadline) =>
       call(async () => {
         const result = await api.me.profile.get(as(token, deadline));
@@ -350,6 +399,25 @@ export function createBackendAccounts(options: {
         );
         if (result.error) return mapped(result.error, DOCUMENT);
         return { ok: true, save: result.data };
+      }),
+
+    // Eden Treaty 2.0.0-rc.1 sends any object body as JSON (dist/chunk-THXYEBIY.mjs: `typeof body == "object"` sets
+    // application/json and JSON.stringify), so a picture's bytes would reach the API as "{"0":…}". This one call is
+    // made with the same fetch, mutual TLS included, and read against the route's own type.
+    uploadImage: (token, picture, deadline) =>
+      call(async () => {
+        const response = await fetcher(`${options.url.replace(/\/$/, "")}/me/images`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" },
+          body: picture,
+          signal: deadline,
+        });
+        const value: unknown = await response.json().catch(() => null);
+        if (response.status === 201 && isDraft(value)) {
+          return { ok: true, draft: { id: value.id, width: value.width, height: value.height } };
+        }
+        if (response.ok) throw new AppError("service.unavailable");
+        return mapped({ value }, IMAGES);
       }),
 
     passkeys: (token, deadline) =>

@@ -21,8 +21,16 @@
   import ItemPopover from "./item-popover.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
 
-  let { card, label, editor }: { card: CardOf<"article">; label: string; editor?: ItemEditor<ArticleContent> } =
-    $props();
+  let {
+    card,
+    label,
+    editor,
+  }: {
+    /** The card as read, or in the editor as it stands, its cover possibly a draft. */
+    card: Omit<CardOf<"article">, "cover"> & ArticleContent;
+    label: string;
+    editor?: ItemEditor<ArticleContent>;
+  } = $props();
 
   function apply(edit: ItemEditor<ArticleContent>, content: ArticleContent) {
     edit.onchange(content, { message: "Article changed" });
@@ -64,6 +72,8 @@
             content={edit.content}
             refused={edit.problem === undefined ? undefined : { key: edit.problem.field, reason: edit.problem.reason }}
             onapply={(next) => apply(edit, next)}
+            upload={edit.upload}
+            uploaded={edit.uploaded}
           />
         </ItemPopover>
       {:else if href === undefined}

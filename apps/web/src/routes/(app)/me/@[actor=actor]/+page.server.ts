@@ -90,16 +90,24 @@ export const actions = {
     }
     const saved = await services().accounts.saveDocuments(member.token, documents, locals.deadline);
     if (!saved.ok) {
-      const save: DocumentSave | null = saved.sessionEnded
-        ? {
-            saved: [],
-            deleted: [],
-            conflicts: [],
-            refused: [],
-            unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
-            stopped: "session_ended",
-          }
-        : null;
+      // A sign-in that ended, or one from before pictures could be added, stops the whole save: nothing was written,
+      // and the page says to sign in again.
+      const stopped = saved.sessionEnded
+        ? "session_ended"
+        : saved.code === "profile.sign_in_again"
+          ? "scope_missing"
+          : undefined;
+      const save: DocumentSave | null =
+        stopped === undefined
+          ? null
+          : {
+              saved: [],
+              deleted: [],
+              conflicts: [],
+              refused: [],
+              unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
+              stopped,
+            };
       return fail(saved.sessionEnded ? 401 : ERROR_CODES[saved.code].status, {
         error: messageOf(saved.code),
         save,

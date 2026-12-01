@@ -5,11 +5,14 @@
 
 import type { CardSize } from "@unset-sh/card-grid";
 import type { CardOf, ContactButton, LinkIconName, LinkItem } from "#lib/card-board/cards.ts";
-import { isPlainAddress } from "#lib/card-board/content.ts";
+import { isPlainAddress, type PicturesContent } from "#lib/card-board/content.ts";
 import type { IconName } from "#lib/components/icon/index.js";
 
 /** How a pictures card shows its pictures at `size`: one cell shows the first picture alone. */
-export function picturesShow(card: CardOf<"pictures">, size: CardSize): "one" | "carousel" | "mosaic" {
+export function picturesShow(
+  card: Pick<PicturesContent, "images" | "show">,
+  size: CardSize,
+): "one" | "carousel" | "mosaic" {
   if ((size.w === 1 && size.h === 1) || card.images.length === 1) return "one";
   return card.show ?? "carousel";
 }

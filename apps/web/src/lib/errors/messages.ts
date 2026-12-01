@@ -39,6 +39,20 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.conflict": "Your profile changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this profile.",
   "profile.pds_unavailable": "Your sign-in server is not answering, so your profile was not saved. Try again.",
+  "profile.sign_in_again":
+    "Your sign-in is from before pictures could be added, so they were not saved. Sign in again, then save.",
+  "picture.off": "Pictures can't be added here yet.",
+  "picture.forbidden": "Your account is not allowed to add pictures.",
+  "picture.too_large":
+    "That picture is too large. Use one under 30 MB, at most 12,000 pixels on a side and 70 million in all.",
+  "picture.unsupported": "That file is not a picture unset.sh can use. Use a JPEG, PNG, WebP or AVIF.",
+  "picture.animated": "Moving pictures can't be added. Use a still JPEG, PNG, WebP or AVIF.",
+  "picture.unreadable": "That picture could not be read. It may be damaged. Try saving it again, or use another.",
+  "picture.too_detailed": "That picture has too much detail to store. Try a smaller or simpler one.",
+  "picture.too_many": "You have added 50 pictures today, the most for one day. Try again tomorrow.",
+  "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
+  "picture.crowded": "Pictures are busy right now. Try again in a minute.",
+  "picture.unavailable": "The picture could not be added right now. Try again.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.unavailable":

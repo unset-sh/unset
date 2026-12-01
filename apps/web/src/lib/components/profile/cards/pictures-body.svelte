@@ -11,33 +11,54 @@
   card is selected, after the card's cell, so Tab crosses an unselected card in one stop. Why the last save refused
   the card shows under it while no form is open.
 
-  Adding a picture waits for uploads (POST /me/images): its tile goes last in the editing layout, as brand's
-  data-role="add-item" button, and the page's menu gains its add row (ItemsActions `add`) then. Until it exists there
-  is no add tile, rather than one that does nothing, and a card with no pictures says so in the gallery's Empty, which
-  brand styles.
+  The add tile goes last in the editing layout, as brand's data-role="add-item" button, after the gallery's Empty when
+  the card has no pictures. It, and the card menu's "Add picture" row (the page opens the "add" form), choose a file,
+  which goes at once to web's POST /me/images (ItemEditor `upload`); the tile says so while it goes (disabled and
+  aria-busy, brand's busy add row). The menu row clicks this card's file field itself (item-editor.ts pictureFileId). An added picture
+  is a draft (content.ts DraftImage) at the end of the card, whose description form opens next, and the next save
+  publishes it. The page cannot draw it (its CSP allows no blob: image), so its tile shows its file's name and size in
+  brand's data-caption. Why a file was not added shows under the card. A card taken away while its file goes drops
+  the picture: nothing is written to a card that is no longer there.
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
   import type { CardOf } from "#lib/card-board/cards.ts";
-  import { itemField, movedItem, type PicturesContent, withAlt } from "#lib/card-board/content.ts";
+  import {
+    draftUse,
+    isDraftImage,
+    itemField,
+    movedItem,
+    PICTURES_LIMITS,
+    type PicturesContent,
+    withAlt,
+  } from "#lib/card-board/content.ts";
+  import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/card-board/upload.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { picturesShow } from "./bodies.ts";
-  import { type ItemEditor, itemId } from "./item-editor.ts";
+  import { type ItemEditor, itemId, pictureFileId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
   import PictureForm from "./picture-form.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
+  import PictureProblem from "./picture-problem.svelte";
 
   let {
     card,
     label,
     size,
     editor,
-  }: { card: CardOf<"pictures">; label: string; size: CardSize; editor?: ItemEditor<PicturesContent> } = $props();
+  }: {
+    /** The card as read, or in the editor as it stands, its pictures possibly drafts. */
+    card: Omit<CardOf<"pictures">, "images"> & PicturesContent;
+    label: string;
+    size: CardSize;
+    editor?: ItemEditor<PicturesContent>;
+  } = $props();
 
   const show = $derived(picturesShow(card, size));
   const count = $derived(card.images.length);
@@ -51,6 +72,53 @@
   /** A picture's tile's name: its place and its description. */
   const tileName = (alt: string, index: number) =>
     `Edit picture ${index + 1} of ${count}: ${alt.trim() === "" ? "no description" : alt}`;
+
+  /** The file field the add tile and the menu's "Add picture" open. */
+  let chooser = $state<HTMLInputElement | null>(null);
+  /** The file being added, while it goes. */
+  let sending = $state<string | null>(null);
+  /** Why the last file was not added. */
+  let failure = $state<Extract<Uploaded, { ok: false }> | null>(null);
+  /** The card left the page (deleted, or the editor closed) while a file went. */
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+  });
+
+  /**
+   * The file field's value, bound through the gallery's Input (which binds its own `value`): emptied once a file is
+   * taken, so choosing the same file again (a retry) is a change too. Set on the element directly, the Input's binding
+   * would write the old name back, which a file field refuses.
+   */
+  let picked = $state("");
+
+  /** Takes the chosen file and empties the field. */
+  function chose(event: Event & { currentTarget: HTMLInputElement }) {
+    const file = event.currentTarget.files?.[0];
+    picked = "";
+    if (file !== undefined && sending === null) void add(file);
+  }
+
+  /** Adds `file` as a draft at the end of the card and opens its description form, or says why not. */
+  async function add(file: File) {
+    if (editor === undefined) return;
+    sending = file.name;
+    failure = null;
+    const answer = await editor.upload(file);
+    if (gone) return;
+    sending = null;
+    // The card may have changed while the file went, so its content is read again now.
+    const edit = editor;
+    if (edit === undefined) return;
+    if (!answer.ok) {
+      failure = answer;
+      return;
+    }
+    const images = [...edit.content.images, draftUse(answer.draft)];
+    const at = images.length - 1;
+    edit.onchange({ ...edit.content, images }, { message: `Picture added: ${answer.name}`, focus: itemId(edit, at) });
+    edit.onopen(at);
+  }
 
   function describe(edit: ItemEditor<PicturesContent>, at: number, alt: string) {
     const use = edit.content.images[at];
@@ -97,10 +165,36 @@
 
 {#if editor !== undefined}
   {@const edit = editor}
+  {#snippet addTile()}
+    {#if edit.active && (count < PICTURES_LIMITS.images || sending !== null)}
+      <button
+        type="button"
+        id={itemId(edit, "add")}
+        data-role="add-item"
+        disabled={sending !== null}
+        aria-busy={sending !== null || undefined}
+        aria-describedby={failure === null ? undefined : `${edit.id}-add-error`}
+        onclick={() => chooser?.click()}
+      >
+        {#if sending === null}<Icon name="add" size={16} />Add picture{:else}Adding {sending}…{/if}
+      </button>
+    {/if}
+  {/snippet}
+  <Input
+    type="file"
+    id={pictureFileId(edit)}
+    hidden
+    accept={PICTURE_TYPES}
+    disabled={sending !== null}
+    bind:ref={chooser}
+    bind:value={picked}
+    onchange={chose}
+  />
   {#if card.images.length === 0}
     <Empty.Root>
-      <Empty.Header><Empty.Description>Pictures can be added once upload is ready.</Empty.Description></Empty.Header>
+      <Empty.Header><Empty.Description>No pictures yet.</Empty.Description></Empty.Header>
     </Empty.Root>
+    {@render addTile()}
   {:else}
     <div data-pictures data-layout="edit" role="group" aria-label={label}>
       {#each card.images as image, index (index)}
@@ -123,6 +217,12 @@
               {@attach contextActions(() => rowsOf(edit, index))}
             >
               <Icon name="tabler:photo" />
+              {#if isDraftImage(image)}
+                {@const file = edit.uploaded(image.draft)}
+                {#if file !== undefined}
+                  <span data-caption><span>{file.name}</span><span>{fileSize(file.size)}</span></span>
+                {/if}
+              {/if}
               {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
             </button>
           {/snippet}
@@ -135,7 +235,13 @@
           />
         </ItemPopover>
       {/each}
+      {@render addTile()}
     </div>
+  {/if}
+  <!-- Said while the picture goes: the add tile's own words change too, but a screen reader may be elsewhere. -->
+  <span class="sr-only" aria-live="polite">{sending === null ? "" : `Adding ${sending}…`}</span>
+  {#if failure !== null}
+    <PictureProblem id="{edit.id}-add-error" message={failure.message} signIn={failure.signIn} />
   {/if}
   {#if edit.problem !== undefined && edit.open === null}
     <Field.Error>{edit.problem.reason}</Field.Error>

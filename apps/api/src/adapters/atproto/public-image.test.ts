@@ -1,0 +1,118 @@
+// The public image reader against a fake network: the PLC directory, then the PDS's getRecord and getBlob.
+import { describe, expect, test } from "bun:test";
+import type { Fetch } from "../egress/library-fetch.ts";
+import { createPublicImages } from "./public-image.ts";
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const RKEY = "3jzfcijpj2z2i";
+const VERSION = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
+const WEBP = new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8 ");
+// The raw sha256 CID of WEBP (@atproto/lex-data 0.1.11 cidForRawBytes).
+const WEBP_CID = "bafkreifektxrk3oi2to6zz5mv4dpwmy5wzgopqzhy7fl4be5kwzf66lq6m";
+
+const didDocument = {
+  "@context": ["https://www.w3.org/ns/did/v1"],
+  id: DID,
+  alsoKnownAs: ["at://alice.test"],
+  verificationMethod: [],
+  service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+};
+const record = (link = WEBP_CID) => ({
+  $type: "sh.unset.embed.image",
+  image: { $type: "blob", ref: { $link: link }, mimeType: "image/webp", size: WEBP.length },
+  aspectRatio: { width: 1, height: 1 },
+  createdAt: "2026-12-01T12:00:00.000Z",
+});
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+type Network = { record?: () => Response; file?: () => Response; plc?: () => Response };
+
+function network(answers: Network = {}) {
+  const asked: string[] = [];
+  const fetch: Fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    asked.push(`${url.host}${url.pathname}`);
+    if (url.host === "plc.test") return answers.plc?.() ?? json(didDocument);
+    if (url.pathname === "/xrpc/com.atproto.repo.getRecord") {
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        repo: DID,
+        collection: "sh.unset.embed.image",
+        rkey: RKEY,
+        cid: VERSION,
+      });
+      return (
+        answers.record?.() ?? json({ uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid: VERSION, value: record() })
+      );
+    }
+    if (url.pathname === "/xrpc/com.atproto.sync.getBlob") {
+      expect(Object.fromEntries(url.searchParams)).toEqual({ did: DID, cid: WEBP_CID });
+      return answers.file?.() ?? new Response(WEBP, { headers: { "content-type": "image/webp" } });
+    }
+    return json({ error: "NotFound" }, 404);
+  };
+  const images = createPublicImages({ fetch, fileFetch: fetch, plcUrl: new URL("https://plc.test") });
+  return { images, asked };
+}
+
+describe("a library image read", () => {
+  test("answers_the_file_the_record_version_names", async () => {
+    const { images, asked } = network();
+    const result = await images.read(DID, RKEY, VERSION);
+    expect(result).toEqual({ ok: true, bytes: WEBP });
+    expect(asked).toEqual([
+      `plc.test/${encodeURIComponent(DID)}`,
+      "pds.test/xrpc/com.atproto.repo.getRecord",
+      "pds.test/xrpc/com.atproto.sync.getBlob",
+    ]);
+  });
+
+  test("a_pds_that_answers_another_version_is_not_found", async () => {
+    const other = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
+    const { images, asked } = network({
+      record: () => json({ uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid: other, value: record() }),
+    });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "not_found" });
+    expect(asked).not.toContain("pds.test/xrpc/com.atproto.sync.getBlob");
+  });
+
+  test("a_missing_record_or_file_is_not_found", async () => {
+    const missing = (error: string) => () => json({ error, message: "gone" }, 400);
+    expect(await network({ record: missing("RecordNotFound") }).images.read(DID, RKEY, VERSION)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await network({ file: missing("BlobNotFound") }).images.read(DID, RKEY, VERSION)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+
+  test("a_record_that_breaks_the_lexicon_is_not_found", async () => {
+    const bad = { ...record(), image: { ...record().image, mimeType: "image/png" } };
+    const { images } = network({
+      record: () => json({ uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid: VERSION, value: bad }),
+    });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  test("other_bytes_than_the_record_names_are_refused", async () => {
+    const { images } = network({ file: () => new Response(new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8X")) });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
+  });
+
+  test("an_unknown_did_is_not_found_and_a_down_pds_is_unavailable", async () => {
+    expect(
+      await network({ plc: () => json({ message: "DID not registered" }, 404) }).images.read(DID, RKEY, VERSION),
+    ).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(
+      await network({ file: () => json({ error: "InternalServerError" }, 500) }).images.read(DID, RKEY, VERSION),
+    ).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+});

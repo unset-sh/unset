@@ -101,4 +101,18 @@ describe("problemsOf", () => {
     expect(reasonOf("card_repeated", true)).toMatch(/couldn't be saved. Copy your words/);
     expect(reasonOf("card_repeated", false)).not.toMatch(/words/);
   });
+
+  test("an expired draft picture names its field and tells the member to add the picture again", () => {
+    const content = { kind: "pictures" as const, images: [{ draft: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", alt: "" }] };
+    const found = problemsOf(
+      { conflicts: [], refused: [{ index: 0, code: "image_draft_missing", field: "images/0" }] },
+      new Map([["p", { id: "p", rkey: "3p", cid: "cid-p", content }]]),
+    );
+    expect(found.get("p")).toEqual({
+      reason: reasonOf("image_draft_missing", false),
+      content: JSON.stringify(content),
+      field: "images/0",
+    });
+    expect(reasonOf("image_draft_missing", false)).toMatch(/expired.*add it again/);
+  });
 });

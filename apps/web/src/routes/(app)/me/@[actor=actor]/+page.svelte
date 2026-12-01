@@ -2,6 +2,7 @@
   import { flushSync, tick, untrack } from "svelte";
   import { createAttachmentKey } from "svelte/attachments";
   import { prefersReducedMotion } from "svelte/motion";
+  import { SvelteSet } from "svelte/reactivity";
   import { browser } from "$app/env";
   import { enhance } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
@@ -15,6 +16,7 @@
     CONTACT_LIMITS,
     type ItemContent,
     LINKS_LIMITS,
+    PICTURES_LIMITS,
     PROJECTS_LIMITS,
     SKILLS_LIMITS,
     withPicturesShow,
@@ -22,13 +24,14 @@
     withShow,
   } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
+  import { type Uploaded, uploadPicture } from "#lib/card-board/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
-  import { type ItemEditor, itemId } from "#lib/components/profile/cards/item-editor.ts";
+  import { type ItemEditor, itemId, pictureFileId } from "#lib/components/profile/cards/item-editor.ts";
   import ArticleBody from "#lib/components/profile/cards/article-body.svelte";
   import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
   import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
@@ -166,14 +169,16 @@
   // Why the last save was not saved, from the action's answer. Both are written here too: Discard clears them, and an
   // answer that never reached the action sets them, until the next answer does.
   let sessionEnded = $derived(form?.save?.stopped === "session_ended");
-  let failure = $derived(sessionEnded ? "" : (form?.error ?? ""));
+  /** The member signed in before pictures could be added (`scope_missing`): signing in again grants them. */
+  let signInAgain = $derived(form?.save?.stopped === "scope_missing");
+  let failure = $derived(sessionEnded || signInAgain ? "" : (form?.error ?? ""));
   const saved = $derived(justSaved && !dirty);
   const showNotice = $derived(
-    !data.asPublic && (tooLarge || sessionEnded || failure !== "" || dirty || saved || canUndo),
+    !data.asPublic && (tooLarge || sessionEnded || signInAgain || failure !== "" || dirty || saved || canUndo),
   );
   /** What the notice says now. The region below is always on the page, so a change of its text is read out. */
   const noticeText = $derived(
-    tooLarge || sessionEnded || failure !== ""
+    tooLarge || sessionEnded || signInAgain || failure !== ""
       ? "" // The "Not saved" alert is role="alert" and says it itself.
       : unsaved
         ? unwritten.length > 0
@@ -222,6 +227,7 @@
     tooLarge = false;
     failure = "";
     sessionEnded = false;
+    signInAgain = false;
     problems = new Map();
   }
 
@@ -310,6 +316,7 @@
         // every draft, so it stays here (SvelteKit 3.2.0 src/runtime/app/forms/client.js, fallback_callback).
         if (result.type === "error") {
           sessionEnded = false;
+          signInAgain = false;
           failure = "That didn't go through. Try again in a moment. Your words are still here.";
           return;
         }
@@ -513,7 +520,33 @@
           ? undefined
           : { reason: problem.reason, ...(problem.field === undefined ? {} : { field: problem.field }) },
       padding: itemPadding,
+      upload: (file) => addPicture(draft.id, file),
+      uploaded: (id) => uploads[id],
     };
+  }
+
+  /**
+   * The files pictures were added from since the page opened, by draft id: what a draft picture shows in their place.
+   * A draft lasts a day on backend, so a page reloaded after that shows the picture by its description only.
+   */
+  const uploads = $state<Record<string, { name: string; size: number }>>({});
+
+  /** The cards a picture is being added to: their menu's Add picture row waits, as their Add picture tile does. */
+  const addingTo = new SvelteSet<string>();
+
+  /**
+   * Sends a picture for card `id` to web's own POST /me/images (upload.ts), never to backend, and keeps what it was
+   * added from.
+   */
+  async function addPicture(id: string, file: File): Promise<Uploaded> {
+    addingTo.add(id);
+    try {
+      const answer = await uploadPicture(file, resolve("/(app)/me/images"));
+      if (answer.ok) uploads[answer.draft] = { name: answer.name, size: answer.size };
+      return answer;
+    } finally {
+      addingTo.delete(id);
+    }
   }
   /** The card a pointer is dragging, and the drafts as they stood when the drag began, to go back to on Escape. */
   let dragging = $state<string | null>(null);
@@ -895,8 +928,17 @@
           ),
         };
       case "pictures":
-        // No add row: adding a picture waits for uploads (POST /me/images); pictures-body.svelte has the seam.
+        // Its add row clicks the card's file field in the row's own select handler, so the browser still counts the
+        // member's action and opens the chooser (pictures-body.svelte); the file goes to web's POST /me/images.
         return {
+          add: {
+            label: "Add picture",
+            canAdd: content.images.length < PICTURES_LIMITS.images && !addingTo.has(draft.id),
+            onadd: () => {
+              selected = draft.id;
+              document.getElementById(pictureFileId({ id: cellId(draft) }))?.click();
+            },
+          },
           show: showChoices(PICTURES_SHOW_OPTIONS, content.show ?? "carousel", (show) =>
             changeContent(draft, withPicturesShow(content, show), {
               message: `Pictures shown as ${show === "one" ? "one picture" : `a ${show}`}`,
@@ -1127,7 +1169,7 @@
         class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
         bind:offsetHeight={barHeight}
       >
-        {#if tooLarge || sessionEnded || failure !== ""}
+        {#if tooLarge || sessionEnded || signInAgain || failure !== ""}
           <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
             <Alert.Title>Not saved</Alert.Title>
             <Alert.Description>
@@ -1135,6 +1177,8 @@
                 That is too large to save at once. Shorten a card, then save again. Your words are still here.
               {:else if sessionEnded}
                 That sign-in ended. <a href={resolve("/login")}>Sign in</a> again. Your words are still here.
+              {:else if signInAgain}
+                Your sign-in is from before pictures could be added. <a href={resolve("/login")}>Sign in</a> again, then save.
               {:else}
                 {failure}
               {/if}
