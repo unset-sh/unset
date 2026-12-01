@@ -1,5 +1,5 @@
 <!--
-  A card's actions: one set of rows, shown by a dropdown on the card's visible "More" button, which keyboard and touch
+  A card's actions: one set of rows, shown by a dropdown on the card's "More" button, which keyboard and touch
   reach, and by the site's right-click menu (components/shell/context-menu.svelte) for a right-click anywhere on the
   card's frame. The card hands the shell its rows with `contextActions` (#lib/shell/context-menu.ts); Bits UI owns the
   dropdown's keyboard, focus and ARIA (bits-ui 2.20.6 DropdownMenu). The rows: moving the card on the page's grid, its
@@ -30,7 +30,6 @@
     onsurface,
     onclosefocus,
     onnote,
-    moreId,
     words = null,
     children,
   }: {
@@ -55,8 +54,6 @@
     onclosefocus: () => string | null;
     /** Says something to assistive technology, when the browser refuses a clipboard action. */
     onnote: (message: string) => void;
-    /** The More button's id. */
-    moreId: string;
     /** What the editor inside the card can do to its words; null until it exists. */
     words?: WordsActions | null;
     children: Snippet;
@@ -142,21 +139,16 @@
   }
 </script>
 
-<!-- The More button sits over the card's top end corner, so the card's content keeps clear of it. -->
-<div data-board-content {@attach contextActions(provide)} class="relative [&_[data-slot=card-content]]:pe-12">
+<!--
+  The More button is brand's board actions button (data-board-actions) over the card's top end corner. Brand shows it
+  on keyboard focus, and on the selected card on a touch screen; a mouse reaches the same rows with a right-click.
+-->
+<div data-board-content {@attach contextActions(provide)} class="relative">
   {@render children()}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <Button
-          {...props}
-          id={moreId}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          class="absolute end-2 top-2"
-          aria-label="{label} actions"
-        >
+        <Button {...props} data-board-actions type="button" variant="ghost" size="icon-sm" aria-label="{label} actions">
           <Icon name="more" size={16} />
         </Button>
       {/snippet}

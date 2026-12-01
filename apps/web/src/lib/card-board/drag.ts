@@ -2,7 +2,12 @@
 // drag has crossed. The sizes come from the board as the browser lays it out (its width, columns and gaps, which are
 // brand's), so nothing here knows a pixel size of its own.
 
-import type { Move } from "./layout.ts";
+import type { Corner, Move } from "./layout.ts";
+
+/** What a drag has done so far: whole cells from where it started, right and down positive. */
+export type Gesture =
+  | { readonly kind: "move"; readonly across: number; readonly down: number }
+  | { readonly kind: "resize"; readonly corner: Corner; readonly across: number; readonly down: number };
 
 /** How far, in CSS pixels, a press travels before it is a drag rather than a click. */
 export const THRESHOLD = 4;
@@ -14,12 +19,7 @@ export const pastThreshold = (dx: number, dy: number): boolean => Math.hypot(dx,
  * From one column's start to the next (`x`) and one row's to the next (`y`), on a board `width` wide with `columns`
  * columns and the gaps between them. Rows are square, as tall as a column is wide.
  */
-export function cellPitch(
-  width: number,
-  columns: number,
-  columnGap: number,
-  rowGap: number,
-): { x: number; y: number } {
+export function cellPitch(width: number, columns: number, columnGap: number, rowGap: number): { x: number; y: number } {
   const cell = (width - (columns - 1) * columnGap) / columns;
   return { x: cell + columnGap, y: cell + rowGap };
 }
