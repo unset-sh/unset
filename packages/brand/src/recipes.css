@@ -274,3 +274,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 .rounded-full > [data-generated-avatar] {border-radius:50%} .rounded-full > [data-generated-avatar] [data-variant="circle"] {display:inline}
 /* Forced colours: the ground and glyphs take system colours, whatever the ink (hence the [data-ink] selector). */
 @media(forced-colors:active){[data-generated-avatar]:is([data-ink],:not([data-ink])) {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}
+
+/* Source text (Markdown and the like) in a textarea: monospace on the sunken surface, filling the space its
+   container gives it. Put data-source on the Textarea. Help and a running count go in Field's description;
+   data-count on the count keeps its digits from shifting as they change. */
+[data-recipes="true"] [data-slot="textarea"][data-source] {font-family:var(--font-mono);font-size:.875rem;line-height:1.6;background:var(--surface-sunken);border-color:var(--line-strong);padding:.75rem;min-height:12rem;flex:1;resize:vertical;tab-size:2}
+[data-recipes="true"] [data-count] {font-variant-numeric:tabular-nums}
