@@ -14,6 +14,14 @@ describe("shouldRoute", () => {
   test("skips a prompt that holds a secret", () => {
     expect(shouldRoute("Use this token to call the API: ghp_abcdefghijklmnopqrstuvwxyz0123456789")).toBe(false);
     expect(shouldRoute("The login is broken, password: hunter2hunter2 fails on the sign in page")).toBe(false);
+    expect(shouldRoute("Migrations fail locally with DB_PASSWORD=hunter2 set in the shell")).toBe(false);
+    expect(shouldRoute("psql keeps asking even though PGPASSWORD=hunter2 is exported")).toBe(false);
+    expect(shouldRoute("Connect the worker to postgres://unset:hunter2@localhost:5432/unset please")).toBe(false);
+    expect(shouldRoute("This session cookie fails: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl")).toBe(false);
+  });
+  test("routes a prompt that only mentions passwords or URLs", () => {
+    expect(shouldRoute("Add a password reset page that links to https://unset.sh/help")).toBe(true);
+    expect(shouldRoute("Connect the worker to postgres://localhost:5432/unset with the default role")).toBe(true);
   });
   test("skips passwords and keys inside longer names", () => {
     expect(shouldRoute("Run the migration with PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only first")).toBe(

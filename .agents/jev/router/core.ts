@@ -24,6 +24,7 @@ const SECRET = new RegExp(
     "(?:passw(?:or)?d|pwd|secret|token|api[-_]?key|_key)\\s*[:=]\\s*\\S+",
     // Credentials in a URL: postgres://user:pass@host, https://user:pass@host.
     "\\b[a-z][a-z0-9+.-]*://[^\\s/@:]+:[^\\s/@]+@",
+    "\\beyJ[\\w-]{8,}\\.[\\w-]{8,}\\.",
     "\\bBearer\\s+[A-Za-z0-9._-]{20,}",
   ].join("|"),
   "i",
