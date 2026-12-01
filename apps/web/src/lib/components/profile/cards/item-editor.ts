@@ -54,3 +54,10 @@ export const ITEM_FORM_ROLE = "dialog";
 
 /** The id of an item's element, or of the add row's. */
 export const itemId = (editor: Pick<ItemEditor, "id">, which: number | "add"): string => `${editor.id}-item-${which}`;
+
+/**
+ * The id of a pictures card's file field, which the card menu's "Add picture" clicks in its own select handler: a
+ * browser opens a file chooser only from the member's own action (HTML's activation-gated `showPicker`/`click`), which
+ * a later effect may no longer count as.
+ */
+export const pictureFileId = (editor: Pick<ItemEditor, "id">): string => `${itemId(editor, "add")}-file`;

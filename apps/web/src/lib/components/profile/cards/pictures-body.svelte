@@ -13,10 +13,12 @@
 
   The add tile goes last in the editing layout, as brand's data-role="add-item" button, after the gallery's Empty when
   the card has no pictures. It, and the card menu's "Add picture" row (the page opens the "add" form), choose a file,
-  which goes at once to web's POST /me/images (ItemEditor `upload`); the tile says so while it goes. An added picture
+  which goes at once to web's POST /me/images (ItemEditor `upload`); the tile says so while it goes (disabled and
+  aria-busy, brand's busy add row). The menu row clicks this card's file field itself (item-editor.ts pictureFileId). An added picture
   is a draft (content.ts DraftImage) at the end of the card, whose description form opens next, and the next save
-  publishes it. The page cannot draw it (its CSP allows no blob: image), so its tile shows its file's name and size.
-  Why a file was not added shows under the card.
+  publishes it. The page cannot draw it (its CSP allows no blob: image), so its tile shows its file's name and size in
+  brand's data-caption. Why a file was not added shows under the card. A card taken away while its file goes drops
+  the picture: nothing is written to a card that is no longer there.
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
@@ -39,7 +41,7 @@
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { picturesShow } from "./bodies.ts";
-  import { type ItemEditor, itemId } from "./item-editor.ts";
+  import { type ItemEditor, itemId, pictureFileId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
   import PictureForm from "./picture-form.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
@@ -73,20 +75,29 @@
 
   /** The file field the add tile and the menu's "Add picture" open. */
   let chooser = $state<HTMLInputElement | null>(null);
-  let files = $state<FileList | null>(null);
   /** The file being added, while it goes. */
   let sending = $state<string | null>(null);
   /** Why the last file was not added. */
   let failure = $state<Extract<Uploaded, { ok: false }> | null>(null);
-  const canAdd = $derived(count < PICTURES_LIMITS.images && sending === null);
-
-  // The menu's "Add picture" opens the "add" form: here that is the file chooser, which the menu's click still
-  // allows to open (a browser lets a page open it shortly after the member's own action).
-  $effect(() => {
-    if (editor?.open !== "add") return;
-    editor.onopen(null);
-    if (canAdd) chooser?.click();
+  /** The card left the page (deleted, or the editor closed) while a file went. */
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
   });
+
+  /**
+   * The file field's value, bound through the gallery's Input (which binds its own `value`): emptied once a file is
+   * taken, so choosing the same file again (a retry) is a change too. Set on the element directly, the Input's binding
+   * would write the old name back, which a file field refuses.
+   */
+  let picked = $state("");
+
+  /** Takes the chosen file and empties the field. */
+  function chose(event: Event & { currentTarget: HTMLInputElement }) {
+    const file = event.currentTarget.files?.[0];
+    picked = "";
+    if (file !== undefined && sending === null) void add(file);
+  }
 
   /** Adds `file` as a draft at the end of the card and opens its description form, or says why not. */
   async function add(file: File) {
@@ -94,8 +105,8 @@
     sending = file.name;
     failure = null;
     const answer = await editor.upload(file);
+    if (gone) return;
     sending = null;
-    files = null;
     // The card may have changed while the file went, so its content is read again now.
     const edit = editor;
     if (edit === undefined) return;
@@ -161,6 +172,7 @@
         id={itemId(edit, "add")}
         data-role="add-item"
         disabled={sending !== null}
+        aria-busy={sending !== null || undefined}
         aria-describedby={failure === null ? undefined : `${edit.id}-add-error`}
         onclick={() => chooser?.click()}
       >
@@ -170,14 +182,13 @@
   {/snippet}
   <Input
     type="file"
+    id={pictureFileId(edit)}
     hidden
     accept={PICTURE_TYPES}
+    disabled={sending !== null}
     bind:ref={chooser}
-    bind:files
-    onchange={() => {
-      const chosen = files?.[0];
-      if (chosen !== undefined) void add(chosen);
-    }}
+    bind:value={picked}
+    onchange={chose}
   />
   {#if card.images.length === 0}
     <Empty.Root>
@@ -208,7 +219,9 @@
               <Icon name="tabler:photo" />
               {#if isDraftImage(image)}
                 {@const file = edit.uploaded(image.draft)}
-                {#if file !== undefined}<span>{file.name}<br />{fileSize(file.size)}</span>{/if}
+                {#if file !== undefined}
+                  <span data-caption><span>{file.name}</span><span>{fileSize(file.size)}</span></span>
+                {/if}
               {/if}
               {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
             </button>

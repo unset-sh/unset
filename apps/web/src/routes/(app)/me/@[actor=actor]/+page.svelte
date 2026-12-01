@@ -30,7 +30,7 @@
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
-  import { type ItemEditor, itemId } from "#lib/components/profile/cards/item-editor.ts";
+  import { type ItemEditor, itemId, pictureFileId } from "#lib/components/profile/cards/item-editor.ts";
   import ArticleBody from "#lib/components/profile/cards/article-body.svelte";
   import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
   import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
@@ -916,9 +916,17 @@
           ),
         };
       case "pictures":
-        // Its add row chooses a file (pictures-body.svelte), which goes to web's POST /me/images.
+        // Its add row clicks the card's file field in the row's own select handler, so the browser still counts the
+        // member's action and opens the chooser (pictures-body.svelte); the file goes to web's POST /me/images.
         return {
-          add: add("Add picture", content.images.length < PICTURES_LIMITS.images),
+          add: {
+            label: "Add picture",
+            canAdd: content.images.length < PICTURES_LIMITS.images,
+            onadd: () => {
+              selected = draft.id;
+              document.getElementById(pictureFileId({ id: cellId(draft) }))?.click();
+            },
+          },
           show: showChoices(PICTURES_SHOW_OPTIONS, content.show ?? "carousel", (show) =>
             changeContent(draft, withPicturesShow(content, show), {
               message: `Pictures shown as ${show === "one" ? "one picture" : `a ${show}`}`,

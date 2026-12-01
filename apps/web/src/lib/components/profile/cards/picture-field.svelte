@@ -1,6 +1,7 @@
 <!--
-  A picture in an item's form (a project's picture, an article's cover): what it holds now, a file field that adds a
-  new one, its description, and Remove. Choosing a file sends it at once (ItemEditor `upload`); while it goes the field
+  A picture in an item's form (a project's picture, an article's cover): what it holds now, with Remove, in brand's
+  data-picture-now row; a file field that adds a new one (whose description starts empty, as the old text described
+  another picture); and its description. Choosing a file sends it at once (ItemEditor `upload`); while it goes the field
   says so, and once added the picture is a draft the form's Done keeps (content.ts DraftImage) and the next save
   publishes. The page cannot draw a picture (its CSP allows no blob: image), so a draft shows its file's name and size,
   and a picture already saved shows its description. Why a file was not added shows under the field. The
@@ -10,6 +11,7 @@
   import { untrack } from "svelte";
   import { altError, draftUse, type ImageWrite, isDraftImage, PICTURES_LIMITS } from "#lib/card-board/content.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/card-board/upload.ts";
+  import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -39,7 +41,6 @@
     uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
   } = $props();
 
-  let files = $state<FileList | null>(null);
   let sending = $state<string | null>(null);
   let failure = $state<Extract<Uploaded, { ok: false }> | null>(null);
   /** The picture when the form opened: what the last save sent, while its refusal shows. */
@@ -48,32 +49,62 @@
   const altProblem = $derived(checked && use !== undefined ? altError(use.alt) : undefined);
   const stillRefused = $derived(refused !== undefined && use === opened ? refused : undefined);
 
+  /** The form closed while a file went: its answer has nowhere to go. */
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+  });
+
+  /** What the field holds now, as one line. */
+  const now = $derived.by(() => {
+    if (use === undefined) return "";
+    if (file !== undefined) return `Added ${file.name}, ${fileSize(file.size)}. It is published when you save.`;
+    if (isDraftImage(use)) return "Added a picture. It is published when you save.";
+    return use.alt.trim() === "" ? "A picture without a description." : `A picture: ${use.alt}`;
+  });
+
+  /**
+   * The file field's value, bound through the gallery's Input (which binds its own `value`): emptied once a file is
+   * taken, so choosing the same file again (a retry) is a change too. Set on the element directly, the Input's binding
+   * would write the old name back, which a file field refuses.
+   */
+  let picked = $state("");
+
+  /** Takes the chosen file and empties the field. */
+  function chose(event: Event & { currentTarget: HTMLInputElement }) {
+    const chosen = event.currentTarget.files?.[0];
+    picked = "";
+    if (chosen !== undefined && sending === null) void add(chosen);
+  }
+
+  /** Sends `chosen`; a new picture starts with no description, since the old one described another picture. */
   async function add(chosen: File) {
     sending = chosen.name;
     failure = null;
     const answer = await upload(chosen);
+    if (gone) return;
     sending = null;
-    files = null;
     if (!answer.ok) {
       failure = answer;
       return;
     }
-    use = { ...draftUse(answer.draft), alt: use?.alt ?? "" };
+    use = draftUse(answer.draft);
   }
 </script>
 
 <Field.Set>
   <Field.Legend variant="label">{label}</Field.Legend>
   {#if use !== undefined}
-    <Field.Description id="{id}-now">
-      {#if file !== undefined}
-        Added {file.name}, {fileSize(file.size)}. It is published when you save.
-      {:else if isDraftImage(use)}
-        Added a picture. It is published when you save.
-      {:else}
-        {use.alt.trim() === "" ? "A picture without a description." : `A picture: ${use.alt}`}
-      {/if}
-    </Field.Description>
+    <!-- Brand's data-picture-now row: the picture's tile, what it is, and Remove. -->
+    <div data-picture-now>
+      <div data-picture role="img" aria-label={use.alt.trim() === "" ? `${label} without a description` : use.alt}>
+        <Icon name="tabler:photo" />
+      </div>
+      <p id="{id}-now">{now}</p>
+      <Button type="button" variant="outline" size="sm" onclick={() => (use = undefined)}
+        >Remove {label.toLowerCase()}</Button
+      >
+    </div>
   {/if}
   <Field.Field data-invalid={failure !== null || stillRefused !== undefined || undefined}>
     <Field.Label for="{id}-file"
@@ -83,13 +114,12 @@
       id="{id}-file"
       type="file"
       accept={PICTURE_TYPES}
-      bind:files
       disabled={sending !== null}
-      aria-describedby="{id}-file-hint{failure === null ? '' : ` ${id}-file-error`}"
-      onchange={() => {
-        const chosen = files?.[0];
-        if (chosen !== undefined) void add(chosen);
-      }}
+      aria-describedby="{use === undefined ? '' : `${id}-now `}{id}-file-hint{failure === null
+        ? ''
+        : ` ${id}-file-error`}"
+      bind:value={picked}
+      onchange={chose}
     />
     <Field.Description id="{id}-file-hint" aria-live="polite">
       {sending === null ? "A JPEG, PNG, WebP or AVIF, up to 30 MB." : `Adding ${sending}…`}
@@ -112,10 +142,5 @@
       <Field.Description id="{id}-alt-hint">What the picture shows, for people who can't see it.</Field.Description>
       {#if altProblem !== undefined}<Field.Error id="{id}-alt-error">{altProblem}</Field.Error>{/if}
     </Field.Field>
-    <div>
-      <Button type="button" variant="outline" size="sm" onclick={() => (use = undefined)}
-        >Remove {label.toLowerCase()}</Button
-      >
-    </div>
   {/if}
 </Field.Set>
