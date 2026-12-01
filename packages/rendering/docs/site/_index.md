@@ -12,7 +12,8 @@ params:
 ---
 
 `unset-sh/rendering` holds the templates and the renderer for everything unset.sh shows on other people's screens.
-Today that is the 1200 x 630 preview image a link gets when it is shared, for a profile, a post or an article.
+Today that is the 1200 x 630 preview image a link gets when it is shared, for a profile, a post or an article, and
+a member's generated avatar as a 512 x 512 PNG.
 Embeds, share cards, QR codes, video end cards, email and badges are planned.
 
 The line it draws: **the app decides what is shown, this package decides how it looks.** The app hands over plain
@@ -43,6 +44,9 @@ if (result.ok) {
 | `article` | `author.name`, `title`                 | `excerpt`, `label`          |
 
 Every kind takes `lang`, and `renderPreview(input, { theme })` takes `"dark"` or `"light"`.
+
+`renderAvatar({ ink, shape, glyphs }, { theme })` draws the generated avatar web shows for a member with no picture,
+as a circle or a square, from the ink and glyphs `@unset-sh/avatar` lays out for their DID.
 
 ## What it promises
 

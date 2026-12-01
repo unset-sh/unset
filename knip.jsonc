@@ -71,9 +71,9 @@
     "packages/rendering": {
       // src/index.ts is the package entry: its exports map names dist/index.js, built from it.
       "entry": ["src/index.ts", "src/**/*.test.ts", "tests/**/*.test.ts"],
-      // @unset-sh/brand is read through import.meta.resolve in src/brand.ts, and the Fontsource packages by
-      // typeface name in src/fonts.ts, so no import names them.
-      "ignoreDependencies": ["@unset-sh/brand", "@fontsource-variable/jetbrains-mono"],
+      // The Fontsource packages are read by typeface name in src/fonts.ts, so no import names them. (Brand's
+      // resolved.json is named in tests/avatar.test.ts.)
+      "ignoreDependencies": ["@fontsource-variable/jetbrains-mono"],
     },
   },
 }
