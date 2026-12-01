@@ -6,10 +6,11 @@
 @import "@unset-sh/brand/shadcn.css";
 @import "@unset-sh/brand/tailwind.css";
 @import "@unset-sh/brand/recipes.css";
-/* Every class #lib/card-board/layout.ts cellClass can give a card on the page grid: built from numbers at run time, so
-   Tailwind does not find them in the source (https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities).
-   The rows match ROW_CLASSES and the spans MAX_SPAN there; card-board/layout.test.ts checks that they agree. */
-@source inline("lg:col-start-{1..5} lg:col-span-{1..5} lg:row-start-{1..100} lg:row-span-{1..12}");
+/* Every class #lib/card-board/placement.ts cellClasses can give a card's cell, on the desktop board and below the
+   tablet's and the phone's widths: built from numbers at run time, so Tailwind does not find them in the source
+   (https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities). The columns match
+   each board's, the rows ROW_CLASSES and the spans the card types' largest; placement.test.ts checks that they agree. */
+@source inline("col-start-{1..5} col-span-{1..5} row-start-{1..100} row-span-{1..4} @max-[930px]:col-start-{1..3} @max-[930px]:col-span-{1..3} @max-[930px]:row-start-{1..100} @max-[930px]:row-start-auto @max-[930px]:row-span-{1..4} @max-[590px]:col-start-{1..2} @max-[590px]:col-span-{1..2} @max-[590px]:row-start-{1..100} @max-[590px]:row-start-auto @max-[590px]:row-span-{1..2}");
 /* Brand's README: dark, and the system theme on a device that prefers dark. */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {

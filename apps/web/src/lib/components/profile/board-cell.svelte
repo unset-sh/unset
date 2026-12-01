@@ -1,14 +1,15 @@
 <!--
-  One card's place in a CardBoard: the cell `arrange` gives it on a wide screen, the next row on a narrow one. Placed by
-  classes (card-board/layout.ts cellClass), since the page's Content-Security-Policy refuses inline styles.
+  One card's cell on a CardBoard (brand's data-board-cell), an article of the board's region. The board gives it the
+  classes that place it in each packing (#lib/card-board/placement.ts), since the page's Content-Security-Policy
+  refuses inline styles, and in the editor its tab stop and name.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { type CardLayout, cellClass } from "#lib/card-board/layout.ts";
+  import type { HTMLAttributes } from "svelte/elements";
 
-  let { place, children }: { place: CardLayout; children: Snippet } = $props();
+  let { children, ...attributes }: HTMLAttributes<HTMLElement> & { children: Snippet } = $props();
 </script>
 
-<div class={["flex min-w-0 flex-col", cellClass(place)]}>
+<article data-board-cell {...attributes}>
   {@render children()}
-</div>
+</article>

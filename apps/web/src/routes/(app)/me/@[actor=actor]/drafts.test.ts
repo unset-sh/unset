@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  addedDraft,
   type Draft,
   draftsAfterMove,
   draftsAfterReload,
@@ -162,7 +163,8 @@ describe("saveBytes", () => {
   });
 });
 
-const full = (y: number) => ({ x: 0, y, w: 5, h: 1 });
+/** A text card's full-width row: two rows tall, its least. */
+const full = (y: number) => ({ x: 0, y, w: 5, h: 2 });
 
 describe("toSend", () => {
   test("only what changed goes, with a layout or surface only when it changed", () => {
@@ -191,7 +193,7 @@ describe("toSend", () => {
     expect(moved?.map((draft) => draft.id)).toEqual([second.rkey, first.rkey]);
     expect(toSend(moved ?? [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, text: "Edited", layout: full(0) },
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(1) },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2) },
     ]);
   });
 
@@ -199,10 +201,23 @@ describe("toSend", () => {
     const moved = draftsAfterMove([{ ...openedDraft(first), text: "  " }, openedDraft(second)], second.rkey, "up");
     expect(toSend(moved ?? [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0) },
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(1) },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2) },
     ]);
     expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, surface: "plain" },
+    ]);
+  });
+});
+
+describe("addedDraft", () => {
+  test("a new card starts two by two after the last card, unchanged until it is written in or moved", () => {
+    const empty = addedDraft([], "draft-0");
+    expect(empty.layout).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    const next = addedDraft([{ ...openedDraft(first), layout: { x: 0, y: 0, w: 2, h: 2 } }], "draft-1");
+    expect(next.layout).toEqual({ x: 2, y: 0, w: 2, h: 2 });
+    expect(toSend([next])).toEqual([]);
+    expect(toSend([{ ...next, text: "Hello" }])).toEqual([
+      { id: "draft-1", rkey: "", cid: "", text: "Hello", layout: { x: 2, y: 0, w: 2, h: 2 } },
     ]);
   });
 });
@@ -213,12 +228,12 @@ describe("draftsAfterMove", () => {
     expect(draftsAfterMove(drafts, first.rkey, "up")).toBeNull();
     expect(draftsAfterMove(drafts, "missing", "down")).toBeNull();
     expect(draftsAfterMove(drafts, first.rkey, "narrower")?.map((draft) => [draft.id, draft.layout])).toEqual([
-      [first.rkey, { x: 0, y: 0, w: 4, h: 1 }],
-      [second.rkey, full(1)],
+      [first.rkey, { x: 0, y: 0, w: 4, h: 2 }],
+      [second.rkey, full(2)],
     ]);
     expect(draftsAfterMove(drafts, first.rkey, "down")?.map((draft) => [draft.id, draft.layout])).toEqual([
       [second.rkey, full(0)],
-      [first.rkey, full(1)],
+      [first.rkey, full(2)],
     ]);
   });
 });
