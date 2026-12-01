@@ -4,18 +4,6 @@
     "ask": ["Bash(playwright-cli:*)", "Bash(openspec:*)"]
   },
   "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/.agents/jev/router/ensure-sdk.ts"],
-            "timeout": 150
-          }
-        ]
-      }
-    ],
     "UserPromptSubmit": [
       {
         "hooks": [

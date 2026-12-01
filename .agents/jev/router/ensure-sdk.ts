@@ -1,7 +1,7 @@
-// Session-start check: installs the Jev router's pinned SDK when it is missing, so the prompt router can load.
-// Runs on plain Node (the router's own runtime) because Node is always on the hook's PATH; Bun is located by
-// trying known install paths. Any failure is written to .agents/artifacts/jev-sdk-install.log and shown to the user
-// as a systemMessage. It never blocks the session: it exits 0 in every case.
+// Installs the Jev router's pinned SDK when it is missing, so the prompt router can load. The router calls this on
+// every prompt before it imports the SDK, because a SessionStart hook did not run in fresh cloud sessions. It runs on
+// Node, which the router already needs, and finds Bun in PATH or in its usual install locations. A failure is written
+// to .agents/artifacts/jev-sdk-install.log and returned as a reason; the router shows that reason as a systemMessage.
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -12,18 +12,21 @@ const root = join(import.meta.dirname, "../../..");
 const sdk = join(jev, "node_modules/@typesafe-ai/sdk");
 const logFile = join(root, ".agents/artifacts/jev-sdk-install.log");
 
-function log(line) {
+// The UserPromptSubmit hook is cut off after 30 seconds, so the install gets less than that.
+const installTimeoutMs = 25000;
+
+function log(line: string) {
   mkdirSync(join(root, ".agents/artifacts"), { recursive: true });
   appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
 }
 
-function findBun() {
+function findBun(): { path: string; version: string } | null {
   const candidates = [
     "bun",
     process.env.BUN_INSTALL && join(process.env.BUN_INSTALL, "bin/bun"),
     join(homedir(), ".bun/bin/bun"),
     "/usr/local/bin/bun",
-  ].filter(Boolean);
+  ].filter((candidate): candidate is string => Boolean(candidate));
   for (const candidate of candidates) {
     const probe = spawnSync(candidate, ["--version"], { encoding: "utf8" });
     if (probe.status === 0) return { path: candidate, version: probe.stdout.trim() };
@@ -31,29 +34,25 @@ function findBun() {
   return null;
 }
 
-function fail(reason) {
-  log(`FAILED ${reason}`);
-  process.stdout.write(
-    `${JSON.stringify({ systemMessage: `Jev router SDK not installed: ${reason}. Details: .agents/artifacts/jev-sdk-install.log` })}\n`,
-  );
-}
-
-if (!existsSync(sdk)) {
+// Returns null when the SDK is present or was installed, otherwise the reason it is not.
+export function ensureSdk(): string | null {
+  if (existsSync(sdk)) return null;
   const bun = findBun();
   if (!bun) {
-    fail("bun was not found on PATH or in its usual install locations");
-  } else {
-    const run = spawnSync(bun.path, ["install", "--frozen-lockfile", "--ignore-scripts"], {
-      cwd: jev,
-      encoding: "utf8",
-      timeout: 120000,
-    });
-    const output = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim();
-    log(`bun ${bun.version} at ${bun.path}, exit ${run.status ?? run.signal}\n${output.slice(-2000)}`);
-    if (run.status !== 0 || !existsSync(sdk)) {
-      fail(`bun install exited ${run.status ?? run.signal}`);
-    } else {
-      log("installed @typesafe-ai/sdk");
-    }
+    log("FAILED bun was not found on PATH or in its usual install locations");
+    return "bun was not found on PATH or in its usual install locations";
   }
+  const run = spawnSync(bun.path, ["install", "--frozen-lockfile", "--ignore-scripts"], {
+    cwd: jev,
+    encoding: "utf8",
+    timeout: installTimeoutMs,
+  });
+  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim();
+  log(`bun ${bun.version} at ${bun.path}, exit ${run.status ?? run.signal}\n${output.slice(-2000)}`);
+  if (run.status !== 0 || !existsSync(sdk)) {
+    log("FAILED bun install did not produce the SDK");
+    return `bun install exited ${run.status ?? run.signal}`;
+  }
+  log("installed @typesafe-ai/sdk");
+  return null;
 }
