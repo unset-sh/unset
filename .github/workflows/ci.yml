@@ -106,6 +106,8 @@ jobs:
       # apps/api's object store tests (apps/api/src/adapters/s3/). RustFS 1.0.7, index digest from
       # `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26. Tooling 4b9eef4 consumes the complete readiness log.
       rustfs-image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+      # apps/api's picture draft tests (apps/api/src/adapters/valkey/), the Valkey web's job runs.
+      valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
       # The API draws the generated avatar with @unset-sh/rendering, whose exports name its built dist/, so it is built
       # first: the type check, the boundary rules and the tests resolve it there.
       command: bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check

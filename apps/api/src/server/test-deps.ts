@@ -1,5 +1,6 @@
 // Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
 // it uses.
+import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/access/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
@@ -19,7 +20,15 @@ export function testDeps(
   overrides: Partial<
     Omit<
       InternalApiDeps,
-      "sessions" | "profiles" | "publicProfiles" | "pages" | "cards" | "passkeys" | "notifications" | "authorizer"
+      | "sessions"
+      | "profiles"
+      | "publicProfiles"
+      | "pages"
+      | "cards"
+      | "images"
+      | "passkeys"
+      | "notifications"
+      | "authorizer"
     >
   > & {
     sessions?: Partial<SessionsPort>;
@@ -27,6 +36,7 @@ export function testDeps(
     publicProfiles?: Partial<PublicProfilesPort>;
     pages?: Partial<PagesPort>;
     cards?: Partial<CardRepo>;
+    images?: Partial<ImageUploads>;
     passkeys?: Partial<PasskeysPort>;
     notifications?: Partial<NotificationsPort>;
     authorizer?: Partial<Authorizer>;
@@ -63,6 +73,11 @@ export function testDeps(
     applyWrites: unused("cards.applyWrites"),
     ...overrides.cards,
   };
+  const images: ImageUploads = {
+    open: false,
+    upload: unused("images.upload"),
+    ...overrides.images,
+  };
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
     startRegistration: unused("passkeys.startRegistration"),
@@ -94,6 +109,7 @@ export function testDeps(
     publicProfiles,
     pages,
     cards,
+    images,
     passkeys,
     notifications,
     authorizer,
