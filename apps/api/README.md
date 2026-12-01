@@ -64,6 +64,11 @@ creates its library image (sh.unset.embed.image) in the same commit as the card.
 them until pictures are checked. Outside `dev` the worker is reached over mutual TLS (`IMAGE_WORKER_CA` with the
 API's `INTERNAL_TLS_CERT`) and Valkey needs `VALKEY_PASSWORD`.
 
+`GET /users/:actor/images/:rkey/:cid` answers anyone a library image's file, by the address a card's image use names
+(the owner's DID, the record key and the record's CID). It reads the record at that version and its file from the
+owner's PDS, and answers only a WebP of at most 1,500,000 bytes whose bytes match the blob's CID, so the answer never
+changes for that address. Web serves it to browsers at `/images/<did>/<rkey>/<cid>`.
+
 The image is built from the repository root: `docker build -f apps/api/Dockerfile .`.
 
 Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the

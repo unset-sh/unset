@@ -1,6 +1,6 @@
 // What the server relies on: the generated sh.unset.actor.profile validator, fed a record as the PDS returns it (JSON).
 import { describe, expect, test } from "bun:test";
-import { fromJson, recordCid, sh } from "./index.ts";
+import { blobCid, bytesMatchCid, fromJson, recordCid, sh } from "./index.ts";
 
 const profile = sh.unset.actor.profile;
 const CID = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
@@ -58,5 +58,32 @@ describe("recordCid", () => {
 
   test("reads_the_file_as_a_link_so_another_file_is_another_cid", async () => {
     expect(await recordCid(record(FILE))).not.toBe(await recordCid(record(OTHER_FILE)));
+  });
+});
+
+describe("bytesMatchCid", () => {
+  const bytes = new TextEncoder().encode("hello world");
+  // The raw sha256 CID of "hello world" (https://cid.ipfs.tech, read 2026-12-01).
+  const HELLO = "bafkreifzjut3te2nhyekklss27nh3k72ysco7y32koao5eei66wof36n5e";
+
+  test("matches_the_bytes_a_raw_sha256_cid_names", async () => {
+    expect(await bytesMatchCid(HELLO, bytes)).toBe(true);
+  });
+
+  test("refuses_other_bytes_and_a_string_that_is_not_a_cid", async () => {
+    expect(await bytesMatchCid(HELLO, new TextEncoder().encode("hello world!"))).toBe(false);
+    expect(await bytesMatchCid("not-a-cid", bytes)).toBe(false);
+  });
+
+  test("reads_the_cid_of_a_validated_blob", () => {
+    const record = sh.unset.embed.image.$parse(
+      fromJson({
+        $type: "sh.unset.embed.image",
+        image: { $type: "blob", ref: { $link: HELLO }, mimeType: "image/webp", size: 11 },
+        aspectRatio: { width: 1, height: 1 },
+        createdAt: "2026-12-01T12:00:00.000Z",
+      }),
+    );
+    expect(blobCid(record.image)).toBe(HELLO);
   });
 });

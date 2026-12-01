@@ -3,6 +3,7 @@
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/access/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
+import type { LibraryImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
 import type { PasskeysPort } from "../modules/passkey/service.ts";
@@ -26,6 +27,7 @@ export function testDeps(
       | "pages"
       | "cards"
       | "images"
+      | "libraryImages"
       | "passkeys"
       | "notifications"
       | "authorizer"
@@ -37,6 +39,7 @@ export function testDeps(
     pages?: Partial<PagesPort>;
     cards?: Partial<CardRepo>;
     images?: Partial<ImageUploads>;
+    libraryImages?: Partial<LibraryImagesPort>;
     passkeys?: Partial<PasskeysPort>;
     notifications?: Partial<NotificationsPort>;
     authorizer?: Partial<Authorizer>;
@@ -81,6 +84,10 @@ export function testDeps(
     draft: unused("images.draft"),
     ...overrides.images,
   };
+  const libraryImages: LibraryImagesPort = {
+    read: unused("libraryImages.read"),
+    ...overrides.libraryImages,
+  };
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
     startRegistration: unused("passkeys.startRegistration"),
@@ -113,6 +120,7 @@ export function testDeps(
     pages,
     cards,
     images,
+    libraryImages,
     passkeys,
     notifications,
     authorizer,

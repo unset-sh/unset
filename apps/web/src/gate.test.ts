@@ -212,6 +212,13 @@ describe("csp", () => {
       "default-src 'none'; frame-ancestors 'none'",
     );
   });
+
+  test("an_image_address_that_is_not_one_is_not_found_under_the_static_policy", async () => {
+    const answer = await call("/images/alice.test/3jzfcijpj2z2i/QmNotACid");
+    expect(answer.status).toBe(404);
+    expect(answer.headers["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
+    expect(answer.headers["x-content-type-options"]).toBe("nosniff");
+  });
 });
 
 describe("the welcome page", () => {

@@ -1431,8 +1431,13 @@ describe("route access", () => {
     for (const route of Object.keys(ROUTE_ACCESS)) {
       const [method, path] = route.split(" ") as [string, string];
       const body = bodyFor[route];
+      // Parameters that pass their route's schema, so the request reaches the origin check.
+      const sample = path
+        .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+        .replace(":rkey", "3jzfcijpj2z2i")
+        .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm");
       const response = await app.handle(
-        new Request(`http://backend${path}`, {
+        new Request(`http://backend${sample}`, {
           method,
           ...requestBody(body),
           headers: { cookie: "x=1", origin: "https://evil.example", ...requestBody(body).headers },
@@ -1527,5 +1532,58 @@ describe("a picture upload", () => {
     expect(await codeOf(second)).toBe("busy");
     finish({ ok: true, draft: DRAFT });
     expect((await first).status).toBe(201);
+  });
+});
+
+describe("a library image", () => {
+  const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const RKEY = "3jzfcijpj2z2i";
+  const VERSION = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
+  const FILE = new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80]);
+  const read = (app: ReturnType<typeof internalApi>, path = `/users/${DID}/images/${RKEY}/${VERSION}`) =>
+    app.handle(new Request(`http://backend${path}`));
+
+  test("answers_the_file_bytes_for_its_address_with_no_session", async () => {
+    const asked: string[][] = [];
+    const app = internalApi(
+      testDeps({
+        libraryImages: {
+          read: async (did, rkey, cid) => {
+            asked.push([did, rkey, cid]);
+            return { ok: true, bytes: FILE };
+          },
+        },
+      }),
+    );
+    const response = await read(app);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([[DID, RKEY, VERSION]]);
+  });
+
+  test("each_failure_is_its_status_and_code", async () => {
+    const cases = [
+      ["not_found", 404, "not_found"],
+      ["failed", 502, "failed"],
+      ["unavailable", 503, "pds_unreachable"],
+    ] as const;
+    for (const [reason, status, code] of cases) {
+      const app = internalApi(testDeps({ libraryImages: { read: async () => ({ ok: false, reason }) } }));
+      const response = await read(app);
+      const body = ((await problemOf(response)) as { code: string }).code;
+      expect({ reason, status: response.status, body }).toEqual({ reason, status, body: code });
+    }
+  });
+
+  test("an_address_that_is_not_a_did_rkey_and_cid_is_refused_before_any_read", async () => {
+    const app = internalApi(testDeps());
+    for (const path of [
+      `/users/alice.example.com/images/${RKEY}/${VERSION}`,
+      `/users/${DID}/images/a%2Fb/${VERSION}`,
+      `/users/${DID}/images/${RKEY}/QmNotBase32`,
+    ]) {
+      expect({ path, status: (await read(app, path)).status }).toEqual({ path, status: 422 });
+    }
   });
 });

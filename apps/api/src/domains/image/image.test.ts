@@ -1,6 +1,6 @@
 // Library image records and the crop windows a use puts on them, against the generated sh.unset.embed lexicon code.
 import { describe, expect, test } from "bun:test";
-import { acceptedCrop, parseCrop, parseImageRecord } from "./image.ts";
+import { acceptedCrop, isRecordFile, MAX_FILE_BYTES, parseCrop, parseImageRecord } from "./image.ts";
 
 const CID = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
 const PIXELS = { width: 1920, height: 1080 };
@@ -127,5 +127,42 @@ describe("parseImageRecord", () => {
     ]) {
       expect(parseImageRecord(raw)).toEqual({ ok: false, code: "record_invalid" });
     }
+  });
+});
+
+describe("isRecordFile", () => {
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const WEBP = encode("RIFF\x08\x00\x00\x00WEBPVP8 ");
+  const PNG = encode("\x89PNG\r\n\x1a\n0000");
+  // Raw sha256 CIDs of the two files (@atproto/lex-data 0.1.11 cidForRawBytes).
+  const WEBP_CID = "bafkreifektxrk3oi2to6zz5mv4dpwmy5wzgopqzhy7fl4be5kwzf66lq6m";
+  const PNG_CID = "bafkreictrqpqhnprxct5qdk7bb7mo5woaqj7o345teguqa7bzusfb5j3ay";
+  const named = (cid: string) => {
+    const parsed = parseImageRecord({
+      $type: "sh.unset.embed.image",
+      image: { $type: "blob", ref: { $link: cid }, mimeType: "image/webp", size: 16 },
+      aspectRatio: { width: 1, height: 1 },
+      createdAt: "2026-12-01T12:00:00.000Z",
+    });
+    if (!parsed.ok) throw new Error("fixture");
+    return parsed.record;
+  };
+
+  test("takes_the_webp_file_the_record_names", async () => {
+    expect(await isRecordFile(named(WEBP_CID), WEBP)).toBe(true);
+  });
+
+  test("refuses_other_bytes_than_the_record_names", async () => {
+    expect(await isRecordFile(named(PNG_CID), WEBP)).toBe(false);
+  });
+
+  test("refuses_a_file_that_is_not_webp_even_when_the_cid_matches", async () => {
+    expect(await isRecordFile(named(PNG_CID), PNG)).toBe(false);
+  });
+
+  test("refuses_a_file_over_the_lexicon_size", async () => {
+    const large = new Uint8Array(MAX_FILE_BYTES + 1);
+    large.set(WEBP);
+    expect(await isRecordFile(named(WEBP_CID), large)).toBe(false);
   });
 });

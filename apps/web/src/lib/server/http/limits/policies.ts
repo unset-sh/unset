@@ -19,6 +19,12 @@ export const policies = definePolicies({
     { capacity: 30, refillPerSec: 30 / 60, scope: "did" },
   ],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
+  // Library image files (routes/images): a page of pictures asks for up to a hundred at once, and each read reaches
+  // the owner's PDS, so 200 at once and 10 a second for one address, under their own ceiling apart from pages'.
+  images: [
+    { capacity: 200, refillPerSec: 10, scope: "ip" },
+    { capacity: 5_000, refillPerSec: 200, scope: "global" },
+  ],
   // Dismissing and marking the inbox seen: the page limits, and 120 a minute for one member.
   notifications: [
     { capacity: 60, refillPerSec: 300 / 60, scope: "ip" },
