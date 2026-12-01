@@ -3,11 +3,11 @@
   that type, its label and, for a link, a preset, which gives the button its own words and icon when it has no label.
   Switching type keeps what was typed in the other address. Done hands back the button the fields make (content.ts
   buttonOf), or says what is wrong next to each field and puts focus on the first; Cancel and Escape leave the button
-  as it was. A field the last save refused shows why under it, until the member's own check says something else.
+  as it was. A field the last save refused shows why under it while it holds the value that was refused, unless the
+  member's own check says something else.
 -->
 <script lang="ts">
-  import { untrack } from "svelte";
-  import type { Attachment } from "svelte/attachments";
+  import { tick, untrack } from "svelte";
   import type { ContactButton } from "#lib/card-board/cards.ts";
   import { buttonErrors, buttonFields, buttonOf, CONTACT_LIMITS, CONTACT_PRESETS } from "#lib/card-board/content.ts";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -31,25 +31,37 @@
   } = $props();
 
   const id = $props.id();
-  const fields = $state(buttonFields(untrack(() => button)));
+  /** The fields as the button held them when the form opened: what the last save sent, while its refusal shows. */
+  const opened = buttonFields(untrack(() => button));
+  const fields = $state({ ...opened });
   /** Done was pressed once: from then on each field says what is wrong with it as the member types. */
   let checked = $state(false);
   const errors = $derived(checked ? buttonErrors(fields) : {});
+  /** Why the last save refused `key`, while the button is still of the type it was and the field holds that value. */
+  const refusedFor = (key: "uri" | "address" | "label" | "preset") =>
+    refused?.key === key && fields.type === opened.type && fields[key] === opened[key] ? refused.reason : undefined;
   /** The error under the address field of the type the form makes. */
-  const addressKey = $derived(fields.type === "link" ? "uri" : "address");
   const addressError = $derived(
-    (fields.type === "link" ? errors.uri : errors.address) ??
-      (refused?.key === addressKey ? refused.reason : undefined),
+    fields.type === "link" ? (errors.uri ?? refusedFor("uri")) : (errors.address ?? refusedFor("address")),
   );
-  const labelError = $derived(errors.label ?? (refused?.key === "label" ? refused.reason : undefined));
-  const presetError = $derived(refused?.key === "preset" ? refused.reason : undefined);
+  const labelError = $derived(errors.label ?? refusedFor("label"));
+  const presetError = $derived(refusedFor("preset"));
 
-  const focus: Attachment<HTMLElement> = (node) => node.focus();
+  /** The first field of the form that says what is wrong with it, by its id's ending. */
+  function firstWrong(): "uri" | "address" | "label" | undefined {
+    const wrong = buttonErrors(fields);
+    if (fields.type === "link" && wrong.uri !== undefined) return "uri";
+    if (fields.type === "email" && wrong.address !== undefined) return "address";
+    return wrong.label === undefined ? undefined : "label";
+  }
 
+  /** Done applies the button, or puts focus on the first field that says what is wrong with it, every time. */
   function done(event: SubmitEvent) {
     event.preventDefault();
     checked = true;
-    if (Object.keys(buttonErrors(fields)).length === 0) onapply(buttonOf(fields));
+    const first = firstWrong();
+    if (first === undefined) onapply(buttonOf(fields));
+    else void tick().then(() => document.getElementById(`${id}-${first}`)?.focus());
   }
 </script>
 
@@ -83,7 +95,6 @@
           placeholder="https://"
           maxlength={CONTACT_LIMITS.uri.bytes}
           bind:value={fields.uri}
-          {@attach checked && errors.uri !== undefined ? focus : undefined}
           aria-invalid={addressError !== undefined || undefined}
           aria-describedby={addressError === undefined ? undefined : `${id}-address-error`}
         />
@@ -96,7 +107,6 @@
           placeholder="name@example.com"
           maxlength={CONTACT_LIMITS.address.bytes}
           bind:value={fields.address}
-          {@attach checked && errors.address !== undefined ? focus : undefined}
           aria-invalid={addressError !== undefined || undefined}
           aria-describedby={addressError === undefined ? undefined : `${id}-address-error`}
         />
@@ -112,7 +122,7 @@
           bind:value={
             () => fields.preset, (value) => (fields.preset = CONTACT_PRESETS.find((each) => each === value) ?? "none")
           }
-          aria-describedby="{id}-preset-hint"
+          aria-describedby={presetError === undefined ? `${id}-preset-hint` : `${id}-preset-hint ${id}-preset-error`}
         >
           <NativeSelect.Option value="none">None</NativeSelect.Option>
           {#each CONTACT_PRESETS as preset (preset)}
@@ -120,7 +130,7 @@
           {/each}
         </NativeSelect.Root>
         <Field.Description id="{id}-preset-hint">A preset gives the button its words and icon.</Field.Description>
-        {#if presetError !== undefined}<Field.Error>{presetError}</Field.Error>{/if}
+        {#if presetError !== undefined}<Field.Error id="{id}-preset-error">{presetError}</Field.Error>{/if}
       </Field.Field>
     {/if}
     <Field.Field data-invalid={labelError !== undefined || undefined}>
@@ -129,11 +139,6 @@
         id="{id}-label"
         maxlength={CONTACT_LIMITS.label.bytes}
         bind:value={fields.label}
-        {@attach checked &&
-        (fields.type === "link" ? errors.uri : errors.address) === undefined &&
-        errors.label !== undefined
-          ? focus
-          : undefined}
         aria-invalid={labelError !== undefined || undefined}
         aria-describedby={labelError === undefined ? `${id}-label-hint` : `${id}-label-error`}
       />

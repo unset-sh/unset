@@ -3,11 +3,10 @@
   the link holds them, and Done hands back the link they make (content.ts linkOf), or says what is wrong next to each
   field and puts focus on the first; Cancel and Escape leave the link as it was. Automatic leaves the icon to the
   address, and shows the one the page would draw (bodies.ts linkIconName). A field the last save refused shows why
-  under it, until the member's own check says something else.
+  under it while it holds the value that was refused, unless the member's own check says something else.
 -->
 <script lang="ts">
-  import { untrack } from "svelte";
-  import type { Attachment } from "svelte/attachments";
+  import { tick, untrack } from "svelte";
   import type { LinkIconName, LinkItem } from "#lib/card-board/cards.ts";
   import { LINK_ICON_NAMES, LINKS_LIMITS, linkErrors, linkFields, linkOf } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
@@ -44,20 +43,27 @@
   };
 
   const id = $props.id();
-  const fields = $state(linkFields(untrack(() => item)));
+  /** The fields as the link held them when the form opened: what the last save sent, while its refusal shows. */
+  const opened = linkFields(untrack(() => item));
+  const fields = $state({ ...opened });
   /** Done was pressed once: from then on each field says what is wrong with it as the member types. */
   let checked = $state(false);
   const errors = $derived(checked ? linkErrors(fields) : {});
-  const uriError = $derived(errors.uri ?? (refused?.key === "uri" ? refused.reason : undefined));
-  const labelError = $derived(errors.label ?? (refused?.key === "label" ? refused.reason : undefined));
-  const iconError = $derived(refused?.key === "icon" ? refused.reason : undefined);
+  /** Why the last save refused `key`, while that field still holds the value it refused. */
+  const refusedFor = (key: keyof typeof opened) =>
+    refused?.key === key && fields[key] === opened[key] ? refused.reason : undefined;
+  const uriError = $derived(errors.uri ?? refusedFor("uri"));
+  const labelError = $derived(errors.label ?? refusedFor("label"));
+  const iconError = $derived(refusedFor("icon"));
 
-  const focus: Attachment<HTMLElement> = (node) => node.focus();
-
+  /** Done applies the link, or puts focus on the first field that says what is wrong with it, every time. */
   function done(event: SubmitEvent) {
     event.preventDefault();
     checked = true;
-    if (Object.keys(linkErrors(fields)).length === 0) onapply(linkOf(fields, item));
+    const wrong = linkErrors(fields);
+    const first = wrong.uri !== undefined ? "uri" : wrong.label !== undefined ? "label" : undefined;
+    if (first === undefined) onapply(linkOf(fields, item));
+    else void tick().then(() => document.getElementById(`${id}-${first}`)?.focus());
   }
 </script>
 
@@ -73,7 +79,6 @@
         placeholder="https://"
         maxlength={LINKS_LIMITS.uri.bytes}
         bind:value={fields.uri}
-        {@attach checked && errors.uri !== undefined ? focus : undefined}
         aria-invalid={uriError !== undefined || undefined}
         aria-describedby={uriError === undefined ? undefined : `${id}-uri-error`}
       />
@@ -85,7 +90,6 @@
         id="{id}-label"
         maxlength={LINKS_LIMITS.label.bytes}
         bind:value={fields.label}
-        {@attach checked && errors.uri === undefined && errors.label !== undefined ? focus : undefined}
         aria-invalid={labelError !== undefined || undefined}
         aria-describedby={labelError === undefined ? `${id}-label-hint` : `${id}-label-error`}
       />
@@ -102,6 +106,7 @@
         size="sm"
         spacing={1}
         class="flex-wrap"
+        aria-describedby={iconError === undefined ? undefined : `${id}-icon-error`}
         bind:value={
           () => fields.icon, (value) => (fields.icon = LINK_ICON_NAMES.find((name) => name === value) ?? "automatic")
         }
@@ -116,7 +121,7 @@
           </ToggleGroup.Item>
         {/each}
       </ToggleGroup.Root>
-      {#if iconError !== undefined}<Field.Error>{iconError}</Field.Error>{/if}
+      {#if iconError !== undefined}<Field.Error id="{id}-icon-error">{iconError}</Field.Error>{/if}
     </Field.Set>
   </Field.Group>
   <div class="flex justify-end gap-2">
