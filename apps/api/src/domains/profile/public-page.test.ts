@@ -1,5 +1,5 @@
 // Which cards on the main page an unsigned visitor sees, whatever the visibility setting: every kind this version
-// knows as `cards`, and the markdown documents alone as `documents`.
+// knows as `cards`.
 import { describe, expect, test } from "bun:test";
 import { CARD_COLLECTION, cardRefs, publicPage, type PublicRecordRead } from "./public-page.ts";
 import { PAGE_COLLECTION } from "./visibility.ts";
@@ -46,13 +46,13 @@ const readOf = (records: ReadonlyMap<string, unknown>) => {
 
 type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;
 
-/** The read with its markdown documents alone, as web reads them today. */
-const publicDocuments = async (did: string, read: Read) => {
+/** The read's markdown cards alone; "publicPage cards" below covers the other kinds. */
+const textCards = async (did: string, read: Read) => {
   const result = await publicPage(did, read);
-  return result.ok ? { ok: true, documents: result.documents } : result;
+  return result.ok ? { ok: true, cards: result.cards.filter((card) => card.kind === "text") } : result;
 };
 
-describe("publicPage documents", () => {
+describe("publicPage markdown cards", () => {
   test("a public page returns its markdown cards, in order, and skips the other kinds", async () => {
     const records = new Map<string, unknown>([
       ["page", page([PICTURES, NOTE])],
@@ -60,15 +60,15 @@ describe("publicPage documents", () => {
       [PICTURES, pictures],
     ]);
     const { read } = readOf(records);
-    expect(await publicDocuments(DID, read)).toEqual({
+    expect(await textCards(DID, read)).toEqual({
       ok: true,
-      documents: [{ text: "A day on the coast." }],
+      cards: [{ kind: "text", text: "A day on the coast." }],
     });
   });
 
   test("a missing page is a profile with no cards, and a card named twice is shown once", async () => {
     const none = readOf(new Map());
-    expect(await publicDocuments(DID, none.read)).toEqual({ ok: true, documents: [] });
+    expect(await textCards(DID, none.read)).toEqual({ ok: true, cards: [] });
     expect(none.seen).toEqual([`${PAGE_COLLECTION}/self`]);
 
     const records = new Map<string, unknown>([
@@ -76,7 +76,7 @@ describe("publicPage documents", () => {
       [NOTE, note("Once.")],
     ]);
     const { read, seen } = readOf(records);
-    expect(await publicDocuments(DID, read)).toEqual({ ok: true, documents: [{ text: "Once." }] });
+    expect(await textCards(DID, read)).toEqual({ ok: true, cards: [{ kind: "text", text: "Once." }] });
     expect(seen.filter((call) => call.startsWith(CARD_COLLECTION))).toEqual([`${CARD_COLLECTION}/3jzfcijpj2z2a`]);
   });
 
@@ -103,13 +103,13 @@ describe("publicPage documents", () => {
       [LAST, note("Last.")],
     ]);
     const { read } = readOf(records);
-    expect(await publicDocuments(DID, read)).toEqual({
+    expect(await textCards(DID, read)).toEqual({
       ok: true,
-      documents: [
-        { text: "First.", layout: { x: 0, y: 0, w: 3, h: 2 } },
+      cards: [
+        { kind: "text", text: "First.", layout: { x: 0, y: 0, w: 3, h: 2 } },
         // Past the grid's 5 columns: kept as stored, for the reader to clamp.
-        { text: "Under.", layout: { x: 9, y: 0, w: 8, h: 1 } },
-        { text: "Last." },
+        { kind: "text", text: "Under.", layout: { x: 9, y: 0, w: 8, h: 1 } },
+        { kind: "text", text: "Last." },
       ],
     });
   });
@@ -124,9 +124,9 @@ describe("publicPage documents", () => {
         ["page", page([NOTE], visibility)],
         [NOTE, note("Shown.")],
       ]);
-      expect(await publicDocuments(DID, readOf(records).read)).toEqual({
+      expect(await textCards(DID, readOf(records).read)).toEqual({
         ok: true,
-        documents: [{ text: "Shown." }],
+        cards: [{ kind: "text", text: "Shown." }],
       });
     }
   });
@@ -136,7 +136,7 @@ describe("publicPage documents", () => {
       ["page", page([NOTE, PICTURES])],
       [NOTE, note("   \n")],
     ]);
-    expect(await publicDocuments(DID, readOf(records).read)).toEqual({ ok: true, documents: [] });
+    expect(await textCards(DID, readOf(records).read)).toEqual({ ok: true, cards: [] });
 
     const later = readOf(
       new Map<string, unknown>([
@@ -144,7 +144,7 @@ describe("publicPage documents", () => {
         [NOTE, note("After the gap.")],
       ]),
     );
-    expect(await publicDocuments(DID, later.read)).toEqual({ ok: true, documents: [{ text: "After the gap." }] });
+    expect(await textCards(DID, later.read)).toEqual({ ok: true, cards: [{ kind: "text", text: "After the gap." }] });
   });
 
   test("other kinds of card are skipped, a kind this version does not know included, and so is a document that does not parse", async () => {
@@ -175,7 +175,7 @@ describe("publicPage documents", () => {
       [card("3jzfcijpj2z2h"), body({ $type: "com.example.card.weather", city: "Lisbon" })],
       [NOTE, note("Kept.")],
     ]);
-    expect(await publicDocuments(DID, readOf(records).read)).toEqual({ ok: true, documents: [{ text: "Kept." }] });
+    expect(await textCards(DID, readOf(records).read)).toEqual({ ok: true, cards: [{ kind: "text", text: "Kept." }] });
   });
 
   test("a handle-form address names no card and is not read", async () => {
@@ -184,22 +184,22 @@ describe("publicPage documents", () => {
       [NOTE, note("Not by handle.")],
     ]);
     const { read, seen } = readOf(records);
-    expect(await publicDocuments(DID, read)).toEqual({ ok: true, documents: [] });
+    expect(await textCards(DID, read)).toEqual({ ok: true, cards: [] });
     expect(seen).toEqual([`${PAGE_COLLECTION}/self`]);
   });
 
   test("a page or card the PDS could not return fails the read", async () => {
     const down = async () => ({ ok: false as const, reason: "unavailable" as const });
-    expect(await publicDocuments(DID, down)).toEqual({ ok: false, reason: "unavailable" });
+    expect(await textCards(DID, down)).toEqual({ ok: false, reason: "unavailable" });
     const broken = async () => ({ ok: false as const, reason: "failed" as const });
-    expect(await publicDocuments(DID, broken)).toEqual({ ok: false, reason: "failed" });
+    expect(await textCards(DID, broken)).toEqual({ ok: false, reason: "failed" });
 
     const records = new Map<string, unknown>([["page", page([NOTE])]]);
     const read = async (collection: string) =>
       collection === PAGE_COLLECTION
         ? { ok: true as const, value: records.get("page") }
         : { ok: false as const, reason: "failed" as const };
-    expect(await publicDocuments(DID, read)).toEqual({ ok: false, reason: "failed" });
+    expect(await textCards(DID, read)).toEqual({ ok: false, reason: "failed" });
   });
 });
 
@@ -242,7 +242,6 @@ describe("publicPage cards", () => {
         { kind: "pictures", surface: "outlined", images: [use], layout: { x: 0, y: 0, w: 2, h: 1 } },
         { kind: "text", surface: "plain", text: `![Shore](${SHORE})`, images: [use] },
       ],
-      documents: [{ text: `![Shore](${SHORE})` }],
     });
 
     const crop = { aspect: "1:1" as const, x: 0, y: 0, width: 5000, height: 5000 };

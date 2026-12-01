@@ -155,8 +155,8 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
             "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
             "`cards` are the cards on sh.unset.actor.page/self, whatever the page's saved visibility, in page order and " +
-            "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. `documents` " +
-            "repeats the markdown cards alone. Each carries its grid `layout` when the page gives one; the reader places a " +
+            "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
+            "Each carries its grid `layout` when the page gives one; the reader places a " +
             "card without one, or one that overlaps another, in the next free full-width row. An unknown actor and a missing profile record are " +
             "both not_found. A lookup that could not finish is pds_unreachable.",
           tags: ["profile"],
@@ -170,10 +170,6 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
             handle: result.profile.handle,
             ...(result.profile.displayName === undefined ? {} : { displayName: result.profile.displayName }),
             ...(result.profile.description === undefined ? {} : { description: result.profile.description }),
-            documents: result.documents.map((document) => ({
-              text: document.text,
-              ...(document.layout === undefined ? {} : { layout: document.layout }),
-            })),
             cards: [...result.cards],
           };
         }

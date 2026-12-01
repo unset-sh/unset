@@ -4,7 +4,7 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { extractPdsUrl } from "@atproto/did";
-import { type PublicCard, type PublicDocument, publicPage } from "../../domains/profile/public-page.ts";
+import { type PublicCard, publicPage } from "../../domains/profile/public-page.ts";
 import { readField } from "../../domains/profile/profile.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
@@ -24,7 +24,6 @@ export type PublicProfileResult =
   | {
       readonly ok: true;
       readonly profile: PublicProfile;
-      readonly documents: readonly PublicDocument[];
       readonly cards: readonly PublicCard[];
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
@@ -87,7 +86,6 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           ...(displayName === undefined ? {} : { displayName }),
           ...(description === undefined ? {} : { description }),
         },
-        documents: page.documents,
         cards: page.cards,
       };
     },

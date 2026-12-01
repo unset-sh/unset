@@ -80,8 +80,7 @@ const Owned = { rkey: Rkey, cid: Cid, layout: t.Optional(Layout) };
 /**
  * The caller's cards in page order, each as the public page shows it (`kind`, `surface?`, the typed body) with `Owned`.
  * A card with nothing to show is listed too, so its lists and text may be empty, and a card whose kind this version
- * does not know is `{kind: "unknown", surface?}` with no body. `documents` repeats the markdown cards alone, as web
- * read them before `cards`; it goes once web reads `cards`.
+ * does not know is `{kind: "unknown", surface?}` with no body.
  */
 export const OwnedDocumentsBody = closed({
   cards: t.Array(
@@ -89,10 +88,6 @@ export const OwnedDocumentsBody = closed({
       ...cardSchema(Owned, { keepEmpty: true }).anyOf,
       closed({ kind: t.Literal("unknown"), ...Owned, surface: t.Optional(Surface) }),
     ]),
-    { maxItems: 100 },
-  ),
-  documents: t.Array(
-    closed({ rkey: Rkey, cid: Cid, text: Text, layout: t.Optional(Layout), surface: t.Optional(Surface) }),
     { maxItems: 100 },
   ),
 });
