@@ -2,7 +2,7 @@
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Surface } from "../../card-surface.ts";
+import type { Surface } from "@unset-sh/card-grid";
 import type { CardLayout } from "../../card-board/layout.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.

@@ -12,7 +12,7 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import type { CardRules } from "#lib/card-board/card-types.ts";
+  import type { CardRules } from "@unset-sh/card-grid";
   import { COLUMNS, inDisplayOrder, type Placed, type Shown } from "#lib/card-board/layout.ts";
   import { pack } from "#lib/card-board/packing.ts";
   import { cellClasses } from "#lib/card-board/placement.ts";

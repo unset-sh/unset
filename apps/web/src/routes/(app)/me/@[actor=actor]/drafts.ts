@@ -1,4 +1,4 @@
-import { CARD_TYPES, type CardSize } from "#lib/card-board/card-types.ts";
+import { CARD_TYPES, type CardSize } from "@unset-sh/card-grid";
 import { stepsFor } from "#lib/card-board/drag.ts";
 import {
   arrange,
@@ -12,7 +12,7 @@ import {
   sameLayout,
   sized,
 } from "#lib/card-board/layout.ts";
-import type { Surface } from "#lib/card-surface.ts";
+import type { Surface } from "@unset-sh/card-grid";
 
 /** Every card the editor holds is a text card so far. */
 const TEXT = CARD_TYPES.text;

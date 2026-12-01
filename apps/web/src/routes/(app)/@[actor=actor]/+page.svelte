@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+  import { CARD_TYPES } from "@unset-sh/card-grid";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";

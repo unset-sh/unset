@@ -2,16 +2,16 @@
 // the card's More button (card-menu.svelte). Both menus read this one list, so a mouse, the keyboard and touch reach
 // the same rows. The page decides what each row does.
 
-import type { CardRules, CardSize } from "#lib/card-board/card-types.ts";
+import type { CardRules, CardSize } from "@unset-sh/card-grid";
 import { COLUMNS, type Move } from "#lib/card-board/layout.ts";
-import type { Surface } from "#lib/card-surface.ts";
+import type { Surface } from "@unset-sh/card-grid";
 import type { IconName } from "#lib/components/icon/index.js";
 import { BLOCKS, type WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
 import type { ContextGroup, Contribution } from "#lib/shell/context-menu.ts";
 
 /** One card as its menu sees it, read when a menu opens. */
 export type CardActions = {
-  /** Its type's limits and surfaces (#lib/card-board/card-types.ts). */
+  /** Its type's limits and surfaces (@unset-sh/card-grid). */
   rules: CardRules;
   /** Its size on the desktop board, which the size grid checks. */
   size: CardSize;

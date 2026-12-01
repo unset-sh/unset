@@ -6,7 +6,7 @@
 // into the holes beside and below them, within their type's limits, so the board ends square. A card's saved size
 // never changes here.
 
-import type { CardRules } from "./card-types.ts";
+import type { CardRules } from "@unset-sh/card-grid";
 import { type CardLayout, Cells, type Placed } from "./layout.ts";
 
 /** The columns the board packs for: three on a tablet, two on a phone. */
