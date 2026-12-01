@@ -74,20 +74,22 @@ export function contentOf(body: OwnedBody): ItemContent | null {
   return content;
 }
 
-/** `value` as JSON with every object's keys in order, so two contents compare by what they hold. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value)
-      .filter(([, field]) => field !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, field]) => `${JSON.stringify(key)}:${canonical(field)}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
+/**
+ * Whether two contents hold the same. Content keeps the key order the owner's read gives it (apps/api src/domains/
+ * profile/card-kinds.ts: a card's kind, title or heading and text, show, then its list; a link's uri, label,
+ * description, icon; a button's type, address or uri, preset, label), which contentOf keeps and every builder here
+ * follows, so their JSON compares them.
+ */
+export const sameContent = (a: ItemContent | null, b: ItemContent | null): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
 
-/** Whether two contents hold the same, whatever order their keys came in. */
-export const sameContent = (a: ItemContent | null, b: ItemContent | null): boolean => canonical(a) === canonical(b);
+/** A links card's content shown as `show`, with its keys in the read's order. */
+export const withShow = (content: LinksContent, show: (typeof LINKS_SHOWS)[number]): LinksContent => ({
+  kind: "links",
+  ...(content.title === undefined ? {} : { title: content.title }),
+  show,
+  items: content.items,
+});
 
 /** `list` with the entry at `from` moved to `to`, or null when either is outside it or they are the same. */
 export function movedItem<T>(list: readonly T[], from: number, to: number): T[] | null {
@@ -238,7 +240,7 @@ const known = <T extends string>(values: readonly T[], value: unknown): boolean 
 function linkItemOf(value: unknown): LinkItem | null {
   if (!isObject(value) || !onlyKeys(value, ["uri", "label", "description", "icon"])) return null;
   const { uri, label, description, icon } = value;
-  if (typeof uri !== "string" || !optionalString(uri, LINKS_LIMITS.uri.bytes, 1)) return null;
+  if (typeof uri !== "string" || !optionalString(uri, LINKS_LIMITS.uri.bytes, 1) || !isWebAddress(uri)) return null;
   if (!optionalString(label, LINKS_LIMITS.label.bytes) || !optionalString(description, LINKS_LIMITS.description.bytes))
     return null;
   if (!known(LINK_ICON_NAMES, icon)) return null;
@@ -251,12 +253,14 @@ function buttonOfJson(value: unknown): ContactButton | null {
   if (!optionalString(label, CONTACT_LIMITS.label.bytes)) return null;
   if (type === "link") {
     if (!onlyKeys(value, ["type", "uri", "preset", "label"]) || typeof uri !== "string") return null;
-    return optionalString(uri, CONTACT_LIMITS.uri.bytes, 1) && known(CONTACT_PRESETS, preset)
+    return optionalString(uri, CONTACT_LIMITS.uri.bytes, 1) && isWebAddress(uri) && known(CONTACT_PRESETS, preset)
       ? (value as ContactButton)
       : null;
   }
   if (type !== "email" || !onlyKeys(value, ["type", "address", "label"]) || typeof address !== "string") return null;
-  return optionalString(address, CONTACT_LIMITS.address.bytes) ? (value as ContactButton) : null;
+  return optionalString(address, CONTACT_LIMITS.address.bytes) && isPlainAddress(address)
+    ? (value as ContactButton)
+    : null;
 }
 
 function contactOfJson(value: Json): ContactContent | null {
@@ -269,9 +273,11 @@ function contactOfJson(value: Json): ContactContent | null {
 }
 
 /**
- * A card's content as the save form carries it (JSON), or null when it is not one the API would take as a whole: an
- * unknown key, kind, show, icon, button type or preset value, a field of the wrong type, a list over its limit, or a string over the API
- * schema's length. What only the lexicon refuses (graphemes, bytes, an address's scheme) the API answers card by card.
+ * A card's content as the save form carries it (JSON), or null when it is not one the API would take as a whole (an
+ * unknown key, kind, show, icon, button type or preset value, a field of the wrong type, a list over its limit, or a
+ * string over the API schema's length) or not one the editor makes: an address that is not http or https, or an email
+ * that is not one plain address, which the action refuses before the API is called. Grapheme and byte limits the API
+ * answers card by card.
  */
 export function parseContent(json: string): ItemContent | null {
   let value: unknown;

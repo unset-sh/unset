@@ -81,6 +81,18 @@ describe("draftsOfForm", () => {
       { op: "content", rkey: "3a", cid: "c1" },
       { op: "content", rkey: "3a", cid: "c1", content: "{" },
       { op: "content", rkey: "3a", cid: "c1", content: JSON.stringify({ ...links, show: "grid" }) },
+      {
+        op: "content",
+        rkey: "3a",
+        cid: "c1",
+        content: JSON.stringify({ kind: "links", items: [{ uri: "ftp://a.example/" }] }),
+      },
+      {
+        op: "content",
+        rkey: "3a",
+        cid: "c1",
+        content: JSON.stringify({ kind: "contact", buttons: [{ type: "email", address: "a@b.co?cc=c@d.co" }] }),
+      },
       { op: "content", rkey: "3a", cid: "c1", content: linksJson, text: "words" },
       { op: "content", rkey: "3a", cid: "c1", content: linksJson, surface: "plain" },
       { op: "content", rkey: "3a", cid: "c1", content: linksJson, layout: "none" },

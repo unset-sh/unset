@@ -18,6 +18,7 @@ import {
   withinLimit,
   withItem,
   withoutItem,
+  withShow,
 } from "./content.ts";
 
 const links: LinksContent = {
@@ -45,15 +46,20 @@ describe("contentOf and sameContent", () => {
     expect(contentOf({ kind: "unknown" })).toBeNull();
   });
 
-  test("compares by what the content holds, not the order of its keys", () => {
-    const reordered: LinksContent = {
-      items: [{ label: "Site", uri: "https://example.com/" }, { uri: "https://bsky.app/profile/a" }],
-      title: "Elsewhere",
-      kind: "links",
-    };
-    expect(sameContent(links, reordered)).toBe(true);
+  test("compares what the content holds", () => {
+    expect(sameContent(links, { ...links, items: [...links.items] })).toBe(true);
     expect(sameContent(links, { ...links, title: "Other" })).toBe(false);
     expect(sameContent(links, { ...links, items: [...links.items].reverse() })).toBe(false);
+  });
+});
+
+describe("withShow", () => {
+  test("puts show where the owner's read has it, so the read after a save compares equal", () => {
+    // The read: kind, title, show, items (apps/api src/domains/profile/card-kinds.ts).
+    const read: LinksContent = { kind: "links", title: "Elsewhere", show: "icons", items: links.items };
+    expect(JSON.stringify(withShow(links, "icons"))).toBe(JSON.stringify(read));
+    expect(sameContent(withShow(links, "icons"), read)).toBe(true);
+    expect(withShow({ kind: "links", items: [] }, "list")).toEqual({ kind: "links", show: "list", items: [] });
   });
 });
 
@@ -148,9 +154,13 @@ describe("parseContent", () => {
     expect(bad({ kind: "links", items: [{ uri: "https://a.example/", label: "x".repeat(1001) }] })).toBeNull();
   });
 
-  test("leaves what only the lexicon refuses to the API, card by card", () => {
-    // A scheme other than http(s), and graphemes over the limit within the schema's length, are answered per field.
-    expect(parseContent(JSON.stringify({ kind: "links", items: [{ uri: "ftp://a.example/" }] }))).not.toBeNull();
+  test("refuses an address the editor never makes", () => {
+    for (const uri of ["ftp://a.example/", "mailto:a@example.com", "javascript:alert(1)", "not a url"]) {
+      expect(parseContent(JSON.stringify({ kind: "links", items: [{ uri }] })), uri).toBeNull();
+    }
+  });
+
+  test("leaves the lexicon's grapheme limits to the API, card by card", () => {
     expect(parseContent(JSON.stringify({ kind: "links", title: "x".repeat(150), items: [] }))).not.toBeNull();
   });
 });
@@ -190,8 +200,12 @@ describe("a contact card's content", () => {
     expect(
       bad({ kind: "contact", buttons: [{ type: "email", address: "a@b.co", label: "x".repeat(401) }] }),
     ).toBeNull();
-    // An address that is not plain is the API's to answer, on its field.
-    expect(bad({ kind: "contact", buttons: [{ type: "email", address: "a@b.co?cc=c@d.co" }] })).not.toBeNull();
+    for (const address of ["a@b.co?cc=c@d.co", "a@b.co,c@d.co", "me", ""]) {
+      expect(bad({ kind: "contact", buttons: [{ type: "email", address }] }), address).toBeNull();
+    }
+    for (const uri of ["mailto:a@b.co", "ftp://a.example/"]) {
+      expect(bad({ kind: "contact", buttons: [{ type: "link", uri }] }), uri).toBeNull();
+    }
   });
 });
 

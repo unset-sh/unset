@@ -9,7 +9,7 @@
   import { page } from "$app/state";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
-  import { CONTACT_LIMITS, contentOf, type ItemContent, LINKS_LIMITS } from "#lib/card-board/content.ts";
+  import { CONTACT_LIMITS, contentOf, type ItemContent, LINKS_LIMITS, withShow } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
@@ -794,11 +794,9 @@
       show: {
         value: content.show ?? "list",
         onshow: (show) =>
-          changeContent(
-            draft,
-            { ...content, show },
-            { message: `Links shown as ${show === "list" ? "a list" : "icons"}` },
-          ),
+          changeContent(draft, withShow(content, show), {
+            message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
+          }),
       },
     };
   }
