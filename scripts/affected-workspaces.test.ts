@@ -109,7 +109,17 @@ describe("this repository", () => {
       .sort((left, right) => left[0].localeCompare(right[0]));
     expect(edges).toEqual([
       ["access", []],
-      ["api", ["@unset-sh/access", "@unset-sh/card-grid", "@unset-sh/db", "@unset-sh/lexicons"]],
+      [
+        "api",
+        [
+          "@unset-sh/access",
+          "@unset-sh/avatar",
+          "@unset-sh/card-grid",
+          "@unset-sh/db",
+          "@unset-sh/lexicons",
+          "@unset-sh/rendering",
+        ],
+      ],
       ["avatar", []],
       ["brand", []],
       ["card-grid", []],
@@ -142,6 +152,7 @@ describe("this repository", () => {
 
   test("a folder rechecks itself and the workspaces that depend on it", () => {
     expect(sorted(affectedIds(["packages/brand/src/contract.json"], workspaces))).toEqual([
+      "api",
       "brand",
       "rendering",
       "web",
@@ -156,7 +167,8 @@ describe("this repository", () => {
       "web",
     ]);
     expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual(["api", "lexicons", "web"]);
-    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["rendering"]);
+    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
+    expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
     expect(
@@ -172,7 +184,7 @@ describe("script output", () => {
     expect(result.stdout).toBe(
       [
         "access=false",
-        "api=false",
+        "api=true",
         "avatar=false",
         "brand=true",
         "card-grid=false",
@@ -319,7 +331,9 @@ describe("ci.yml", () => {
       const inputs = [...jobBlock(yml, id).matchAll(/^\s+(\S+)-image:/gm)].map((match) => match[1]).sort();
       expect(inputs).toEqual(images);
     }
-    expect(jobBlock(yml, "api")).toContain("bun run --filter @unset-sh/api check");
+    expect(jobBlock(yml, "api")).toContain(
+      "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check",
+    );
     expect(jobBlock(yml, "access")).toContain("bun test packages/access");
     expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
     expect(jobBlock(yml, "web")).toContain(

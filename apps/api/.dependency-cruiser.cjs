@@ -66,6 +66,15 @@ module.exports = {
       to: { path: "^\\.\\./\\.\\./packages/db/" },
     },
     {
+      name: "avatar-home",
+      severity: "error",
+      comment:
+        "packages/avatar and packages/rendering (the generated avatar and its native renderer) are reached only " +
+        "through the avatar adapter, which implements the profile domain's drawing port.",
+      from: { path: "^(src|scripts)/", pathNot: "^src/adapters/avatar/" },
+      to: { path: "^\\.\\./\\.\\./packages/(avatar|rendering)/" },
+    },
+    {
       name: "bun-home",
       severity: "error",
       comment:

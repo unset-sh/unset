@@ -70,7 +70,7 @@ flowchart TD
   route --> rule --> pds
 ```
 
-`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
+`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. When the record has no generated avatar yet, the domain first has `adapters/avatar/draw.ts` draw it and `adapters/atproto/pds/blob-upload.ts` upload its four PNGs to the member's PDS, and the record names them; if that fails, the edit is saved without them. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
 
 A new feature adds the same folders, named for the concept:
 

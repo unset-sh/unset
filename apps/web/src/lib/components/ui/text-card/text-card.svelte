@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Surface } from "#lib/card-surface.ts";
+	import type { Surface } from "@unset-sh/card-grid";
 	import * as Card from "#lib/components/ui/card/index.js";
 	import { MarkdownBody, type WordsActions } from "#lib/components/ui/markdown-body/index.ts";
 
@@ -11,7 +11,6 @@
 		label = "Card text",
 		placeholder = "Write…",
 		readonly = false,
-		autofocus = false,
 		surface = "filled",
 	}: {
 		value?: string;
@@ -21,7 +20,6 @@
 		label?: string;
 		placeholder?: string;
 		readonly?: boolean;
-		autofocus?: boolean;
 		/** How the card's outer surface is drawn; brand styles each one. */
 		surface?: Surface;
 		/** What a right-click menu runs on the words; set once the editor exists. */
@@ -44,7 +42,6 @@
 			{...(images === undefined ? {} : { images })}
 			{placeholder}
 			{readonly}
-			{autofocus}
 			{...(title === undefined ? { label } : { labelledby: titleId })}
 		/>
 	</Card.Content>

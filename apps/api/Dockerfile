@@ -29,6 +29,17 @@ COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/rendering/package.json packages/rendering/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
+# @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
+# with the package's own pinned TypeScript, a dev dependency the production tree above leaves out. Only dist/ moves on.
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS rendering
+WORKDIR /app
+COPY --from=deps /app /app
+RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/rendering
+COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json packages/rendering/
+COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
+COPY packages/rendering/src packages/rendering/src
+RUN bun run --filter @unset-sh/rendering build
+
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
@@ -48,6 +59,14 @@ COPY packages/card-grid/src /app/packages/card-grid/src
 COPY packages/db/src /app/packages/db/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
 COPY packages/lexicons/src /app/packages/lexicons/src
+# The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and
+# @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
+# above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
+COPY packages/avatar/src /app/packages/avatar/src
+COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
+COPY packages/brand/dist /app/packages/brand/dist
+COPY packages/brand/fonts /app/packages/brand/fonts
+COPY packages/brand/logo /app/packages/brand/logo
 # The base runs as root; neither process needs it.
 USER 65532:65532
 EXPOSE 8080

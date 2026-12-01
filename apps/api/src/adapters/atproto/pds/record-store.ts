@@ -9,11 +9,13 @@ import { loadRecord, type PdsCall, type RecordAddress, saveRecord } from "./repo
 /** How long one operation on a record may take, read and write together. */
 export const RECORD_OPERATION_MS = 15_000;
 
-function context(ms: number): PdsContext {
+/** A context for one operation: its own session memo and a deadline `ms` from now. */
+export function operationContext(ms: number): PdsContext {
   return { memo: new Map(), deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
 }
 
-function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
+/** The domain's word for a failed PDS call. */
+export function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
   switch (result.kind) {
     case "transient":
       return "pds_unreachable";
@@ -33,12 +35,12 @@ export function createRecordStore<R extends Readonly<Record<string, unknown>>, E
 ): RecordStore<R, E> {
   return {
     async load(did) {
-      const result = await loadRecord(pdsCall, context(operationMs), did, at);
+      const result = await loadRecord(pdsCall, operationContext(operationMs), did, at);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
     async save(did, build) {
-      const result = await saveRecord<E>(pdsCall, context(operationMs), did, at, build);
+      const result = await saveRecord<E>(pdsCall, operationContext(operationMs), did, at, build);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       const outcome = result.value;
       if (outcome.kind === "conflict") return { ok: false, failure: "conflict" };

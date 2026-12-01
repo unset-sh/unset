@@ -2,17 +2,21 @@ import { describe, expect, test } from "vitest";
 import {
   addedDraft,
   type Draft,
+  draftsAfterDelete,
   draftsAfterDrag,
   draftsAfterMove,
   draftsAfterReload,
   draftsAfterResize,
   draftsAfterSave,
+  draftsAfterSize,
+  draftsAfterUndo,
   newDraft,
   openedDraft,
   openedDrafts,
   type SavedCard,
   type Sent,
   saveBytes,
+  shown,
   toSend,
 } from "./drafts.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
@@ -242,6 +246,60 @@ describe("addedDraft", () => {
   });
 });
 
+describe("draftsAfterDelete and draftsAfterUndo", () => {
+  const left = { x: 0, y: 0, w: 2, h: 2 };
+  const right = { x: 2, y: 0, w: 2, h: 2 };
+  const saved = { ...openedDraft(first), layout: left, openedLayout: left };
+
+  test("a deleted saved card leaves the grid but stays among the drafts, to be deleted by the next save", () => {
+    const added = addedDraft([saved], "draft-0");
+    const result = draftsAfterDelete([saved, added], first.rkey);
+    expect(result?.deleted).toEqual({ draft: saved, at: 0 });
+    expect(result?.drafts.map((draft) => [draft.id, draft.deleted])).toEqual([
+      [first.rkey, true],
+      ["draft-0", false],
+    ]);
+    expect(shown(result?.drafts ?? []).map(({ item }) => item.id)).toEqual(["draft-0"]);
+    expect(toSend(result?.drafts ?? [], [first])).toEqual([
+      { id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true },
+    ]);
+  });
+
+  test("a card never saved just goes, and a card already deleted or missing is null", () => {
+    const added = addedDraft([saved], "draft-0");
+    expect(draftsAfterDelete([saved, added], "draft-0")?.drafts).toEqual([saved]);
+    expect(draftsAfterDelete([{ ...saved, deleted: true }], first.rkey)).toBeNull();
+    expect(draftsAfterDelete([saved], "missing")).toBeNull();
+  });
+
+  test("Undo brings either card back as it stood, where it stood", () => {
+    const added = { ...addedDraft([saved], "draft-0"), text: "Hello" };
+    const drafts = [added, saved];
+    for (const id of ["draft-0", first.rkey]) {
+      const result = draftsAfterDelete(drafts, id);
+      expect(result).not.toBeNull();
+      if (result !== null) expect(draftsAfterUndo(result.drafts, result.deleted)).toEqual(drafts);
+    }
+    expect(added.layout).toEqual(right);
+  });
+
+  test("a card added after a delete takes the cells the deleted card left", () => {
+    const result = draftsAfterDelete([saved], first.rkey);
+    expect(addedDraft(result?.drafts ?? [], "draft-1").layout).toEqual(left);
+  });
+
+  test("a move lays out the cards on the grid and keeps the deleted ones, off it, for the save", () => {
+    const other = { ...openedDraft(second), layout: right, openedLayout: right };
+    const deleted = draftsAfterDelete([saved, other], first.rkey)?.drafts ?? [];
+    expect(
+      draftsAfterMove(deleted, second.rkey, "left")?.map((draft) => [draft.id, draft.layout, draft.deleted]),
+    ).toEqual([
+      [second.rkey, { x: 1, y: 0, w: 2, h: 2 }, false],
+      [first.rkey, left, true],
+    ]);
+  });
+});
+
 describe("draftsAfterMove", () => {
   test("gives every card the place it is drawn at in the grid's order, and null for a move that changes nothing", () => {
     const drafts = [openedDraft(first), openedDraft(second)];
@@ -342,6 +400,20 @@ describe("draftsAfterResize", () => {
     expect(toSend(next ?? [], [])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: { x: 0, y: 0, w: 3, h: 3 } },
       { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: { x: 2, y: 3, w: 2, h: 2 } },
+    ]);
+  });
+});
+
+describe("draftsAfterSize", () => {
+  test("gives the card the size its menu chose and lays out the cards it covers", () => {
+    const drafts = [
+      { ...openedDraft(first), layout: { x: 0, y: 0, w: 2, h: 2 } },
+      { ...openedDraft(second), layout: { x: 2, y: 0, w: 2, h: 2 } },
+    ];
+    expect(draftsAfterSize(drafts, first.rkey, { w: 2, h: 2 })).toBeNull();
+    expect(draftsAfterSize(drafts, first.rkey, { w: 3, h: 2 })?.map((draft) => [draft.id, draft.layout])).toEqual([
+      [first.rkey, { x: 0, y: 0, w: 3, h: 2 }],
+      [second.rkey, { x: 2, y: 2, w: 2, h: 2 }],
     ]);
   });
 });

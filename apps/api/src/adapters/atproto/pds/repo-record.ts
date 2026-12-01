@@ -1,8 +1,11 @@
 // One record in the member's own repo, read and written over pdsCall: the profile (profile-record.ts) and each card
 // (card-records.ts). A repo without the record answers RecordNotFound (@atproto/api 0.32.7 com.atproto.repo.getRecord,
-// RecordNotFoundError), which is not a failure. Values are returned unparsed; the owning domain reads them.
+// RecordNotFoundError), which is not a failure. Values are returned unparsed, as the JSON the PDS sent: the Agent turns a
+// blob into a BlobRef class and a link into a CID (@atproto/api 0.32.7 through @atproto/lexicon 0.7.22 jsonToLex), and
+// `lexToJson` turns them back, so the owning domain reads and validates the record's JSON (@unset-sh/lexicons fromJson).
+// putRecord sends a JSON blob back unchanged (stringifyLex walks a plain object as it is).
 // Copied from Undefined6799/unset@60228f5 infrastructure/pds/repo-record.ts; the record pair reader is left out.
-import type { Agent, ComAtprotoRepoApplyWrites } from "@atproto/api";
+import { type Agent, type ComAtprotoRepoApplyWrites, lexToJson } from "@atproto/api";
 import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
@@ -33,7 +36,7 @@ export function loadRecord(
 async function getRecord(agent: Agent, did: Did, at: RecordAddress): Promise<StoredRecord | null> {
   try {
     const { data } = await agent.com.atproto.repo.getRecord({ repo: did, collection: at.collection, rkey: at.rkey });
-    return { value: data.value, cid: data.cid ?? null };
+    return { value: lexToJson(data.value), cid: data.cid ?? null };
   } catch (error: unknown) {
     if (isXrpcError(error, "RecordNotFound")) return null;
     throw error;
