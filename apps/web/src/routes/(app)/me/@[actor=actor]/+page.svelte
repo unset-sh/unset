@@ -13,7 +13,6 @@
     type ArticleContent,
     type CodeContent,
     CONTACT_LIMITS,
-    contentOf,
     type ItemContent,
     LINKS_LIMITS,
     PROJECTS_LIMITS,
@@ -71,6 +70,7 @@
     draftsAfterReload,
     draftsAfterSave,
     draftsAfterDelete,
+    draftsAfterDiscard,
     draftsAfterDrag,
     draftsAfterMove,
     draftsAfterResize,
@@ -213,14 +213,10 @@
   // Discarding unsaved words asks first; the "Nothing to save" notice has no words to lose and discards at once.
   let confirmingDiscard = $state(false);
 
+  /** Puts the page back as it opened: saved cards as they were, and every card not saved yet gone. */
   function discard() {
-    for (const draft of documents) {
-      draft.text = draft.opened;
-      draft.layout = draft.openedLayout;
-      draft.surface = draft.openedSurface;
-      draft.content = contentOf(draft.card);
-      draft.deleted = false;
-    }
+    const kept = draftsAfterDiscard($state.snapshot(documents));
+    documents = kept.length > 0 ? kept : [added([])];
     undoable = null;
     openItem = null;
     tooLarge = false;

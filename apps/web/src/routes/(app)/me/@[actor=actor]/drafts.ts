@@ -47,8 +47,8 @@ export const rulesOf = (draft: Draft): CardRules => rulesOfKind(draft.card.kind)
  * What a save sends for one draft, in reading order; `id` is the draft's. An edit carries a text card's words; a
  * restyle changes only a saved card's surface; a place only orders and lays out a saved card, so a save that moves
  * cards does not carry what they hold; a delete deletes the card. Restyle, place and delete take a card of any kind.
- * A content entry carries a saved card's items and the rest of what its kind holds, with its surface when that
- * changed too.
+ * A content entry carries a card's items and the rest of what its kind holds: a saved card's with its surface when
+ * that changed too, or a new card's, with no rkey or CID, which creates it with its layout and surface.
  */
 export type Sent =
   | {
@@ -165,17 +165,36 @@ const contentChanged = (draft: Draft): boolean =>
 
 /**
  * Whether the draft holds anything its card does not: words, items, a surface, a place on the grid or a delete. A new
- * card of a kind with content is itself a change, since a save creates it even with its lists empty.
+ * card of a kind with content is itself a change, since a save creates it even with its lists empty; an article whose
+ * form has not yet given it an address and a title is not one yet (`unfinished`).
  */
 export function edited(draft: Draft): boolean {
   return (
     draft.deleted ||
-    (draft.rkey === "" && draft.content !== null) ||
+    (draft.rkey === "" && draft.content !== null && !unfinished(draft)) ||
     draft.text !== draft.opened ||
     contentChanged(draft) ||
     draft.surface !== draft.openedSurface ||
     !sameLayout(draft.layout, draft.openedLayout)
   );
+}
+
+/**
+ * The drafts once the member discards every change: each saved card back as it opened, deleted ones too, and every
+ * card not saved yet gone. Empty when none was saved; the page then starts a new text card, as it does on a page with
+ * no cards.
+ */
+export function draftsAfterDiscard(drafts: readonly Draft[]): Draft[] {
+  return drafts
+    .filter((draft) => draft.rkey !== "")
+    .map((draft) => ({
+      ...draft,
+      text: draft.opened,
+      layout: draft.openedLayout,
+      surface: draft.openedSurface,
+      content: contentOf(draft.card),
+      deleted: false,
+    }));
 }
 
 /** The drafts on the grid, in reading order. A deleted card has left it. */
@@ -407,7 +426,10 @@ function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly d
  * the evidence, so no position in the answer is trusted. The API stores the text it is sent unchanged
  * (apps/api/src/domains/profile/save-document.ts). A new card of another kind takes the rkey `saved` gives its entry,
  * and only when the card there is a new one of its kind holding the content it sent: two new empty cards of one kind
- * hold the same, so only the answer tells them apart, and the card's fields still have to agree.
+ * hold the same, so only the answer tells them apart, and the card's fields still have to agree. When the answer names
+ * none (a conflict, or a commit that may have landed), it takes a card that came back only when that card is the one
+ * new card holding what it sent and it was the one draft that sent that, as a text card's words are matched; else it
+ * stays new, so its next save never makes a second card from one draft.
  */
 export function draftsAfterSave(
   cards: readonly OwnedCard[],
@@ -424,10 +446,14 @@ export function draftsAfterSave(
     const what = sent.get(draft.id);
     if (draft.rkey !== "") {
       if (what !== undefined && "delete" in what && deleted.has(draft.rkey)) {
-        // Undone while the delete was out: the card is gone, so a text card's words stay as a card not saved yet. A
-        // card of another kind cannot be made again here, so it goes.
-        if (draft.deleted || draft.card.kind !== "text") return [];
-        return [{ ...newDraft(draft.id), text: draft.text, layout: draft.layout, surface: draft.surface }];
+        // Undone while the delete was out: the card is gone, so it stays as a card not saved yet, a text card with its
+        // words and any other with its content, which the next save creates again. A card of a kind this version does
+        // not know has nothing to make it from, so it goes.
+        if (draft.deleted) return [];
+        const remade = { layout: draft.layout, surface: draft.surface };
+        if (draft.card.kind === "text") return [{ ...newDraft(draft.id), text: draft.text, ...remade }];
+        if (draft.card.kind === "unknown" || draft.content === null) return [];
+        return [{ ...newDraft(draft.id, draft.card.kind), content: draft.content, ...remade }];
       }
       const card = byRkey.get(draft.rkey);
       if (card === undefined) return [draft];
@@ -435,10 +461,16 @@ export function draftsAfterSave(
       return what === undefined || "delete" in what ? [draft] : [adopted(draft, card, what)];
     }
     if (what !== undefined && "content" in what) {
+      const holds = (card: OwnedCard) => sameContent(openedDraft(card).content, what.content);
       const rkey = saved.find(({ index }) => order[index] === draft.id)?.rkey;
-      const at = created.findIndex(
-        (card) => card.rkey === rkey && sameContent(openedDraft(card).content, what.content),
-      );
+      let at = rkey === undefined ? -1 : created.findIndex((card) => card.rkey === rkey && holds(card));
+      if (rkey === undefined) {
+        const alike = created.filter(holds);
+        const senders = [...sent.values()].filter(
+          (entry) => entry.rkey === "" && "content" in entry && sameContent(entry.content, what.content),
+        );
+        if (alike.length === 1 && senders.length === 1) at = created.indexOf(alike[0] as OwnedCard);
+      }
       const [card] = at < 0 ? [] : created.splice(at, 1);
       return card === undefined ? [draft] : [createdDraft(draft, card)];
     }
