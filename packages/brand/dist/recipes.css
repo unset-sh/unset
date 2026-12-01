@@ -300,13 +300,14 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    A carousel's controls row is data-carousel-controls (its arrows grouped in data-carousel-arrows), its counter
    data-carousel-count. data-layout="edit" is the editor's layout: every picture as a square tile (a <button
    data-picture> holding its <img> or icon, each with its own missing-alt tag), scrolling down past the card's
-   height, with the add tile (data-role="add-item") last. */
+   height, with the add tile (data-role="add-item") last. In a bled card the grid keeps a .5rem inset so the
+   tiles clear the card's edge and rounded corners. */
 [data-recipes="true"] [data-pictures] {position:relative;height:100%;min-height:0;display:grid;gap:4px;border-radius:var(--radius-sm);overflow:hidden}
 [data-recipes="true"] [data-pictures][data-layout="mosaic"] {grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr}
 [data-recipes="true"] [data-pictures][data-layout="mosaic"] > [data-picture]:first-child {grid-row:span 2}
 [data-recipes="true"] [data-picture] {position:relative;display:grid;place-items:center;width:100%;height:100%;min-height:0;object-fit:cover;overflow:hidden;background:var(--surface-sunken);color:var(--muted-foreground)}
 [data-recipes="true"] [data-picture] > svg {width:1.5rem;height:1.5rem}
-[data-recipes="true"] [data-pictures][data-layout="edit"] {grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior-y:contain}
+[data-recipes="true"] [data-pictures][data-layout="edit"] {grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior-y:contain;padding:.5rem;border-radius:inherit}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > * {aspect-ratio:1;height:auto;border-radius:var(--radius-sm)}
 [data-recipes="true"] button[data-picture] {padding:0;border:0;font-family:inherit;cursor:pointer}
 [data-recipes="true"] button[data-picture] > img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -351,8 +352,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-project] > :is(strong,a) {font-size:1rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}
 [data-recipes="true"] a[data-project]:hover > strong, [data-recipes="true"] [data-project] > a:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > :is(strong,a), [data-recipes="true"] [data-project-meta] {flex-shrink:0}
-/* In the editor a project's title is a <button> inside the <strong>, cut short like the title itself. */
-[data-recipes="true"] [data-project] > strong > button {display:block;max-width:100%;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+/* In the editor a project's title is a <button> inside the <strong>, cut short like the title itself, at least
+   24px tall (WCAG 2.5.8 target size). */
+[data-recipes="true"] [data-project] > strong > button {display:block;max-width:100%;min-block-size:24px;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 [data-recipes="true"] [data-project] > strong > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > p {margin:0;min-height:0;flex-shrink:1;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 [data-recipes="true"] [data-project-meta] {margin-top:auto;font:.8rem var(--font-mono);color:var(--muted-foreground)}
