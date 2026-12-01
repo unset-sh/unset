@@ -9,8 +9,25 @@ import type { CardLayout } from "./layout.ts";
 /** Pictures and code have no filled surface: the API sends a stored filled one as outlined. */
 export type FramedSurface = Exclude<Surface, "filled">;
 
-/** One use of a library image. There is no address to draw it from yet, only its description. */
-export type ImageUse = { readonly alt: string };
+/** Where a crop cuts an image, in the stored file's pixels, and the aspect it keeps (sh.unset.embed.defs#crop). */
+export type Crop = {
+  readonly aspect: "1:1" | "9:16" | "16:9";
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+/**
+ * One use of a library image, as the API sends it (apps/api src/modules/profile/model.ts `ImageUse`): the library
+ * record it names (`image`, its uri and CID, which a save sends back unchanged), its description and its crop. There
+ * is no address to draw it from yet, only its description.
+ */
+export type ImageUse = {
+  readonly image: { readonly uri: string; readonly cid: string };
+  readonly alt: string;
+  readonly crop?: Crop;
+};
 
 /** A name from the reader's own icon set; absent is automatic, from the address. */
 export type LinkIconName =
@@ -38,6 +55,8 @@ export type ProjectItem = {
   readonly tag?: string;
   readonly description?: string;
   readonly uri?: string;
+  /** The project's picture, which the editor keeps as it is. */
+  readonly image?: ImageUse;
 };
 
 /** A card's body by kind. `show` is absent for the kind's default. */
