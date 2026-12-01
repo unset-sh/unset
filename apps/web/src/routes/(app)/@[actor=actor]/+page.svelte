@@ -14,15 +14,17 @@
   const placed = $derived(arrange(data.cards, (card) => card.layout ?? null, rulesOf));
 </script>
 
-<ProfileHeader
-  name={data.name}
-  handle={data.profile.handle}
-  did={data.profile.did}
-  description={data.profile.description}
-/>
-<CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
-  {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
-    <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
-  {/snippet}
-</CardBoard>
+<div class="flex flex-col gap-4">
+  <ProfileHeader
+    name={data.name}
+    handle={data.profile.handle}
+    did={data.profile.did}
+    description={data.profile.description}
+  />
+  <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
+    {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
+      <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
+    {/snippet}
+  </CardBoard>
+</div>
 <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>

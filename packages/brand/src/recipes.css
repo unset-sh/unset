@@ -34,6 +34,9 @@
 .style-vega :is([role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"])[data-highlighted],
 .style-vega [data-slot="command-item"][data-selected] {background:var(--interaction-surface)}
 .style-vega :is([role="menuitem"],[role="option"]):focus-visible {outline-offset:-2px}
+/* A menu takes focus itself when it opens without a highlighted row (a tap); its highlighted row, not a ring around
+   the whole menu, shows where focus is. */
+.style-vega :is([data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="context-menu-content"],[data-slot="context-menu-sub-content"],[data-slot="menubar-content"]):focus-visible {outline:none}
 .style-vega :is([data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="context-menu-content"],[data-slot="context-menu-sub-content"],[data-slot="menubar-content"],[data-slot="select-content"],[data-slot="popover-content"],[data-slot="hover-card-content"]) {max-width:calc(100vw - 2rem)}
 .style-vega :is([data-slot="dialog-content"],[data-slot="alert-dialog-content"]) {max-height:calc(100dvh - 2rem);overflow-y:auto;scroll-padding:1rem}
 .style-vega :is([data-slot="dialog-header"],[data-slot="sheet-header"]) {padding-inline-end:2rem}
@@ -169,6 +172,11 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] :is([data-board-cell], [data-board-cell] > [data-board-content]) > [data-slot="card"] {flex:1;min-width:0;overflow:hidden}
 /* A card whose content is its own surface (pictures, code) runs to its edge: no padding, and no fill to choose. */
 [data-recipes="true"] [data-slot="card"][data-bleed] {padding:0;gap:0}
+/* Inside a card, Empty (an empty list card in the editor) keeps a card's inset instead of upstream's page-sized
+   3rem, so a narrow card holds its line. */
+[data-recipes="true"] [data-slot="card"] [data-slot="empty"] {padding:1rem;gap:.5rem}
+/* A bled card's own surface (code, pictures) takes the card's corners, so it reads as the card. */
+[data-recipes="true"] [data-slot="card"][data-bleed] > :is([data-code],[data-pictures]) {border-radius:inherit}
 /* A bled card's message (a refused save, under its pictures) keeps the card's inset edge the body gave up. */
 [data-recipes="true"] [data-slot="card"][data-bleed] > [data-slot="field-error"] {flex-shrink:0;padding:.5rem .75rem}
 /* Editing (data-editing on the board). The selected cell carries the focus colour two steps outside its edge, the same
@@ -187,6 +195,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-board-handle][data-corner="sw"] {left:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nesw-resize}
 [data-recipes="true"] [data-board-handle][data-corner="se"] {right:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nwse-resize}
 @media(pointer:coarse) {[data-recipes="true"] [data-board-handle] {width:var(--target-large);height:var(--target-large);margin:calc((var(--target-compact) - var(--target-large)) / 2)} [data-recipes="true"] [data-board-handle]::after {inset:14px}}
+/* On a touch screen only the bottom-end corner shows (below). Its 44px target grows up and inward, not past the cell's
+   edge by more than a mouse's 32px corner does, so a card at the board's edge never makes the page scroll sideways; the dot
+   stays on the card's corner. */
+@media(pointer:coarse) {[data-recipes="true"] [data-board-handle][data-corner="se"] {margin:0} [data-recipes="true"] [data-board-handle][data-corner="se"]::after {inset:calc(var(--target-large) - var(--target-compact) / 2 - 8px) calc(var(--target-compact) / 2 - 8px) calc(var(--target-compact) / 2 - 8px) calc(var(--target-large) - var(--target-compact) / 2 - 8px)}}
 [data-recipes="true"] [data-board-edge] {cursor:move}
 [data-recipes="true"] [data-board-edge][data-side="top"] {top:-11px;left:-6px;right:-6px;height:12px}
 [data-recipes="true"] [data-board-edge][data-side="bottom"] {bottom:-11px;left:-6px;right:-6px;height:12px}
@@ -202,6 +214,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-editable-item]:hover {outline:1px dashed var(--ring);outline-offset:2px;border-radius:var(--radius-sm)}
 [data-recipes="true"] [data-role="add-item"] {display:flex;align-items:center;justify-content:center;gap:var(--control-gap);min-height:var(--control-height);padding-inline:.75rem;border:1px dashed var(--line-strong);border-radius:var(--radius-sm);background:transparent;color:var(--muted-foreground);font-size:.875rem}
 [data-recipes="true"] [data-role="add-item"]:hover {color:var(--foreground);border-color:var(--foreground)}
+/* Under an empty list's message (Empty), the add row centres with it. */
+[data-recipes="true"] [data-slot="empty"] ~ [data-role="add-item"] {margin-inline:auto}
 [data-recipes="true"] [data-role="missing-alt"] {position:absolute;inset-inline-start:.5rem;inset-block-start:.5rem;padding:.125rem .45rem;border-radius:var(--radius-sm);background:var(--danger-action);color:var(--on-danger-action);font-size:.75rem;font-weight:600}
 /* A context menu's size choices sit in a grid of three (data-menu-grid on the radio group), the current one filled. */
 [data-recipes="true"] [data-menu-grid] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
@@ -300,13 +314,14 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    A carousel's controls row is data-carousel-controls (its arrows grouped in data-carousel-arrows), its counter
    data-carousel-count. data-layout="edit" is the editor's layout: every picture as a square tile (a <button
    data-picture> holding its <img> or icon, each with its own missing-alt tag), scrolling down past the card's
-   height, with the add tile (data-role="add-item") last. */
+   height, with the add tile (data-role="add-item") last. In a bled card the grid keeps a .5rem inset so the
+   tiles clear the card's edge and rounded corners. */
 [data-recipes="true"] [data-pictures] {position:relative;height:100%;min-height:0;display:grid;gap:4px;border-radius:var(--radius-sm);overflow:hidden}
 [data-recipes="true"] [data-pictures][data-layout="mosaic"] {grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr}
 [data-recipes="true"] [data-pictures][data-layout="mosaic"] > [data-picture]:first-child {grid-row:span 2}
 [data-recipes="true"] [data-picture] {position:relative;display:grid;place-items:center;width:100%;height:100%;min-height:0;object-fit:cover;overflow:hidden;background:var(--surface-sunken);color:var(--muted-foreground)}
 [data-recipes="true"] [data-picture] > svg {width:1.5rem;height:1.5rem}
-[data-recipes="true"] [data-pictures][data-layout="edit"] {grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior-y:contain}
+[data-recipes="true"] [data-pictures][data-layout="edit"] {grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior-y:contain;padding:.5rem;border-radius:inherit}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > * {aspect-ratio:1;height:auto;border-radius:var(--radius-sm)}
 [data-recipes="true"] button[data-picture] {padding:0;border:0;font-family:inherit;cursor:pointer}
 [data-recipes="true"] button[data-picture] > img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -351,8 +366,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-project] > :is(strong,a) {font-size:1rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}
 [data-recipes="true"] a[data-project]:hover > strong, [data-recipes="true"] [data-project] > a:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > :is(strong,a), [data-recipes="true"] [data-project-meta] {flex-shrink:0}
-/* In the editor a project's title is a <button> inside the <strong>, cut short like the title itself. */
-[data-recipes="true"] [data-project] > strong > button {display:block;max-width:100%;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+/* In the editor a project's title is a <button> inside the <strong>, cut short like the title itself, at least
+   24px tall (WCAG 2.5.8 target size). */
+[data-recipes="true"] [data-project] > strong > button {display:block;max-width:100%;min-block-size:24px;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 [data-recipes="true"] [data-project] > strong > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > p {margin:0;min-height:0;flex-shrink:1;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 [data-recipes="true"] [data-project-meta] {margin-top:auto;font:.8rem var(--font-mono);color:var(--muted-foreground)}

@@ -9,6 +9,7 @@ import {
   defineEntrypointConfig,
   int,
   optionalSecretFile,
+  optionalUrl,
   origin,
   secretFile,
   str,
@@ -46,6 +47,40 @@ const tlsFields = {
   INTERNAL_TLS_CLIENT_CA: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
 };
 
+/**
+ * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
+ * the Valkey that keeps drafts. All optional together: with none, uploads answer `uploads_off`. The worker is
+ * https with its CA outside dev and test, and the API shows INTERNAL_TLS_CERT and _KEY as its client certificate.
+ */
+const uploadsHold = (config: Readonly<Record<string, unknown>>): boolean => {
+  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const worker = config.IMAGE_WORKER_URL;
+  const valkey = config.VALKEY_URL;
+  if (worker === undefined && valkey === undefined) {
+    return (
+      config.IMAGE_WORKER_CA === undefined && config.VALKEY_PASSWORD === undefined && config.VALKEY_TLS_CA === undefined
+    );
+  }
+  if (typeof worker !== "string" || typeof valkey !== "string") return false;
+  const workerTls =
+    worker.startsWith("https:") && config.IMAGE_WORKER_CA !== undefined && config.INTERNAL_TLS_CERT !== undefined;
+  const valkeyTls = valkey.startsWith("rediss:");
+  return (
+    (workerTls || (dev && config.IMAGE_WORKER_CA === undefined)) &&
+    (dev || config.VALKEY_PASSWORD !== undefined) &&
+    (valkeyTls || config.VALKEY_TLS_CA === undefined)
+  );
+};
+const uploadFields = {
+  IMAGE_WORKER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), uploadsHold),
+  IMAGE_WORKER_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
+  IMAGE_WORKER_TIMEOUT_MS: int({ min: 1_000, max: 60_000, default: 30_000 }),
+  VALKEY_URL: withRule(optionalUrl({ protocols: ["redis:", "rediss:"] }), uploadsHold),
+  VALKEY_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), uploadsHold),
+  VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
+  VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+};
+
 export const backendConfig = defineEntrypointConfig({
   ...postgresFields,
   ...poolFields,
@@ -73,6 +108,7 @@ export const backendConfig = defineEntrypointConfig({
   HANDLE_INVALID_TTL_S: int({ min: 1, max: 3_600, default: 60 }),
   HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
   ...tlsFields,
+  ...uploadFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

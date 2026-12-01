@@ -6,6 +6,7 @@
 // added here.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../domains/access/index.ts";
+import { IMAGE_ACCESS, type ImageDeps, imageRoutes } from "../modules/images/index.ts";
 import { HEALTH_ACCESS, type HealthDeps, healthRoutes } from "../modules/health/index.ts";
 import { NOTIFICATION_ACCESS, type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
 import { PAGE_ACCESS, type PageDeps, pageRoutes } from "../modules/page/index.ts";
@@ -20,6 +21,7 @@ export type InternalApiDeps = HealthDeps &
   SessionDeps &
   ProfileDeps &
   PageDeps &
+  ImageDeps &
   PasskeyDeps &
   NotificationDeps & {
     /** Web's origin: a request that carries a cookie must come from it (org-0015). */
@@ -36,6 +38,7 @@ export const ROUTE_ACCESS = {
   ...SESSION_ACCESS,
   ...PROFILE_ACCESS,
   ...PAGE_ACCESS,
+  ...IMAGE_ACCESS,
   ...PASSKEY_ACCESS,
   ...NOTIFICATION_ACCESS,
 } as const;
@@ -112,6 +115,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(sessionRoutes(given))
     .use(profileRoutes(given))
     .use(pageRoutes(given))
+    .use(imageRoutes(given))
     .use(passkeyRoutes(given))
     .use(notificationRoutes(given));
   for (const route of app.routes) templates.add(route.path);
