@@ -182,7 +182,7 @@
     {
       "path": "src/lib/components/ui/code-block/code-block-content.svelte",
       "from": "site/gallery/src/lib/registry/ui/code-block/code-block-content.svelte",
-      "sha256": "7e935f521f321b94e83c4a30e3ab7ab67f22e59bd8494be9e05bac618000c7b5"
+      "sha256": "e4f8cc298788a2f23dda90b2d840e714da944c141b643616ac78ba0fc717d4dc"
     },
     {
       "path": "src/lib/components/ui/code-block/code-block-copy-button.svelte",

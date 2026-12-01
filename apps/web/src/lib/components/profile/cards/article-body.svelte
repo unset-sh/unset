@@ -19,8 +19,8 @@
 
 <Card.Content data-article role="group" aria-label={label} class="min-h-0 flex-1">
   {#if card.cover !== undefined}<PicturePlaceholder alt={card.cover.alt} data-article-cover />{/if}
-  <!-- Without a cover the words take both of brand's columns. -->
-  <div class={[card.cover === undefined && "col-span-full"]}>
+  <!-- Without a cover brand's recipe draws the words as one column. -->
+  <div>
     <Card.Title>
       {#if href === undefined}
         {card.title}
@@ -29,9 +29,9 @@
       {/if}
     </Card.Title>
     {#if card.description !== undefined}
-      <Card.Description class="line-clamp-3">{card.description}</Card.Description>
+      <Card.Description>{card.description}</Card.Description>
     {/if}
-    <span class="mt-auto text-sm text-muted-foreground">
+    <span data-article-meta>
       {articleHost(card.uri)}{#if day !== undefined && card.publishedAt !== undefined}
         · <time datetime={card.publishedAt}>{day}</time>{/if}
     </span>

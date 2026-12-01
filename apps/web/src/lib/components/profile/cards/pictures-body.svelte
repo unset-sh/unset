@@ -43,7 +43,7 @@
     {#if image !== undefined}<PicturePlaceholder alt={image.alt} />{/if}
     <div data-carousel-controls>
       <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
-      <span class="flex gap-1">
+      <span data-carousel-arrows>
         <Button type="button" variant="outline" size="icon-sm" aria-label="Previous picture" onclick={() => turn(-1)}>
           <Icon name="tabler:chevron-left" size={16} />
         </Button>
