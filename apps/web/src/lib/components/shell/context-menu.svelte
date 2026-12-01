@@ -5,7 +5,9 @@
   page: the long-press would take touch selection from every page, and the browser's menu must stay for Shift and for
   fields. So only `oncontextmenu` is passed on, and only when `collect` has something to offer. The trigger's one style
   attribute, `pointer-events: auto;`, is left out because the page's CSP refuses it (vite.config.ts, `style-src-attr`);
-  nothing here needs it. A menu opened by the keyboard gives focus back to the element that had it.
+  nothing here needs it. A menu opened by the keyboard gives focus back to the element that had it. The trigger's id is fixed: Bits UI numbers
+  its generated ids per process (`bits-1`, `bits-2`), which would change the HTML of every shell page between requests
+  and break its ETag (src/seo.test.ts, conditional responses).
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
@@ -74,7 +76,7 @@
 </script>
 
 <ContextMenu.Root>
-  <ContextMenu.Trigger>
+  <ContextMenu.Trigger id="site-context-menu">
     {#snippet child({ props })}
       <div {...framed(props)} class="contents">{@render children()}</div>
     {/snippet}
