@@ -1,8 +1,8 @@
 <!--
   An article card: what the member saved about a post (its cover, title, description, site and date), linking to it in
   a new tab outside SvelteKit's router (rel="external"), which it says (NEW_TAB_NOTE). The card is a group named by
-  its label. The page never fetches the post (packages/lexicons/docs/decisions/0001-card-grid-format.md). No cover
-  can be drawn yet, so it is its placeholder. Brand's article recipe (data-article) sets the cover beside the words.
+  its label. The page never fetches the post (packages/lexicons/docs/decisions/0001-card-grid-format.md). Its cover is
+  its picture tile (picture-placeholder.svelte), drawn once it is a library image. Brand's article recipe (data-article) sets the cover beside the words.
 
   In the editor (`editor`) the title goes nowhere: it is a button (brand's data-editable-item) that opens the card's
   form (article-form.svelte) from a click, Enter or Space; the card's menu opens it too, and then the form's close
@@ -12,6 +12,7 @@
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
   import type { ArticleContent } from "#lib/card-board/content.ts";
+  import { drawingOf } from "#lib/card-board/library-image.ts";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
@@ -42,7 +43,12 @@
 </script>
 
 <Card.Content data-article role="group" aria-label={label} class="min-h-0 flex-1">
-  {#if card.cover !== undefined}<PicturePlaceholder alt={card.cover.alt} data-article-cover />{/if}
+  {#if card.cover !== undefined}<PicturePlaceholder
+      alt={card.cover.alt}
+      src={drawingOf(card.cover)}
+      label="Cover"
+      data-article-cover
+    />{/if}
   <!-- Without a cover brand's recipe draws the words as one column. -->
   <div>
     <Card.Title>

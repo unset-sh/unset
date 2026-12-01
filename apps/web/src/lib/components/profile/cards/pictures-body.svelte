@@ -1,13 +1,14 @@
 <!--
   A pictures card, by its `show` (bodies.ts picturesShow): the first picture alone, one at a time with arrows and a
-  count, or a mosaic of two and "+N". The card runs to its edge (brand's data-bleed). No picture can be drawn yet, so
-  each is its placeholder (picture-placeholder.svelte). Brand's pictures recipe (data-pictures, data-layout) lays
+  count, or a mosaic of two and "+N". The card runs to its edge (brand's data-bleed). Each picture is its tile
+  (picture-placeholder.svelte), drawn from web's image route once it is a library image (library-image.ts drawingOf). Brand's pictures recipe (data-pictures, data-layout) lays
   the tiles out and floats the carousel's count and arrows over its picture.
 
   In the editor (`editor`) every picture shows, in brand's editing layout (data-layout="edit": square tiles that scroll
   down inside the card). Each is a button (brand's button[data-picture]) that opens its form (picture-form.svelte) for
   its description from a click, Enter or Space, or its right-click menu, which also moves or removes it. A picture
-  without a description carries brand's data-role="missing-alt" tag. Its pictures join the tab order only while the
+  without a description carries brand's data-role="missing-alt" tag. A library image is drawn in its tile, after the
+  icon; a drawing that fails is dropped (picture-drawing.ts), leaving the icon. Its pictures join the tab order only while the
   card is selected, after the card's cell, so Tab crosses an unselected card in one stop. Why the last save refused
   the card shows under it while no form is open.
 
@@ -22,6 +23,7 @@
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
+  import { SvelteSet } from "svelte/reactivity";
   import type { CardOf } from "#lib/card-board/cards.ts";
   import {
     draftUse,
@@ -32,6 +34,7 @@
     type PicturesContent,
     withAlt,
   } from "#lib/card-board/content.ts";
+  import { drawingOf } from "#lib/card-board/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/card-board/upload.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -43,6 +46,7 @@
   import { picturesShow } from "./bodies.ts";
   import { type ItemEditor, itemId, pictureFileId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
+  import { onBroken } from "./picture-drawing.ts";
   import PictureForm from "./picture-form.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
@@ -68,6 +72,9 @@
   const turn = (by: 1 | -1) => (chosen = (at + by + count) % count);
   /** The picture the last save refused (a description, or a picture listed twice), and the part of it named. */
   const refused = $derived(itemField(editor?.problem?.field));
+
+  /** The addresses whose drawing failed in the editor's tiles, which show their placeholder instead. */
+  const broken = new SvelteSet<string>();
 
   /** A picture's tile's name: its place and its description. */
   const tileName = (alt: string, index: number) =>
@@ -206,6 +213,7 @@
           padding={edit.padding}
         >
           {#snippet trigger(props)}
+            {@const src = drawingOf(image)}
             <button
               type="button"
               {...props}
@@ -217,7 +225,15 @@
               {@attach contextActions(() => rowsOf(edit, index))}
             >
               <Icon name="tabler:photo" />
-              {#if isDraftImage(image)}
+              {#if src !== undefined && !broken.has(src)}
+                <img
+                  {src}
+                  alt={image.alt.trim() === "" ? "Picture without a description" : image.alt}
+                  loading="lazy"
+                  decoding="async"
+                  {@attach onBroken(() => broken.add(src))}
+                />
+              {:else if isDraftImage(image)}
                 {@const file = edit.uploaded(image.draft)}
                 {#if file !== undefined}
                   <span data-caption><span>{file.name}</span><span>{fileSize(file.size)}</span></span>
@@ -256,7 +272,7 @@
   >
     {#if show === "mosaic"}
       {#each card.images.slice(0, 2) as image, index (index)}
-        <PicturePlaceholder alt={image.alt} />
+        <PicturePlaceholder alt={image.alt} src={drawingOf(image)} />
       {/each}
       {#if count > 2}
         <p data-picture data-more>
@@ -265,7 +281,7 @@
       {/if}
     {:else if show === "carousel"}
       {@const image = card.images[at]}
-      {#if image !== undefined}<PicturePlaceholder alt={image.alt} />{/if}
+      {#if image !== undefined}<PicturePlaceholder alt={image.alt} src={drawingOf(image)} />{/if}
       <div data-carousel-controls>
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
         <span data-carousel-arrows>
@@ -278,7 +294,7 @@
         </span>
       </div>
     {:else if card.images[0] !== undefined}
-      <PicturePlaceholder alt={card.images[0].alt} />
+      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0])} />
     {/if}
   </div>
 {/if}
