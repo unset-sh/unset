@@ -109,9 +109,7 @@ describe("a card's items", () => {
       wordless({
         rules: CARD_TYPES.links,
         items: {
-          addLabel: "Add link",
-          canAdd: true,
-          onadd: () => (added += 1),
+          add: { label: "Add link", canAdd: true, onadd: () => (added += 1) },
           show: showChoices(LINKS_SHOW_OPTIONS, "list", (value) => shown.push(value)),
         },
       }),
@@ -147,9 +145,20 @@ describe("a card's items", () => {
     expect(groups[1]?.heading).toBe("Move");
   });
 
+  test("a card with no add row offers its display alone", () => {
+    const groups = cardGroups(
+      wordless({ rules: CARD_TYPES.pictures, items: { show: showChoices([["one", "One"]], "one", () => undefined) } }),
+    );
+    expect(groups[0]?.heading).toBe("Move");
+    expect(groups.map((group) => group.heading)).toContain("Show");
+  });
+
   test("the add row stays, disabled, once the card is full", () => {
     const groups = cardGroups(
-      wordless({ rules: CARD_TYPES.links, items: { addLabel: "Add link", canAdd: false, onadd: () => undefined } }),
+      wordless({
+        rules: CARD_TYPES.links,
+        items: { add: { label: "Add link", canAdd: false, onadd: () => undefined } },
+      }),
     );
     expect(groups[0]?.actions[0]?.disabled).toBe(true);
     expect(groups.map((group) => group.heading)).toEqual([undefined, "Move", "Size", "Style", undefined]);

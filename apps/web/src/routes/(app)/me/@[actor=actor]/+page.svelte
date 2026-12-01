@@ -838,17 +838,15 @@
    * shows them. A card that has as many as it can take keeps the row, disabled.
    */
   function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent | ArticleContent>): ItemsActions {
-    const onadd = () => openForm(draft, "add");
+    const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm(draft, "add") });
     switch (content.kind) {
       case "contact":
-        return { addLabel: "Add button", canAdd: content.buttons.length < CONTACT_LIMITS.buttons, onadd };
+        return { add: add("Add button", content.buttons.length < CONTACT_LIMITS.buttons) };
       case "skills":
-        return { addLabel: "Add skill", canAdd: content.items.length < SKILLS_LIMITS.items, onadd };
+        return { add: add("Add skill", content.items.length < SKILLS_LIMITS.items) };
       case "projects":
         return {
-          addLabel: "Add project",
-          canAdd: content.items.length < PROJECTS_LIMITS.items,
-          onadd,
+          add: add("Add project", content.items.length < PROJECTS_LIMITS.items),
           show: showChoices(PROJECTS_SHOW_OPTIONS, content.show ?? "full", (show) =>
             changeContent(draft, withProjectsShow(content, show), {
               message: `Projects shown ${show === "full" ? "with descriptions" : "as titles only"}`,
@@ -857,9 +855,7 @@
         };
       case "links":
         return {
-          addLabel: "Add link",
-          canAdd: content.items.length < LINKS_LIMITS.items,
-          onadd,
+          add: add("Add link", content.items.length < LINKS_LIMITS.items),
           show: showChoices(LINKS_SHOW_OPTIONS, content.show ?? "list", (show) =>
             changeContent(draft, withShow(content, show), {
               message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
