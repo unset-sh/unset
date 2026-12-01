@@ -109,6 +109,11 @@ describe("pack on a phone", () => {
     ];
     const places = packed(cards, 2);
     expect(places[0]).toEqual(["links", { x: 0, y: 0, w: 1, h: 3 }]);
-    expect(apart(places.map(([, place]) => place), 2)).toBe(true);
+    expect(
+      apart(
+        places.map(([, place]) => place),
+        2,
+      ),
+    ).toBe(true);
   });
 });
