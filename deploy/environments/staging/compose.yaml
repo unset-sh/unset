@@ -185,6 +185,10 @@ services:
       - --global.sendanonymoususage=false
     environment:
       DESEC_TOKEN_FILE: /run/secrets/desec_token
+      # lego's deSEC check gives up after 120 s by default (DESEC_PROPAGATION_TIMEOUT, providers/dns/desec/desec.go,
+      # lego v5.7.0, which Traefik v3.7.20 pins). On the first coolify-01 boot (2026-12-01) ns2.desec.org still
+      # answered NXDOMAIN for the challenge record at that point, twice, so issuance failed. Wait up to 10 minutes.
+      DESEC_PROPAGATION_TIMEOUT: "600"
     secrets: [desec_token]
     volumes: !override
       - ./traefik:/etc/traefik/dynamic:ro
