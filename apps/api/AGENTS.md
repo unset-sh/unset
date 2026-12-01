@@ -80,8 +80,8 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
   messaging origins and session isolation.
 - Product storage uses its object-store port; the S3 adapter owns compatibility. RustFS settings belong in
   tests/deployment. Test actual S3 behaviour and PDS needs before changing provider.
-- Expired OAuth cleanup and the notification sweep (server/notification-cleanup.ts) at API startup/hourly are the
-  accepted narrow housekeeping exceptions; reads enforce both expiries without them. Other independent
+- Expired OAuth cleanup, the notification sweep and the expired-session sweep (server/cleanup.ts) at API
+  startup/hourly are the accepted narrow housekeeping exceptions; reads enforce each expiry without them. Other independent
   background work retains the worker boundary, idempotency and partial-failure recovery.
 
 ## PostgreSQL and Drizzle

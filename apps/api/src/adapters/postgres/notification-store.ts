@@ -83,7 +83,7 @@ export function createNotificationStore(pool: Pool) {
           LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
          WHERE n.user_id = ${viewer.userId}::uuid
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
-           -- The keep window holds even while the sweep is paused (server/notification-cleanup.ts).
+           -- The keep window holds even while the sweep is paused (server/cleanup.ts).
            AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
            -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
            AND (${after ?? null}::uuid IS NULL OR EXISTS (

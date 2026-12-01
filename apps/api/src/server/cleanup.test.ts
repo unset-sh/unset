@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
-import { startOAuthStateCleanup } from "./oauth-state-cleanup.ts";
+import { startCleanup } from "./cleanup.ts";
+
+const EVENTS = { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" } as const;
+const startOAuthStateCleanup = (options: Omit<Parameters<typeof startCleanup>[0], "events">) =>
+  startCleanup({ ...options, events: EVENTS });
 
 const nativeCron = Bun.cron;
 const jobs: Bun.CronJob[] = [];
@@ -46,9 +50,9 @@ function schedule() {
 describe("OAuth state housekeeping", () => {
   test("the native housekeeping schedule does not hold a process open", async () => {
     const code = `
-      import { startOAuthStateCleanup } from ${JSON.stringify(new URL("./oauth-state-cleanup.ts", import.meta.url).href)};
+      import { startCleanup } from ${JSON.stringify(new URL("./cleanup.ts", import.meta.url).href)};
       const log = {info:()=>{},warn:()=>{},error:()=>{},logError:()=>{}};
-      startOAuthStateCleanup({sweep:async()=>0,log});
+      startCleanup({sweep:async()=>0,log,events:{done:"a",failed:"b"}});
     `;
     const child = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
     const timeout = setTimeout(() => child.kill(), 2_000);

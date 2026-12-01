@@ -1,0 +1,66 @@
+// The expired-session sweep against the migrated database: grants with no live session are ended, a grant with one
+// stays, and expired rows go.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { createAuthDatabase } from "./database.ts";
+import { createSessionSweep } from "./session-sweep.ts";
+
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+const GONE = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const BACK = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+let postgres: TestPostgres;
+let database: string;
+let close: () => Promise<void>;
+let sweep: ReturnType<typeof createSessionSweep>;
+const ended: { did: Did; remaining: number }[] = [];
+const admin = (text: string) => postgres.sql(database, text);
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  const authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 2,
+    connectTimeoutS: 5,
+    log,
+  });
+  close = authDatabase.close;
+  // The real endIfLast ends the grant by deleting the token set; the cascade (migration 0006) takes its sessions.
+  sweep = createSessionSweep(authDatabase, {
+    async endIfLast(did, remaining) {
+      const count = await remaining();
+      ended.push({ did, remaining: count });
+      if (count === 0) await admin(`DELETE FROM app.oauth_session WHERE did = '${did}'`);
+    },
+  });
+  await admin(
+    `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"0".repeat(64)}@did.invalid', false)`,
+  );
+  for (const did of [GONE, BACK]) {
+    await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
+      VALUES ('${did}', 's1.k1.x', 'k1', now())`);
+  }
+  const row = (token: string, did: string, expires: string) =>
+    admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+      SELECT ${expires}, '${token}', now(), id, '${did}' FROM auth."user"`);
+  await row("gone-1", GONE, "now() - interval '2 days'");
+  await row("gone-2", GONE, "now() - interval '1 day'");
+  await row("back-old", BACK, "now() - interval '1 day'");
+  await row("back-live", BACK, "now() + interval '1 day'");
+});
+
+afterAll(async () => {
+  await close?.();
+  await postgres?.stop();
+});
+
+test("a grant whose sessions all expired is ended, a live one stays, and expired rows go", async () => {
+  expect(await sweep()).toBe(2);
+  expect(ended).toEqual([{ did: GONE as Did, remaining: 0 }]);
+  expect(await admin(`SELECT did FROM app.oauth_session`)).toBe(BACK);
+  expect(await admin(`SELECT token FROM auth."session"`)).toBe("back-live");
+  expect(await sweep()).toBe(0);
+});

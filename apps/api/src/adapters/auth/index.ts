@@ -11,6 +11,7 @@ import type { Auth } from "./better-auth.ts";
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
 export { createPasskeys } from "./passkeys.ts";
+export { createSessionSweep } from "./session-sweep.ts";
 
 export type SignOutOutcome = "ok" | "no_session" | "failed";
 

@@ -16,6 +16,7 @@ import {
   createAuthDatabase,
   createPasskeys,
   createSessions,
+  createSessionSweep,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
@@ -37,8 +38,7 @@ import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } f
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
 import { serve } from "./server/serve.ts";
-import { startNotificationCleanup } from "./server/notification-cleanup.ts";
-import { startOAuthStateCleanup } from "./server/oauth-state-cleanup.ts";
+import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "./shared/config/index.ts";
 import { createLogger } from "./shared/log/index.ts";
 
@@ -180,11 +180,26 @@ const ready = async (): Promise<boolean> => {
 const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: clientCa } = config;
 const tls =
   cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
-const stateCleanup = startOAuthStateCleanup({ sweep: stateStore.sweep, log });
+const stateCleanup = startCleanup({
+  sweep: stateStore.sweep,
+  log,
+  events: { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" },
+});
 const notificationStore = createNotificationStore(pool);
 const sessions = createSessions(auth);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
-const noteCleanup = startNotificationCleanup({ sweep: (options) => notificationStore.sweep(options), log });
+const noteCleanup = startCleanup({
+  sweep: (options) => notificationStore.sweep(options),
+  log,
+  events: { done: "notification.sweep_done", failed: "notification.sweep_failed" },
+});
+// Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
+const sessionCleanup = startCleanup({
+  sweep: createSessionSweep(authDatabase, grant),
+  log,
+  events: { done: "session.sweep_done", failed: "session.sweep_failed" },
+  timeoutMs: 60_000,
+});
 serve(
   {
     ready,
@@ -222,6 +237,6 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
   async () => {
-    await Promise.all([stateCleanup.stop(), noteCleanup.stop()]);
+    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop()]);
   },
 );

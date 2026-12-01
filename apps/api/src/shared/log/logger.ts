@@ -39,6 +39,9 @@ const EVENTS = [
   // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
+  // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
+  "session.sweep_done",
+  "session.sweep_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
   // P2.04, the OAuth client: the library dropped a token set (on every callback, on sign-out, or a failed refresh),

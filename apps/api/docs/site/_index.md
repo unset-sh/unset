@@ -57,7 +57,7 @@ upstream ships a release line that does not pull vulnerable Zod 3. These package
 
 The API deletes expired OAuth state at startup and hourly in UTC through
 [Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.4.5). The
-[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/oauth-state-cleanup.ts)
+[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/cleanup.ts)
 uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
 active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds
 for cleanup to settle. That drain limit does not guarantee the entire process has exited.
@@ -72,6 +72,15 @@ Look for `oauth.state_sweep_done` with `count`, `ms` and `phase` to confirm a ru
 require investigating database availability, locks and backlog. A `schedule` failure requires correcting startup
 scheduling and restarting; `drain_timeout` means cancellation did not settle within the shutdown wait. Measure
 query time and backlog before adding an index or batching; retries stay on the normal schedule.
+
+## Expired sessions
+
+The same schedule ends what a member who stopped visiting left behind. Better Auth deletes an expired session row
+only when its token comes back, and the member's AT Protocol grant (which can write to their repository) lives as
+long as any row rides on it. Each run ends the grant of up to 50 accounts whose sessions have all expired, through
+the same last-session path a sign-out takes, then deletes the remaining expired rows. A run may take a minute, since
+each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
+`session.sweep_failed`, which carry the same aggregate fields as the state sweep.
 
 ## Contracts and consumers
 
