@@ -110,12 +110,13 @@ describe("this repository", () => {
     expect(edges).toEqual([
       ["access", []],
       ["api", ["@unset-sh/access", "@unset-sh/card-grid", "@unset-sh/db", "@unset-sh/lexicons"]],
+      ["avatar", []],
       ["brand", []],
       ["card-grid", []],
       ["db", []],
       ["lexicons", []],
       ["rendering", ["@unset-sh/brand"]],
-      ["web", ["@unset-sh/api", "@unset-sh/brand", "@unset-sh/card-grid"]],
+      ["web", ["@unset-sh/api", "@unset-sh/avatar", "@unset-sh/brand", "@unset-sh/card-grid"]],
     ]);
   });
 
@@ -172,6 +173,7 @@ describe("script output", () => {
       [
         "access=false",
         "api=false",
+        "avatar=false",
         "brand=true",
         "card-grid=false",
         "db=false",
@@ -189,6 +191,7 @@ describe("script output", () => {
       [
         "access=false",
         "api=true",
+        "avatar=false",
         "brand=false",
         "card-grid=false",
         "db=false",
@@ -206,6 +209,7 @@ describe("script output", () => {
       [
         "access=true",
         "api=true",
+        "avatar=true",
         "brand=true",
         "card-grid=true",
         "db=true",
@@ -302,6 +306,7 @@ describe("ci.yml", () => {
     const imagesByJob = {
       api: ["openfga", "postgres", "rustfs"],
       access: ["openfga"],
+      avatar: [],
       web: ["valkey"],
       brand: [],
       "card-grid": [],
@@ -316,6 +321,7 @@ describe("ci.yml", () => {
     }
     expect(jobBlock(yml, "api")).toContain("bun run --filter @unset-sh/api check");
     expect(jobBlock(yml, "access")).toContain("bun test packages/access");
+    expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );

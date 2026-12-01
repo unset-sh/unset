@@ -33,6 +33,7 @@ jobs:
     outputs:
       access: ${{ steps.affected.outputs.access }}
       api: ${{ steps.affected.outputs.api }}
+      avatar: ${{ steps.affected.outputs.avatar }}
       brand: ${{ steps.affected.outputs.brand }}
       card-grid: ${{ steps.affected.outputs.card-grid }}
       db: ${{ steps.affected.outputs.db }}
@@ -121,6 +122,17 @@ jobs:
       valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
       command: bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test
 
+  avatar:
+    needs: changes
+    if: needs.changes.outputs.avatar == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/avatar check && bun test packages/avatar
+
   access:
     needs: changes
     if: needs.changes.outputs.access == 'true'
@@ -191,7 +203,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [changes, root, api, web, access, brand, card-grid, db, lexicons, rendering]
+    needs: [changes, root, api, web, access, avatar, brand, card-grid, db, lexicons, rendering]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -216,6 +228,8 @@ jobs:
           ROOT: ${{ needs.root.result }}
           ACCESS: ${{ needs.access.result }}
           ACCESS_AFFECTED: ${{ needs.changes.outputs.access }}
+          AVATAR: ${{ needs.avatar.result }}
+          AVATAR_AFFECTED: ${{ needs.changes.outputs.avatar }}
           API: ${{ needs.api.result }}
           API_AFFECTED: ${{ needs.changes.outputs.api }}
           BRAND: ${{ needs.brand.result }}

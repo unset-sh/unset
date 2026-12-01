@@ -7,6 +7,7 @@
 !apps/api/package.json
 !apps/web/package.json
 !packages/access/package.json
+!packages/avatar/package.json
 !packages/brand/package.json
 !packages/card-grid/package.json
 !packages/db/package.json
@@ -17,6 +18,7 @@
 !apps/web/server.ts
 !apps/web/static/
 !apps/web/src/
+!packages/avatar/src/
 !packages/brand/dist/
 !packages/brand/fonts/
 !packages/brand/icons/
@@ -24,4 +26,5 @@
 !packages/brand/source.json
 !packages/card-grid/src/
 apps/web/src/**/*.test.ts
+packages/avatar/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts

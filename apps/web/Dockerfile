@@ -24,6 +24,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
+COPY packages/avatar/package.json packages/avatar/
 COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/db/package.json packages/db/
@@ -35,6 +36,8 @@ WORKDIR /app/apps/web
 COPY apps/web/tsconfig.json apps/web/vite.config.ts apps/web/server.ts ./
 COPY apps/web/static static
 COPY apps/web/src src
+# @unset-sh/avatar is the workspace's packages/avatar, imported as source; its tests stay out.
+COPY packages/avatar/src /app/packages/avatar/src
 # @unset-sh/brand is the workspace's packages/brand: the files its exports name, which the build bundles.
 COPY packages/brand/dist /app/packages/brand/dist
 COPY packages/brand/fonts /app/packages/brand/fonts
