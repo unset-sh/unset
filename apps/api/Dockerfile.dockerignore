@@ -20,6 +20,14 @@
 !packages/card-grid/src/
 !packages/db/src/
 !packages/lexicons/src/
+!packages/avatar/src/
+!packages/rendering/tsconfig.json
+!packages/rendering/tsconfig.build.json
+!packages/rendering/scripts/clean.ts
+!packages/rendering/src/
+!packages/brand/dist/
+!packages/brand/fonts/
+!packages/brand/logo/
 apps/api/src/**/*.test.ts
 apps/api/src/**/*.fake.ts
 apps/api/src/**/test-*.ts
@@ -27,3 +35,5 @@ packages/access/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts
 packages/lexicons/src/**/*.test.ts
+packages/avatar/src/**/*.test.ts
+packages/rendering/src/**/*.test.ts

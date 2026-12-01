@@ -1,4 +1,4 @@
-import { CARD_TYPES } from "@unset-sh/card-grid";
+import { CARD_TYPES, type CardSize } from "@unset-sh/card-grid";
 import { stepsFor } from "#lib/card-board/drag.ts";
 import {
   arrange,
@@ -10,16 +10,17 @@ import {
   placeAfter,
   resized,
   sameLayout,
+  sized,
 } from "#lib/card-board/layout.ts";
-import type { Surface } from "#lib/card-surface.ts";
+import type { Surface } from "@unset-sh/card-grid";
 
 /** Every card the editor holds is a text card so far. */
 const TEXT = CARD_TYPES.text;
 
 /**
  * A card as the editor holds it: the record it opened from (`rkey`, `cid` and each `opened…` field) and how it stands
- * now. `deleted` marks a saved card the next save deletes; it stays on the page, with an undo, until then. The editor
- * keeps its drafts in the page's reading order, which a move rewrites to match the grid.
+ * now. `deleted` marks a saved card the next save deletes: it has left the grid, and stays among the drafts until then.
+ * The editor keeps its drafts in the page's reading order, which a move rewrites to match the grid.
  */
 export type Draft = {
   id: string;
@@ -115,10 +116,10 @@ export function edited(draft: Draft): boolean {
   );
 }
 
-/** The drafts on the grid, in reading order, deleted ones in the place they held. */
+/** The drafts on the grid, in reading order. A deleted card has left it. */
 export function shown(drafts: readonly Draft[]) {
   return arrange(
-    drafts,
+    drafts.filter((draft) => !draft.deleted),
     (draft) => draft.layout,
     () => TEXT,
   );
@@ -205,6 +206,11 @@ export function draftsAfterResize(
   return relaid(drafts, id, (places, at) => resized(places, at, corner, wider, taller, TEXT));
 }
 
+/** The drafts once the card `id` takes `size` (card-board/layout.ts `sized`), or null when that changes nothing. */
+export function draftsAfterSize(drafts: readonly Draft[], id: string, size: CardSize): Draft[] | null {
+  return relaid(drafts, id, (places, at) => sized(places, at, size, TEXT));
+}
+
 /**
  * The drafts once the card `id` is dragged `across` columns and `down` rows: the moves Alt and the arrows make, one
  * cell at a time, so a drag lands where the same keys would. Null when no step changes anything.
@@ -217,7 +223,8 @@ export function draftsAfterDrag(drafts: readonly Draft[], id: string, across: nu
 
 /**
  * The drafts once `change` lays out the grid again from the card `id`'s place in it, or null when it changes nothing.
- * Every card takes the place `change` gives it, and the drafts take the grid's order, top row first.
+ * Every card takes the place `change` gives it, and the drafts take the grid's order, top row first; the deleted
+ * cards, off the grid, come after them.
  */
 function relaid(
   drafts: readonly Draft[],
@@ -234,7 +241,34 @@ function relaid(
     const place = next[index] as CardLayout;
     return { item: { ...item, layout: place }, index, place };
   });
-  return inDisplayOrder(laid).map(({ item }) => item);
+  return [...inDisplayOrder(laid).map(({ item }) => item), ...drafts.filter((draft) => draft.deleted)];
+}
+
+/** A deleted card as Undo brings it back: the draft as it stood, and where it stood among the drafts. */
+export type Deleted = { readonly draft: Draft; readonly at: number };
+
+/**
+ * The drafts once the card `id` is deleted, and what Undo needs to bring it back; null when no card on the grid has
+ * that id. A saved card stays among the drafts, marked, so the next save deletes it; a card never saved just goes.
+ */
+export function draftsAfterDelete(drafts: readonly Draft[], id: string): { drafts: Draft[]; deleted: Deleted } | null {
+  const at = drafts.findIndex((draft) => draft.id === id);
+  const draft = drafts[at];
+  if (draft === undefined || draft.deleted) return null;
+  const next =
+    draft.rkey === ""
+      ? drafts.filter((each) => each !== draft)
+      : drafts.map((each) => (each === draft ? { ...each, deleted: true } : each));
+  return { drafts: next, deleted: { draft, at } };
+}
+
+/**
+ * The drafts once Undo brings `deleted` back as it stood: a saved card is no longer marked, and a card never saved
+ * goes back where it was among the drafts. Undo is offered only until the next change, so its place is still free.
+ */
+export function draftsAfterUndo(drafts: readonly Draft[], { draft, at }: Deleted): Draft[] {
+  if (drafts.some((each) => each.id === draft.id)) return drafts.map((each) => (each.id === draft.id ? draft : each));
+  return [...drafts.slice(0, at), draft, ...drafts.slice(at)];
 }
 
 /**

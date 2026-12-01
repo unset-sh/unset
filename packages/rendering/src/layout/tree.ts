@@ -1,6 +1,7 @@
-// What a template hands to the renderer: boxes, text and images with sizes in pixels on a 1200 x 630 canvas.
-// Templates can only use what is listed here, and every property listed here was compared against a browser
-// render in the renderer trial (docs/renderer-trial.md).
+// What a template hands to the renderer: boxes, text and images with sizes in pixels on the template's canvas.
+// Templates can only use what is listed here. Every property listed here was compared against a browser render in
+// the renderer trial (docs/renderer-trial.md), except the avatar's weight 600, centring and rotation, which
+// tests/avatar.test.ts holds to.
 
 export type Placement = {
   position?: "absolute" | "relative";
@@ -29,7 +30,7 @@ export type BoxStyle = Placement & {
 
 export type TextStyle = Placement & {
   family: string;
-  weight: 400 | 500;
+  weight: 400 | 500 | 600;
   size: number;
   /** Line height as a multiple of the size. */
   lineHeight: number;
@@ -45,6 +46,10 @@ export type TextStyle = Placement & {
    */
   shrinkTo?: number[];
   wrapLines?: number;
+  /** Centres each line in the box's width. */
+  centred?: boolean;
+  /** Degrees clockwise, about the box's centre. */
+  rotate?: number;
 };
 
 export type ImageStyle = Placement & {

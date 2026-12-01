@@ -55,6 +55,9 @@ const EVENTS = [
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
+  // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
+  // scope_missing or draw_failed. No DID.
+  "profile.avatar_skipped",
   // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",

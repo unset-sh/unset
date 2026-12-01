@@ -37,7 +37,7 @@
     },
     {
       "path": "icons/tabler/icons.json",
-      "sha256": "16a4bc860987d81cb2a04a1fb9d5c08c046ec67c308188f9ead4af38c5422234",
+      "sha256": "85245289213844593e332b9f1c6adf6f6c4cf9ec0c89d4f6ca6a64fe2cb26aaf",
       "origin": "tabler-icons@3.52.0"
     },
     {
@@ -152,7 +152,7 @@
     },
     {
       "path": "dist/recipes.css",
-      "sha256": "9a325299906b4f5c97ec912ff6f2386ad97cdf83ba936a64b8a497ced6df76b7",
+      "sha256": "0b7dca36d8b10eb253ac4d9d155721b9454adf12ab1c9a7a16064a137f85b77d",
       "origin": "repository-build"
     },
     {

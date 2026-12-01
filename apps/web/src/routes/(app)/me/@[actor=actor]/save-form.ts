@@ -1,5 +1,5 @@
 // The save form as the page's action reads it: one entry per card, in parallel fields.
-import { isSurface } from "#lib/card-surface.ts";
+import { isSurface } from "@unset-sh/card-grid";
 import { parseLayoutField } from "#lib/card-board/layout.ts";
 import type { DocumentDraft } from "#lib/server/accounts/index.ts";
 

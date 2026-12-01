@@ -5,7 +5,12 @@
 // (adapters/atproto/pds: profile-store, page-store, card-repo). A feature adds its collection's scope in the same pull
 // request as its first write; a member signed in earlier then consents once more, which `grantCovers` reports as
 // missing. A grant wider than this one still covers it. Coverage is decided by the pinned
-// @atproto/oauth-scopes 0.5.14 matcher (`ScopePermissions`), never by comparing strings.
+// @atproto/oauth-scopes 0.5.16 matcher (`ScopePermissions`), never by comparing strings.
+//
+// `blob:image/png` lets the API upload the member's generated avatar pictures (adapters/atproto/pds/blob-upload.ts).
+// A blob scope names MIME types only (@atproto/oauth-scopes 0.5.16 BlobPermission: `blob:<accept>`, matched by
+// `allowsBlob({ mime })`). It is asked for but not required: a member signed in before it was asked for keeps their
+// session, and the profile is saved without the avatar when the PDS refuses the upload as scope_missing.
 import { ScopePermissions } from "@atproto/oauth-scopes";
 
 /** Our profile record's collection. */
@@ -13,8 +18,11 @@ export const PROFILE_NSID = "sh.unset.actor.profile";
 /** The collections the API writes for a member: the profile, the main page, and the cards the page lists. */
 export const PAGE_NSIDS = [PROFILE_NSID, "sh.unset.actor.page", "sh.unset.card"] as const;
 
+/** The generated avatar's pictures, uploaded as PNG blobs. Asked for, not part of REQUIRED_GRANT. */
+export const AVATAR_BLOB_SCOPE = "blob:image/png";
+
 /** What the client requests and declares in its metadata. */
-export const SCOPE = ["atproto", ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`)].join(" ");
+export const SCOPE = ["atproto", ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`), AVATAR_BLOB_SCOPE].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };
 const repoWrite = (collection: string): Requirement[] =>

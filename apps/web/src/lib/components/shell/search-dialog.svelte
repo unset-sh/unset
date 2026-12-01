@@ -5,8 +5,9 @@
   (bits-ui dist/bits/command/command.svelte.js, CommandRootState and CommandInputState).
 
   Brand's pinned wrappers provide the styling. Groups are composed as brand's command-group.svelte because its
-  wrapper does not type-check under web's exactOptionalPropertyTypes. Every entry opens a page or posts a real
-  form to its route, which checks its own policy. Content and web search are not built yet.
+  wrapper does not type-check under web's exactOptionalPropertyTypes. Every entry opens a page, posts a real
+  form to its route, which checks its own policy, or runs an action the open page offers (commands.ts
+  `offerPageAction`). Content and web search are not built yet.
 -->
 <script lang="ts">
   import { Icon } from "#lib/components/icon/index.js";
@@ -24,6 +25,8 @@
     commandsFor,
     filterFor,
     GROUPS,
+    type PageAction,
+    pageActions,
     parseSearch,
   } from "#lib/shell/commands.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
@@ -32,11 +35,12 @@
   import { invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { Command as CommandPrimitive } from "bits-ui";
+  import { tick } from "svelte";
   import type { SubmitFunction } from "$app/forms";
 
   let { open = $bindable(false), signedIn }: { open?: boolean; signedIn: boolean } = $props();
 
-  const commands = $derived(commandsFor(signedIn));
+  const commands = $derived([...commandsFor(signedIn), ...pageActions()]);
   const actions = $derived(commands.filter((command): command is Action => "action" in command));
   const groups = $derived(
     GROUPS.map((group) => ({ ...group, items: commands.filter((command) => command.group === group.id) })).filter(
@@ -56,6 +60,25 @@
   function run(command: Action): void {
     close();
     forms[command.id]?.requestSubmit();
+  }
+
+  /**
+   * The page's action that waits for the palette to close, so a dialog it opens is not left to the palette's focus.
+   * Opening the palette forgets it, so a close that never reached `afterClose` cannot run it on a later close.
+   */
+  let pending: PageAction | null = null;
+  function runOnPage(command: PageAction): void {
+    pending = command;
+    close();
+  }
+  /**
+   * Once the palette has closed and Bits UI has given focus back to where it was (bits-ui 2.20.6 focus-scope
+   * `#handleCloseAutoFocus`, which runs after this handler), the waiting page action runs.
+   */
+  function afterClose(): void {
+    const command = pending;
+    pending = null;
+    if (command !== null) void tick().then(command.run);
   }
 
   /**
@@ -103,6 +126,10 @@
     >
       <Icon name={command.icon} />{command.label}
     </CommandLinkItem>
+  {:else if "run" in command}
+    <CommandItem value={command.label} keywords={command.keywords ?? []} onSelect={() => runOnPage(command)}>
+      <Icon name={command.icon} />{command.label}
+    </CommandItem>
   {:else}
     <CommandItem value={command.label} keywords={command.keywords ?? []} onSelect={() => run(command)}>
       <Icon name={command.icon} />{command.label}
@@ -111,7 +138,12 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="cn-command-dialog top-1/3 translate-y-0 overflow-hidden p-0" showCloseButton={false}>
+  <Dialog.Content
+    class="cn-command-dialog top-1/3 translate-y-0 overflow-hidden p-0"
+    showCloseButton={false}
+    onOpenAutoFocus={() => (pending = null)}
+    onCloseAutoFocus={afterClose}
+  >
     <!-- Inside Content: Bits UI renders Title and Description unconditionally, so outside it a closed dialog would
          leave a level-2 heading in every page's reading order. -->
     <Dialog.Header class="sr-only">

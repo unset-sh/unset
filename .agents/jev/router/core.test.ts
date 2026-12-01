@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseFallback, renderContext, shouldRoute, worthSaying } from "./core.ts";
+import { parseFallback, renderContext, shouldRoute, taskText, worthSaying } from "./core.ts";
 
 const ROLES = ["api-engineer", "data-engineer"];
 
@@ -23,8 +23,14 @@ describe("parseFallback", () => {
       specialists: ["api-engineer"],
       tier: "sonnet",
     }));
-  test("rejects an unknown role, a bad tier and non-JSON", () => {
+  test("drops an unknown helper but keeps the answer", () =>
+    expect(parseFallback('{"specialists":["data-engineer","test-engineer"],"tier":"sonnet"}', ROLES)).toEqual({
+      specialists: ["data-engineer"],
+      tier: "sonnet",
+    }));
+  test("rejects an unknown lead, a bad tier and non-JSON", () => {
     expect(parseFallback('{"specialists":["ghost"],"tier":"sonnet"}', ROLES)).toBeNull();
+    expect(parseFallback('{"specialists":["ghost","api-engineer"],"tier":"sonnet"}', ROLES)).toBeNull();
     expect(parseFallback('{"specialists":[],"tier":"huge"}', ROLES)).toBeNull();
     expect(parseFallback("no idea", ROLES)).toBeNull();
   });
@@ -71,4 +77,19 @@ describe("worthSaying", () => {
       worthSaying({ source: "jev", specialists: ["svelte-file-editor"], tier: "haiku", roleConf: 1, tierConf: 1 }),
     ).toBe(true);
   });
+});
+
+describe("taskText", () => {
+  test("keeps a plain prompt", () => expect(taskText("  Fix the login page  ")).toBe("Fix the login page"));
+  test("takes the person's message and the coordinator's note out of a project wake", () => {
+    const wake = `<relay from="coordinator"><note>Find why the router &#39;never&#39; fires.</note></relay>
+<wake reason="mention"><project id="p"><thread ts="t">
+<message trigger="true" from="system" trust="principal">You are a Thread Session.</message>
+<message trigger="true" from="human" trust="principal" author="A" id="m">the router does not seem to work</message>
+</thread></project><system-note>Thread state: 0m ago.</system-note></wake>`;
+    expect(taskText(wake)).toBe("the router does not seem to work\n\nFind why the router 'never' fires.");
+    expect(shouldRoute(taskText(wake))).toBe(true);
+  });
+  test("gives nothing for markup without a message", () =>
+    expect(taskText("<system-reminder>background task finished</system-reminder>")).toBe(""));
 });

@@ -1,16 +1,20 @@
 // The profile operations the internal API offers the signed-in member: read their profile, edit its display name
-// and description, and choose who sees it. The record lives in the member's own repo, reached through the ProfileStore port
-// (./store.ts); the handle is the one identity verified both ways, or none.
+// and description (adding their generated avatar to a record without one), and choose who sees it. The record lives
+// in the member's own repo, reached through the ProfileStore port (./store.ts); the handle is the one identity
+// verified both ways, or none.
 import type { AccessFacts } from "../access/index.ts";
 import type { Did } from "../identity/index.ts";
+import { type AvatarPorts, uploadGeneratedAvatar } from "./generated-avatar.ts";
 import {
   type FieldRefusal,
+  holdsGeneratedAvatar,
   type ProfileError,
   type ProfileField,
   type ProfileRecord,
   parseEdit,
   readField,
   withEdit,
+  withGeneratedAvatar,
 } from "./profile.ts";
 import type { RecordStore, StoreFailure } from "./store.ts";
 import {
@@ -44,6 +48,8 @@ export type ProfilesOptions = {
   readonly handleOf: (did: Did) => Promise<string | undefined>;
   /** An ISO 8601 time, for a first profile's createdAt. */
   readonly now: () => string;
+  /** Draws and uploads the member's generated avatar, for a record that has none yet. */
+  readonly avatar: AvatarPorts;
 };
 
 export function createProfiles(options: ProfilesOptions) {
@@ -65,18 +71,30 @@ export function createProfiles(options: ProfilesOptions) {
       return { ok: true, profile: await profileOf(did, loaded.value) };
     },
 
-    /** Changes the fields the edit names, removing any left empty after trimming. Every other field is kept. */
+    /**
+     * Changes the fields the edit names, removing any left empty after trimming. Every other field is kept. A record
+     * without a generated avatar gains one: its pictures are uploaded first, since an upload is not part of the
+     * compare-and-swap, and the save names them only if the record still has none. When the avatar cannot be drawn
+     * or uploaded, the edit is saved without it and the next edit tries again. A picture uploaded for a save that
+     * then fails is named by no record, and the PDS may delete it (https://atproto.com/specs/blob).
+     */
     async edit(
       did: Did,
       raw: { readonly [F in ProfileField]?: unknown },
     ): Promise<{ ok: true; profile: Profile } | ({ ok: false } & EditRefusal)> {
       const parsed = parseEdit(raw);
       if (!parsed.ok) return { ok: false, reason: "field_refused", field: parsed.field, code: parsed.code };
+      // A read that fails here is left to the save, which reads again and reports it.
+      const loaded = await store.load(did);
+      const avatar =
+        loaded.ok && !holdsGeneratedAvatar(loaded.value) ? await uploadGeneratedAvatar(options.avatar, did) : undefined;
       let written: unknown = null;
       const saved = await store.save(did, (existing) => {
         const built = withEdit(parsed.edit, existing, options.now());
-        if (built.ok) written = built.record;
-        return built;
+        if (!built.ok) return built;
+        const record = avatar === undefined ? built.record : withGeneratedAvatar(built.record, avatar);
+        written = record;
+        return { ok: true, record };
       });
       if (!saved.ok) return { ok: false, reason: "code" in saved ? saved.code : saved.failure };
       return { ok: true, profile: await profileOf(did, written) };
