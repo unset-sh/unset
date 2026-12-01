@@ -407,11 +407,13 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-project] > strong > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > p {margin:0;min-height:0;flex-shrink:1;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 [data-recipes="true"] [data-project-meta] {margin-top:auto;font:.8rem var(--font-mono);color:var(--muted-foreground)}
-/* A project's picture (a data-picture tile holding its <img>, first in the item) sits under the rule, above the
-   title: 16:9 at the item's width, giving up height when the card is short; its description keeps to one whole line,
-   so the title, the description and the tag always show. */
-[data-recipes="true"] [data-project] > [data-picture]:first-child {flex:0 1 auto;width:100%;height:auto;aspect-ratio:16/9;max-height:50%;min-height:0;border-radius:var(--radius-sm);margin-block-end:.25rem}
-[data-recipes="true"] [data-project]:has(> [data-picture]:first-child) > p {flex-shrink:0;-webkit-line-clamp:1;line-clamp:1}
+/* A project's picture (a data-picture tile holding its <img>, first in the item) sits beside the text as a square
+   under the rule (3.5rem, or a third of a narrow item), so it keeps its size in a one-row card: the title, one line
+   of description and the tag run beside it, cut with ellipses. */
+[data-recipes="true"] [data-project]:has(> [data-picture]:first-child) {display:grid;grid-template-columns:min(3.5rem,35%) minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:.6rem;row-gap:.25rem;align-content:start}
+[data-recipes="true"] [data-project] > [data-picture]:first-child {grid-row:1 / -1;width:100%;height:auto;aspect-ratio:1;border-radius:var(--radius-sm)}
+[data-recipes="true"] [data-project]:has(> [data-picture]:first-child) > p {-webkit-line-clamp:1;line-clamp:1}
+[data-recipes="true"] [data-project]:has(> [data-picture]:first-child) > [data-project-meta] {align-self:end;margin-top:0}
 /* Skills: data-chips holds data-chip items, rounded on the sunken surface. */
 [data-recipes="true"] [data-chips] {list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.4rem;align-content:flex-start}
 [data-recipes="true"] [data-chip] {display:inline-flex;align-items:center;height:1.75rem;padding:0 .7rem;border-radius:999px;background:var(--surface-sunken);border:1px solid var(--line);font-size:.85rem;font-weight:500}
