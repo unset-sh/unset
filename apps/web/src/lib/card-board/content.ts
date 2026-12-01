@@ -169,12 +169,9 @@ export function movedItem<T>(list: readonly T[], from: number, to: number): T[] 
   return next;
 }
 
-/** `list` without the entry at `at`. */
-export const withoutItem = <T>(list: readonly T[], at: number): T[] => list.filter((_, index) => index !== at);
-
-/** `list` with `entry` at `at`, in place of the one there, or after the last when `at` is the list's length. */
+/** `list` with `entry` at `at`, in place of the one there (ES2023 `with`), or after the last at the list's length. */
 export const withItem = <T>(list: readonly T[], at: number, entry: T): T[] =>
-  at >= list.length ? [...list, entry] : list.map((each, index) => (index === at ? entry : each));
+  at >= list.length ? [...list, entry] : list.with(at, entry);
 
 /**
  * The item a refusal's `field` names inside the content ("items/3/uri": item 3, its `uri`), or undefined when it names
@@ -351,10 +348,13 @@ export function projectOf(fields: ProjectFields, was?: ProjectItem): ProjectItem
  */
 export type CodeFields = { fileName: string; language: string; text: string };
 
+/** Code with its line ends as a text box gives them back: `\n` only (HTML's textarea value normalises them). */
+const textBoxLines = (text: string): string => text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+
 export const codeFields = (content: CodeContent): CodeFields => ({
   fileName: content.fileName ?? "",
   language: content.language ?? "",
-  text: content.text,
+  text: textBoxLines(content.text),
 });
 
 /** What is wrong with each field of a code card's form, by field; empty when it can be saved. */
@@ -364,20 +364,25 @@ export function codeErrors(fields: CodeFields): Partial<Record<keyof CodeFields,
     errors.fileName = `Use at most ${CODE_LIMITS.fileName.graphemes} characters.`;
   }
   if (!withinLimit(fields.language, CODE_LIMITS.language)) errors.language = "Pick a language from the list.";
-  if (!withinLimit(fields.text, CODE_LIMITS.text)) {
+  if (fields.text.trim() === "") errors.text = "Add some code, or delete the card.";
+  else if (!withinLimit(fields.text, CODE_LIMITS.text)) {
     errors.text = `Use at most ${CODE_LIMITS.text.graphemes.toLocaleString("en")} characters.`;
   }
   return errors;
 }
 
-/** The code card the form makes, in the read's key order. The code is kept as typed, its spaces included. */
-export function codeOf(fields: CodeFields): CodeContent {
+/**
+ * The code card the form makes, in the read's key order. The code is kept as typed, its spaces included; code the
+ * member left as it was (`was`) keeps its stored line ends, which the text box gave back as `\n`, so opening the form
+ * and pressing Done changes nothing.
+ */
+export function codeOf(fields: CodeFields, was: CodeContent): CodeContent {
   const fileName = fields.fileName.trim();
   return {
     kind: "code",
     ...(fileName === "" ? {} : { fileName }),
     ...(fields.language === "" ? {} : { language: fields.language }),
-    text: fields.text,
+    text: fields.text === textBoxLines(was.text) ? was.text : fields.text,
   };
 }
 

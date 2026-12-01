@@ -64,6 +64,8 @@
   const ORDER = ["fileName", "language", "text"] as const satisfies readonly (keyof CodeFields)[];
 
   const id = $props.id();
+  /** What the card held when the dialog opened, whose stored line ends Done keeps if the code is left as it was. */
+  let held: CodeContent = { kind: "code", text: "" };
   let opened = $state<CodeFields>({ fileName: "", language: "", text: "" });
   const fields = $state<CodeFields>({ fileName: "", language: "", text: "" });
   let refused = $state<{ key: string | undefined; reason: string } | undefined>();
@@ -91,6 +93,7 @@
 
   /** Opens the dialog on `content`, with why the last save refused it (`refusal`) while it holds what that save sent. */
   export function show(content: CodeContent, refusal?: { key: string | undefined; reason: string }) {
+    held = content;
     opened = codeFields(content);
     Object.assign(fields, opened);
     refused = refusal;
@@ -110,7 +113,7 @@
       return;
     }
     applied = true;
-    onapply(codeOf(fields));
+    onapply(codeOf(fields, held));
     open = false;
   }
 
