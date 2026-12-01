@@ -15,6 +15,7 @@ const card = (change: Partial<CardActions> = {}): CardActions => ({
   onsize: () => undefined,
   onsurface: () => undefined,
   ondelete: () => undefined,
+  onmarkdown: () => undefined,
   onnote: () => undefined,
   cell: "card-1",
   closeFocus: () => null,
@@ -38,31 +39,38 @@ describe("sizesOf", () => {
 });
 
 describe("cardGroups", () => {
-  test("moves, the size grid, the styles and Delete, in that order", () => {
+  test("the Markdown rows, moves, the size grid, the styles and Delete, in that order", () => {
     const groups = cardGroups(card());
-    expect(groups.map((group) => group.heading)).toEqual([undefined, "Size · Shift + arrows", "Style", undefined]);
-    expect(groups[0]?.actions.map((a) => [a.label, a.shortcut])).toEqual([
+    expect(groups.map((group) => group.heading)).toEqual([
+      undefined,
+      undefined,
+      "Size · Shift + arrows",
+      "Style",
+      undefined,
+    ]);
+    expect(groups[0]?.actions.map((a) => a.label)).toEqual(["Edit as Markdown…", "Import Markdown file…"]);
+    expect(groups[1]?.actions.map((a) => [a.label, a.shortcut])).toEqual([
       ["Move left", "Alt ←"],
       ["Move right", "Alt →"],
       ["Move up", "Alt ↑"],
       ["Move down", "Alt ↓"],
     ]);
-    expect(groups[3]?.actions.map((a) => [a.label, a.shortcut, a.destructive])).toEqual([["Delete card", "Del", true]]);
+    expect(groups[4]?.actions.map((a) => [a.label, a.shortcut, a.destructive])).toEqual([["Delete card", "Del", true]]);
   });
 
   test("a tablet or a phone moves a card only up and down", () => {
-    expect(labels(card({ across: false }))[0]).toEqual(["Move up", "Move down"]);
+    expect(labels(card({ across: false }))[1]).toEqual(["Move up", "Move down"]);
   });
 
   test("the size grid names each size in words and checks the current one", () => {
-    const grid = cardGroups(card({ size: { w: 3, h: 2 } }))[1];
+    const grid = cardGroups(card({ size: { w: 3, h: 2 } }))[2];
     expect(grid?.columns).toBe(4);
     const checked = grid?.actions.filter((a) => a.checked);
     expect(checked?.map((a) => [a.label, a.ariaLabel])).toEqual([["3×2", "3 wide, 2 tall"]]);
   });
 
   test("a card that fills its frame offers only outlined and plain, and shows a stored filled as outlined", () => {
-    const style = cardGroups(card({ rules: CARD_TYPES.pictures }))[2];
+    const style = cardGroups(card({ rules: CARD_TYPES.pictures }))[3];
     expect(style?.actions.map((a) => [a.label, a.checked])).toEqual([
       ["Outlined", true],
       ["Plain", false],
@@ -78,15 +86,23 @@ describe("cardContribution", () => {
     expect(cardContribution(card({ closeFocus: () => "add-card" }), outside).closeFocus?.()).toBe("add-card");
   });
 
-  test("inside the words, their rows come first and the block types fold into a Turn into submenu", () => {
+  test("the Markdown rows open the dialog from the words or from a file", () => {
+    const opened: string[] = [];
+    const [markdown] = cardGroups(card({ onmarkdown: (from) => void opened.push(from) }));
+    for (const action of markdown?.actions ?? []) void action.onSelect();
+    expect(opened).toEqual(["words", "file"]);
+  });
+
+  test("inside the words, their rows come first, then the Markdown rows, and the block types fold into a Turn into submenu", () => {
     const words = {
       hasSelection: () => false,
       selectAll: () => undefined,
       block: () => undefined,
     } as unknown as WordsActions;
     const inside = { closest: () => ({}) } as unknown as Element;
-    const [edit, turnInto, moves] = cardContribution(card({ words }), inside).groups;
+    const [edit, markdown, turnInto, moves] = cardContribution(card({ words }), inside).groups;
     expect(edit?.actions.map((a) => a.label)).toEqual(["Cut", "Copy", "Paste", "Select all"]);
+    expect(markdown?.actions.map((a) => a.label)).toEqual(["Edit as Markdown…", "Import Markdown file…"]);
     expect(turnInto).toMatchObject({ heading: "Turn into", submenu: true });
     expect(moves?.heading).toBeUndefined();
     expect(moves?.actions[0]?.label).toBe("Move left");

@@ -15,6 +15,7 @@
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import { type CardActions, cardContribution, SURFACE_NAMES } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
+  import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
@@ -48,7 +49,7 @@
     shown,
     toSend,
   } from "./drafts.ts";
-  import { MAX_SAVE_BYTES } from "./limits.ts";
+  import { cardTextRefusal, MAX_SAVE_BYTES, MAX_TEXT_GRAPHEMES } from "./limits.ts";
   import { type Problem, problemsOf } from "./refusals.ts";
 
   let { data, form }: PageProps = $props();
@@ -199,7 +200,7 @@
   function saveShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s" || data.asPublic) return;
-    if (confirmingDiscard || adding) {
+    if (confirmingDiscard || adding || editingMarkdown) {
       event.preventDefault();
       return;
     }
@@ -629,6 +630,35 @@
     if (event.target.closest("[data-card-board] a[href]") !== null) event.preventDefault();
   }
 
+  /** "Edit as Markdown" is open, and the id of the card it is for, which Apply rewrites. */
+  let editingMarkdown = $state(false);
+  let markdownFor: string | null = null;
+  let markdownDialog = $state<ReturnType<typeof MarkdownDialog>>();
+
+  function editMarkdown(draft: Draft, from: "words" | "file") {
+    markdownFor = draft.id;
+    markdownDialog?.show(draft.text, from);
+  }
+
+  /** The card the dialog is for, looked up when needed: a reload while it was open may have replaced the drafts. */
+  const markdownDraft = () => documents.find((each) => each.id === markdownFor);
+
+  function applyMarkdown(text: string) {
+    const draft = markdownDraft();
+    if (draft === undefined) return;
+    draft.text = text;
+    void announce("Text updated from Markdown. Not saved yet.");
+  }
+
+  /** Apply gives focus to the card, which now holds the new words; Cancel gives it back to the words. */
+  function closeMarkdown(applied: boolean) {
+    const draft = markdownDraft();
+    markdownFor = null;
+    if (draft === undefined) return;
+    if (applied) document.getElementById(cellId(draft))?.focus();
+    else words[draft.id]?.focus();
+  }
+
   function takeFocusAfterMenu(): string | null {
     const next = focusAfterMenu;
     focusAfterMenu = null;
@@ -660,6 +690,7 @@
         void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
       },
       ondelete: () => (focusAfterMenu = remove(draft)),
+      onmarkdown: (from: "words" | "file") => editMarkdown(draft, from),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
@@ -932,6 +963,15 @@
     </div>
   </Dialog.Content>
 </Dialog.Root>
+
+<MarkdownDialog
+  bind:this={markdownDialog}
+  bind:open={editingMarkdown}
+  refusal={cardTextRefusal}
+  maxCharacters={MAX_TEXT_GRAPHEMES}
+  onapply={applyMarkdown}
+  onclose={closeMarkdown}
+/>
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
   <AlertDialog.Content>
