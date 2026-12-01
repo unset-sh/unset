@@ -318,9 +318,9 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
   });
 
-  test("api starts Postgres, OpenFGA and RustFS, access starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
+  test("api starts Postgres, OpenFGA, RustFS and Valkey, access starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
     const imagesByJob = {
-      api: ["openfga", "postgres", "rustfs"],
+      api: ["openfga", "postgres", "rustfs", "valkey"],
       access: ["openfga"],
       avatar: [],
       web: ["valkey"],

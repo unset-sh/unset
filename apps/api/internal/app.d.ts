@@ -1654,6 +1654,88 @@ declare function routes(): import("elysia").Elysia<"", "local", {
     };
 } & {
     me: {
+        images: {
+            post: {
+                body: ArrayBuffer;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    201: {
+                        id: string;
+                        width: number;
+                        height: number;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "untrusted_origin" | "uploads_off";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    413: {
+                        type: "about:blank";
+                        title: "Content Too Large";
+                        status: 413;
+                        code: "payload_too_large" | "too_large";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "animated" | "invalid_request" | "too_detailed" | "unreadable" | "unsupported";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    429: {
+                        type: "about:blank";
+                        title: "Too Many Requests";
+                        status: 429;
+                        code: "too_many";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "busy" | "unavailable";
+                    };
+                };
+                error: never;
+            };
+        };
+    };
+} & {
+    me: {
         "passkey-registrations": {
             post: {
                 body: unknown;
