@@ -81,6 +81,7 @@
     saveBytes,
     shown,
     toSend,
+    unfinished,
   } from "./drafts.ts";
   import { cardTextRefusal, MAX_SAVE_BYTES, MAX_TEXT_GRAPHEMES } from "./limits.ts";
   import { type Problem, problemsOf } from "./refusals.ts";
@@ -91,7 +92,8 @@
 
   /** Plain counter for the ids of cards not saved yet; never read by the template. */
   let nextDraft = 0;
-  const added = (drafts: readonly Draft[]): Draft => addedDraft(drafts, `draft-${nextDraft++}`);
+  const added = (drafts: readonly Draft[], kind: Kind = "text"): Draft =>
+    addedDraft(drafts, `draft-${nextDraft++}`, kind);
   const opened = (cards: readonly OwnedCard[]): Draft[] => (cards.length > 0 ? openedDrafts(cards) : [added([])]);
 
   /** The cards as the member edits them. They outlive a reload of the page's data, which never drops typed words. */
@@ -320,7 +322,7 @@
           // The save has answered for the delete; one that did not go through keeps its Undo in the "Not saved" bar.
           undoable = null;
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
-          documents = draftsAfterSave(data.cards, $state.snapshot(documents), sent, deleted);
+          documents = draftsAfterSave(data.cards, $state.snapshot(documents), sent, deleted, form?.save?.saved ?? []);
           problems = form?.save ? problemsOf(form.save, sent) : new Map();
           justSaved = problems.size === 0;
         }
@@ -337,18 +339,15 @@
     };
   };
 
-  /**
-   * The kinds of card the add dialog lists, in the registry's order with its names, icons and descriptions. Only a text
-   * card can be made so far; the others are listed under "Coming later", unavailable, so the member sees what is coming.
-   */
+  /** The kinds of card the add dialog lists, every one, in the registry's order with its names, icons and descriptions. */
   type Kind = (typeof KIND_ORDER)[number];
 
   /** The add dialog is open: from the add tile, N on the board, or the palette's "Add a card". */
   let adding = $state(false);
   /** The card just added: brand rises it in once (data-new), unless motion is unwelcome. */
   let fresh = $state<string | null>(null);
-  /** The cell that takes focus once the add dialog closes on the card it added. */
-  let focusAfterAdd: string | null = null;
+  /** The card the add dialog added, which takes focus once the dialog closes. */
+  let addedNow: Draft | null = null;
 
   // The palette offers "Add a card" while the editor is open.
   $effect(() => {
@@ -364,34 +363,44 @@
   });
 
   /**
-   * Adds a card of `type` after the others, selected, and closes the dialog, which hands it focus. Only a text card
-   * can be made so far, so a type the editor cannot make does not compile here.
+   * Adds an empty card of `type` after the others, at its kind's starting size, selected, and closes the dialog, which
+   * hands it focus (focusAdded).
    */
-  function addCard(type: "text") {
-    const draft = added(documents);
+  function addCard(type: Kind) {
+    const draft = added(documents, type);
     documents.push(draft);
     selected = draft.id;
     fresh = prefersReducedMotion.current ? null : draft.id;
-    focusAfterAdd = cellId(draft);
+    addedNow = draft;
     adding = false;
     const { w, h } = CARD_TYPES[type].initial;
     void announce(`${cardName(type)}, ${w} wide, ${h} tall added. Not saved yet.`);
   }
 
   /**
-   * Once the add dialog closes on a new card, the card (selected by addCard, so its handles show) takes focus and
-   * scrolls to the middle of the window once the page shows it, smoothly unless motion is unwelcome. Bits UI first
-   * gives focus back where it was, which stays if the cell is not there.
+   * Once the add dialog closes on a new card, the card (selected by addCard, so its handles and add row show) scrolls
+   * to the middle of the window once the page shows it, smoothly unless motion is unwelcome, and its first useful
+   * control takes focus: the add row of a card of items, the code form of a code card, the form of an article card,
+   * which needs an address and a title before it can be saved, and otherwise the card. Bits UI's own return of focus to
+   * the dialog's opener is held back, so it cannot land after the card's form opens; it does so only when the dialog
+   * closed without a card.
    */
-  async function focusAdded() {
-    const id = focusAfterAdd;
-    focusAfterAdd = null;
-    if (id === null) return;
+  async function focusAdded(event: Event) {
+    const draft = addedNow;
+    addedNow = null;
+    if (draft === null) return;
+    event.preventDefault();
     await tick();
-    const cell = document.getElementById(id);
+    const cell = document.getElementById(cellId(draft));
     if (cell === null) return;
     cell.focus({ preventScroll: true });
     cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
+    const kind = draft.card.kind;
+    if (kind === "code") editCode(draft);
+    else if (kind === "article") openForm(draft, 0, true);
+    else if (kind === "links" || kind === "contact" || kind === "skills" || kind === "projects") {
+      document.getElementById(`${cellId(draft)}-item-add`)?.focus({ preventScroll: true });
+    }
   }
 
   /**
@@ -442,12 +451,28 @@
   function openForm(draft: Draft, which: number | "add" | null, fromMenu = false) {
     if (which === null) {
       if (openItem?.id === draft.id) openItem = null;
+      if (unfinished(draft)) dropUnfinished(draft);
       return;
     }
     headerBottom = document.querySelector("[data-shell-header]")?.getBoundingClientRect().bottom ?? 0;
     selected = draft.id;
     openItem = { id: draft.id, which };
     focusAfterForm = fromMenu ? cellId(draft) : null;
+  }
+
+  /**
+   * Takes away a new article card whose form closed without an address and a title, which it cannot be saved without.
+   * Focus goes to the add tile that made it.
+   */
+  function dropUnfinished(draft: Draft) {
+    focusAfterForm = "add-card";
+    // On the next tick, once Bits has closed the form: taking the card away while its popover was still closing left
+    // the board's placed cards stale, so the next card added did not show (seen in Chromium on the built page).
+    void tick().then(() => {
+      documents = draftsAfterDelete(documents, draft.id) ?? documents;
+      if (selected === draft.id) selected = null;
+    });
+    void announce(`${cardName(draft.card.kind)} not added.`);
   }
 
   function takeFocusAfterForm(): string | null {
@@ -1213,27 +1238,14 @@
     <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
     <div class="grid gap-1">
       {#each KIND_ORDER as kind (kind)}
-        {#if kind === "text"}
-          <Button
-            type="button"
-            variant="ghost"
-            class="h-auto justify-start gap-3 py-2 text-left"
-            onclick={() => addCard(kind)}
-          >
-            {@render kindRow(kind)}
-          </Button>
-        {/if}
-      {/each}
-    </div>
-    <h3 id="add-card-later" class="px-2 pt-2 text-xs font-medium text-muted-foreground">Coming later</h3>
-    <div role="group" aria-labelledby="add-card-later" class="grid gap-1">
-      {#each KIND_ORDER as kind (kind)}
-        {#if kind !== "text"}
-          <Button type="button" variant="ghost" class="h-auto justify-start gap-3 py-2 text-left" disabled>
-            {@render kindRow(kind)}
-            <span class="ml-auto text-xs font-normal text-muted-foreground">Later</span>
-          </Button>
-        {/if}
+        <Button
+          type="button"
+          variant="ghost"
+          class="h-auto justify-start gap-3 py-2 text-left"
+          onclick={() => addCard(kind)}
+        >
+          {@render kindRow(kind)}
+        </Button>
       {/each}
     </div>
   </Dialog.Content>
