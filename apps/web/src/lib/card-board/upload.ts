@@ -3,6 +3,9 @@
 // is a catalog code: the route's own as plain text, or the gate's (a 413, a 429), which answer the same way, and a
 // visitor's request is redirected to sign in. The page shows no preview of the file: its CSP allows images from its
 // own origin only (vite.config.ts `img-src 'self'`), so a picture added stands in as its file name and size.
+// The file leaves the browser without its metadata (@unset-sh/picture-metadata: no GPS position, camera, date or
+// author, the pixels untouched) and under a neutral name, so neither the photo's details nor its file name are sent.
+import { stripMetadata } from "@unset-sh/picture-metadata";
 import { type ErrorCode, isErrorCode, messageOf } from "#lib/errors/index.ts";
 
 /** The most bytes one picture may have (apps/api src/modules/images/model.ts `MAX_UPLOAD_BYTES`): a camera photo. */
@@ -52,13 +55,18 @@ export async function uploadedOf(response: Response, file: File): Promise<Upload
 }
 
 /**
- * Sends `file` to `url` (web's POST /me/images) as the form's `picture`. A file over the limit is refused here, before
- * 30 MB go out for nothing; anything else is backend's to judge.
+ * Sends `file` to `url` (web's POST /me/images) as the form's `picture`, stripped of its metadata. A file over the
+ * limit, in another format or whose structure does not parse is refused here, before anything is sent; anything else
+ * is backend's to judge.
  */
 export async function uploadPicture(file: File, url: string, send: typeof fetch = fetch): Promise<Uploaded> {
   if (file.size > MAX_PICTURE_BYTES) return refused("picture.too_large");
+  const read = await file.arrayBuffer().catch(() => null);
+  if (read === null) return refused("picture.unreadable");
+  const stripped = stripMetadata(new Uint8Array(read));
+  if (!stripped.ok) return refused(stripped.reason === "unsupported" ? "picture.unsupported" : "picture.unreadable");
   const body = new FormData();
-  body.append("picture", file);
+  body.append("picture", new File([stripped.bytes], "picture", { type: stripped.type }));
   const response = await send(url, { method: "POST", body, redirect: "manual" }).catch(() => null);
   return response === null ? refused("picture.unavailable") : uploadedOf(response, file);
 }

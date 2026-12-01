@@ -13,6 +13,7 @@
 !packages/card-grid/package.json
 !packages/db/package.json
 !packages/lexicons/package.json
+!packages/picture-metadata/package.json
 !packages/rendering/package.json
 !apps/web/tsconfig.json
 !apps/web/vite.config.ts
@@ -26,6 +27,8 @@
 !packages/brand/logo/
 !packages/brand/source.json
 !packages/card-grid/src/
+!packages/picture-metadata/src/
 apps/web/src/**/*.test.ts
 packages/avatar/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
+packages/picture-metadata/src/**/*.test.ts
