@@ -5,12 +5,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
+            "command": "node",
             "args": [
-              "-c",
-              "[ -d \"${CLAUDE_PROJECT_DIR}/.agents/jev/node_modules/@typesafe-ai/sdk\" ] || (cd \"${CLAUDE_PROJECT_DIR}/.agents/jev\" && bun install --frozen-lockfile --ignore-scripts --silent) || true"
+              "${CLAUDE_PROJECT_DIR}/.agents/jev/router/ensure-sdk.ts"
             ],
-            "timeout": 120
+            "timeout": 150
           }
         ]
       }
