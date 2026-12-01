@@ -8,7 +8,7 @@ export const MAX_SAVE_BYTES = 24_576;
  * The most characters a card's words may have: lexicon sh.unset.md.defs#document limits `text` to 20,000 graphemes,
  * which the API checks against the lexicon when it saves (apps/api save-document.ts, `card.$safeParse`).
  */
-const MAX_TEXT_GRAPHEMES = 20_000;
+export const MAX_TEXT_GRAPHEMES = 20_000;
 
 /**
  * Room for one card's words in a save that holds only that card: the save body less what one entry's other fields

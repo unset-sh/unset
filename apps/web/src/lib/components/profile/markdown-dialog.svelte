@@ -10,17 +10,21 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import { graphemeCount } from "#lib/profile-limits.ts";
   import { readMarkdownFile } from "./markdown-file.ts";
 
   let {
     open = $bindable(false),
     refusal,
+    maxCharacters,
     onapply,
     onclose,
   }: {
     open?: boolean;
     /** Why the card cannot hold these words, or null when it can; Apply waits until it can. */
     refusal: (text: string) => string | null;
+    /** The most characters (graphemes) a card holds, which the running count is out of. */
+    maxCharacters: number;
     /** Replaces the card's words with `text`. */
     onapply: (text: string) => void;
     /** The dialog has closed; `applied` says whether by Apply. The caller moves focus. */
@@ -34,8 +38,16 @@
   let input = $state<HTMLInputElement>();
   let box = $state<HTMLTextAreaElement | null>(null);
 
-  const tooLong = $derived(open ? refusal(text) : null);
+  const refused = $derived(open ? refusal(text) : null);
+  const count = $derived(open ? graphemeCount(text) : 0);
+  const fileRefusal = $derived(picked !== null && "refusal" in picked ? picked.refusal : null);
   const id = $props.id();
+  /** The help line and the count always describe the words; an error does while it shows. */
+  const describedBy = $derived(
+    [`${id}-help`, `${id}-count`, fileRefusal === null ? "" : `${id}-file`, refused === null ? "" : `${id}-limit`]
+      .filter((each) => each !== "")
+      .join(" "),
+  );
 
   /** Opens the dialog on `words`; `file` first asks the browser for a file and opens on the one picked. */
   export function show(words: string, from: "words" | "file") {
@@ -56,12 +68,12 @@
       text = read.text;
       picked = { loaded: `${file.name} loaded. Check it, then apply.` };
     } else picked = read;
+    // Opening hands the words focus (openFocus); picked from the open dialog, focus stays on its Import button.
     open = true;
-    box?.focus();
   }
 
   function apply() {
-    if (tooLong !== null) return;
+    if (refused !== null) return;
     applied = true;
     onapply(text);
     open = false;
@@ -82,46 +94,53 @@
 <input bind:this={input} type="file" accept=".md,.markdown,text/markdown,text/plain" hidden onchange={pick} />
 
 <Dialog.Root bind:open>
+  <!-- Brand's dialog is narrow (sm:max-w-md, in its base layer); source text wants the width of a page. -->
   <Dialog.Content
-    class="sm:max-w-3xl"
+    class="w-[min(48rem,calc(100vw-2rem))] max-w-none"
     showCloseButton={false}
     onOpenAutoFocus={openFocus}
     onCloseAutoFocus={closeFocus}
   >
-    <Dialog.Header class="flex-row flex-wrap items-center justify-between gap-2">
+    <Dialog.Header class="flex-row flex-wrap items-center gap-2">
       <Dialog.Title id="{id}-title">Edit as Markdown</Dialog.Title>
+      <span class="grow"></span>
       <Button type="button" variant="outline" size="sm" onclick={() => input?.click()}>
         <Icon name="upload" size={16} />
         Import .md file
       </Button>
     </Dialog.Header>
-    <Dialog.Description id="{id}-help">
-      The same text as the card, written as Markdown. Headings, lists, quotes, code, tables, links, bold, italic and
-      strikethrough come through.
-    </Dialog.Description>
-    <Field.Field data-invalid={tooLong !== null || (picked !== null && "refusal" in picked) ? true : undefined}>
+    <Field.Field data-invalid={refused !== null || fileRefusal !== null ? true : undefined}>
+      <Field.Description id="{id}-help">
+        The same text as the card, written as Markdown. Headings, lists, quotes, code, tables, links, bold, italic and
+        strikethrough come through.
+      </Field.Description>
+      <!-- Brand's source recipe (data-source) draws it monospace on the sunken surface; it grows with its words up to
+           most of the window, then scrolls. -->
       <Textarea
         bind:ref={box}
         bind:value={text}
-        class="max-h-[60dvh] min-h-64"
+        data-source
+        class="max-h-[60dvh]"
         spellcheck="true"
         aria-labelledby="{id}-title"
-        aria-describedby="{id}-help{tooLong === null ? '' : ` ${id}-limit`}"
-        aria-invalid={tooLong !== null ? true : undefined}
+        aria-describedby={describedBy}
+        aria-invalid={refused !== null ? true : undefined}
       />
-      {#if picked !== null && "refusal" in picked}
-        <Field.Error>{picked.refusal}</Field.Error>
-      {/if}
-      {#if tooLong !== null}<Field.Error id="{id}-limit">{tooLong}</Field.Error>{/if}
+      {#if fileRefusal !== null}<Field.Error id="{id}-file">{fileRefusal}</Field.Error>{/if}
+      {#if refused !== null}<Field.Error id="{id}-limit">{refused}</Field.Error>{/if}
       <Field.Description role="status">{picked !== null && "loaded" in picked ? picked.loaded : ""}</Field.Description>
     </Field.Field>
-    <Dialog.Footer>
+    <Dialog.Footer class="sm:items-center">
+      <Field.Description id="{id}-count">
+        <span data-count>{count.toLocaleString("en")}</span> of {maxCharacters.toLocaleString("en")} characters
+      </Field.Description>
+      <span class="grow"></span>
       <Dialog.Close>
         {#snippet child({ props })}
           <Button {...props} type="button" variant="outline">Cancel</Button>
         {/snippet}
       </Dialog.Close>
-      <Button type="button" disabled={tooLong !== null} onclick={apply}>Apply to card</Button>
+      <Button type="button" disabled={refused !== null} onclick={apply}>Apply to card</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

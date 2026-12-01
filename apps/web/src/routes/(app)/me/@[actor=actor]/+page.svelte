@@ -49,7 +49,7 @@
     shown,
     toSend,
   } from "./drafts.ts";
-  import { cardTextRefusal, MAX_SAVE_BYTES } from "./limits.ts";
+  import { cardTextRefusal, MAX_SAVE_BYTES, MAX_TEXT_GRAPHEMES } from "./limits.ts";
   import { type Problem, problemsOf } from "./refusals.ts";
 
   let { data, form }: PageProps = $props();
@@ -968,6 +968,7 @@
   bind:this={markdownDialog}
   bind:open={editingMarkdown}
   refusal={cardTextRefusal}
+  maxCharacters={MAX_TEXT_GRAPHEMES}
   onapply={applyMarkdown}
   onclose={closeMarkdown}
 />
