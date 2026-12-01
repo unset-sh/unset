@@ -1,6 +1,6 @@
 import { CARD_TYPES, type CardKind, type CardRules, type CardSize, type Surface } from "@unset-sh/card-grid";
 import { type CardBody, type OwnedBody, type OwnedCard, rulesOfKind } from "#lib/card-board/cards.ts";
-import { contentOf, type ItemContent, sameContent } from "#lib/card-board/content.ts";
+import { contentOf, type ItemContent, publishedDrafts, sameContent, withPublished } from "#lib/card-board/content.ts";
 import { stepsFor } from "#lib/card-board/drag.ts";
 import {
   arrange,
@@ -390,22 +390,45 @@ function heldOf(body: OwnedBody): string {
   return JSON.stringify(content);
 }
 
+/**
+ * Whether `card` holds the content `sent` sent, each draft it named as the library image it became, and the drafts
+ * that became which images (content.ts publishedDrafts).
+ */
+function holdsSent(
+  card: Draft,
+  sent: ItemContent,
+): { holds: boolean; published: Map<string, { uri: string; cid: string }> } {
+  const published = publishedDrafts(sent, card.content);
+  return { holds: sameContent(card.content, withPublished(sent, published)), published };
+}
+
+/** The draft's content with the drafts a save published as their library images, so a next save sends those. */
+const withDraftsPublished = (draft: Draft, published: ReadonlyMap<string, { uri: string; cid: string }>): Draft =>
+  draft.content === null || published.size === 0
+    ? draft
+    : { ...draft, content: withPublished(draft.content, published) };
+
 /** The draft with what of `sent` its reloaded card now holds taken as opened. */
 function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly delete: true }>): Draft {
   let next = draft;
   const read = openedDraft(card);
+  const content = "content" in sent ? holdsSent(read, sent.content) : undefined;
   // The card record was written when it holds what was sent under a CID other than the opened one: an edit's words
-  // and surface, a content entry's content and surface, or a restyle's surface over what the card held.
+  // and surface, a content entry's content (its drafts now library images) and surface, or a restyle's surface over
+  // what the card held.
   const written =
     "text" in sent
       ? read.card.kind === "text" &&
         read.opened === sent.text &&
         read.openedSurface === (sent.surface ?? draft.openedSurface)
       : "content" in sent
-        ? sameContent(read.content, sent.content) && read.openedSurface === (sent.surface ?? draft.openedSurface)
+        ? content?.holds === true && read.openedSurface === (sent.surface ?? draft.openedSurface)
         : "restyle" in sent && read.openedSurface === sent.surface && heldOf(read.card) === heldOf(draft.card);
   if (written && card.cid !== draft.cid) {
     next = { ...next, cid: read.cid, card: read.card, opened: read.opened, openedSurface: read.openedSurface };
+    // Once published, the content names the library image the draft became, so the next save sends that image and
+    // never publishes the draft (which backend keeps until its day is out) a second time.
+    if (content !== undefined) next = withDraftsPublished(next, content.published);
   }
   // The page entry was written when the card sits where the save put it.
   if (sent.layout !== undefined && sameLayout(read.openedLayout, sent.layout)) {
@@ -461,7 +484,7 @@ export function draftsAfterSave(
       return what === undefined || "delete" in what ? [draft] : [adopted(draft, card, what)];
     }
     if (what !== undefined && "content" in what) {
-      const holds = (card: OwnedCard) => sameContent(openedDraft(card).content, what.content);
+      const holds = (card: OwnedCard) => holdsSent(openedDraft(card), what.content).holds;
       const rkey = saved.find(({ index }) => order[index] === draft.id)?.rkey;
       let at = rkey === undefined ? -1 : created.findIndex((card) => card.rkey === rkey && holds(card));
       if (rkey === undefined) {
@@ -472,7 +495,9 @@ export function draftsAfterSave(
         if (alike.length === 1 && senders.length === 1) at = created.indexOf(alike[0] as OwnedCard);
       }
       const [card] = at < 0 ? [] : created.splice(at, 1);
-      return card === undefined ? [draft] : [createdDraft(draft, card)];
+      if (card === undefined) return [draft];
+      const { published } = holdsSent(openedDraft(card), what.content);
+      return [withDraftsPublished(createdDraft(draft, card), published)];
     }
     if (what === undefined || !("text" in what)) return [draft];
     const at = created.findIndex((card) => card.kind === "text" && card.text === what.text);

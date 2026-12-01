@@ -1,36 +1,46 @@
 <!--
-  The form a project opens in the editor (item-popover.svelte): its title, tag, description and address. The fields
-  start as the project holds them, and Done hands back the project they make (content.ts projectOf, which keeps its
-  picture as it is), or says what is wrong next to each field and puts focus on the first; Cancel and Escape leave the
+  The form a project opens in the editor (item-popover.svelte): its title, tag, description, address and picture
+  (picture-field.svelte, which adds a new one as a draft). The fields start as the project holds them, and Done hands
+  back the project they make (content.ts projectOf), or says what is wrong next to each field and puts focus on the
+  first; Cancel and Escape leave the
   project as it was. A field the last save refused shows why under it while it holds the value that was refused,
   unless the member's own check says something else.
 -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import type { ProjectItem } from "#lib/card-board/cards.ts";
   import {
+    altError,
+    type ImageWrite,
     PROJECTS_LIMITS,
     type ProjectFields,
+    type ProjectWrite,
     projectErrors,
     projectFields,
     projectOf,
+    withAlt,
   } from "#lib/card-board/content.ts";
+  import type { Uploaded } from "#lib/card-board/upload.ts";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import PictureField from "./picture-field.svelte";
 
   let {
     item,
     refused,
     onapply,
+    upload,
+    uploaded,
   }: {
     /** The project to edit; absent for a new one. */
-    item?: ProjectItem;
-    /** The field of this project the last save refused ("title", "uri"), and why. */
+    item?: ProjectWrite;
+    /** The field of this project the last save refused ("title", "uri", "image"), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
-    onapply: (item: ProjectItem) => void;
+    onapply: (item: ProjectWrite) => void;
+    upload: (file: File) => Promise<Uploaded>;
+    uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
   } = $props();
 
   /** The fields in the order the form shows them, which is the order Done looks for the first wrong one. */
@@ -40,6 +50,7 @@
   /** The fields as the project held them when the form opened: what the last save sent, while its refusal shows. */
   const opened = projectFields(untrack(() => item));
   const fields = $state({ ...opened });
+  let image = $state<ImageWrite | undefined>(untrack(() => item?.image));
   /** Done was pressed once: from then on each field says what is wrong with it as the member types. */
   let checked = $state(false);
   const errors = $derived(checked ? projectErrors(fields) : {});
@@ -57,8 +68,10 @@
     event.preventDefault();
     checked = true;
     const wrong = projectErrors(fields);
-    const first = ORDER.find((key) => wrong[key] !== undefined);
-    if (first === undefined) onapply(projectOf(fields, item));
+    const first =
+      ORDER.find((key) => wrong[key] !== undefined) ??
+      (image !== undefined && altError(image.alt) !== undefined ? "image-alt" : undefined);
+    if (first === undefined) onapply(projectOf(fields, image === undefined ? undefined : withAlt(image, image.alt)));
     else void tick().then(() => document.getElementById(`${id}-${first}`)?.focus());
   }
 </script>
@@ -120,6 +133,15 @@
       <Field.Description id="{id}-uri-hint">Optional. With one, the project is a link.</Field.Description>
       {#if errorOf("uri") !== undefined}<Field.Error id="{id}-uri-error">{errorOf("uri")}</Field.Error>{/if}
     </Field.Field>
+    <PictureField
+      id="{id}-image"
+      label="Picture"
+      bind:use={image}
+      {checked}
+      refused={refused?.key === "image" ? refused.reason : undefined}
+      {upload}
+      {uploaded}
+    />
   </Field.Group>
   <div class="flex justify-end gap-2">
     <Popover.Close>

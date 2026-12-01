@@ -14,6 +14,7 @@ import {
   codeOf,
   type ContactContent,
   contentOf,
+  draftUse,
   itemField,
   isPlainAddress,
   isWebAddress,
@@ -26,6 +27,7 @@ import {
   projectErrors,
   projectFields,
   projectOf,
+  publishedDrafts,
   type PicturesContent,
   type ProjectsContent,
   sameContent,
@@ -36,6 +38,7 @@ import {
   withItem,
   withPicturesShow,
   withProjectsShow,
+  withPublished,
   withShow,
 } from "./content.ts";
 
@@ -295,14 +298,14 @@ const picture = {
   crop: { aspect: "16:9", x: 0, y: 10, width: 1600, height: 900 },
 } as const;
 
-const projects: ProjectsContent = {
+const projects = {
   kind: "projects",
   title: "Work",
   items: [
     { title: "Bridge", tag: "2026", description: "A footbridge.", uri: "https://example.com/bridge", image: picture },
     { title: "Tower" },
   ],
-};
+} satisfies ProjectsContent;
 
 const code: CodeContent = { kind: "code", fileName: "headline.css", language: "css", text: "h1 {\n  margin: 0;\n}\n" };
 
@@ -393,11 +396,17 @@ describe("a projects card's content", () => {
 
   test("the project the form makes keeps its picture, drops empty fields and follows the read's key order", () => {
     const was = projects.items[0];
-    const made = projectOf({ title: " Bridge ", tag: "", description: " Rebuilt. ", uri: "" }, was);
+    const made = projectOf({ title: " Bridge ", tag: "", description: " Rebuilt. ", uri: "" }, was?.image);
     expect(made).toEqual({ title: "Bridge", description: "Rebuilt.", image: picture });
-    expect(Object.keys(projectOf(projectFields(was), was))).toEqual(["title", "tag", "description", "uri", "image"]);
+    expect(Object.keys(projectOf(projectFields(was), was?.image))).toEqual([
+      "title",
+      "tag",
+      "description",
+      "uri",
+      "image",
+    ]);
     expect(
-      sameContent(projects, { ...projects, items: [projectOf(projectFields(was), was), { title: "Tower" }] }),
+      sameContent(projects, { ...projects, items: [projectOf(projectFields(was), was?.image), { title: "Tower" }] }),
     ).toBe(true);
   });
 });
@@ -446,14 +455,14 @@ describe("a code card's content", () => {
   });
 });
 
-const article: ArticleContent = {
+const article = {
   kind: "article",
   uri: "https://example.com/post",
   title: "On bridges",
   description: "Why they stand.",
   cover: picture,
   publishedAt: "2026-11-30T09:15:00Z",
-};
+} satisfies ArticleContent;
 
 describe("an article card's content", () => {
   test("is its body without the surface, its cover included, and parses back", () => {
@@ -504,8 +513,8 @@ describe("an article card's content", () => {
   });
 
   test("the article the form makes keeps its cover, and its stored time while its day stays", () => {
-    expect(articleOf(articleFields(article), article)).toEqual(article);
-    expect(Object.keys(articleOf(articleFields(article), article))).toEqual([
+    expect(articleOf(articleFields(article), article, article.cover)).toEqual(article);
+    expect(Object.keys(articleOf(articleFields(article), article, article.cover))).toEqual([
       "kind",
       "uri",
       "title",
@@ -513,15 +522,21 @@ describe("an article card's content", () => {
       "cover",
       "publishedAt",
     ]);
-    const moved = articleOf({ ...articleFields(article), published: "2026-12-01", description: " " }, article);
+    const moved = articleOf(
+      { ...articleFields(article), published: "2026-12-01", description: " " },
+      article,
+      article.cover,
+    );
     expect(moved).toEqual({ ...article, description: undefined, publishedAt: "2026-12-01T00:00:00.000Z" });
     expect("description" in moved).toBe(false);
-    expect("publishedAt" in articleOf({ ...articleFields(article), published: "" }, article)).toBe(false);
+    expect("publishedAt" in articleOf({ ...articleFields(article), published: "" }, article, article.cover)).toBe(
+      false,
+    );
   });
 });
 
 const second = { image: { uri: "at://did:plc:example/sh.unset.image/b", cid: "bafy-b" }, alt: "" } as const;
-const pictures: PicturesContent = { kind: "pictures", images: [picture, second], show: "mosaic" };
+const pictures = { kind: "pictures", images: [picture, second], show: "mosaic" } satisfies PicturesContent;
 
 describe("a pictures card's content", () => {
   test("is its body without the surface, every image use whole, and parses back", () => {
@@ -557,5 +572,52 @@ describe("a pictures card's content", () => {
   test("a description stays within the lexicon's 2,000 characters, and may be empty", () => {
     expect(altError("")).toBeUndefined();
     expect(altError("x".repeat(2001))).toBe("Use at most 2000 characters.");
+  });
+});
+
+describe("a picture added as a draft", () => {
+  const DRAFT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
+  const bad = (value: unknown) => parseContent(JSON.stringify(value));
+
+  test("parses wherever an image use may be: a picture, a project's picture and an article's cover", () => {
+    const withDraft = { kind: "pictures", images: [second, { draft: DRAFT, alt: "Dunes" }] };
+    expect(bad(withDraft)).toEqual(withDraft);
+    const cropped = { kind: "pictures", images: [{ draft: DRAFT, alt: "", crop: picture.crop }] };
+    expect(bad(cropped)).toEqual(cropped);
+    const project = { kind: "projects", items: [{ title: "Bridge", image: { draft: DRAFT, alt: "Steel" } }] };
+    expect(bad(project)).toEqual(project);
+    const cover = { kind: "article", uri: "https://a.example/post", title: "On bridges", cover: draftUse(DRAFT) };
+    expect(bad(cover)).toEqual(cover);
+  });
+
+  test("refuses a draft that is not a UUID, or one that also names a library image", () => {
+    expect(bad({ kind: "pictures", images: [{ draft: "not-a-uuid", alt: "" }] })).toBeNull();
+    expect(bad({ kind: "pictures", images: [{ draft: DRAFT, image: second.image, alt: "" }] })).toBeNull();
+    expect(bad({ kind: "pictures", images: [{ draft: DRAFT }] })).toBeNull();
+    expect(bad({ kind: "pictures", images: [{ draft: DRAFT, alt: "", url: "blob:x" }] })).toBeNull();
+  });
+
+  test("a description keeps the draft, its crop and the key order", () => {
+    expect(withAlt({ draft: DRAFT, alt: "", crop: picture.crop }, " Dunes ")).toEqual({
+      draft: DRAFT,
+      alt: "Dunes",
+      crop: picture.crop,
+    });
+    expect(Object.keys(withAlt({ draft: DRAFT, alt: "", crop: picture.crop }, "x"))).toEqual(["draft", "alt", "crop"]);
+  });
+
+  test("becomes the library image at its place once a save wrote it, with the description it has now", () => {
+    const sent: PicturesContent = { kind: "pictures", images: [second, { draft: DRAFT, alt: "Dunes" }] };
+    const image = { uri: "at://did:plc:example/sh.unset.image/c", cid: "bafy-c" };
+    const read: PicturesContent = { kind: "pictures", images: [second, { image, alt: "Dunes" }] };
+    const published = publishedDrafts(sent, read);
+    expect([...published]).toEqual([[DRAFT, image]]);
+    expect(withPublished(sent, published)).toEqual(read);
+    const redescribed: PicturesContent = { kind: "pictures", images: [second, { draft: DRAFT, alt: "Low dunes" }] };
+    expect(withPublished(redescribed, published)).toEqual({ ...read, images: [second, { image, alt: "Low dunes" }] });
+    // Another description, a list of another length or another kind: not the save's writing, so nothing is taken.
+    expect(publishedDrafts(sent, { ...read, images: [second, { image, alt: "Else" }] }).size).toBe(0);
+    expect(publishedDrafts(sent, { ...read, images: [second] }).size).toBe(0);
+    expect(publishedDrafts(sent, null).size).toBe(0);
   });
 });

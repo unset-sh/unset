@@ -4,6 +4,7 @@
 // bar reach the same state as a click on the item.
 
 import type { ItemContent } from "#lib/card-board/content.ts";
+import type { Uploaded } from "#lib/card-board/upload.ts";
 
 /** What a card body needs to edit its items, of a card whose content is `C`. */
 export type ItemEditor<C extends ItemContent = ItemContent> = {
@@ -35,6 +36,13 @@ export type ItemEditor<C extends ItemContent = ItemContent> = {
   problem: { reason: string; field?: string } | undefined;
   /** The room the window's sticky header and floating save bar take, in pixels, which an item's form keeps clear of. */
   padding: { top: number; bottom: number };
+  /** Adds a picture (#lib/card-board/upload.ts): its draft, or why it was not added. */
+  upload: (file: File) => Promise<Uploaded>;
+  /**
+   * The file a draft picture was added from, by its draft's id, while this page holds it: the page cannot draw the
+   * picture (its CSP allows no blob: image), so it stands in as its name and size.
+   */
+  uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
 };
 
 /**
@@ -46,3 +54,10 @@ export const ITEM_FORM_ROLE = "dialog";
 
 /** The id of an item's element, or of the add row's. */
 export const itemId = (editor: Pick<ItemEditor, "id">, which: number | "add"): string => `${editor.id}-item-${which}`;
+
+/**
+ * The id of a pictures card's file field, which the card menu's "Add picture" clicks in its own select handler: a
+ * browser opens a file chooser only from the member's own action (HTML's activation-gated `showPicker`/`click`), which
+ * a later effect may no longer count as.
+ */
+export const pictureFileId = (editor: Pick<ItemEditor, "id">): string => `${itemId(editor, "add")}-file`;

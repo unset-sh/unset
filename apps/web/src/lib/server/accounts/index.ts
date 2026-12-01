@@ -70,6 +70,12 @@ export type DocumentSave = {
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
 
+/**
+ * A picture the API converted and keeps for a day (POST /me/images): the id a save's image use names as `draft`, and
+ * the stored file's size in pixels.
+ */
+export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
+
 /** Who sees a member's profile: everyone, signed-in members, or only them. */
 export type Visibility = "public" | "signed-in" | "owner-only";
 
@@ -185,6 +191,11 @@ export type Accounts = {
     documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
+  /**
+   * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+   * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
+   */
+  uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
   setVisibility(
