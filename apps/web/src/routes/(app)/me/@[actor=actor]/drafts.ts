@@ -1,5 +1,17 @@
+import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+import {
+  arrange,
+  type CardLayout,
+  inDisplayOrder,
+  type Move,
+  moved,
+  placeAfter,
+  sameLayout,
+} from "#lib/card-board/layout.ts";
 import type { Surface } from "#lib/card-surface.ts";
-import { arrange, type CardLayout, inDisplayOrder, type Move, moved, sameLayout } from "#lib/page-grid.ts";
+
+/** Every card the editor holds is a text card so far. */
+const TEXT = CARD_TYPES.text;
 
 /**
  * A card as the editor holds it: the record it opened from (`rkey`, `cid` and each `opened…` field) and how it stands
@@ -77,6 +89,19 @@ export function newDraft(id: string): Draft {
   return { ...openedDraft({ rkey: "", cid: "", text: "" }), id };
 }
 
+/**
+ * A card not saved yet, added after the cards `drafts` already show: at a text card's starting size, in the first free
+ * cells after the last one. That place is where it opened, so adding a card is not itself a change to save, and a
+ * save sends it with the card.
+ */
+export function addedDraft(drafts: readonly Draft[], id: string): Draft {
+  const layout = placeAfter(
+    shown(drafts).map(({ place }) => place),
+    TEXT.initial,
+  );
+  return { ...newDraft(id), openedLayout: layout, layout };
+}
+
 /** Whether the draft holds anything its card does not: words, a surface, a place on the grid or a delete. */
 export function edited(draft: Draft): boolean {
   return (
@@ -89,18 +114,47 @@ export function edited(draft: Draft): boolean {
 
 /** The drafts on the grid, in reading order, deleted ones in the place they held. */
 export function shown(drafts: readonly Draft[]) {
-  return arrange(drafts, (draft) => draft.layout);
+  return arrange(
+    drafts,
+    (draft) => draft.layout,
+    () => TEXT,
+  );
+}
+
+/**
+ * The drafts a page of saved cards opens with, in the desktop board's display order (top row first, then left to
+ * right), which is the order a save writes the cards in, whatever order the record held them in.
+ */
+export function openedDrafts(cards: readonly SavedCard[]): Draft[] {
+  return inDisplayOrder(
+    arrange(
+      cards,
+      (card) => card.layout ?? null,
+      () => TEXT,
+    ),
+  ).map(({ item }) => openedDraft(item));
+}
+
+/** Whether the saved cards among `drafts` stand in another order than in `cards`, the page as it was read. */
+function reordered(drafts: readonly Draft[], cards: readonly SavedCard[]): boolean {
+  const held = new Set(cards.map((card) => card.rkey));
+  const now = drafts.filter((draft) => !draft.deleted && held.has(draft.rkey)).map((draft) => draft.rkey);
+  const kept = new Set(now);
+  const was = cards.map((card) => card.rkey).filter((rkey) => kept.has(rkey));
+  return now.some((rkey, at) => rkey !== was[at]);
 }
 
 /**
  * What a save sends, in reading order. A card goes as an edit when its words or surface changed, or it is new; when
- * any card moved, every other saved card goes as a place, since the page keeps the order of the cards a save names. A
- * layout or surface goes only when it changed. A deleted card goes as a delete. Empty words are never sent: an empty
- * card is not saved, and emptying a card does not delete it, so an emptied card's change of surface keeps its stored
- * words, and a move still places it.
+ * any card moved, or the drafts stand in another order than `cards` (the page as it was read) holds them, every other
+ * saved card goes as a place, since the page keeps the order of the cards a save names. That way a save writes the
+ * page's cards in the drafts' order, the board's display order. A saved card's layout or surface goes only when it
+ * changed. A deleted card goes as a delete. Empty words are never sent: an empty card is not saved, and emptying a
+ * card does not delete it, so an emptied card's change of surface keeps its stored words, and a move still places it.
  */
-export function toSend(drafts: readonly Draft[]): Sent[] {
-  const anyMoved = drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout));
+export function toSend(drafts: readonly Draft[], cards: readonly SavedCard[]): Sent[] {
+  const anyMoved =
+    drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout)) || reordered(drafts, cards);
   const sent: Sent[] = [];
   for (const draft of drafts) {
     const { id, rkey, cid } = draft;
@@ -109,8 +163,11 @@ export function toSend(drafts: readonly Draft[]): Sent[] {
       continue;
     }
     const words = draft.text.trim() === "" ? draft.opened : sentText(draft.text);
+    // A new card's layout always goes, even where it opened (addedDraft).
     const layout =
-      draft.layout !== null && !sameLayout(draft.layout, draft.openedLayout) ? { layout: draft.layout } : {};
+      draft.layout !== null && (rkey === "" || !sameLayout(draft.layout, draft.openedLayout))
+        ? { layout: draft.layout }
+        : {};
     const surface = draft.surface !== draft.openedSurface ? { surface: draft.surface } : {};
     if (words.trim() === "") continue;
     if (rkey === "" || words !== draft.opened || "surface" in surface) {
@@ -123,9 +180,9 @@ export function toSend(drafts: readonly Draft[]): Sent[] {
 }
 
 /**
- * The drafts once the card `id` makes `move` (page-grid.ts `moved`), or null when the move changes nothing. Every card
- * takes the place it is drawn at, so the grid saves as it looks, and the drafts take the grid's order, top row first,
- * so the reading order a narrow screen and a save use is the order the wide grid shows.
+ * The drafts once the card `id` makes `move` (card-board/layout.ts `moved`), or null when the move changes nothing.
+ * Every card takes the place it is drawn at, so the grid saves as it looks, and the drafts take the grid's order, top
+ * row first, so the reading order a narrow screen and a save use is the order the wide grid shows.
  */
 export function draftsAfterMove(drafts: readonly Draft[], id: string, move: Move): Draft[] | null {
   const placed = shown(drafts);
@@ -133,6 +190,7 @@ export function draftsAfterMove(drafts: readonly Draft[], id: string, move: Move
     placed.map(({ place }) => place),
     placed.findIndex(({ item }) => item.id === id),
     move,
+    TEXT,
   );
   if (next === null) return null;
   const laid = placed.map(({ item, index }) => {
