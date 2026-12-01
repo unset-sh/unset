@@ -744,6 +744,96 @@ describe("saving the caller's cards", () => {
     expect(written).toEqual([{ ...links, surface: "plain" }]);
   });
 
+  test("a content write names a stored card, its CID and a kind this version writes, with known values only", async () => {
+    // testDeps' cards fail the test if called, so reaching one fails here.
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    const site = { uri: "https://example.com" };
+    for (const documents of [
+      [{ rkey: "", cid: "", content: { kind: "links", items: [site] } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: "", content: { kind: "links", items: [site] } }],
+      // Kinds this PR does not write yet, and an unknown one.
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "skills", items: ["Rust"] } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "unknown" } }],
+      // Values the lexicon leaves open, which the editor only offers known ones of.
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", show: "grid", items: [site] } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: [{ ...site, icon: "myspace" }] } }],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "contact", buttons: [{ type: "link", uri: site.uri, preset: "donate" }] },
+        },
+      ],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "contact", buttons: [{ type: "phone", number: "1" }] } }],
+      // The lexicon's list lengths and code-unit bounds, and a link with no address.
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: Array.from({ length: 21 }, () => site) } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", title: "x".repeat(1001), items: [] } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: [{ uri: "" }] } }],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "contact", buttons: Array.from({ length: 6 }, () => ({ type: "email", address: "a@b.c" })) },
+        },
+      ],
+    ]) {
+      const response = await save(app, documents);
+      expect(response.status, JSON.stringify(documents).slice(0, 120)).toBe(422);
+      expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
+    }
+  });
+
+  test("a content write that also says place or restyle is a content write, and a refusal names its field", async () => {
+    const LINKS = `at://${ME}/sh.unset.card/3jzfcijpj2z2l`;
+    const links = {
+      $type: "sh.unset.card",
+      surface: "plain",
+      content: { $type: "sh.unset.card.links", items: [{ uri: "https://example.com" }] },
+      createdAt: "2026-11-25T15:00:00.000Z",
+    };
+    const written: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          latestCommit: async () => ({ ok: true, cid: CID }),
+          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [{ uri: LINKS }] } }),
+          loadCard: async () => ({ ok: true, cid: CID, value: links }),
+          applyWrites: async (_did, writes) => {
+            written.push(...writes.map((write) => write.record));
+            return { ok: true, records: [{ rkey: "3jzfcijpj2z2l", cid: "bafyrei-next" }] };
+          },
+        },
+      }),
+    );
+    const content = { kind: "links", title: "Elsewhere", items: [{ uri: "https://example.org", icon: "github" }] };
+    const response = await save(app, [
+      { rkey: "3jzfcijpj2z2l", cid: CID, content, place: true, restyle: true, surface: "outlined" },
+    ]);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { saved: unknown }).saved).toEqual([
+      { rkey: "3jzfcijpj2z2l", cid: "bafyrei-next", index: 0 },
+    ]);
+    expect(written).toEqual([
+      {
+        ...links,
+        content: {
+          $type: "sh.unset.card.links",
+          title: "Elsewhere",
+          items: [{ uri: "https://example.org", icon: "github" }],
+        },
+      },
+    ]);
+    const refused = await save(app, [
+      { rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: [{ uri: "ftp://example.org" }] } },
+    ]);
+    expect(refused.status).toBe(200);
+    expect(((await refused.json()) as { refused: unknown }).refused).toEqual([
+      { rkey: "3jzfcijpj2z2l", code: "uri_scheme", index: 0, field: "items/0/uri" },
+    ]);
+  });
+
   test("several new cards, each with an empty rkey and CID, are accepted", async () => {
     const app = internalApi(
       testDeps({

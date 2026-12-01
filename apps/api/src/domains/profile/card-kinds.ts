@@ -121,7 +121,7 @@ const known = <T extends string>(values: readonly T[], value: string | undefined
   values.find((candidate) => candidate === value);
 
 /** The address when its scheme is http or https; readers ignore any other (the lexicon's `uri` descriptions). */
-function webAddress(uri: string | undefined): string | undefined {
+export function webAddress(uri: string | undefined): string | undefined {
   const protocol = uri === undefined ? undefined : URL.parse(uri)?.protocol;
   return protocol === "http:" || protocol === "https:" ? uri : undefined;
 }
