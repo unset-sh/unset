@@ -42,12 +42,6 @@
 
   let { data, form }: PageProps = $props();
 
-  const letter = $derived.by(() => {
-    const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(data.name);
-    const [first] = segments;
-    return (first?.segment ?? "?").toLocaleUpperCase("en");
-  });
-
   /** Plain counter for the ids of cards not saved yet; never read by the template. */
   let nextDraft = 0;
   const added = (drafts: readonly Draft[]): Draft => addedDraft(drafts, `draft-${nextDraft++}`);
@@ -457,7 +451,6 @@
     {#if data.error}<p>{data.error}</p>{/if}
     <ProfileHeader
       name={data.name}
-      {letter}
       handle={data.profile.handle}
       did={data.profile.did}
       description={data.profile.description}
