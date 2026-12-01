@@ -4,6 +4,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
+import type { LibraryImageAddress } from "../../card-board/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 
@@ -159,6 +160,11 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[] } | Refusal>;
+  /**
+   * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
+   * Backend checked it is that file and WebP; the bytes never change for that address. No session.
+   */
+  libraryImage(image: LibraryImageAddress, deadline: AbortSignal): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
