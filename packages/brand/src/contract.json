@@ -2536,7 +2536,7 @@
       "id": "icons.family",
       "kind": "authoring-rule",
       "status": "selected",
-      "text": "Use the pinned Tabler outline family, currentColor and a 2-unit stroke in a 24\u00d724 viewBox. Use filled drawings only for explicitly mapped state icons.",
+      "text": "Use the pinned Tabler outline family, currentColor and a 2-unit stroke in a 24\u00d724 viewBox. Use filled drawings only for explicitly mapped state icons. Another service's logo, on a link to that service, uses the pinned Simple Icons drawing in icons/simple-icons/, filled in currentColor and unaltered.",
       "sourceIds": [
         "icon-contract"
       ]
