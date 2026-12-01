@@ -269,8 +269,7 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.users({ actor }).profile.get({ fetch: { signal: deadline } });
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        // `documents` repeats the text cards, for readers from before `cards`; web reads `cards`.
-        const { documents: _documents, cards, ...profile } = result.data;
+        const { cards, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
@@ -313,8 +312,7 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.page.documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, DOCUMENT);
-        // `documents` repeats the text cards, for readers from before `cards`; web reads `cards`. A card of a kind web
-        // cannot draw, or without the keys a save names it by, is not a page web can edit safely.
+        // A card of a kind web cannot draw, or without the keys a save names it by, is not a page web can edit safely.
         const { cards } = result.data;
         if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== "")) {
           throw new AppError("service.unavailable");
