@@ -6,11 +6,11 @@
   region takes focus to scroll from the keyboard. Brand draws the rows (data-link-list) and the icon tiles
   (data-link-icons).
 
-  In the editor (`editor`) a link goes nowhere: it has no address to follow, and is a button (brand's
-  data-editable-item) that opens its form (link-form.svelte) from a click, Enter or Space, or its right-click menu,
-  which also moves or removes it. Its items join the tab order only while the card is selected, after the card's
-  cell, so Tab crosses an unselected card in one stop. An add row (brand's data-role="add-item") follows the list
-  while the card is selected and has room. Why the last save refused the card shows under it while no form is open.
+  In the editor (`editor`) a link goes nowhere: it is a button with no address to follow (brand's data-editable-item,
+  drawn as brand's link rows and tiles) that opens its form (link-form.svelte) from a click, Enter or Space, or its
+  right-click menu, which also moves or removes it. Its items join the tab order only while the card is selected,
+  after the card's cell, so Tab crosses an unselected card in one stop. An add row (brand's data-role="add-item")
+  follows the list while the card is selected and has room. Why the last save refused the card shows under it while no form is open.
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
@@ -152,9 +152,9 @@
             padding={edit.padding}
           >
             {#snippet trigger(props)}
-              <a
+              <button
+                type="button"
                 {...props}
-                role="button"
                 tabindex={edit.active ? 0 : -1}
                 data-editable-item
                 data-item
@@ -167,7 +167,7 @@
                   <span>{linkLabel(item)}</span>
                   <Icon name="tabler:arrow-up-right" size={16} data-arrow aria-hidden="true" />
                 {/if}
-              </a>
+              </button>
             {/snippet}
             <LinkForm
               {item}
