@@ -131,7 +131,8 @@ picture and asks you to remove it and add it again.
 - Pictures can be added on local, `.test` and staging deployments only. Elsewhere the field says "Pictures can't be
   added here yet."
 - The page can't show the picture yet: it allows images from its own address only, so a new picture shows its file
-  name and size, and a saved one its description.
+  name and size, marked "not saved yet", and a saved one its description (or "No description"), marked "Saved". In a
+  project's or article's form, the bin button beside it removes the picture.
 - If you signed in before pictures could be added, a save that holds a new picture asks you to sign in again, which
   grants the page what it needs.
 

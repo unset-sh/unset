@@ -1,11 +1,12 @@
 <!--
-  A picture in an item's form (a project's picture, an article's cover): what it holds now, with Remove, in brand's
-  data-picture-now row; a file field that adds a new one (whose description starts empty, as the old text described
-  another picture); and its description. Choosing a file sends it at once (ItemEditor `upload`); while it goes the field
-  says so, and once added the picture is a draft the form's Done keeps (content.ts DraftImage) and the next save
-  publishes. The page cannot draw a picture (its CSP allows no blob: image), so a draft shows its file's name and size,
-  and a picture already saved shows its description. Why a file was not added shows under the field. The
-  description is held as typed; the form trims it on Done (content.ts withAlt).
+  A picture in an item's form (a project's picture, an article's cover): what it holds now, as two lines (its name or
+  description, then its size and whether it is saved), with an icon-only Remove, in brand's data-picture-now row; a file
+  field that adds a new one (whose description starts empty, as the old text described another picture); and its
+  description. Choosing a file sends it at once (ItemEditor `upload`); while it goes the field says so, and once added
+  the picture is a draft the form's Done keeps (content.ts DraftImage) and the next save publishes. The page cannot draw
+  a picture (its CSP allows no blob: image), so a draft shows its file's name and size, and a picture already saved
+  shows its description. Why a file was not added shows under the field. The description is held as typed; the form
+  trims it on Done (content.ts withAlt).
 -->
 <script lang="ts">
   import { untrack } from "svelte";
@@ -55,12 +56,12 @@
     gone = true;
   });
 
-  /** What the field holds now, as one line. */
-  const now = $derived.by(() => {
-    if (use === undefined) return "";
-    if (file !== undefined) return `Added ${file.name}, ${fileSize(file.size)}. It is published when you save.`;
-    if (isDraftImage(use)) return "Added a picture. It is published when you save.";
-    return use.alt.trim() === "" ? "A picture without a description." : `A picture: ${use.alt}`;
+  /** What the field holds now, as brand's two lines: what it is, then whether it is saved. */
+  const now = $derived.by((): readonly [string, string] => {
+    if (use === undefined) return ["", ""];
+    if (file !== undefined) return [file.name, `${fileSize(file.size)} · not saved yet`];
+    if (isDraftImage(use)) return ["A new picture", "Not saved yet"];
+    return [use.alt.trim() === "" ? "No description" : use.alt, "Saved"];
   });
 
   /**
@@ -100,9 +101,13 @@
       <div data-picture role="img" aria-label={use.alt.trim() === "" ? `${label} without a description` : use.alt}>
         <Icon name="tabler:photo" />
       </div>
-      <p id="{id}-now">{now}</p>
-      <Button type="button" variant="outline" size="sm" onclick={() => (use = undefined)}
-        >Remove {label.toLowerCase()}</Button
+      <p id="{id}-now"><span>{now[0]}</span><span>{now[1]}</span></p>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Remove {label.toLowerCase()}"
+        onclick={() => (use = undefined)}><Icon name="tabler:trash" /></Button
       >
     </div>
   {/if}
