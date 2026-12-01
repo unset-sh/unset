@@ -27,6 +27,7 @@
     use = $bindable(),
     checked,
     refused,
+    owner,
     upload,
     uploaded,
   }: {
@@ -40,6 +41,8 @@
     checked: boolean;
     /** Why the last save refused this picture, while it is the one that save sent. */
     refused?: string | undefined;
+    /** The DID of the profile the card is on: only its own library images are drawn (library-image.ts). */
+    owner: string;
     upload: (file: File) => Promise<Uploaded>;
     uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
   } = $props();
@@ -100,7 +103,7 @@
   {#if use !== undefined}
     <!-- Brand's data-picture-now row: the picture's tile, what it is, and Remove. -->
     <div data-picture-now>
-      <PicturePlaceholder alt={use.alt} src={drawingOf(use)} {label} />
+      <PicturePlaceholder alt={use.alt} src={drawingOf(use, owner)} {label} />
       <p id="{id}-now"><span>{now[0]}</span><span>{now[1]}</span></p>
       <Button
         type="button"

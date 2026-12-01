@@ -23,7 +23,12 @@
   />
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
     {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
-      <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
+      <ProfileCard
+        card={item}
+        label="{cardName(item.kind)}, {position + 1} of {count}"
+        size={place}
+        owner={data.profile.did}
+      />
     {/snippet}
   </CardBoard>
 </div>

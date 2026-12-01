@@ -31,6 +31,7 @@
     item,
     refused,
     onapply,
+    owner,
     upload,
     uploaded,
   }: {
@@ -39,6 +40,8 @@
     /** The field of this project the last save refused ("title", "uri", "image"), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (item: ProjectWrite) => void;
+    /** The DID of the profile the card is on, whose library images alone the picture field draws. */
+    owner: string;
     upload: (file: File) => Promise<Uploaded>;
     uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
   } = $props();
@@ -139,6 +142,7 @@
       bind:use={image}
       {checked}
       refused={refused?.key === "image" ? refused.reason : undefined}
+      {owner}
       {upload}
       {uploaded}
     />

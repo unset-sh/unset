@@ -16,8 +16,11 @@ import ProjectsBody from "./projects-body.svelte";
 import SkillsBody from "./skills-body.svelte";
 import TextBody from "./text-body.svelte";
 
-/** What every body is given: its card, the card's accessible name, and its size where the board draws it. */
-export type BodyProps<K extends CardKind> = { card: CardOf<K>; label: string; size: CardSize };
+/**
+ * What every body is given: its card, the card's accessible name, its size where the board draws it, and the DID of
+ * the profile it is on (`owner`), whose library images alone a body draws.
+ */
+export type BodyProps<K extends CardKind> = { card: CardOf<K>; label: string; size: CardSize; owner: string };
 
 type Kind<K extends CardKind> = {
   readonly name: string;

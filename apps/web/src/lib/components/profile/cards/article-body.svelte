@@ -25,11 +25,14 @@
   let {
     card,
     label,
+    owner,
     editor,
   }: {
     /** The card as read, or in the editor as it stands, its cover possibly a draft. */
     card: Omit<CardOf<"article">, "cover"> & ArticleContent;
     label: string;
+    /** The DID of the profile the card is on: only its own library images are drawn (library-image.ts). */
+    owner: string;
     editor?: ItemEditor<ArticleContent>;
   } = $props();
 
@@ -45,7 +48,7 @@
 <Card.Content data-article role="group" aria-label={label} class="min-h-0 flex-1">
   {#if card.cover !== undefined}<PicturePlaceholder
       alt={card.cover.alt}
-      src={drawingOf(card.cover)}
+      src={drawingOf(card.cover, owner)}
       label="Cover"
       data-article-cover
     />{/if}
@@ -78,6 +81,7 @@
             content={edit.content}
             refused={edit.problem === undefined ? undefined : { key: edit.problem.field, reason: edit.problem.reason }}
             onapply={(next) => apply(edit, next)}
+            {owner}
             upload={edit.upload}
             uploaded={edit.uploaded}
           />

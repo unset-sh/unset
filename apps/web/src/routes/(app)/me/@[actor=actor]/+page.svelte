@@ -971,6 +971,8 @@
     <p><a href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}>Back to editing</a></p>
   {/if}
 {:else}
+  <!-- Whose page this is: a card draws only this member's own library images (library-image.ts). -->
+  {@const owner = data.profile.did}
   <form method="POST" action="?/save" class="flex flex-col gap-4" bind:this={saveForm} use:enhance={save}>
     {#if data.error}<p>{data.error}</p>{/if}
     <ProfileHeader
@@ -986,7 +988,7 @@
       {#if data.publicCards.length > 0}
         <CardBoard placed={publicPlaced} rulesOf={publicRules} keyOf={(_: unknown, index: number) => index}>
           {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
-            <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
+            <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} {owner} />
           {/snippet}
         </CardBoard>
         <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>
@@ -1104,6 +1106,7 @@
                 <ProjectsBody
                   card={{ ...card, ...draft.content }}
                   label={name}
+                  {owner}
                   editor={itemEditor(draft, draft.content)}
                 />
               </Card.Root>
@@ -1113,6 +1116,7 @@
                 <PicturesBody
                   card={{ ...card, ...draft.content }}
                   label={name}
+                  {owner}
                   size={place}
                   editor={itemEditor(draft, draft.content)}
                 />
@@ -1123,6 +1127,7 @@
                 <ArticleBody
                   card={{ ...card, ...draft.content }}
                   label={name}
+                  {owner}
                   editor={itemEditor(draft, draft.content)}
                 />
               </Card.Root>
@@ -1132,12 +1137,13 @@
                 card={{ ...card, ...draft.content }}
                 label={name}
                 size={place}
+                {owner}
                 surface={draft.surface}
                 editing
               />
             {:else}
               <!-- Drawn as the public page draws it, inert, until its items can be edited here. -->
-              <ProfileCard {card} label={name} size={place} surface={draft.surface} editing />
+              <ProfileCard {card} label={name} size={place} {owner} surface={draft.surface} editing />
             {/if}
           </CardMenu>
         {/snippet}
