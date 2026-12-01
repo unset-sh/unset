@@ -131,11 +131,13 @@ test("each card carries its surface when it is one this version knows", async ()
 
 test("a blank markdown card is listed in cards but left out of documents", async () => {
   const blank = { ...card, content: { ...card.content, text: "  " } };
-  expect(await readOwnedDocuments(repo({ loadCard: async () => ({ ok: true, value: blank, cid: CID }) }), DID)).toEqual({
-    ok: true,
-    cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "  " }],
-    documents: [],
-  });
+  expect(await readOwnedDocuments(repo({ loadCard: async () => ({ ok: true, value: blank, cid: CID }) }), DID)).toEqual(
+    {
+      ok: true,
+      cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "  " }],
+      documents: [],
+    },
+  );
 });
 
 test("a card the lexicon accepts but whose body is broken is listed as unknown, and placed at the loosest limits", async () => {
