@@ -140,7 +140,7 @@
 						text: placeholder,
 						mode: "block",
 					},
-					// Crepe's own block handle (+ and drag) and slash menu. The menu opens above the caret when there
+					// Crepe's slash menu (its block handle is hidden below). The menu opens above the caret when there
 					// is room; plugin-slash 7.23.0 runs flip() and offset() first and these after
 					// (src/slash-provider.ts, `middleware`), so it then slides back into the viewport and is no taller
 					// than the space left, 8px from each edge (@floating-ui/dom 1.8.0 shift, size).
@@ -232,11 +232,19 @@
      filled the card and used the page's own type, so the words run the width of the card.
      The caret, the selection bar and the slash menu read Crepe's color variables. Those
      stay on the page's own tokens, and the caret is not stretched with the paragraphs. */
-  /* Crepe hangs its block handle beside the text and its slash menu under the caret, both absolutely placed in the
-     editor. A brand card clips its overflow, which would cut them off; this stays until brand offers a card that
-     does not clip. */
+  /* Crepe hangs its slash menu under the caret, absolutely placed in the editor. A brand card clips its overflow,
+     which would cut it off; this stays until brand offers a card that does not clip. */
   :global([data-slot="card"]:has(.markdown-editor-host)) {
     overflow: visible;
+  }
+
+  /* No "+" and drag dots beside the blocks: a card's actions are in its right-click and More menus, and a block's type
+     comes from the slash menu and markdown shortcuts. Crepe 7.23.0 ties the handle to the slash menu in one feature
+     (BlockEdit) and has no setting for the handle alone: `blockHandle.shouldShow` is in its types, but plugin-block
+     7.23.0 never reads it (lib/index.js has no `shouldShow`). The feature stays on for the slash menu, so the handle
+     is hidden here. */
+  .markdown-editor-host :global(.milkdown .milkdown-block-handle) {
+    display: none !important;
   }
 
   .markdown-editor-host :global(.milkdown) {
