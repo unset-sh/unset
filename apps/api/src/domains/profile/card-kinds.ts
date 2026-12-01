@@ -172,34 +172,59 @@ const projectItem = (item: sh.unset.card.projects.Item): ProjectItem => {
 
 const present = <T>(items: readonly (T | undefined)[]): T[] => items.filter((item) => item !== undefined);
 
+type CardRecord = { readonly content: sh.unset.card.Main["content"]; readonly surface?: string | undefined };
+
 /**
  * The body a reader shows for a validated card, or undefined when its kind is one this version does not know, or
  * it has nothing to show: a blank or broken document, no pictures, links, buttons, items or code text left.
  */
-export function cardBody(record: {
-  readonly content: sh.unset.card.Main["content"];
-  readonly surface?: string | undefined;
-}): CardBody | undefined {
+export function cardBody(record: CardRecord): CardBody | undefined {
+  const body = bodyOf(record, false);
+  return typeof body === "string" ? undefined : body;
+}
+
+/**
+ * A card the owner's editor cannot show: a kind this version does not know, or a known kind whose body is broken. The
+ * owner sees it, to place or delete, without a body.
+ */
+export type UnknownCard = { readonly kind: "unknown"; readonly surface?: Surface };
+
+/**
+ * The body the owner's editor shows for a validated card: an empty card too (no pictures, links, buttons, items, or
+ * blank text), so it can be filled or deleted. A kind this version does not know, and a broken card (a document
+ * whose pictures are not library images, a picture with a broken crop, an article whose address is not http or https),
+ * is `unknown`, so it keeps its place. A link that is not http or https is still dropped.
+ */
+export function ownerCardBody(record: CardRecord): CardBody | UnknownCard {
+  const body = bodyOf(record, true);
+  if (typeof body !== "string") return body;
+  const surface = known(SURFACES, record.surface);
+  return { kind: "unknown", ...(surface === undefined ? {} : { surface }) };
+}
+
+/** One mapping for both readers: `keepEmpty` keeps a card with nothing to show. */
+function bodyOf(record: CardRecord, keepEmpty: boolean): CardBody | "hidden" | "unknown" {
   const { content } = record;
   const surface = known(SURFACES, record.surface);
   const styled = surface === undefined ? {} : { surface };
+  const empty = (none: boolean) => none && !keepEmpty;
   // Absent, unknown and filled all draw as filled, which pictures and code show outlined.
   const framed: FramedSurface = surface === "plain" ? "plain" : "outlined";
   if (sh.unset.md.defs.document.$isTypeOf(content)) {
     const parsed = parseDocument(content);
-    if (!parsed.ok || parsed.document.text.trim() === "") return undefined;
+    if (!parsed.ok || empty(parsed.document.text.trim() === "")) return "hidden";
     const { text, images } = parsed.document;
     return { kind: "text", ...styled, text, ...(images === undefined ? {} : { images: [...images] }) };
   }
   if (sh.unset.card.pictures.$isTypeOf(content)) {
     const images = imageUses(content.images);
-    if (images === undefined || images.length === 0) return undefined;
+    if (images === undefined || empty(images.length === 0)) return "hidden";
     const show = known(PICTURES_SHOW, content.show);
     return { kind: "pictures", surface: framed, images: [...images], ...(show === undefined ? {} : { show }) };
   }
   if (sh.unset.card.links.$isTypeOf(content)) {
     const items = present(content.items.map(linkItem));
-    if (items.length === 0) return undefined;
+    if (empty(items.length === 0)) return "hidden";
     const show = known(LINKS_SHOW, content.show);
     return {
       kind: "links",
@@ -211,7 +236,7 @@ export function cardBody(record: {
   }
   if (sh.unset.card.contact.$isTypeOf(content)) {
     const buttons = present(content.buttons.map(contactButton));
-    if (buttons.length === 0 && content.heading === undefined && content.text === undefined) return undefined;
+    if (empty(buttons.length === 0 && content.heading === undefined && content.text === undefined)) return "hidden";
     return {
       kind: "contact",
       ...styled,
@@ -221,7 +246,7 @@ export function cardBody(record: {
     };
   }
   if (sh.unset.card.code.$isTypeOf(content)) {
-    if (content.text.trim() === "") return undefined;
+    if (empty(content.text.trim() === "")) return "hidden";
     return {
       kind: "code",
       surface: framed,
@@ -231,7 +256,7 @@ export function cardBody(record: {
     };
   }
   if (sh.unset.card.projects.$isTypeOf(content)) {
-    if (content.items.length === 0) return undefined;
+    if (empty(content.items.length === 0)) return "hidden";
     const show = known(PROJECTS_SHOW, content.show);
     return {
       kind: "projects",
@@ -242,12 +267,12 @@ export function cardBody(record: {
     };
   }
   if (sh.unset.card.skills.$isTypeOf(content)) {
-    if (content.items.length === 0) return undefined;
+    if (empty(content.items.length === 0)) return "hidden";
     return { kind: "skills", ...styled, items: content.items };
   }
   if (sh.unset.card.article.$isTypeOf(content)) {
     const uri = webAddress(content.uri);
-    if (uri === undefined) return undefined;
+    if (uri === undefined) return "hidden";
     const cover = imageUse(content.cover);
     return {
       kind: "article",
@@ -259,5 +284,5 @@ export function cardBody(record: {
       ...(content.publishedAt === undefined ? {} : { publishedAt: content.publishedAt }),
     };
   }
-  return undefined;
+  return "unknown";
 }

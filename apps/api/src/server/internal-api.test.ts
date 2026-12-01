@@ -592,6 +592,10 @@ describe("saving the caller's cards", () => {
       [{ rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { x: 0, y: 0, w: 0, h: 1 } }],
       // Without its marker an entry with no text is neither an edit nor a place.
       [{ rkey: "3jzfcijpj2z2a", cid: CID, layout: { x: 0, y: 0, w: 1, h: 1 } }],
+      // A restyle names a stored card, its CID and a surface this version knows.
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, restyle: true }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, restyle: true, surface: "glass" }],
+      [{ rkey: "3jzfcijpj2z2a", cid: "", restyle: true, surface: "plain" }],
     ]) {
       const response = await save(app, documents);
       expect(response.status, JSON.stringify(documents).slice(0, 120)).toBe(422);
@@ -642,6 +646,7 @@ describe("saving the caller's cards", () => {
       { rkey: "3jzfcijpj2z2d", cid: CID, text: "After", layout: null },
       { rkey: "3jzfcijpj2z2e", cid: CID, place: true, layout: { x: 1, y: 2, w: 3, h: 1 } },
       { rkey: "3jzfcijpj2z2f", cid: CID, place: true },
+      { rkey: "3jzfcijpj2z2g", cid: CID, restyle: true, surface: "outlined", layout: null },
     ]);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { unsaved: unknown }).unsaved).toEqual([
@@ -650,7 +655,93 @@ describe("saving the caller's cards", () => {
       { rkey: "3jzfcijpj2z2d", index: 2 },
       { rkey: "3jzfcijpj2z2e", index: 3 },
       { rkey: "3jzfcijpj2z2f", index: 4 },
+      { rkey: "3jzfcijpj2z2g", index: 5 },
     ]);
+  });
+
+  test("the owner reads an empty card with its empty body and an unknown kind without one", async () => {
+    const EMPTY = `at://${ME}/sh.unset.card/3jzfcijpj2z2e`;
+    const UNKNOWN = `at://${ME}/sh.unset.card/3jzfcijpj2z2u`;
+    const values: Record<string, unknown> = {
+      "3jzfcijpj2z2e": { $type: "sh.unset.card", content: { $type: "sh.unset.card.skills", items: [] } },
+      "3jzfcijpj2z2u": { $type: "sh.unset.card", surface: "plain", content: { $type: "com.example.card" } },
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          loadPage: async () => ({
+            ok: true,
+            value: {
+              $type: "sh.unset.actor.page",
+              cards: [{ uri: EMPTY }, { uri: UNKNOWN, layout: { x: 0, y: 0, w: 1, h: 1 } }],
+            },
+          }),
+          loadCard: async (_did, rkey) => ({ ok: true, cid: CID, value: values[rkey] }),
+        },
+      }),
+    );
+    const read = await app.handle(new Request("http://backend/me/page/documents"));
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({
+      cards: [
+        { kind: "skills", rkey: "3jzfcijpj2z2e", cid: CID, items: [] },
+        { kind: "unknown", rkey: "3jzfcijpj2z2u", cid: CID, surface: "plain", layout: { x: 0, y: 0, w: 1, h: 1 } },
+      ],
+      documents: [],
+    });
+  });
+
+  test("the owner reads a links card with its rkey and CID, and a restyle writes only its surface", async () => {
+    const LINKS = `at://${ME}/sh.unset.card/3jzfcijpj2z2l`;
+    const links = {
+      $type: "sh.unset.card",
+      content: { $type: "sh.unset.card.links", items: [{ uri: "https://example.com" }] },
+      createdAt: "2026-11-25T15:00:00.000Z",
+    };
+    const written: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          latestCommit: async () => ({ ok: true, cid: CID }),
+          loadPage: async () => ({
+            ok: true,
+            value: { $type: "sh.unset.actor.page", cards: [{ uri: LINKS, layout: { x: 0, y: 0, w: 1, h: 2 } }] },
+          }),
+          loadCard: async () => ({ ok: true, cid: CID, value: links }),
+          applyWrites: async (_did, writes) => {
+            written.push(...writes.map((write) => write.record));
+            return { ok: true, records: [{ rkey: "3jzfcijpj2z2l", cid: "bafyrei-next" }] };
+          },
+        },
+      }),
+    );
+    const read = await app.handle(new Request("http://backend/me/page/documents"));
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({
+      cards: [
+        {
+          kind: "links",
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          layout: { x: 0, y: 0, w: 1, h: 2 },
+          items: [{ uri: "https://example.com" }],
+        },
+      ],
+      documents: [],
+    });
+    // An entry that names both markers is a restyle, so its surface is never dropped.
+    const response = await save(app, [
+      { rkey: "3jzfcijpj2z2l", cid: CID, restyle: true, place: true, surface: "plain" },
+    ]);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { saved: unknown }).saved).toEqual([
+      { rkey: "3jzfcijpj2z2l", cid: "bafyrei-next", index: 0 },
+    ]);
+    expect(written).toEqual([{ ...links, surface: "plain" }]);
   });
 
   test("several new cards, each with an empty rkey and CID, are accepted", async () => {

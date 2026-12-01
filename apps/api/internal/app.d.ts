@@ -788,12 +788,6 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                 };
                             }[];
                             cards: ({
-                                layout?: {
-                                    x: number;
-                                    y: number;
-                                    w: number;
-                                    h: number;
-                                };
                                 kind: "text";
                                 surface?: "filled" | "outlined" | "plain";
                                 text: string;
@@ -811,13 +805,13 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                         height: number;
                                     };
                                 }[];
-                            } | {
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
                                 kind: "pictures";
                                 surface: "outlined" | "plain";
                                 images: {
@@ -835,13 +829,13 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     };
                                 }[];
                                 show?: "carousel" | "mosaic" | "one";
-                            } | {
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
                                 kind: "links";
                                 surface?: "filled" | "outlined" | "plain";
                                 title?: string;
@@ -852,13 +846,13 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     description?: string;
                                     icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
                                 }[];
-                            } | {
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
                                 kind: "contact";
                                 surface?: "filled" | "outlined" | "plain";
                                 heading?: string;
@@ -873,25 +867,25 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     address: string;
                                     label?: string;
                                 })[];
-                            } | {
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
                                 kind: "code";
                                 surface: "outlined" | "plain";
                                 fileName?: string;
                                 language?: string;
                                 text: string;
-                            } | {
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
                                 kind: "projects";
                                 surface?: "filled" | "outlined" | "plain";
                                 title?: string;
@@ -916,23 +910,23 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                         };
                                     };
                                 }[];
-                            } | {
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
                                 kind: "skills";
                                 surface?: "filled" | "outlined" | "plain";
                                 items: string[];
-                            } | {
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
                                 kind: "article";
                                 surface?: "filled" | "outlined" | "plain";
                                 uri: string;
@@ -953,6 +947,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     };
                                 };
                                 publishedAt?: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
                             })[];
                         };
                         400: {
@@ -1029,6 +1029,200 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     headers: unknown;
                     response: {
                         200: {
+                            cards: ({
+                                kind: "text";
+                                surface?: "filled" | "outlined" | "plain";
+                                text: string;
+                                images?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                kind: "pictures";
+                                surface: "outlined" | "plain";
+                                images: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
+                                show?: "carousel" | "mosaic" | "one";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                kind: "links";
+                                surface?: "filled" | "outlined" | "plain";
+                                title?: string;
+                                show?: "icons" | "list";
+                                items: {
+                                    uri: string;
+                                    label?: string;
+                                    description?: string;
+                                    icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
+                                }[];
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                kind: "contact";
+                                surface?: "filled" | "outlined" | "plain";
+                                heading?: string;
+                                text?: string;
+                                buttons: ({
+                                    type: "link";
+                                    uri: string;
+                                    preset?: "book-call" | "hire" | "subscribe";
+                                    label?: string;
+                                } | {
+                                    type: "email";
+                                    address: string;
+                                    label?: string;
+                                })[];
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                kind: "code";
+                                surface: "outlined" | "plain";
+                                fileName?: string;
+                                language?: string;
+                                text: string;
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                kind: "projects";
+                                surface?: "filled" | "outlined" | "plain";
+                                title?: string;
+                                show?: "full" | "titles";
+                                items: {
+                                    title: string;
+                                    tag?: string;
+                                    description?: string;
+                                    uri?: string;
+                                    image?: {
+                                        image: {
+                                            uri: string;
+                                            cid: string;
+                                        };
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
+                                    };
+                                }[];
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                kind: "skills";
+                                surface?: "filled" | "outlined" | "plain";
+                                items: string[];
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                kind: "article";
+                                surface?: "filled" | "outlined" | "plain";
+                                uri: string;
+                                title: string;
+                                description?: string;
+                                cover?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                };
+                                publishedAt?: string;
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "unknown";
+                                surface?: "filled" | "outlined" | "plain";
+                            })[];
                             documents: {
                                 rkey: string;
                                 cid: string;
@@ -1122,6 +1316,17 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         } | {
                             rkey: string;
                             cid: string;
+                            restyle: true;
+                            surface: "filled" | "outlined" | "plain";
+                            layout?: {
+                                x: number;
+                                y: number;
+                                w: number;
+                                h: number;
+                            } | null;
+                        } | {
+                            rkey: string;
+                            cid: string;
                             place: true;
                             layout?: {
                                 x: number;
@@ -1151,7 +1356,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             }[];
                             refused: {
                                 rkey: string;
-                                code: "card_repeated" | "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "layout_invalid" | "not_listed" | "page_full" | "page_invalid";
+                                code: "card_repeated" | "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "layout_invalid" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid";
                                 index: number;
                             }[];
                             unsaved: {

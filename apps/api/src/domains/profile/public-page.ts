@@ -66,7 +66,8 @@ export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
   return refs;
 }
 
-function parsedCard(stored: unknown) {
+/** The stored card as the lexicon reads it, or undefined when it breaks the lexicon. */
+export function parsedCard(stored: unknown) {
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
   try {
     const result = card.$safeParse(fromJson({ ...stored, $type: CARD_COLLECTION }));
