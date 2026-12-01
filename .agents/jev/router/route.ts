@@ -2,10 +2,11 @@
 // Run with Node 22.18 or newer (the SDK fails on Bun): `node .agents/jev/router/route.ts`, hook JSON on stdin.
 //
 // The prompt (cut to 4000 characters, never when it looks like it holds a secret) goes to Jev through OpenRouter, which
-// needs OPENROUTER_API_KEY in the environment. Without the key, on any error, or when the prompt is not a task, it prints
-// nothing and exits 0: the router only ever advises. When the head is not confident (gate in data/head-weights.json), Sonnet
-// answers instead through `claude -p`, with hooks off so it cannot call itself. Each suggestion is logged without the prompt
-// to .agents/artifacts/router-log.jsonl.
+// needs OPENROUTER_API_KEY in the environment. Without the key, or when the prompt is not a task, it prints
+// nothing; on any error it prints a systemMessage naming the error and exits 0: the router only ever advises.
+// When the head is not confident (gate in data/head-weights.json), Sonnet answers instead through `claude -p`,
+// with hooks off so it cannot call itself. Each suggestion is logged without the prompt to
+// .agents/artifacts/router-log.jsonl.
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -80,8 +81,10 @@ if (import.meta.filename === process.argv[1]) {
         `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: renderContext(s) } })}\n`,
       );
     }
-  } catch {
-    // The router only advises; any failure leaves the prompt as it was.
+  } catch (error) {
+    // The router only advises: the prompt goes on unchanged. The failure is shown to the user, not dropped silently.
+    const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0].slice(0, 200);
+    process.stdout.write(`${JSON.stringify({ systemMessage: `Jev router unavailable: ${reason}` })}\n`);
   }
 }
 export type { Tier };
