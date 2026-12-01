@@ -429,8 +429,17 @@
   /** The room an item's form keeps clear of: the header at the top, the save bar and its gap at the bottom. */
   const itemPadding = $derived({ top: headerBottom, bottom: showNotice ? barHeight + 20 : 0 });
 
-  /** Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. */
-  function openForm(draft: Draft, which: number | "add" | null) {
+  /**
+   * The cell that takes focus when the open form closes, because a menu row opened it: Bits would hand focus back to
+   * that row, which is gone by then. Null when the item itself opened it, which takes focus back.
+   */
+  let focusAfterForm: string | null = null;
+
+  /**
+   * Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. A form a menu
+   * row opens (`fromMenu`) gives focus to the card's cell when it closes, as the code form does.
+   */
+  function openForm(draft: Draft, which: number | "add" | null, fromMenu = false) {
     if (which === null) {
       if (openItem?.id === draft.id) openItem = null;
       return;
@@ -438,6 +447,13 @@
     headerBottom = document.querySelector("[data-shell-header]")?.getBoundingClientRect().bottom ?? 0;
     selected = draft.id;
     openItem = { id: draft.id, which };
+    focusAfterForm = fromMenu ? cellId(draft) : null;
+  }
+
+  function takeFocusAfterForm(): string | null {
+    const next = focusAfterForm;
+    focusAfterForm = null;
+    return next;
   }
 
   /**
@@ -470,6 +486,7 @@
       onopen: (which) => openForm(draft, which),
       onchange: (next, change) => changeContent(draft, next, change),
       closeFocus: takeFocusAfterMenu,
+      formFocus: takeFocusAfterForm,
       problem:
         problem === undefined
           ? undefined
@@ -832,7 +849,7 @@
     const { content } = draft;
     if (content === null) return {};
     if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => editCode(draft) } };
-    if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => openForm(draft, 0) } };
+    if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => openForm(draft, 0, true) } };
     return { items: itemsActions(draft, content) };
   }
 
@@ -841,7 +858,7 @@
    * pictures card shows them. A card that has as many as it can take keeps the row, disabled.
    */
   function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent | ArticleContent>): ItemsActions {
-    const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm(draft, "add") });
+    const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm(draft, "add", true) });
     switch (content.kind) {
       case "contact":
         return { add: add("Add button", content.buttons.length < CONTACT_LIMITS.buttons) };

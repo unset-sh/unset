@@ -5,9 +5,9 @@
   can be drawn yet, so it is its placeholder. Brand's article recipe (data-article) sets the cover beside the words.
 
   In the editor (`editor`) the title goes nowhere: it is a button (brand's data-editable-item) that opens the card's
-  form (article-form.svelte) from a click, Enter or Space; the card's menu opens it too. The cover stays as it is. The
-  title joins the tab order only while the card is selected, after the card's cell. Why the last save refused the card
-  shows under it while the form is closed.
+  form (article-form.svelte) from a click, Enter or Space; the card's menu opens it too, and then the form's close
+  gives focus to the card's cell. The cover stays as it is. The title joins the tab order only while the card is
+  selected, after the card's cell. Why the last save refused the card shows under it while the form is closed.
 -->
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
@@ -46,6 +46,7 @@
           onopen={(open) => edit.onopen(open ? 0 : null)}
           label="Edit article"
           padding={edit.padding}
+          closeFocus={edit.formFocus}
         >
           {#snippet trigger(props)}
             <button
