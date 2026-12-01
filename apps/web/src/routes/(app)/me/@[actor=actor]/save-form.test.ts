@@ -1,7 +1,18 @@
 import { describe, expect, test } from "vitest";
 import { draftsOfForm, opOf } from "./save-form.ts";
 
-type Entry = { op?: string; rkey: string; cid: string; text?: string; layout?: string; surface?: string };
+type Entry = {
+  op?: string;
+  rkey: string;
+  cid: string;
+  text?: string;
+  layout?: string;
+  surface?: string;
+  content?: string;
+};
+
+const links = { kind: "links", items: [{ uri: "https://a.example/", label: "A" }] } as const;
+const linksJson = JSON.stringify(links);
 
 function form(...entries: Entry[]): FormData {
   const data = new FormData();
@@ -12,6 +23,7 @@ function form(...entries: Entry[]): FormData {
     data.append("text", entry.text ?? "");
     data.append("layout", entry.layout ?? "");
     data.append("surface", entry.surface ?? "");
+    data.append("content", entry.content ?? "");
   }
   return data;
 }
@@ -27,6 +39,9 @@ describe("draftsOfForm", () => {
           { op: "place", rkey: "3d", cid: "c4" },
           { op: "restyle", rkey: "3e", cid: "c5", surface: "plain" },
           { op: "restyle", rkey: "3f", cid: "c6", surface: "outlined", layout: "0,2,2,1" },
+          { op: "content", rkey: "3g", cid: "c7", content: linksJson },
+          { op: "content", rkey: "3h", cid: "c8", content: linksJson, layout: "0,3,2,2" },
+          { op: "content", rkey: "3i", cid: "c9", content: linksJson, surface: "outlined" },
           { op: "delete", rkey: "3b", cid: "c2" },
         ),
       ),
@@ -37,6 +52,9 @@ describe("draftsOfForm", () => {
       { rkey: "3d", cid: "c4", place: true },
       { rkey: "3e", cid: "c5", restyle: true, surface: "plain" },
       { rkey: "3f", cid: "c6", restyle: true, surface: "outlined", layout: { x: 0, y: 2, w: 2, h: 1 } },
+      { rkey: "3g", cid: "c7", content: links },
+      { rkey: "3h", cid: "c8", content: links, layout: { x: 0, y: 3, w: 2, h: 2 } },
+      { rkey: "3i", cid: "c9", content: links, surface: "outlined" },
       { rkey: "3b", cid: "c2", delete: true },
     ]);
   });
@@ -59,6 +77,27 @@ describe("draftsOfForm", () => {
       { op: "restyle", rkey: "3a", cid: "c1" },
       { op: "restyle", rkey: "3a", cid: "c1", surface: "glass" },
       { op: "restyle", rkey: "3a", cid: "c1", surface: "plain", text: "words" },
+      { op: "restyle", rkey: "3a", cid: "c1", surface: "plain", content: linksJson },
+      { rkey: "3a", cid: "c1", text: "words", content: linksJson },
+      { op: "content", rkey: "", cid: "", content: linksJson },
+      { op: "content", rkey: "3a", cid: "c1" },
+      { op: "content", rkey: "3a", cid: "c1", content: "{" },
+      { op: "content", rkey: "3a", cid: "c1", content: JSON.stringify({ ...links, show: "grid" }) },
+      {
+        op: "content",
+        rkey: "3a",
+        cid: "c1",
+        content: JSON.stringify({ kind: "links", items: [{ uri: "ftp://a.example/" }] }),
+      },
+      {
+        op: "content",
+        rkey: "3a",
+        cid: "c1",
+        content: JSON.stringify({ kind: "contact", buttons: [{ type: "email", address: "a@b.co?cc=c@d.co" }] }),
+      },
+      { op: "content", rkey: "3a", cid: "c1", content: linksJson, text: "words" },
+      { op: "content", rkey: "3a", cid: "c1", content: linksJson, surface: "glass" },
+      { op: "content", rkey: "3a", cid: "c1", content: linksJson, layout: "none" },
     ];
     for (const entry of refused) expect(draftsOfForm(form(entry)), JSON.stringify(entry)).toBeNull();
   });
@@ -82,8 +121,9 @@ describe("opOf", () => {
       { rkey: "3b", cid: "c2", restyle: true as const, surface: "plain" as const },
       { rkey: "3c", cid: "c3", place: true as const },
       { rkey: "3d", cid: "c4", delete: true as const },
+      { rkey: "3e", cid: "c5", content: links },
     ];
-    expect(entries.map(opOf)).toEqual(["edit", "restyle", "place", "delete"]);
+    expect(entries.map(opOf)).toEqual(["edit", "restyle", "place", "delete", "content"]);
     const data = form(
       ...entries.map((entry) => ({
         op: opOf(entry),
@@ -91,6 +131,7 @@ describe("opOf", () => {
         cid: entry.cid,
         text: "text" in entry ? entry.text : "",
         surface: "surface" in entry ? entry.surface : "",
+        content: "content" in entry ? JSON.stringify(entry.content) : "",
       })),
     );
     expect(draftsOfForm(data)).toEqual(entries);

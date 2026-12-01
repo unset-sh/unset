@@ -9,6 +9,23 @@ import type { IconName } from "#lib/components/icon/index.js";
 import { BLOCKS, type WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
 import type { ContextGroup, Contribution } from "#lib/shell/context-menu.ts";
 
+/** How a links card can show its links, as its menu names them. */
+const SHOWS = [
+  { value: "list", label: "List" },
+  { value: "icons", label: "Icons" },
+] as const;
+
+/** The items of a card that has them (links, contact buttons), as the card's menus see them. */
+export type ItemsActions = {
+  /** The add row's words: "Add link", "Add button". */
+  addLabel: string;
+  /** Whether the card has room for another item. */
+  canAdd: boolean;
+  onadd: () => void;
+  /** How a links card shows its links, which its menu offers as a choice; absent for a kind with no choice. */
+  show?: { value: "list" | "icons"; onshow: (value: "list" | "icons") => void };
+};
+
 /** One card as its menu sees it, read when a menu opens. */
 export type CardActions = {
   /** Its type's limits and surfaces (@unset-sh/card-grid). */
@@ -34,6 +51,8 @@ export type CardActions = {
    * first. Absent for a card with no words, whose menus then have no Markdown rows.
    */
   onmarkdown?: (from: "words" | "file") => void;
+  /** The card's items, for a card that has them. */
+  items?: ItemsActions;
   /** Says something to assistive technology, when the browser refuses a clipboard action. */
   onnote: (message: string) => void;
   /** The id of the card's cell, where focus goes back when a menu closes. */
@@ -79,17 +98,59 @@ const markdownGroups = ({ onmarkdown }: CardActions): ContextGroup[] =>
         },
       ];
 
+/** The row that adds an item to a card that has items, first in its menus. */
+const addGroups = ({ items }: CardActions): ContextGroup[] =>
+  items === undefined
+    ? []
+    : [{ actions: [{ label: items.addLabel, icon: "add", disabled: !items.canAdd, onSelect: items.onadd }] }];
+
 /**
- * The card's rows for its More button and a right-click outside its words: a text card's words as Markdown, then its
- * place.
+ * The card's rows for its More button and a right-click outside its words: adding an item, a text card's words as
+ * Markdown, then its place.
  */
-export const cardGroups = (card: CardActions): ContextGroup[] => [...markdownGroups(card), ...placeGroups(card)];
+export const cardGroups = (card: CardActions): ContextGroup[] => [
+  ...addGroups(card),
+  ...markdownGroups(card),
+  ...placeGroups(card),
+];
+
+/** One item of a card (a link, a contact button) as its right-click menu sees it. */
+export type ItemActions = {
+  /** What the item is: "link", "button". */
+  name: string;
+  index: number;
+  count: number;
+  onedit: () => void;
+  /** Moves the item to `to` among the card's items. */
+  onmove: (to: number) => void;
+  onremove: () => void;
+};
+
+/**
+ * An item's own rows, which a right-click on it puts ahead of its card's: open its form, move it among the card's
+ * items, or remove it alone. A move past either end stays, disabled.
+ */
+export const itemGroups = ({ name, index, count, onedit, onmove, onremove }: ItemActions): ContextGroup[] => [
+  {
+    actions: [
+      { label: `Edit ${name}…`, icon: "edit", onSelect: onedit },
+      { label: `Move ${name} up`, icon: "tabler:arrow-up", disabled: index === 0, onSelect: () => onmove(index - 1) },
+      {
+        label: `Move ${name} down`,
+        icon: "tabler:arrow-down",
+        disabled: index >= count - 1,
+        onSelect: () => onmove(index + 1),
+      },
+      { label: `Remove ${name}`, icon: "delete", destructive: true, onSelect: onremove },
+    ],
+  },
+];
 
 /**
  * The card's own rows, Move, Size and Style each folded into a submenu so the menu stays short (Alex, 2026-12-01):
  * moving it on the page's grid (left and right only on the desktop), its size as brand's grid of
  * the sizes its type allows, its surface among those its type offers (none for a card of a kind this version does not
- * know), and Delete. A move that cannot work from here stays, disabled. A stored surface the type does not offer is drawn as its first offer, and checked as that.
+ * know), how a links card shows its links, and Delete. A move that cannot work from here stays, disabled. A stored surface the type does not offer is drawn as its first offer, and checked as that.
  */
 function placeGroups(card: CardActions): ContextGroup[] {
   const { sizes, columns } = sizesOf(card.rules);
@@ -118,6 +179,7 @@ function placeGroups(card: CardActions): ContextGroup[] {
         onSelect: () => card.onsize(size),
       })),
     },
+    ...(card.items?.show === undefined ? [] : [showGroup(card.items.show)]),
     ...(drawn === undefined
       ? []
       : [
@@ -138,6 +200,19 @@ function placeGroups(card: CardActions): ContextGroup[] {
     },
   ];
 }
+
+/** How a links card shows its links, as a choice among its displays, folded into a submenu next to Style. */
+const showGroup = ({ value, onshow }: NonNullable<ItemsActions["show"]>): ContextGroup => ({
+  heading: "Show",
+  submenu: true,
+  actions: SHOWS.map((show) => ({
+    label: show.label,
+    checked: show.value === value,
+    onSelect: () => {
+      if (show.value !== value) onshow(show.value);
+    },
+  })),
+});
 
 /** A clipboard row that, when the browser refuses, tells assistive technology what to do instead. */
 const clipboard = (action: "cut" | "copy" | "paste", live: WordsActions, card: CardActions) => async () => {
@@ -169,7 +244,7 @@ function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
  * opens with the words' own rows first: cut, copy, paste, select all, the Markdown rows, and a "Turn into" submenu of
  * block types. A page cannot offer spelling suggestions, so the menu's hint says Shift + right-click keeps the browser's
  * own. An item inside a card that registers its own provider (`contextActions`) puts its rows ahead of the card's, as
- * the shell reads the innermost provider first; no card has items yet.
+ * the shell reads the innermost provider first (itemGroups).
  */
 export function cardContribution(card: CardActions, target: Element): Contribution {
   const words = target.closest('[contenteditable="true"]') === null ? null : card.words;

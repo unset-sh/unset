@@ -1,0 +1,44 @@
+// What the editor gives a card body whose items it changes (a links card, a contact card): which item's form is open,
+// how to change the card's content, and what the last save said about it. The page owns the drafts and the open form,
+// so a right-click row and the save bar reach the same state as a click on the item.
+
+import type { ItemContent } from "#lib/card-board/content.ts";
+
+export type ItemEditor<C extends ItemContent = ItemContent> = {
+  /** The base of the ids the card's items take (`itemId`), so the page can hand focus to one. */
+  id: string;
+  /** The id of the card's cell, which takes focus when its last item goes. */
+  cell: string;
+  /** The card's content as it stands, which a change replaces whole. */
+  content: C;
+  /**
+   * The card is selected: its items join the tab order and its add row shows. Unselected, the card's cell is one tab
+   * stop, and an item still opens its form from a click or the cell's Enter.
+   */
+  active: boolean;
+  /** The item whose form is open: its index, "add" for a new one, or null when none is. */
+  open: number | "add" | null;
+  onopen: (which: number | "add" | null) => void;
+  /**
+   * Takes the card's new content and says `message` ("Link removed"), that it is not saved yet. `undo` offers Undo for
+   * the change (a removed item), which gives focus back to the element with that id; `focus` is the id that takes
+   * focus once the right-click menu that made the change closes.
+   */
+  onchange: (content: C, change: { message: string; undo?: string; focus?: string }) => void;
+  /** Where focus goes when an item's right-click menu closes (#lib/shell/context-menu.ts `closeFocus`). */
+  closeFocus: () => string | null;
+  /** Why the last save did not write the card, and the field it named, while the card holds what that save sent. */
+  problem: { reason: string; field?: string } | undefined;
+  /** The room the window's sticky header and floating save bar take, in pixels, which an item's form keeps clear of. */
+  padding: { top: number; bottom: number };
+};
+
+/**
+ * The role of an item's form. Bits UI 2.20.6's Popover.Content sets none (node_modules/bits-ui/dist/bits/popover/
+ * popover.svelte.js), so item-popover.svelte sets it, with the form's name: a labelled dialog, which the editor's
+ * selection also recognises as part of the card (the route's selection.ts).
+ */
+export const ITEM_FORM_ROLE = "dialog";
+
+/** The id of an item's element, or of the add row's. */
+export const itemId = (editor: Pick<ItemEditor, "id">, which: number | "add"): string => `${editor.id}-item-${which}`;

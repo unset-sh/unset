@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { CARD_TYPES, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
-import { type CardActions, cardContribution, cardGroups, sizesOf } from "./card-actions.ts";
+import { type CardActions, cardContribution, cardGroups, itemGroups, sizesOf } from "./card-actions.ts";
 
 const card = (change: Partial<CardActions> = {}): CardActions => ({
   rules: CARD_TYPES.text,
@@ -90,6 +90,83 @@ describe("cardGroups", () => {
       ["Outlined", true],
       ["Plain", false],
     ]);
+  });
+});
+
+describe("a card's items", () => {
+  test("a links card's menu adds a link inline first and offers its display as a submenu next to Style", () => {
+    const shown: string[] = [];
+    let added = 0;
+    const groups = cardGroups(
+      wordless({
+        rules: CARD_TYPES.links,
+        items: {
+          addLabel: "Add link",
+          canAdd: true,
+          onadd: () => (added += 1),
+          show: { value: "list", onshow: (value) => shown.push(value) },
+        },
+      }),
+    );
+    expect(groups.map((group) => [group.heading, group.submenu ?? false])).toEqual([
+      [undefined, false],
+      ["Move", true],
+      ["Size", true],
+      ["Show", true],
+      ["Style", true],
+      [undefined, false],
+    ]);
+    expect(groups[0]?.actions.map((a) => a.label)).toEqual(["Add link"]);
+    void groups[0]?.actions[0]?.onSelect();
+    expect(added).toBe(1);
+    const show = groups[3]?.actions ?? [];
+    expect(show.map((a) => [a.label, a.checked])).toEqual([
+      ["List", true],
+      ["Icons", false],
+    ]);
+    for (const action of show) void action.onSelect();
+    expect(shown).toEqual(["icons"]);
+  });
+
+  test("the add row stays, disabled, once the card is full", () => {
+    const groups = cardGroups(
+      wordless({ rules: CARD_TYPES.links, items: { addLabel: "Add link", canAdd: false, onadd: () => undefined } }),
+    );
+    expect(groups[0]?.actions[0]?.disabled).toBe(true);
+    expect(groups.map((group) => group.heading)).toEqual([undefined, "Move", "Size", "Style", undefined]);
+  });
+
+  test("an item's rows edit, move and remove that item alone", () => {
+    const done: string[] = [];
+    const rows = (index: number, count: number) =>
+      itemGroups({
+        name: "link",
+        index,
+        count,
+        onedit: () => done.push("edit"),
+        onmove: (to) => done.push(`move ${to}`),
+        onremove: () => done.push("remove"),
+      })[0]?.actions ?? [];
+    expect(rows(0, 3).map((a) => [a.label, a.disabled ?? false])).toEqual([
+      ["Edit link…", false],
+      ["Move link up", true],
+      ["Move link down", false],
+      ["Remove link", false],
+    ]);
+    expect(rows(2, 3).map((a) => a.disabled ?? false)).toEqual([false, false, true, false]);
+    for (const action of rows(1, 3)) void action.onSelect();
+    expect(done).toEqual(["edit", "move 0", "move 2", "remove"]);
+    // Inline, ahead of the card's rows: no heading, no submenu.
+    const [group] = itemGroups({
+      name: "link",
+      index: 0,
+      count: 1,
+      onedit: () => {},
+      onmove: () => {},
+      onremove: () => {},
+    });
+    expect(group?.heading).toBeUndefined();
+    expect(group?.submenu).toBeUndefined();
   });
 });
 

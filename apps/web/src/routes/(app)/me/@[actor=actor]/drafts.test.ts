@@ -9,7 +9,6 @@ import {
   draftsAfterResize,
   draftsAfterSave,
   draftsAfterSize,
-  draftsAfterUndo,
   newDraft,
   openedDraft,
   openedDrafts,
@@ -307,7 +306,7 @@ describe("addedDraft", () => {
   });
 });
 
-describe("draftsAfterDelete and draftsAfterUndo", () => {
+describe("draftsAfterDelete", () => {
   const left = { x: 0, y: 0, w: 2, h: 2 };
   const right = { x: 2, y: 0, w: 2, h: 2 };
   const saved = { ...openedDraft(first), layout: left, openedLayout: left };
@@ -315,43 +314,29 @@ describe("draftsAfterDelete and draftsAfterUndo", () => {
   test("a deleted saved card leaves the grid but stays among the drafts, to be deleted by the next save", () => {
     const added = addedDraft([saved], "draft-0");
     const result = draftsAfterDelete([saved, added], first.rkey);
-    expect(result?.deleted).toEqual({ draft: saved, at: 0 });
-    expect(result?.drafts.map((draft) => [draft.id, draft.deleted])).toEqual([
+    expect(result?.map((draft) => [draft.id, draft.deleted])).toEqual([
       [first.rkey, true],
       ["draft-0", false],
     ]);
-    expect(shown(result?.drafts ?? []).map(({ item }) => item.id)).toEqual(["draft-0"]);
-    expect(toSend(result?.drafts ?? [], [first])).toEqual([
-      { id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true },
-    ]);
+    expect(shown(result ?? []).map(({ item }) => item.id)).toEqual(["draft-0"]);
+    expect(toSend(result ?? [], [first])).toEqual([{ id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true }]);
   });
 
   test("a card never saved just goes, and a card already deleted or missing is null", () => {
     const added = addedDraft([saved], "draft-0");
-    expect(draftsAfterDelete([saved, added], "draft-0")?.drafts).toEqual([saved]);
+    expect(draftsAfterDelete([saved, added], "draft-0")).toEqual([saved]);
     expect(draftsAfterDelete([{ ...saved, deleted: true }], first.rkey)).toBeNull();
     expect(draftsAfterDelete([saved], "missing")).toBeNull();
   });
 
-  test("Undo brings either card back as it stood, where it stood", () => {
-    const added = { ...addedDraft([saved], "draft-0"), text: "Hello" };
-    const drafts = [added, saved];
-    for (const id of ["draft-0", first.rkey]) {
-      const result = draftsAfterDelete(drafts, id);
-      expect(result).not.toBeNull();
-      if (result !== null) expect(draftsAfterUndo(result.drafts, result.deleted)).toEqual(drafts);
-    }
-    expect(added.layout).toEqual(right);
-  });
-
   test("a card added after a delete takes the cells the deleted card left", () => {
     const result = draftsAfterDelete([saved], first.rkey);
-    expect(addedDraft(result?.drafts ?? [], "draft-1").layout).toEqual(left);
+    expect(addedDraft(result ?? [], "draft-1").layout).toEqual(left);
   });
 
   test("a move lays out the cards on the grid and keeps the deleted ones, off it, for the save", () => {
     const other = { ...openedDraft(second), layout: right, openedLayout: right };
-    const deleted = draftsAfterDelete([saved, other], first.rkey)?.drafts ?? [];
+    const deleted = draftsAfterDelete([saved, other], first.rkey) ?? [];
     expect(
       draftsAfterMove(deleted, second.rkey, "left")?.map((draft) => [draft.id, draft.layout, draft.deleted]),
     ).toEqual([
@@ -539,5 +524,66 @@ describe("draftsAfterDrag", () => {
       w: 2,
       h: 2,
     });
+  });
+});
+
+describe("a card's items", () => {
+  const links = {
+    kind: "links" as const,
+    title: "Elsewhere",
+    items: [{ uri: "https://a.example/" }, { uri: "https://b.example/", label: "B" }],
+    rkey: "3links",
+    cid: "cid-l",
+  };
+  const changed = { kind: "links" as const, title: "Elsewhere", items: [{ uri: "https://b.example/", label: "B" }] };
+
+  test("a links or contact card opens with its content, and any other kind with none", () => {
+    expect(openedDraft(links).content).toEqual({ kind: "links", title: "Elsewhere", items: links.items });
+    const contact = {
+      kind: "contact" as const,
+      surface: "plain" as const,
+      buttons: [{ type: "email" as const, address: "me@example.com" }],
+      rkey: "3contact",
+      cid: "cid-c",
+    };
+    expect(openedDraft(contact).content).toEqual({ kind: "contact", buttons: contact.buttons });
+    expect(openedDraft(first).content).toBeNull();
+    expect(openedDraft({ kind: "skills", items: ["Svelte"], rkey: "3s", cid: "cid-s" }).content).toBeNull();
+  });
+
+  test("changed items go as a content entry, with the layout only when it changed", () => {
+    const draft = openedDraft(links);
+    expect(toSend([{ ...draft, content: { ...changed, items: [...links.items] } }], [links])).toEqual([]);
+    expect(toSend([{ ...draft, content: changed }], [links])).toEqual([
+      { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed },
+    ]);
+    expect(toSend([{ ...draft, content: changed, layout: full(0) }], [links])).toEqual([
+      { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed, layout: full(0) },
+    ]);
+  });
+
+  test("a card whose items and surface both changed sends both in one content entry", () => {
+    const local = [{ ...openedDraft(links), content: changed, surface: "plain" as const }];
+    const [entry, ...rest] = toSend(local, [links]);
+    expect(rest).toEqual([]);
+    expect(entry).toEqual({ id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed, surface: "plain" });
+    const written = { ...links, ...changed, surface: "plain" as const, cid: "cid-l2" };
+    const next = draftsAfterSave([written], local, new Map([[links.rkey, entry as Sent]]), new Set());
+    expect(next).toEqual([openedDraft(written)]);
+    expect(toSend(next, [written])).toEqual([]);
+    // The content written but the surface not: the card changed elsewhere, so it keeps the CID it opened.
+    const unstyled = { ...links, ...changed, cid: "cid-l3" };
+    expect(draftsAfterSave([unstyled], local, new Map([[links.rkey, entry as Sent]]), new Set())).toEqual(local);
+  });
+
+  test("content the card holds under a new CID is taken as opened; other content keeps the opened CID", () => {
+    const local = [{ ...openedDraft(links), content: changed }];
+    const sent = new Map<string, Sent>([
+      [links.rkey, { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed }],
+    ]);
+    const written = { ...links, ...changed, cid: "cid-l2" };
+    expect(draftsAfterSave([written], local, sent, new Set())).toEqual([openedDraft(written)]);
+    const elsewhere = { ...links, title: "Changed elsewhere", cid: "cid-l3" };
+    expect(draftsAfterSave([elsewhere], local, sent, new Set())).toEqual(local);
   });
 });

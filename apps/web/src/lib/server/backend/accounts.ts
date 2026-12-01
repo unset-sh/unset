@@ -11,6 +11,7 @@ import { AppError, type ErrorCode } from "../../errors/index.ts";
 import {
   type Accounts,
   type Device,
+  type DocumentDraft,
   isSessionToken,
   type NotificationPage,
   type Passkey,
@@ -45,6 +46,19 @@ type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["get"]>
   | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
   | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
+
+/** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
+function documentBody(document: DocumentDraft) {
+  if (!("content" in document)) return document;
+  const { content } = document;
+  return {
+    ...document,
+    content:
+      content.kind === "links"
+        ? { ...content, items: [...content.items] }
+        : { ...content, buttons: [...content.buttons] },
+  };
+}
 
 const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
@@ -322,7 +336,10 @@ export function createBackendAccounts(options: {
 
     saveDocuments: (token, documents, deadline) =>
       call(async () => {
-        const result = await api.me.page.documents.patch({ documents: [...documents] }, as(token, deadline));
+        const result = await api.me.page.documents.patch(
+          { documents: documents.map(documentBody) },
+          as(token, deadline),
+        );
         if (result.error) return mapped(result.error, DOCUMENT);
         return { ok: true, save: result.data };
       }),
