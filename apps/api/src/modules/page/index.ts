@@ -3,7 +3,7 @@
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -25,6 +25,8 @@ export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
   readonly cards: CardRepo;
+  /** The member's uploaded drafts (domains/image/upload.ts), which a content write may publish. */
+  readonly images: DraftPictures;
   readonly authorizer: Authorizer;
 };
 
@@ -36,7 +38,7 @@ export const PAGE_ACCESS = {
   "PATCH /me/page/documents": { resource: "profile", action: "update" },
 } as const;
 
-export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
+export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageDeps) {
   return new Elysia({ name: "page" })
     .get(
       "/me/page/documents",
@@ -113,8 +115,12 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
             "link, or a project item's address, that is not http or https, which the read leaves out, is dropped. " +
             "The record's other fields, the " +
             "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +
-            "after the written ones. Its kind must be the stored card's (`kind_mismatch`). No image is added: an " +
-            "image use must name one already on the card (`image_new`), and a picture is listed once " +
+            "after the written ones. Its kind must be the stored card's (`kind_mismatch`). An image use names a " +
+            "library image already on the card (`image_new` otherwise), or a draft from `POST /me/images` as " +
+            "`{draft, alt, crop?}`: the save sends the draft's file to the caller's PDS and creates its library " +
+            "image (sh.unset.embed.image) in the same commit as the card, one image per draft however often it is " +
+            "used. A draft that expired or is not the caller's is `image_draft_missing`; a draft store that does not " +
+            "answer leaves the card unsaved. A picture is listed once " +
             "(`image_repeat`): a pictures card stored with the same picture twice refuses every change that keeps " +
             "both until the duplicate is removed. The whole record is checked against the lexicon; a refusal names the first refused " +
             "`field` inside the content (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`): a " +
@@ -150,7 +156,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           }
           seen.add(rkey);
         }
-        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString());
+        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString(), images);
         return {
           saved: result.saved.map((document) => ({ ...document })),
           deleted: result.deleted.map((document) => ({ ...document })),
