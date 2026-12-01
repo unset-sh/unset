@@ -1,6 +1,7 @@
 // The sh.unset.* lexicons as code: `sh.unset.actor.profile.$safeParse(...)`, `$build(...)` and the `Main` type, generated
 // by @atproto/lex-builder into ./generated from the schemas in ../lexicons (README.md). This package is the
 // only place that imports @atproto/lex-*, so replacing the generator touches this folder alone.
+import { cidForLex } from "@atproto/lex-cbor";
 import { jsonToLex } from "@atproto/lex-json";
 
 export * as sh from "./generated/sh.ts";
@@ -12,4 +13,13 @@ export * as sh from "./generated/sh.ts";
  */
 export function fromJson(value: unknown): unknown {
   return jsonToLex(value as Parameters<typeof jsonToLex>[0]);
+}
+
+/**
+ * The CID a record (its JSON form, as `fromJson` reads it) gets when a PDS stores it: the CID of its DAG-CBOR encoding
+ * (@atproto/lex-cbor 0.1.11 `cidForLex`; https://atproto.com/specs/data-model). A strong ref can name a record before
+ * the commit that creates it.
+ */
+export async function recordCid(value: unknown): Promise<string> {
+  return (await cidForLex(fromJson(value) as Parameters<typeof cidForLex>[0])).toString();
 }
