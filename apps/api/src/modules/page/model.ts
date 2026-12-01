@@ -28,6 +28,7 @@ const RefusalCode = t.Union([
   t.Literal("page_full"),
   t.Literal("page_invalid"),
   t.Literal("card_repeated"),
+  t.Literal("layout_invalid"),
 ]);
 /** A draft by its place in the request; a new card's rkey stays empty. */
 const DraftRef = closed({ rkey: RkeyOrNew, index: Index });

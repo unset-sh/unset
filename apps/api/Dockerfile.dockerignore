@@ -8,6 +8,7 @@
 !apps/web/package.json
 !packages/access/package.json
 !packages/brand/package.json
+!packages/card-grid/package.json
 !packages/db/package.json
 !packages/lexicons/package.json
 !packages/rendering/package.json
@@ -15,11 +16,13 @@
 !apps/api/src/
 !packages/access/src/
 !packages/access/model/
+!packages/card-grid/src/
 !packages/db/src/
 !packages/lexicons/src/
 apps/api/src/**/*.test.ts
 apps/api/src/**/*.fake.ts
 apps/api/src/**/test-*.ts
 packages/access/src/**/*.test.ts
+packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts
 packages/lexicons/src/**/*.test.ts

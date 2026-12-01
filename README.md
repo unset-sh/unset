@@ -105,6 +105,7 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | `apps/web`           | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
 | `apps/api`           | Product operations, the internal API (Elysia), domain rules, database migrations and the server image  |
 | `packages/access`    | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
+| `packages/card-grid` | The card board's columns and each kind of card's size limits, which web draws and the API enforces     |
 | `packages/db`        | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
 | `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
@@ -123,9 +124,9 @@ until Alex archives them.
 - [Running the web process](apps/web/docs/site/running.md) and
   [how the server's routes answer](apps/api/docs/api-conventions.md).
 - [CLAUDE.md](CLAUDE.md): the rules for working here. Four folders keep their own `CLAUDE.md`: `apps/api`,
-  `apps/web`, `packages/brand` and `packages/rendering`. `packages/access` and `packages/db` keep their commands in
-  `package.json`; `packages/lexicons` keeps them in [its README](packages/lexicons/README.md) and `package.json`.
-  [deploy/README.md](deploy/README.md) has the commands for `deploy`.
+  `apps/web`, `packages/brand` and `packages/rendering`. `packages/access`, `packages/card-grid` and `packages/db`
+  keep their commands in `package.json`; `packages/lexicons` keeps them in [its README](packages/lexicons/README.md)
+  and `package.json`. [deploy/README.md](deploy/README.md) has the commands for `deploy`.
 - The [map of every unset.sh repository](https://github.com/unset-sh/.github/blob/main/MAP.md).
 
 ## Working here
