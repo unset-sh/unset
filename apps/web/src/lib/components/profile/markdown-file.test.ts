@@ -15,6 +15,14 @@ describe("readMarkdownFile", () => {
     });
   });
 
+  test("refuses a file with a NUL character, which is not text", async () => {
+    expect(
+      await readMarkdownFile(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])], "photo.md")),
+    ).toEqual({
+      refusal: "photo.md is not a text file. Pick a Markdown or text file.",
+    });
+  });
+
   test("says so when the browser cannot read the file", async () => {
     const unreadable = new File(["x"], "gone.md");
     unreadable.text = () => Promise.reject(new DOMException("gone", "NotReadableError"));
