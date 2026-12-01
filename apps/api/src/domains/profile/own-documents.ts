@@ -79,6 +79,8 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
   const documents: OwnerDocument[] = [];
+  // shortcut: one card at a time, each restoring the session (adapters/atproto/pds/card-repo.ts context()), so a
+  // 100-card page opens slowly in the editor; read them together once loadCard shares one operation's session.
   for (const ref of cardRefs(did, page.value)) {
     const card = await repo.loadCard(did, ref.rkey);
     if (!card.ok) {

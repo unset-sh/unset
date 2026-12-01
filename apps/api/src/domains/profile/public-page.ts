@@ -121,8 +121,10 @@ export async function publicDocuments(
   }
   const refs = cardRefs(did, stored.value);
   const cards = new Map<string, unknown>();
-  for (const ref of refs) {
-    const record = await read(CARD_COLLECTION, ref.rkey);
+  // All at once: a signed-out visit to a full page is up to 100 reads, too slow one after another.
+  const records = await Promise.all(refs.map((ref) => read(CARD_COLLECTION, ref.rkey)));
+  for (const [index, ref] of refs.entries()) {
+    const record = records[index] as PublicRecordRead;
     if (!record.ok) {
       switch (record.reason) {
         case "not_found":

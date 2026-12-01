@@ -57,6 +57,26 @@ describe("publicDocuments", () => {
     });
   });
 
+  test("the cards are read together, not one after another", async () => {
+    const records = new Map<string, unknown>([
+      ["page", page([NOTE, PICTURES])],
+      [NOTE, note("A day on the coast.")],
+      [PICTURES, pictures],
+    ]);
+    const { read } = readOf(records);
+    let open = 0;
+    let most = 0;
+    const slow = async (collection: string, rkey: string) => {
+      open += 1;
+      most = Math.max(most, open);
+      await Bun.sleep(1);
+      open -= 1;
+      return read(collection, rkey);
+    };
+    expect((await publicDocuments(DID, slow)).ok).toBe(true);
+    expect(most).toBe(2);
+  });
+
   test("a missing page is a profile with no cards, and a card named twice is shown once", async () => {
     const none = readOf(new Map());
     expect(await publicDocuments(DID, none.read)).toEqual({ ok: true, documents: [] });
