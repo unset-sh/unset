@@ -11,6 +11,8 @@
 .style-vega .cn-button-size-icon {width:var(--control-height);min-width:var(--control-height);height:var(--control-height)}
 .style-vega .cn-button-size-icon-lg {width:var(--target-large);min-width:var(--target-large);height:var(--target-large);min-height:var(--target-large)}
 .style-vega .cn-button svg {flex-shrink:0}
+/* A finger needs the large target: buttons grow to it on a coarse pointer and keep their size under a mouse. */
+@media(pointer:coarse) {.style-vega :is(.cn-button,.cn-button-size-xs,.cn-button-size-sm) {min-height:var(--target-large)} .style-vega :is(.cn-button-size-icon,.cn-button-size-icon-sm) {width:var(--target-large);min-width:var(--target-large);height:var(--target-large);min-height:var(--target-large)}}
 .style-vega :is(.cn-button-size-icon-xs,.cn-button-size-icon-sm) > svg {width:var(--icon-inline);height:var(--icon-inline)}
 .style-vega :is(.cn-button-size-icon,.cn-button-size-icon-lg) > svg {width:var(--icon-action);height:var(--icon-action)}
 .style-vega :is([data-slot="input-group"],[data-slot="input-group-control"],[data-slot="native-select"],[data-slot="select-trigger"],[data-slot="toggle"]) {min-height:var(--control-height)}
