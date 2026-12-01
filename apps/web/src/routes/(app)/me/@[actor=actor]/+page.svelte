@@ -210,14 +210,20 @@
 
   /** The floating save bar's height, while it shows. */
   let barHeight = $state(0);
-  // Whatever scrolls into view (a focused control, a card the keyboard moved) stops above the floating save bar
-  // (WCAG 2.2 SC 2.4.11 Focus Not Obscured). The bar sits 1rem above the window's bottom edge (its bottom-4). The
-  // page's Content-Security-Policy refuses style attributes, so the padding is set through the CSSOM.
+  // The room the floating save bar takes at the window's bottom: its height and the 1.25rem it floats above the edge
+  // (its bottom-5). Whatever scrolls into view (a focused control, a card the keyboard moved) stops above it (WCAG 2.2
+  // SC 2.4.11 Focus Not Obscured), and a spacer at the page's end lets the last row of cards scroll clear of it. The
+  // page's Content-Security-Policy refuses style attributes, so the room is set through the CSSOM, as a custom
+  // property the spacer's height reads.
   $effect(() => {
     if (!showNotice || barHeight === 0) return;
     const root = document.documentElement.style;
-    root.setProperty("scroll-padding-bottom", `calc(${barHeight}px + 1rem)`);
-    return () => root.removeProperty("scroll-padding-bottom");
+    root.setProperty("--save-bar-space", `calc(${barHeight}px + 1.25rem)`);
+    root.setProperty("scroll-padding-bottom", "var(--save-bar-space)");
+    return () => {
+      root.removeProperty("scroll-padding-bottom");
+      root.removeProperty("--save-bar-space");
+    };
   });
 
   /**
@@ -776,8 +782,16 @@
       </CardBoard>
     {/if}
     {#if showNotice}
-      <!-- A bar that stays at the bottom of the window, so it is in view wherever the member is on the page. -->
-      <div id="save-bar" class="sticky bottom-4 z-10" bind:offsetHeight={barHeight}>
+      <!-- Room at the page's end, so the last row of cards and their handles scroll clear of the bar. -->
+      <div aria-hidden="true" class="h-(--save-bar-space)"></div>
+      <!-- A bar that floats at the bottom of the window, so it is in view wherever the member is on the page. It
+           slides in (tw-animate-css 1.4.0 animate-in and slide-in-from-bottom), and appears at once when motion is
+           unwelcome (Tailwind's motion-reduce variant, prefers-reduced-motion: reduce). -->
+      <div
+        id="save-bar"
+        class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
+        bind:offsetHeight={barHeight}
+      >
         {#if tooLarge || sessionEnded || failure !== ""}
           <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
             <Alert.Title>Not saved</Alert.Title>
