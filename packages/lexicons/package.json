@@ -13,6 +13,7 @@
     "generate": "bun scripts/generate.ts"
   },
   "dependencies": {
+    "@atproto/lex-cbor": "0.1.11",
     "@atproto/lex-json": "0.1.11",
     "@atproto/lex-schema": "0.3.2"
   },

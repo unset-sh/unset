@@ -2,6 +2,7 @@
 // the repo commit read before those records.
 import type { DocumentWrite } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
+import type { StoredFile } from "../image/image.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type CardLoad =
@@ -19,8 +20,15 @@ export type CardRepo = {
     did: Did,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
   loadCard(did: Did, rkey: string): Promise<CardLoad>;
-  /** The next sh.unset.card record key, a TID. */
+  /** The next sh.unset.card or sh.unset.embed.image record key, a TID. */
   allocateRkey(): string;
+  /** A picture's WebP file sent to the member's PDS; a record must still use it. */
+  uploadPicture(
+    did: Did,
+    webp: Uint8Array,
+  ): Promise<{ readonly ok: true; readonly file: StoredFile } | { readonly ok: false; readonly failure: StoreFailure }>;
+  /** The CID the PDS gives `record` (its JSON form) when it stores it: a strong ref can name it in the same commit. */
+  recordCid(record: Readonly<Record<string, unknown>>): Promise<string>;
   /**
    * One commit, refused unless the repo is still at `swapCommit`. `records` holds each create's and update's new
    * CID, in write order; a delete answers none. `conflict` is the repo having moved on; nothing was written. `unconfirmed` is a commit

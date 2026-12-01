@@ -40,6 +40,16 @@ const ImageUse = closed({
   alt: t.String({ maxLength: 6000 }),
   crop: t.Optional(Crop),
 });
+/**
+ * A content write's image use (src/modules/page/model.ts): a library image, or a draft from `POST /me/images`, by its
+ * id, that the save publishes to the member's PDS as a library image.
+ */
+export const ImageWrite = t.Union([
+  ImageUse,
+  closed({ draft: t.String({ format: "uuid" }), alt: t.String({ maxLength: 6000 }), crop: t.Optional(Crop) }),
+]);
+/** The image use schemas a card body takes: ImageUse to read, ImageWrite in a content write. */
+type ImageSchema = typeof ImageUse | typeof ImageWrite;
 const Images = t.Array(ImageUse, { maxItems: 100 });
 const Surface = t.Optional(t.UnionEnum(SURFACES));
 /** Pictures and code are never filled: a filled, absent or unknown surface arrives as outlined. */
@@ -84,9 +94,12 @@ export const contactFields = {
   ),
 };
 
-/** A pictures card's body (sh.unset.card.pictures) without its surface, as `linksFields` is. */
-export const picturesFields = (least: number) => ({
-  images: t.Array(ImageUse, { minItems: least, maxItems: 100 }),
+/**
+ * A pictures card's body (sh.unset.card.pictures) without its surface, as `linksFields` is; `use` is each image use's
+ * schema, ImageWrite in a content write.
+ */
+export const picturesFields = <U extends ImageSchema = typeof ImageUse>(least: number, use: U = ImageUse as U) => ({
+  images: t.Array(use, { minItems: least, maxItems: 100 }),
   show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
 });
 /** A code card's body (sh.unset.card.code) without its surface, as `linksFields` is. */
@@ -95,8 +108,8 @@ export const codeFields = (least: number) => ({
   language: t.Optional(t.String({ maxLength: 32 })),
   text: t.String({ minLength: least, maxLength: 40_000 }),
 });
-/** A projects card's body (sh.unset.card.projects) without its surface, as `linksFields` is. */
-export const projectsFields = (least: number) => ({
+/** A projects card's body (sh.unset.card.projects) without its surface, as `picturesFields` is. */
+export const projectsFields = <U extends ImageSchema = typeof ImageUse>(least: number, use: U = ImageUse as U) => ({
   title: t.Optional(t.String({ maxLength: 1000 })),
   show: t.Optional(t.UnionEnum(PROJECTS_SHOW)),
   items: t.Array(
@@ -105,7 +118,7 @@ export const projectsFields = (least: number) => ({
       tag: t.Optional(t.String({ maxLength: 400 })),
       description: t.Optional(t.String({ maxLength: 3000 })),
       uri: t.Optional(Uri),
-      image: t.Optional(ImageUse),
+      image: t.Optional(use),
     }),
     { minItems: least, maxItems: 15 },
   ),
@@ -114,14 +127,14 @@ export const projectsFields = (least: number) => ({
 export const skillsFields = (least: number) => ({
   items: t.Array(t.String({ maxLength: 400 }), { minItems: least, maxItems: 30 }),
 });
-/** An article card's body (sh.unset.card.article) without its surface, as `contactFields` is. */
-export const articleFields = {
+/** An article card's body (sh.unset.card.article) without its surface; `use` as in `picturesFields`. */
+export const articleFields = <U extends ImageSchema = typeof ImageUse>(use: U = ImageUse as U) => ({
   uri: Uri,
   title: t.String({ maxLength: 2000 }),
   description: t.Optional(t.String({ maxLength: 3000 })),
-  cover: t.Optional(ImageUse),
+  cover: t.Optional(use),
   publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
-};
+});
 
 /**
  * One card as a reader shows it, by `kind` (the content's lexicon type, named for web), with `placed`'s fields on
@@ -149,7 +162,7 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(
     closed({ kind: t.Literal("code"), ...placed, surface: FramedSurface, ...codeFields(least) }),
     closed({ kind: t.Literal("projects"), ...placed, surface: Surface, ...projectsFields(least) }),
     closed({ kind: t.Literal("skills"), ...placed, surface: Surface, ...skillsFields(least) }),
-    closed({ kind: t.Literal("article"), ...placed, surface: Surface, ...articleFields }),
+    closed({ kind: t.Literal("article"), ...placed, surface: Surface, ...articleFields() }),
   ]);
 };
 const PublicCard = cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false });
