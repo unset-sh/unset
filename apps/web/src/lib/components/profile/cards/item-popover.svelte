@@ -6,8 +6,8 @@
   on Escape or a press outside and gives focus back to the item. It opens below the item (`side`), and Floating UI's
   shift then flip, on by default (`avoidCollisions`), slide it along the item and put it above when there is no room
   below; flip's fallback is the opposite side only, so it never opens beside the item. `collisionPadding` keeps it clear
-  of the sticky header and the floating save bar, whose room the page measures. `strategy="absolute"` positions it in
-  the document, so it scrolls with the card, and z-5 puts it under the header and the save bar (both z-10).
+  of the sticky header and the floating save bar, whose room the page measures. Brand's content keeps its own portal,
+  fixed positioning and z-50, and Floating UI's autoUpdate moves it with the item as the page scrolls.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
@@ -54,9 +54,7 @@
   <Popover.Content
     side="bottom"
     align="start"
-    strategy="absolute"
     collisionPadding={{ top: padding.top + GAP, bottom: padding.bottom + GAP, left: GAP, right: GAP }}
-    class="z-5"
     aria-label={label}
     onCloseAutoFocus={afterClose}
   >
