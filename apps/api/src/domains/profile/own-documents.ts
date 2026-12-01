@@ -295,7 +295,7 @@ export async function saveOwnedDocuments(
     }
     if ("restyle" in draft) {
       const next = restyled(card.value, draft.surface);
-      if (kind === undefined || next === undefined || !rulesOf(kind).surfaces.includes(draft.surface)) {
+      if (next === undefined) {
         refused.push({ ...ref, code: "surface_invalid" });
         continue;
       }
