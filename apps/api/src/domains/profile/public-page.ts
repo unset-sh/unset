@@ -1,5 +1,5 @@
-// The cards an unsigned visitor sees on an account's main page, every kind this version knows (card-kinds.ts), and
-// the markdown ones alone as documents. Name and description stay on the profile record and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
+// The cards an unsigned visitor sees on an account's main page, every kind this version knows (card-kinds.ts).
+// Name and description stay on the profile record and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
 // a signed-out visitor may see the full public profile page. This may change when AT Protocol spaces arrive.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { type CardBody, cardBody } from "./card-kinds.ts";
@@ -17,7 +17,6 @@ export const DOCUMENT_TYPE = "sh.unset.md.defs#document";
  */
 export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
 
-export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
 /** One card as a reader shows it, with its cell on the page when it has one. */
 export type PublicCard = CardBody & { readonly layout?: CardLayout };
 export type PublicRecordRead =
@@ -93,7 +92,7 @@ function publicCards(refs: readonly CardRef[], cards: ReadonlyMap<string, unknow
 }
 
 /**
- * The main page's cards, and its markdown cards alone as `documents`, which web still reads. A missing page is
+ * The main page's cards. A missing page is
  * empty. A page or card the PDS could not return fails the read, so an outage is not shown as a page with cards
  * missing. A card that is not there is skipped.
  */
@@ -101,14 +100,14 @@ export async function publicPage(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
 ): Promise<
-  | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly documents: readonly PublicDocument[] }
+  | { readonly ok: true; readonly cards: readonly PublicCard[] }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" }
 > {
   const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
   if (!stored.ok) {
     switch (stored.reason) {
       case "not_found":
-        return { ok: true, cards: [], documents: [] };
+        return { ok: true, cards: [] };
       case "unavailable":
         return { ok: false, reason: "unavailable" };
       case "failed":
@@ -135,11 +134,5 @@ export async function publicPage(
     }
     cards.set(ref.uri, record.value);
   }
-  const shown = publicCards(refs, cards);
-  const documents = shown.flatMap((card) =>
-    card.kind !== "text"
-      ? []
-      : [card.layout === undefined ? { text: card.text } : { text: card.text, layout: card.layout }],
-  );
-  return { ok: true, cards: shown, documents };
+  return { ok: true, cards: publicCards(refs, cards) };
 }

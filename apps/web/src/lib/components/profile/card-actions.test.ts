@@ -44,14 +44,14 @@ describe("sizesOf", () => {
 });
 
 describe("cardGroups", () => {
-  test("the Markdown rows, moves, the size grid, the styles and Delete, in that order", () => {
+  test("the Markdown rows, then Move, Size and Style as submenus, then Delete", () => {
     const groups = cardGroups(card());
-    expect(groups.map((group) => group.heading)).toEqual([
-      undefined,
-      undefined,
-      "Size · Shift + arrows",
-      "Style",
-      undefined,
+    expect(groups.map((group) => [group.heading, group.submenu])).toEqual([
+      [undefined, undefined],
+      ["Move", true],
+      ["Size", true],
+      ["Style", true],
+      [undefined, undefined],
     ]);
     expect(groups[0]?.actions.map((a) => a.label)).toEqual(["Edit as Markdown…", "Import Markdown file…"]);
     expect(groups[1]?.actions.map((a) => [a.label, a.shortcut])).toEqual([
@@ -65,9 +65,9 @@ describe("cardGroups", () => {
 
   test("a card with no words has no Markdown rows; one of a kind this version does not know has no styles", () => {
     const skills = cardGroups(wordless({ rules: CARD_TYPES.skills, size: { w: 2, h: 1 } }));
-    expect(skills.map((group) => group.heading)).toEqual([undefined, "Size · Shift + arrows", "Style", undefined]);
+    expect(skills.map((group) => group.heading)).toEqual(["Move", "Size", "Style", undefined]);
     const unknown = cardGroups(wordless({ rules: UNKNOWN_KIND, size: { w: 1, h: 1 } }));
-    expect(unknown.map((group) => group.heading)).toEqual([undefined, "Size · Shift + arrows", undefined]);
+    expect(unknown.map((group) => group.heading)).toEqual(["Move", "Size", undefined]);
     expect(unknown[0]?.actions.map((a) => a.label)).toEqual(["Move left", "Move right", "Move up", "Move down"]);
     expect(unknown[1]?.actions).toHaveLength(20);
     expect(unknown[2]?.actions.map((a) => a.label)).toEqual(["Delete card"]);
@@ -94,7 +94,7 @@ describe("cardGroups", () => {
 });
 
 describe("a card's items", () => {
-  test("a links card's menu adds a link first and offers its display after its sizes", () => {
+  test("a links card's menu adds a link inline first and offers its display as a submenu next to Style", () => {
     const shown: string[] = [];
     let added = 0;
     const groups = cardGroups(
@@ -108,13 +108,13 @@ describe("a card's items", () => {
         },
       }),
     );
-    expect(groups.map((group) => group.heading)).toEqual([
-      undefined,
-      undefined,
-      "Size · Shift + arrows",
-      "Show",
-      "Style",
-      undefined,
+    expect(groups.map((group) => [group.heading, group.submenu ?? false])).toEqual([
+      [undefined, false],
+      ["Move", true],
+      ["Size", true],
+      ["Show", true],
+      ["Style", true],
+      [undefined, false],
     ]);
     expect(groups[0]?.actions.map((a) => a.label)).toEqual(["Add link"]);
     void groups[0]?.actions[0]?.onSelect();
@@ -133,7 +133,7 @@ describe("a card's items", () => {
       wordless({ rules: CARD_TYPES.links, items: { addLabel: "Add link", canAdd: false, onadd: () => undefined } }),
     );
     expect(groups[0]?.actions[0]?.disabled).toBe(true);
-    expect(groups.map((group) => group.heading)).not.toContain("Show");
+    expect(groups.map((group) => group.heading)).toEqual([undefined, "Move", "Size", "Style", undefined]);
   });
 
   test("an item's rows edit, move and remove that item alone", () => {
@@ -156,6 +156,17 @@ describe("a card's items", () => {
     expect(rows(2, 3).map((a) => a.disabled ?? false)).toEqual([false, false, true, false]);
     for (const action of rows(1, 3)) void action.onSelect();
     expect(done).toEqual(["edit", "move 0", "move 2", "remove"]);
+    // Inline, ahead of the card's rows: no heading, no submenu.
+    const [group] = itemGroups({
+      name: "link",
+      index: 0,
+      count: 1,
+      onedit: () => {},
+      onmove: () => {},
+      onremove: () => {},
+    });
+    expect(group?.heading).toBeUndefined();
+    expect(group?.submenu).toBeUndefined();
   });
 });
 
@@ -185,7 +196,7 @@ describe("cardContribution", () => {
     expect(edit?.actions.map((a) => a.label)).toEqual(["Cut", "Copy", "Paste", "Select all"]);
     expect(markdown?.actions.map((a) => a.label)).toEqual(["Edit as Markdown…", "Import Markdown file…"]);
     expect(turnInto).toMatchObject({ heading: "Turn into", submenu: true });
-    expect(moves?.heading).toBeUndefined();
+    expect(moves).toMatchObject({ heading: "Move", submenu: true });
     expect(moves?.actions[0]?.label).toBe("Move left");
   });
 });

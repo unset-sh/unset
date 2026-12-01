@@ -147,7 +147,8 @@ export const itemGroups = ({ name, index, count, onedit, onmove, onremove }: Ite
 ];
 
 /**
- * The card's own rows: moving it on the page's grid (left and right only on the desktop), its size as brand's grid of
+ * The card's own rows, Move, Size and Style each folded into a submenu so the menu stays short (Alex, 2026-12-01):
+ * moving it on the page's grid (left and right only on the desktop), its size as brand's grid of
  * the sizes its type allows, its surface among those its type offers (none for a card of a kind this version does not
  * know), how a links card shows its links, and Delete. A move that cannot work from here stays, disabled. A stored surface the type does not offer is drawn as its first offer, and checked as that.
  */
@@ -157,6 +158,8 @@ function placeGroups(card: CardActions): ContextGroup[] {
   const drawn = offered.includes(card.surface) ? card.surface : offered[0];
   return [
     {
+      heading: "Move",
+      submenu: true,
       actions: MOVES.filter(({ across }) => !across || card.across).map(({ move, label, icon, shortcut }) => ({
         label,
         icon,
@@ -166,7 +169,8 @@ function placeGroups(card: CardActions): ContextGroup[] {
       })),
     },
     {
-      heading: "Size · Shift + arrows",
+      heading: "Size",
+      submenu: true,
       columns,
       actions: sizes.map((size) => ({
         label: `${size.w}×${size.h}`,
@@ -181,6 +185,7 @@ function placeGroups(card: CardActions): ContextGroup[] {
       : [
           {
             heading: "Style",
+            submenu: true,
             actions: offered.map((value) => ({
               label: SURFACE_NAMES[value],
               checked: value === drawn,
@@ -196,9 +201,10 @@ function placeGroups(card: CardActions): ContextGroup[] {
   ];
 }
 
-/** How a links card shows its links, as a choice among its displays. */
+/** How a links card shows its links, as a choice among its displays, folded into a submenu next to Style. */
 const showGroup = ({ value, onshow }: NonNullable<ItemsActions["show"]>): ContextGroup => ({
   heading: "Show",
+  submenu: true,
   actions: SHOWS.map((show) => ({
     label: show.label,
     checked: show.value === value,

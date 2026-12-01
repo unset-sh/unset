@@ -105,7 +105,6 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "alice.example.com",
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
-      documents: shown.documents,
       cards: [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
     });
   }
@@ -154,7 +153,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   if (method === "GET" && path === "/me/page/documents") {
     const cards = state.documents.map((document) => ({ kind: "text", ...document }));
-    return json(200, { cards, documents: state.documents });
+    return json(200, { cards });
   }
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
