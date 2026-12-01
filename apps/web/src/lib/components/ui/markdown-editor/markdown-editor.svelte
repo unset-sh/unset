@@ -140,6 +140,11 @@
 					[Crepe.Feature.TopBar]: false,
 				},
 				featureConfigs: {
+					// No virtual cursor. prosemirror-virtual-cursor 0.4.2 draws its div from the selection alone and has no
+					// option to hide it on blur (dist/index.js: the decoration needs only a text selection), so it stayed
+					// on screen after focus left. Crepe's `virtual: false` (crepe 7.23.0 lib/esm/feature/cursor/index.js)
+					// leaves the browser's own caret, which is only shown while the editor has focus.
+					[Crepe.Feature.Cursor]: { virtual: false },
 					[Crepe.Feature.Placeholder]: {
 						text: placeholder,
 						mode: "block",
@@ -235,8 +240,8 @@
 <style>
   /* Crepe's sheet pads the words by 120px a side and paints a white page. The old editor
      filled the card and used the page's own type, so the words run the width of the card.
-     The caret, the selection bar and the slash menu read Crepe's color variables. Those
-     stay on the page's own tokens, and the caret is not stretched with the paragraphs. */
+     The selection bar and the slash menu read Crepe's color variables. Those
+     stay on the page's own tokens. */
   /* Crepe hangs its slash menu under the caret, absolutely placed in the editor. A brand card clips its overflow,
      which would cut it off; this stays until brand offers a card that does not clip. */
   :global([data-slot="card"]:has(.markdown-editor-host)) {
@@ -279,7 +284,6 @@
     --crepe-font-title: var(--font-heading);
     --crepe-font-code: var(--font-mono);
     --crepe-shadow-1: 0 1px 2px rgb(0 0 0 / 0.24);
-    --prosemirror-virtual-cursor-color: var(--foreground);
   }
 
   .markdown-editor-host :global(.milkdown .ProseMirror) {
@@ -307,11 +311,7 @@
     outline-offset: 2px;
   }
 
-  .markdown-editor-host :global(.milkdown .ProseMirror-focused) {
-    --prosemirror-virtual-cursor-color: var(--foreground);
-  }
-
-  .markdown-editor-host :global(.milkdown .ProseMirror > :not(.prosemirror-virtual-cursor)) {
+  .markdown-editor-host :global(.milkdown .ProseMirror > *) {
     width: 100%;
     max-width: none;
   }

@@ -69,3 +69,29 @@ export function parseImageRecord(
   }
   return result.success ? { ok: true, record: result.value } : { ok: false, code: "record_invalid" };
 }
+
+/** An uploaded file as the PDS answers it (https://atproto.com/specs/data-model, "blob"), in its JSON form. */
+export type StoredFile = {
+  readonly $type: "blob";
+  readonly ref: { readonly $link: string };
+  readonly mimeType: string;
+  readonly size: number;
+};
+
+/**
+ * A new library image for an uploaded file: the record's JSON, or undefined when it breaks the lexicon (a file that is
+ * not image/webp or is too large, a size that is not whole pixels, a createdAt that is not a datetime).
+ */
+export function newImageRecord(
+  file: StoredFile,
+  pixels: Pixels,
+  createdAt: string,
+): Readonly<Record<string, unknown>> | undefined {
+  const record = {
+    $type: image.$type,
+    image: { ...file, ref: { ...file.ref } },
+    aspectRatio: { width: pixels.width, height: pixels.height },
+    createdAt,
+  };
+  return parseImageRecord(record).ok ? record : undefined;
+}

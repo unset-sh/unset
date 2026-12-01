@@ -1,6 +1,6 @@
 // What the server relies on: the generated sh.unset.actor.profile validator, fed a record as the PDS returns it (JSON).
-import { expect, test } from "bun:test";
-import { fromJson, sh } from "./index.ts";
+import { describe, expect, test } from "bun:test";
+import { fromJson, recordCid, sh } from "./index.ts";
 
 const profile = sh.unset.actor.profile;
 const CID = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
@@ -22,4 +22,41 @@ test("limits count graphemes and UTF-8 bytes", () => {
   expect(name("a".repeat(64))).toBe(true);
   expect(name("a".repeat(65))).toBe(false);
   expect(name("👨‍👩‍👧".repeat(40))).toBe(false);
+});
+
+describe("recordCid", () => {
+  const record = (link: string) => ({
+    $type: "sh.unset.embed.image",
+    image: { $type: "blob", ref: { $link: link }, mimeType: "image/webp", size: 3 },
+    aspectRatio: { width: 640, height: 480 },
+    createdAt: "2026-12-01T12:00:00.000Z",
+  });
+  const FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
+  const OTHER_FILE = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+
+  test("is_a_dag_cbor_sha256_cid_that_ignores_key_order", async () => {
+    const cid = await recordCid(record(FILE));
+    expect(cid).toStartWith("bafyrei");
+    const { createdAt, aspectRatio, ...rest } = record(FILE);
+    expect(await recordCid({ createdAt, aspectRatio, ...rest })).toBe(cid);
+  });
+
+  test("matches_the_atproto_interop_fixture_with_a_link_bytes_and_a_blob", async () => {
+    // bluesky-social/atproto-interop-tests data-model/data-model-fixtures.json, second entry (read 2026-12-01).
+    const json = {
+      a: { $link: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a" },
+      b: { $bytes: "nFERjvLLiw9qm45JrqH9QTzyC2Lu1Xb4ne6+sBrCzI0" },
+      c: {
+        $type: "blob",
+        ref: { $link: "bafkreiccldh766hwcnuxnf2wh6jgzepf2nlu2lvcllt63eww5p6chi4ity" },
+        mimeType: "image/jpeg",
+        size: 10000,
+      },
+    };
+    expect(await recordCid(json)).toBe("bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm");
+  });
+
+  test("reads_the_file_as_a_link_so_another_file_is_another_cid", async () => {
+    expect(await recordCid(record(FILE))).not.toBe(await recordCid(record(OTHER_FILE)));
+  });
 });

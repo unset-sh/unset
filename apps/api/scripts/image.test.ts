@@ -62,6 +62,7 @@ describe("the build context", () => {
       "!bun.lock",
       "!bunfig.toml",
       `!${APP}/package.json`,
+      "!apps/image-worker/package.json",
       "!apps/web/package.json",
       "!packages/access/package.json",
       "!packages/avatar/package.json",

@@ -13,13 +13,23 @@
 // entry, which orders or lays out a card without its content, a restyle, which changes only its surface, and a content
 // write.
 import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
-import { documentCommit, type CardWrite, type CommitRefusal, sameLayout } from "./page-commit.ts";
+import {
+  documentCommit,
+  type CardWrite,
+  type CommitRefusal,
+  type DocumentWrite,
+  IMAGE_COLLECTION,
+  sameLayout,
+} from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
-import { type CardContent, saveContent, type SaveContentCode } from "./save-content.ts";
+import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
+import type { ImageUse } from "../image/document.ts";
+import { type Crop, newImageRecord } from "../image/image.ts";
+import type { ConvertedImage } from "../image/upload.ts";
 import type { StoreFailure } from "./store.ts";
 
 /**
@@ -59,15 +69,39 @@ export type DocumentRestyle = {
 /**
  * A stored card's content (any kind but markdown), in the owner's read shape, written over the stored content; its other
  * fields are kept, and its surface too unless `surface` names another, checked as a restyle's is. It is placed as a
- * place-only entry is. Its CID must still be the one the editor opened.
+ * place-only entry is. Its CID must still be the one the editor opened. An empty rkey and CID create a card of the
+ * content's kind instead (save-content.ts `createContent`), with the surface given or none.
  */
 export type DocumentContent = {
   readonly rkey: string;
   readonly cid: string;
-  readonly content: CardContent;
+  readonly content: ContentWrite;
   readonly surface?: Surface;
   readonly layout?: CardLayout | null;
 };
+/**
+ * A new picture in a content write: a draft the member uploaded (POST /me/images), with the alt text and crop of this
+ * use. The save publishes it as a library image (sh.unset.embed.image) in the same commit as the card that uses it.
+ */
+export type DraftImageUse = { readonly draft: string; readonly alt: string; readonly crop?: Crop };
+/** A card's content as a content write sends it: any image use may be a draft instead of a library image. */
+export type ContentWrite = CardContent extends infer C
+  ? C extends { readonly kind: "pictures" }
+    ? Omit<C, "images"> & { readonly images: readonly (ImageUse | DraftImageUse)[] }
+    : C extends { readonly kind: "projects"; readonly items: readonly (infer I)[] }
+      ? Omit<C, "items"> & {
+          readonly items: readonly (Omit<I, "image"> & { readonly image?: ImageUse | DraftImageUse })[];
+        }
+      : C extends { readonly kind: "article" }
+        ? Omit<C, "cover"> & { readonly cover?: ImageUse | DraftImageUse }
+        : C
+  : never;
+/** Where a save finds the member's drafts: undefined when it expired, is not theirs or uploads are off. */
+export type DraftPictures = {
+  draft(did: Did, id: string): Promise<ConvertedImage | undefined | "unavailable">;
+};
+const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined) };
+
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
@@ -93,7 +127,13 @@ export type DraftRef = { readonly rkey: string; readonly index: number };
  * that breaks the lexicon.
  */
 export type RefusalCode =
-  SaveDocumentCode | SaveContentCode | CommitRefusal | "not_listed" | "layout_invalid" | "surface_invalid";
+  | SaveDocumentCode
+  | SaveContentCode
+  | CommitRefusal
+  | "not_listed"
+  | "layout_invalid"
+  | "surface_invalid"
+  | "image_draft_missing";
 /** A refused draft; a content write names the refused `field` inside its content when there is one (save-content.ts). */
 export type Refusal = DraftRef & { readonly code: RefusalCode; readonly field?: string };
 
@@ -166,6 +206,8 @@ type Step = {
   readonly cid: string;
   readonly write?: CardWrite;
   readonly layout?: CardLayout | null;
+  /** The library images a content write adds, each with the CID its card's strong ref names. */
+  readonly images?: readonly { readonly write: DocumentWrite; readonly cid: string }[];
 };
 
 /** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
@@ -183,6 +225,7 @@ export async function saveOwnedDocuments(
   did: Did,
   drafts: readonly DocumentDraft[],
   now: string,
+  pictures: DraftPictures = NO_DRAFTS,
 ): Promise<OwnedSave> {
   const saved: { rkey: string; cid: string; index: number }[] = [];
   const deleted: DraftRef[] = [];
@@ -254,6 +297,47 @@ export async function saveOwnedDocuments(
       });
       continue;
     }
+    if ("content" in draft && draft.rkey === "") {
+      const kind = draft.content.kind;
+      if (misplaced(kind)) {
+        refused.push({ ...ref, code: "layout_invalid" });
+        continue;
+      }
+      if (draft.surface !== undefined && !rulesOf(kind).surfaces.includes(draft.surface)) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
+      const published = await publishDrafts(repo, pictures, did, draft.content, now);
+      if (!published.ok) {
+        if ("code" in published) {
+          refused.push({ ...ref, code: published.code, field: published.field });
+          continue;
+        }
+        const stop = published.failure === "unavailable" ? undefined : stoppedOf(published.failure);
+        if (stop === undefined) {
+          unsaved.push(ref);
+          continue;
+        }
+        unsaved.push(...steps.map(refOf), ...all.slice(index));
+        return answer(stop);
+      }
+      const created = createContent(published.content, now, draft.surface, published.added);
+      if (!created.ok) {
+        refused.push({ ...ref, code: created.code, ...(created.field === undefined ? {} : { field: created.field }) });
+        continue;
+      }
+      const rkey = repo.allocateRkey();
+      steps.push({
+        index,
+        rkey,
+        kind: "create",
+        cid: "",
+        write: { op: "create", rkey, record: created.record },
+        ...(published.images.length === 0 ? {} : { images: published.images }),
+        ...placed,
+      });
+      continue;
+    }
     if (!listed.has(draft.rkey)) {
       refused.push({ ...ref, code: "not_listed" });
       continue;
@@ -312,7 +396,21 @@ export async function saveOwnedDocuments(
       continue;
     }
     if ("content" in draft) {
-      const next = saveContent(card.value, draft.content);
+      const published = await publishDrafts(repo, pictures, did, draft.content, now);
+      if (!published.ok) {
+        if ("code" in published) {
+          refused.push({ ...ref, code: published.code, field: published.field });
+          continue;
+        }
+        const stop = published.failure === "unavailable" ? undefined : stoppedOf(published.failure);
+        if (stop === undefined) {
+          unsaved.push(ref);
+          continue;
+        }
+        unsaved.push(...steps.map(refOf), ...all.slice(index));
+        return answer(stop);
+      }
+      const next = saveContent(card.value, published.content, published.added);
       if (!next.ok) {
         refused.push({ ...ref, code: next.code, ...(next.field === undefined ? {} : { field: next.field }) });
         continue;
@@ -333,6 +431,7 @@ export async function saveOwnedDocuments(
         kind: "edit",
         cid: draft.cid,
         ...(next.changed || surface !== undefined ? { write: { op: "update", rkey: draft.rkey, record } } : {}),
+        ...(published.images.length === 0 ? {} : { images: published.images }),
         ...placed,
       });
       continue;
@@ -399,7 +498,9 @@ export async function saveOwnedDocuments(
     for (const step of steps) saved.push({ rkey: step.rkey, cid: step.cid, index: step.index });
     return answer();
   }
-  const written = await repo.applyWrites(did, commit.writes, head.cid);
+  // New library images go after the cards and the page, so the cards' answers keep their places in `records`.
+  const images = steps.flatMap((step) => step.images ?? []);
+  const written = await repo.applyWrites(did, [...commit.writes, ...images.map((image) => image.write)], head.cid);
   if (!written.ok) {
     const { failure } = written;
     // A refused swap wrote nothing, and an unconfirmed commit may have landed: either way the editor reloads rather
@@ -411,6 +512,10 @@ export async function saveOwnedDocuments(
     unsaved.push(...steps.map(refOf));
     return answer(stoppedOf(failure));
   }
+  // Each new image's answer must be the CID its card names; a card that names another is reloaded, not reported saved.
+  const imageCids = new Map(written.records.slice(written.records.length - images.length).map((r) => [r.rkey, r.cid]));
+  const imagesHold = (step: Step) =>
+    (step.images ?? []).every((image) => imageCids.get(image.write.rkey) === image.cid);
   // The card writes come first, in step order, and each create and update answers its record.
   let next = 0;
   for (const step of steps) {
@@ -419,9 +524,96 @@ export async function saveOwnedDocuments(
     else {
       const record = written.records[next];
       next += 1;
-      if (record === undefined) conflicts.push(refOf(step));
+      if (record === undefined || !imagesHold(step)) conflicts.push(refOf(step));
       else saved.push({ rkey: record.rkey, cid: record.cid, index: step.index });
     }
   }
   return answer();
+}
+
+/** The draft uses in a content write, each with the field a refusal names. */
+function draftUses(content: ContentWrite): readonly { readonly field: string; readonly use: DraftImageUse }[] {
+  const isDraft = (use: ImageUse | DraftImageUse | undefined): use is DraftImageUse =>
+    use !== undefined && "draft" in use;
+  switch (content.kind) {
+    case "pictures":
+      return content.images.flatMap((use, at) => (isDraft(use) ? [{ field: `images/${at}`, use }] : []));
+    case "projects":
+      return content.items.flatMap((item, at) =>
+        isDraft(item.image) ? [{ field: `items/${at}/image`, use: item.image }] : [],
+      );
+    case "article":
+      return isDraft(content.cover) ? [{ field: "cover", use: content.cover }] : [];
+    default:
+      return [];
+  }
+}
+
+/** The content with each draft use replaced by the library image it became. */
+function withPublished(content: ContentWrite, published: ReadonlyMap<string, ImageUse["image"]>): CardContent {
+  const use = <U extends ImageUse | DraftImageUse>(given: U): ImageUse => {
+    if (!("draft" in given)) return given;
+    const image = published.get(given.draft);
+    if (image === undefined) throw new Error("a draft use was not published");
+    return { image, alt: given.alt, ...(given.crop === undefined ? {} : { crop: given.crop }) };
+  };
+  switch (content.kind) {
+    case "pictures":
+      return { ...content, images: content.images.map(use) };
+    case "projects":
+      return {
+        ...content,
+        items: content.items.map((item) => (item.image === undefined ? item : { ...item, image: use(item.image) })),
+      } as CardContent;
+    case "article":
+      return (content.cover === undefined ? content : { ...content, cover: use(content.cover) }) as CardContent;
+    default:
+      return content;
+  }
+}
+
+type Published =
+  | {
+      readonly ok: true;
+      readonly content: CardContent;
+      readonly added: ReadonlySet<string>;
+      readonly images: readonly { readonly write: DocumentWrite; readonly cid: string }[];
+    }
+  | { readonly ok: false; readonly code: "image_draft_missing" | "content_invalid"; readonly field: string }
+  | { readonly ok: false; readonly failure: StoreFailure | "unavailable" };
+
+/**
+ * Each draft the content names, once however often it is used: its file sent to the member's PDS and its library image
+ * record built, with the record key and the CID its uses name. Nothing is committed here; a file no record uses is
+ * left on the PDS.
+ */
+async function publishDrafts(
+  repo: CardRepo,
+  pictures: DraftPictures,
+  did: Did,
+  content: ContentWrite,
+  now: string,
+): Promise<Published> {
+  const published = new Map<string, ImageUse["image"]>();
+  const images: { write: DocumentWrite; cid: string }[] = [];
+  for (const { field, use } of draftUses(content)) {
+    if (published.has(use.draft)) continue;
+    const file = await pictures.draft(did, use.draft);
+    if (file === "unavailable") return { ok: false, failure: "unavailable" };
+    if (file === undefined) return { ok: false, code: "image_draft_missing", field };
+    const uploaded = await repo.uploadPicture(did, file.webp);
+    if (!uploaded.ok) return { ok: false, failure: uploaded.failure };
+    const record = newImageRecord(uploaded.file, file, now);
+    if (record === undefined) return { ok: false, code: "content_invalid", field };
+    const rkey = repo.allocateRkey();
+    const cid = await repo.recordCid(record);
+    published.set(use.draft, { uri: `at://${did}/${IMAGE_COLLECTION}/${rkey}`, cid });
+    images.push({ write: { op: "create", collection: IMAGE_COLLECTION, rkey, record }, cid });
+  }
+  return {
+    ok: true,
+    content: withPublished(content, published),
+    added: new Set([...published.values()].map((image) => imageKey({ image, alt: "" }))),
+    images,
+  };
 }
