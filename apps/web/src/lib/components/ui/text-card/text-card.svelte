@@ -1,10 +1,11 @@
 <script lang="ts">
 	import type { Surface } from "#lib/card-surface.ts";
 	import * as Card from "#lib/components/ui/card/index.js";
-	import { MarkdownBody } from "#lib/components/ui/markdown-body/index.ts";
+	import { MarkdownBody, type WordsActions } from "#lib/components/ui/markdown-body/index.ts";
 
 	let {
 		value = $bindable(""),
+		actions = $bindable(null),
 		images,
 		title,
 		label = "Card text",
@@ -23,6 +24,8 @@
 		autofocus?: boolean;
 		/** How the card's outer surface is drawn; brand styles each one. */
 		surface?: Surface;
+		/** What a right-click menu runs on the words; set once the editor exists. */
+		actions?: WordsActions | null | undefined;
 	} = $props();
 
 	const titleId = $props.id();
@@ -37,6 +40,7 @@
 	<Card.Content>
 		<MarkdownBody
 			bind:value
+			bind:actions
 			{...(images === undefined ? {} : { images })}
 			{placeholder}
 			{readonly}

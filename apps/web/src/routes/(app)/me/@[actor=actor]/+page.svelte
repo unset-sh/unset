@@ -14,6 +14,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
+  import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
   import { arrange, layoutField, type Move } from "#lib/page-grid.ts";
   import type { PageProps, SubmitFunction } from "./$types";
@@ -59,6 +60,8 @@
     return found !== undefined && found.text === draft.text ? found : undefined;
   };
   const unwritten = $derived(documents.filter((draft) => !draft.deleted && problemOf(draft) !== undefined).length);
+  /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
+  let words = $state<Record<string, WordsActions | null | undefined>>({});
   /** The card just added, which takes the caret once its editor exists. */
   let focusOn = $state<string | null>(null);
   /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
@@ -327,10 +330,13 @@
                 onsurface={(style: string) => void announce(`${name} style ${style}. Not saved yet.`)}
                 ondelete={() => remove(draft, name)}
                 onclosefocus={takeFocusAfterMenu}
+                onnote={(message: string) => void announce(message)}
                 moreId={moreId(draft)}
+                words={words[draft.id] ?? null}
               >
                 <TextCard
                   bind:value={draft.text}
+                  bind:actions={words[draft.id]}
                   surface={draft.surface}
                   label={name}
                   placeholder="Write…"
