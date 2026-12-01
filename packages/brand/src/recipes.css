@@ -169,6 +169,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] :is([data-board-cell], [data-board-cell] > [data-board-content]) > [data-slot="card"] {flex:1;min-width:0;overflow:hidden}
 /* A card whose content is its own surface (pictures, code) runs to its edge: no padding, and no fill to choose. */
 [data-recipes="true"] [data-slot="card"][data-bleed] {padding:0;gap:0}
+/* A bled card's message (a refused save, under its pictures) keeps the card's inset edge the body gave up. */
+[data-recipes="true"] [data-slot="card"][data-bleed] > [data-slot="field-error"] {flex-shrink:0;padding:.5rem .75rem}
 /* Editing (data-editing on the board). The selected cell carries the focus colour two steps outside its edge, the same
    ring as keyboard focus; a plain card shows a dashed edge so it can be found while there is nothing else to see. */
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is([data-selected],:focus-visible) {outline:var(--focus-width) solid var(--ring);outline-offset:4px;border-radius:var(--radius)}
@@ -253,6 +255,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-board-scroll] {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent)}
 @supports (animation-timeline:scroll()) {[data-recipes="true"] [data-board-scroll] {animation:unset-board-fade linear both;animation-timeline:scroll(self);animation-range:calc(100% - 3rem) 100%}}
 [data-recipes="true"] [data-board-scroll]:focus-visible {-webkit-mask-image:none;mask-image:none}
+/* While the board is edited, an unselected card is one tab stop and its items leave the tab order, so a region
+   that scrolls there could not be reached from the keyboard: it clips instead (the fade still shows there is more),
+   and scrolls once the card is selected. */
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:not([data-selected]) :is([data-board-scroll],[data-projects],[data-pictures][data-layout="edit"]) {overflow:hidden}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
 
 /* The generated avatar (ascii-framed-v1, Alex, 2026-12-01, the avatar design handoff): an inline SVG marked
@@ -363,4 +369,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-article-cover] {border-radius:var(--radius-sm);min-height:0;overflow:hidden}
 [data-recipes="true"] [data-article]:not(:has(> [data-article-cover])) {grid-template-columns:minmax(0,1fr)}
 [data-recipes="true"] [data-article] p {margin:0;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+/* In the editor a card's title (the article's) is a <button> inside its card title, drawn as the title itself. */
+[data-recipes="true"] [data-slot="card-title"] > button {display:block;max-width:100%;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;cursor:pointer}
+[data-recipes="true"] [data-slot="card-title"] > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-article-meta] {margin-top:auto;font-size:.875rem;color:var(--muted-foreground)}
