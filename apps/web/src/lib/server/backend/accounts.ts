@@ -60,6 +60,8 @@ function documentBody(document: DocumentDraft) {
       return { ...document, content: { ...content, items: [...content.items] } };
     case "projects":
       return { ...document, content: { ...content, items: [...content.items] } };
+    case "pictures":
+      return { ...document, content: { ...content, images: [...content.images] } };
     case "code":
     case "article":
       return { ...document, content };

@@ -15,6 +15,13 @@ export const LINKS_SHOW_OPTIONS = [
   ["icons", "Icons"],
 ] as const;
 
+/** How a pictures card can show its pictures, as its menu names them. */
+export const PICTURES_SHOW_OPTIONS = [
+  ["one", "One picture"],
+  ["carousel", "Carousel"],
+  ["mosaic", "Mosaic"],
+] as const;
+
 /** How a projects card can show its projects, as its menu names them. */
 export const PROJECTS_SHOW_OPTIONS = [
   ["full", "With descriptions"],
@@ -32,13 +39,10 @@ export const showChoices = <V extends string>(
 ): ShowChoice[] =>
   options.map(([option, label]) => ({ label, checked: option === value, onSelect: () => onshow(option) }));
 
-/** The items of a card that has them (links, contact buttons), as the card's menus see them. */
+/** The items of a card that has them (links, contact buttons, skills, projects, pictures), as its menus see them. */
 export type ItemsActions = {
-  /** The add row's words: "Add link", "Add button". */
-  addLabel: string;
-  /** Whether the card has room for another item. */
-  canAdd: boolean;
-  onadd: () => void;
+  /** The add row, for a kind the editor can add an item to: its words ("Add link"), and whether there is room. */
+  add?: { label: string; canAdd: boolean; onadd: () => void };
   /** How the card shows its items, which its menu offers as a choice (showChoices); absent for a kind with none. */
   show?: readonly ShowChoice[];
 };
@@ -120,9 +124,10 @@ const markdownGroups = ({ onmarkdown }: CardActions): ContextGroup[] =>
 /** The row that opens a card's form, or adds an item to a card that has items, first in its menus. */
 function addGroups({ items, edit }: CardActions): ContextGroup[] {
   if (edit !== undefined) return [{ actions: [{ label: edit.label, icon: "edit", onSelect: edit.onedit }] }];
-  return items === undefined
+  const add = items?.add;
+  return add === undefined
     ? []
-    : [{ actions: [{ label: items.addLabel, icon: "add", disabled: !items.canAdd, onSelect: items.onadd }] }];
+    : [{ actions: [{ label: add.label, icon: "add", disabled: !add.canAdd, onSelect: add.onadd }] }];
 }
 
 /**

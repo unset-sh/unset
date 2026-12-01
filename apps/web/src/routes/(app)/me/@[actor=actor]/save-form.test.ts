@@ -128,6 +128,19 @@ describe("draftsOfForm", () => {
     ).toBeNull();
   });
 
+  test("reads a pictures card's content with each image use exactly as sent", () => {
+    const use = {
+      image: { uri: "at://did:plc:a/sh.unset.image/1", cid: "bafy" },
+      alt: "A bridge",
+      crop: { aspect: "16:9", x: 0, y: 4, width: 160, height: 90 },
+    };
+    const pictures = { kind: "pictures", images: [use, { image: use.image, alt: "" }], show: "mosaic" };
+    const json = JSON.stringify(pictures);
+    const read = draftsOfForm(form({ op: "content", rkey: "3a", cid: "c1", content: json }));
+    expect(read).toEqual([{ rkey: "3a", cid: "c1", content: pictures }]);
+    expect(JSON.stringify(read?.[0] && "content" in read[0] ? read[0].content : null)).toBe(json);
+  });
+
   test("refuses fields repeated unevenly", () => {
     const data = form({ rkey: "3a", cid: "c1", text: "x" });
     data.append("surface", "plain");

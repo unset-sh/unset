@@ -1,7 +1,7 @@
-// What the editor gives a card body whose items it changes in place (links, contact buttons, skills, projects, and an
-// article, whose one form is item 0): which item's form is open, how to change the card's content, and what the last
-// save said about it. The page owns the drafts and the open form,
-// so a right-click row and the save bar reach the same state as a click on the item.
+// What the editor gives a card body whose items it changes in place (links, contact buttons, skills, projects,
+// pictures, and an article, whose one form is item 0): which item's form is open, how to change the card's content,
+// and what the last save said about it. The page owns the drafts and the open form, so a right-click row and the save
+// bar reach the same state as a click on the item.
 
 import type { ItemContent } from "#lib/card-board/content.ts";
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  altError,
   type ArticleContent,
   articleErrors,
   articleFields,
@@ -25,12 +26,15 @@ import {
   projectErrors,
   projectFields,
   projectOf,
+  type PicturesContent,
   type ProjectsContent,
   sameContent,
   skillError,
   type SkillsContent,
   withinLimit,
+  withAlt,
   withItem,
+  withPicturesShow,
   withProjectsShow,
   withShow,
 } from "./content.ts";
@@ -97,6 +101,9 @@ describe("itemField", () => {
     expect(itemField("items/3/uri")).toEqual({ index: 3, key: "uri" });
     expect(itemField("buttons/0/address")).toEqual({ index: 0, key: "address" });
     expect(itemField("items/12")).toEqual({ index: 12, key: undefined });
+    expect(itemField("images/99")).toEqual({ index: 99, key: undefined });
+    expect(itemField("images/4/alt")).toEqual({ index: 4, key: "alt" });
+    expect(itemField("images/4/crop/x")).toEqual({ index: 4, key: "crop" });
     expect(itemField("title")).toBeUndefined();
     expect(itemField("items")).toBeUndefined();
     expect(itemField(undefined)).toBeUndefined();
@@ -510,5 +517,45 @@ describe("an article card's content", () => {
     expect(moved).toEqual({ ...article, description: undefined, publishedAt: "2026-12-01T00:00:00.000Z" });
     expect("description" in moved).toBe(false);
     expect("publishedAt" in articleOf({ ...articleFields(article), published: "" }, article)).toBe(false);
+  });
+});
+
+const second = { image: { uri: "at://did:plc:example/sh.unset.image/b", cid: "bafy-b" }, alt: "" } as const;
+const pictures: PicturesContent = { kind: "pictures", images: [picture, second], show: "mosaic" };
+
+describe("a pictures card's content", () => {
+  test("is its body without the surface, every image use whole, and parses back", () => {
+    expect(contentOf({ ...pictures, surface: "outlined" })).toEqual(pictures);
+    expect(parseContent(JSON.stringify(pictures))).toEqual(pictures);
+    expect(parseContent(JSON.stringify({ kind: "pictures", images: [] }))).toEqual({ kind: "pictures", images: [] });
+  });
+
+  test("refuses what the API would refuse as a whole, and leaves a repeated picture to the API to name", () => {
+    const bad = (value: unknown) => parseContent(JSON.stringify(value));
+    expect(bad({ kind: "pictures" })).toBeNull();
+    expect(bad({ ...pictures, show: "grid" })).toBeNull();
+    expect(bad({ ...pictures, title: "Trip" })).toBeNull();
+    expect(bad({ kind: "pictures", images: [{ alt: "No record" }] })).toBeNull();
+    expect(bad({ kind: "pictures", images: [{ ...second, alt: "x".repeat(6001) }] })).toBeNull();
+    expect(bad({ kind: "pictures", images: Array.from({ length: 101 }, () => second) })).toBeNull();
+    expect(bad({ kind: "pictures", images: [second, second] })).not.toBeNull();
+  });
+
+  test("a description changes only the alt text, and keeps the image use's record, crop and key order", () => {
+    expect(withAlt(picture, " A bridge at night ")).toEqual({ ...picture, alt: "A bridge at night" });
+    expect(Object.keys(withAlt(picture, "x"))).toEqual(["image", "alt", "crop"]);
+    expect(withAlt(second, "x")).toEqual({ image: second.image, alt: "x" });
+    const edited = { ...pictures, images: [withAlt(picture, picture.alt), withAlt(second, "")] };
+    expect(sameContent(edited, pictures)).toBe(true);
+  });
+
+  test("shows as one, a carousel or a mosaic, in the read's key order", () => {
+    expect(Object.keys(withPicturesShow(pictures, "one"))).toEqual(["kind", "images", "show"]);
+    expect(withPicturesShow(pictures, "one").images).toBe(pictures.images);
+  });
+
+  test("a description stays within the lexicon's 2,000 characters, and may be empty", () => {
+    expect(altError("")).toBeUndefined();
+    expect(altError("x".repeat(2001))).toBe("Use at most 2000 characters.");
   });
 });

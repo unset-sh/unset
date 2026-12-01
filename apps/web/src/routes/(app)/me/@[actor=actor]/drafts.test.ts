@@ -561,7 +561,11 @@ describe("a card's items", () => {
     ).toEqual({ kind: "article", uri: "https://example.com/a", title: "A" });
     expect(
       openedDraft({ kind: "pictures", surface: "outlined", images: [], rkey: "3p", cid: "cid-p" }).content,
-    ).toBeNull();
+    ).toEqual({
+      kind: "pictures",
+      images: [],
+    });
+    expect(openedDraft({ kind: "text", text: "Hi", rkey: "3t", cid: "cid-t" }).content).toBeNull();
   });
 
   test("changed items go as a content entry, with the layout only when it changed", () => {

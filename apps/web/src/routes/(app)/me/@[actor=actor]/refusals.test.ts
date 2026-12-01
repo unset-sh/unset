@@ -70,6 +70,17 @@ describe("problemsOf", () => {
     });
   });
 
+  test("a picture listed twice names that picture, so its tile can say why", () => {
+    const content = { kind: "pictures" as const, images: [] };
+    const sent = new Map<string, Sent>([["p", { id: "p", rkey: "r-p", cid: "c", content }]]);
+    const found = problemsOf({ conflicts: [], refused: [{ index: 0, code: "image_repeat", field: "images/1" }] }, sent);
+    expect(found.get("p")).toEqual({
+      reason: "A picture is used more than once in this card. Remove the repeat, then save again.",
+      content: JSON.stringify(content),
+      field: "images/1",
+    });
+  });
+
   test("each content refusal code has its own reason", () => {
     const general = reasonOf("not_a_code", false);
     for (const code of [
