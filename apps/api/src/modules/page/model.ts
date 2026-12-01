@@ -3,6 +3,7 @@ import { t } from "elysia";
 import { SURFACES } from "../../domains/profile/card-kinds.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed, Layout } from "../../server/schema.ts";
+import { cardSchema } from "../profile/model.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json). */
 const Level = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
@@ -29,6 +30,7 @@ const RefusalCode = t.Union([
   t.Literal("page_invalid"),
   t.Literal("card_repeated"),
   t.Literal("layout_invalid"),
+  t.Literal("surface_invalid"),
 ]);
 /** A draft by its place in the request; a new card's rkey stays empty. */
 const DraftRef = closed({ rkey: RkeyOrNew, index: Index });
@@ -36,10 +38,12 @@ const DraftRef = closed({ rkey: RkeyOrNew, index: Index });
 const Text = t.String({ minLength: 1, maxLength: 80_000 });
 
 /**
- * The caller's markdown cards in page order, each with the CID the editor must swap on, its layout on the page and
- * its surface when it is one this version knows.
+ * The caller's cards in page order, each as the public page shows it (`kind`, `surface?`, the typed body) with its
+ * record key, the CID the editor must swap on, and its layout on the page. `documents` repeats the markdown cards
+ * alone, as web read them before `cards`; it goes once web reads `cards`.
  */
 export const OwnedDocumentsBody = closed({
+  cards: t.Array(cardSchema({ rkey: Rkey, cid: Cid, layout: t.Optional(Layout) }), { maxItems: 100 }),
   documents: t.Array(
     closed({ rkey: Rkey, cid: Cid, text: Text, layout: t.Optional(Layout), surface: t.Optional(Surface) }),
     { maxItems: 100 },
@@ -47,10 +51,12 @@ export const OwnedDocumentsBody = closed({
 });
 
 /**
- * One Save, in the order the editor shows the cards. An empty rkey creates a card; a rkey and CID replace that card's
- * text and surface and place it; `layout: null` removes its layout, and an absent layout or surface keeps the stored
- * one. `delete: true` deletes the card it names. `place: true`, with a rkey, CID and an optional `layout`, only places
- * the card: its record is not written, so a save that only moves cards does not carry their text.
+ * One Save, in the order the editor shows the cards. An empty rkey creates a markdown card; a rkey and CID replace
+ * that markdown card's text and surface and place it; `layout: null` removes its layout, and an absent layout or
+ * surface keeps the stored one. `delete: true` deletes the card it names, of any kind. `place: true`, with a rkey, CID
+ * and an optional `layout`, only places a card of any kind: its record is not written, so a save that only moves
+ * cards does not carry their content. `restyle: true`, with a rkey, CID, `surface` and an optional `layout`, places a
+ * card of any kind and writes its record with only `surface` changed.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -63,8 +69,16 @@ export const DocumentEditBody = closed({
         surface: t.Optional(Surface),
       }),
       closed({ rkey: Rkey, cid: Cid, delete: t.Literal(true) }),
-      // `place: true` is required, as `delete: true` is: Elysia removes the fields a union member does not name, so an
-      // entry with no marker would also take in any edit the edit shape refuses, its text dropped.
+      // `restyle: true` and `place: true` are required, as `delete: true` is: Elysia removes the fields a union member
+      // does not name, so an entry with no marker would also take in any edit the edit shape refuses, its text dropped.
+      // Restyle comes before place, so an entry that names both keeps its surface.
+      closed({
+        rkey: Rkey,
+        cid: Cid,
+        restyle: t.Literal(true),
+        surface: Surface,
+        layout: t.Optional(t.Nullable(Layout)),
+      }),
       closed({ rkey: Rkey, cid: Cid, place: t.Literal(true), layout: t.Optional(t.Nullable(Layout)) }),
     ]),
     { maxItems: 100 },

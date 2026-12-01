@@ -44,109 +44,111 @@ const Images = t.Array(ImageUse, { maxItems: 100 });
 const Surface = t.Optional(t.UnionEnum(SURFACES));
 /** Pictures and code are never filled: a filled, absent or unknown surface arrives as outlined. */
 const FramedSurface = t.UnionEnum(FRAMED_SURFACES);
-const Layouted = { layout: t.Optional(Layout) };
 
 /**
- * One card on a public page, by `kind` (the content's lexicon type, named for web). A kind this version does not
- * know, or a card with nothing to show, is not sent. Links are http or https only; email addresses are as published,
- * for the reader to check before building a mailto link.
+ * One card as a reader shows it, by `kind` (the content's lexicon type, named for web), with `placed`'s fields on
+ * every kind: the layout on a public page, and the record key and CID too for the owner (src/modules/page/model.ts).
+ * A kind this version does not know, or a card with nothing to show, is not sent. Links are http or https only; email
+ * addresses are as published, for the reader to check before building a mailto link.
  */
-const PublicCard = t.Union([
-  closed({
-    kind: t.Literal("text"),
-    ...Layouted,
-    surface: Surface,
-    text: t.String({ minLength: 1, maxLength: 80_000 }),
-    images: t.Optional(Images),
-  }),
-  closed({
-    kind: t.Literal("pictures"),
-    ...Layouted,
-    surface: FramedSurface,
-    images: t.Array(ImageUse, { minItems: 1, maxItems: 100 }),
-    show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
-  }),
-  closed({
-    kind: t.Literal("links"),
-    ...Layouted,
-    surface: Surface,
-    title: t.Optional(t.String({ maxLength: 1000 })),
-    show: t.Optional(t.UnionEnum(LINKS_SHOW)),
-    items: t.Array(
-      closed({
-        uri: Uri,
-        label: t.Optional(t.String({ maxLength: 1000 })),
-        description: t.Optional(t.String({ maxLength: 2000 })),
-        icon: t.Optional(t.UnionEnum(LINK_ICONS)),
-      }),
-      { minItems: 1, maxItems: 20 },
-    ),
-  }),
-  closed({
-    kind: t.Literal("contact"),
-    ...Layouted,
-    surface: Surface,
-    heading: t.Optional(t.String({ maxLength: 1200 })),
-    text: t.Optional(t.String({ maxLength: 4000 })),
-    buttons: t.Array(
-      t.Union([
+export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(placed: P) =>
+  t.Union([
+    closed({
+      kind: t.Literal("text"),
+      ...placed,
+      surface: Surface,
+      text: t.String({ minLength: 1, maxLength: 80_000 }),
+      images: t.Optional(Images),
+    }),
+    closed({
+      kind: t.Literal("pictures"),
+      ...placed,
+      surface: FramedSurface,
+      images: t.Array(ImageUse, { minItems: 1, maxItems: 100 }),
+      show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
+    }),
+    closed({
+      kind: t.Literal("links"),
+      ...placed,
+      surface: Surface,
+      title: t.Optional(t.String({ maxLength: 1000 })),
+      show: t.Optional(t.UnionEnum(LINKS_SHOW)),
+      items: t.Array(
         closed({
-          type: t.Literal("link"),
           uri: Uri,
-          preset: t.Optional(t.UnionEnum(CONTACT_PRESETS)),
-          label: t.Optional(t.String({ maxLength: 400 })),
+          label: t.Optional(t.String({ maxLength: 1000 })),
+          description: t.Optional(t.String({ maxLength: 2000 })),
+          icon: t.Optional(t.UnionEnum(LINK_ICONS)),
         }),
+        { minItems: 1, maxItems: 20 },
+      ),
+    }),
+    closed({
+      kind: t.Literal("contact"),
+      ...placed,
+      surface: Surface,
+      heading: t.Optional(t.String({ maxLength: 1200 })),
+      text: t.Optional(t.String({ maxLength: 4000 })),
+      buttons: t.Array(
+        t.Union([
+          closed({
+            type: t.Literal("link"),
+            uri: Uri,
+            preset: t.Optional(t.UnionEnum(CONTACT_PRESETS)),
+            label: t.Optional(t.String({ maxLength: 400 })),
+          }),
+          closed({
+            type: t.Literal("email"),
+            address: t.String({ maxLength: 254 }),
+            label: t.Optional(t.String({ maxLength: 400 })),
+          }),
+        ]),
+        { maxItems: 5 },
+      ),
+    }),
+    closed({
+      kind: t.Literal("code"),
+      ...placed,
+      surface: FramedSurface,
+      fileName: t.Optional(t.String({ maxLength: 400 })),
+      language: t.Optional(t.String({ maxLength: 32 })),
+      text: t.String({ minLength: 1, maxLength: 40_000 }),
+    }),
+    closed({
+      kind: t.Literal("projects"),
+      ...placed,
+      surface: Surface,
+      title: t.Optional(t.String({ maxLength: 1000 })),
+      show: t.Optional(t.UnionEnum(PROJECTS_SHOW)),
+      items: t.Array(
         closed({
-          type: t.Literal("email"),
-          address: t.String({ maxLength: 254 }),
-          label: t.Optional(t.String({ maxLength: 400 })),
+          title: t.String({ maxLength: 1200 }),
+          tag: t.Optional(t.String({ maxLength: 400 })),
+          description: t.Optional(t.String({ maxLength: 3000 })),
+          uri: t.Optional(Uri),
+          image: t.Optional(ImageUse),
         }),
-      ]),
-      { maxItems: 5 },
-    ),
-  }),
-  closed({
-    kind: t.Literal("code"),
-    ...Layouted,
-    surface: FramedSurface,
-    fileName: t.Optional(t.String({ maxLength: 400 })),
-    language: t.Optional(t.String({ maxLength: 32 })),
-    text: t.String({ minLength: 1, maxLength: 40_000 }),
-  }),
-  closed({
-    kind: t.Literal("projects"),
-    ...Layouted,
-    surface: Surface,
-    title: t.Optional(t.String({ maxLength: 1000 })),
-    show: t.Optional(t.UnionEnum(PROJECTS_SHOW)),
-    items: t.Array(
-      closed({
-        title: t.String({ maxLength: 1200 }),
-        tag: t.Optional(t.String({ maxLength: 400 })),
-        description: t.Optional(t.String({ maxLength: 3000 })),
-        uri: t.Optional(Uri),
-        image: t.Optional(ImageUse),
-      }),
-      { minItems: 1, maxItems: 15 },
-    ),
-  }),
-  closed({
-    kind: t.Literal("skills"),
-    ...Layouted,
-    surface: Surface,
-    items: t.Array(t.String({ maxLength: 400 }), { minItems: 1, maxItems: 30 }),
-  }),
-  closed({
-    kind: t.Literal("article"),
-    ...Layouted,
-    surface: Surface,
-    uri: Uri,
-    title: t.String({ maxLength: 2000 }),
-    description: t.Optional(t.String({ maxLength: 3000 })),
-    cover: t.Optional(ImageUse),
-    publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
-  }),
-]);
+        { minItems: 1, maxItems: 15 },
+      ),
+    }),
+    closed({
+      kind: t.Literal("skills"),
+      ...placed,
+      surface: Surface,
+      items: t.Array(t.String({ maxLength: 400 }), { minItems: 1, maxItems: 30 }),
+    }),
+    closed({
+      kind: t.Literal("article"),
+      ...placed,
+      surface: Surface,
+      uri: Uri,
+      title: t.String({ maxLength: 2000 }),
+      description: t.Optional(t.String({ maxLength: 3000 })),
+      cover: t.Optional(ImageUse),
+      publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+    }),
+  ]);
+const PublicCard = cardSchema({ layout: t.Optional(Layout) });
 
 /**
  * A public profile plus the cards on its main page, in page order, each with its layout there. `documents` repeats

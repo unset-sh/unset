@@ -50,10 +50,12 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           ...ALWAYS,
         },
         detail: {
-          summary: "The caller's markdown cards",
+          summary: "The caller's cards",
           description:
-            "Reads the caller's main page and the markdown cards it lists, including a page that is not public. " +
-            "Each document carries the card's record key and the CID a later save must swap on.",
+            "Reads the caller's main page and the cards it lists, including a page that is not public. `cards` " +
+            "holds every card a reader would show, in page order, in the public profile's shape (`kind`, `surface`, " +
+            "the typed body, `layout`), each with its record key and the CID a later save must swap on. `documents` " +
+            "repeats the markdown cards alone until web reads `cards`.",
           tags: ["page"],
         },
       },
@@ -64,7 +66,12 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         if (decision === "deny") return status(403, problem(403, "forbidden"));
         const result = await readOwnedDocuments(cards, session.did);
-        if (result.ok) return { documents: result.documents.map((document) => ({ ...document })) };
+        if (result.ok) {
+          return {
+            cards: result.cards.map((card) => ({ ...card })),
+            documents: result.documents.map((document) => ({ ...document })),
+          };
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":
@@ -94,13 +101,18 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           400: BadBody,
         },
         detail: {
-          summary: "Save markdown the caller changed",
+          summary: "Save the cards the caller changed",
           description:
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
-            "editor opened. A text or `surface` change updates that card. `delete: true` deletes it and removes its " +
-            "page entries. `place: true`, with a rkey, CID and an optional `layout`, places the card without writing its " +
-            "record, so a save that only moves cards does not send their text. An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
+            "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
+            "card of any kind and removes its page entries. `place: true`, with a rkey, CID and an optional " +
+            "`layout`, places a card of any kind without writing its record, so a save that only moves cards " +
+            "does not send their content. `restyle: true`, with a rkey, CID, `surface` and an optional " +
+            "`layout`, places a card of any kind and writes its record with only `surface` changed; a surface " +
+            "its kind does not offer (filled on pictures or code), or a kind this version does not know, is " +
+            "`surface_invalid`. A layout the save changes must fit the board at that card's kind's sizes " +
+            "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
             "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
