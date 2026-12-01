@@ -1,0 +1,72 @@
+// The worker's one operation, `POST /convert`: the picture's bytes in, the WebP and its pixel size out. Each job runs
+// in a child process (job.ts) with no environment, killed after JOB_MS; at most MAX_JOBS run at once, and a request
+// past that answers busy at once, so memory stays bounded and the caller decides whether to try again.
+import type { Converted } from "./convert.ts";
+import { MAX_UPLOAD_BYTES } from "./convert.ts";
+
+/** How long one conversion may take before its process is killed. */
+const JOB_MS = 20_000;
+/** Conversions at once. Each holds at most one decoded picture (70 megapixels, about 280 MB as RGBA). */
+const MAX_JOBS = 2;
+const JOB = new URL("./job.ts", import.meta.url).pathname;
+
+export type Outcome = Converted | { readonly ok: false; readonly code: "failed" };
+export type RunJob = (bytes: Uint8Array) => Promise<Outcome>;
+
+/** Runs job.ts once for these bytes; a crash, a timeout or no answer is `failed`. */
+export const runJob: RunJob = (bytes) =>
+  new Promise((resolve) => {
+    // The first of the answer or the exit settles the job; an exit before any answer is a failure.
+    const child = Bun.spawn([process.execPath, JOB], {
+      env: {},
+      stdio: ["ignore", "ignore", "ignore"],
+      timeout: JOB_MS,
+      killSignal: "SIGKILL",
+      serialization: "advanced",
+      ipc(message, subprocess) {
+        resolve(message as Converted);
+        subprocess.kill("SIGKILL");
+      },
+    });
+    child.send(bytes);
+    void child.exited.then(() => resolve({ ok: false, code: "failed" }));
+  });
+
+const problem = (status: number, code: string) =>
+  Response.json({ status, code }, { status, headers: { "content-type": "application/problem+json" } });
+
+/** The worker's fetch handler: `run` is the job runner, so tests can hold jobs open. */
+export function createWorker(run: RunJob = runJob) {
+  let running = 0;
+  return {
+    maxRequestBodySize: MAX_UPLOAD_BYTES,
+    routes: {
+      "/convert": {
+        async POST(request: Request) {
+          const length = Number(request.headers.get("content-length"));
+          if (!Number.isInteger(length) || length <= 0) return problem(411, "length_required");
+          if (length > MAX_UPLOAD_BYTES) return problem(413, "too_large");
+          if (running >= MAX_JOBS) return problem(503, "busy");
+          running += 1;
+          try {
+            const bytes = new Uint8Array(await request.arrayBuffer());
+            const result = await run(bytes);
+            if (result.ok) {
+              return new Response(result.webp, {
+                headers: {
+                  "content-type": "image/webp",
+                  "image-width": String(result.width),
+                  "image-height": String(result.height),
+                },
+              });
+            }
+            return result.code === "failed" ? problem(500, "failed") : problem(422, result.code);
+          } finally {
+            running -= 1;
+          }
+        },
+      },
+    },
+    fetch: () => problem(404, "not_found"),
+  };
+}

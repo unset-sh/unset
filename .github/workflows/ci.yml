@@ -37,6 +37,7 @@ jobs:
       brand: ${{ steps.affected.outputs.brand }}
       card-grid: ${{ steps.affected.outputs.card-grid }}
       db: ${{ steps.affected.outputs.db }}
+      image-worker: ${{ steps.affected.outputs.image-worker }}
       lexicons: ${{ steps.affected.outputs.lexicons }}
       rendering: ${{ steps.affected.outputs.rendering }}
       web: ${{ steps.affected.outputs.web }}
@@ -181,6 +182,17 @@ jobs:
       install: true
       command: bun run --filter @unset-sh/db check
 
+  image-worker:
+    needs: changes
+    if: needs.changes.outputs.image-worker == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/image-worker check
+
   lexicons:
     needs: changes
     if: needs.changes.outputs.lexicons == 'true'
@@ -205,7 +217,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [changes, root, api, web, access, avatar, brand, card-grid, db, lexicons, rendering]
+    needs: [changes, root, api, web, access, avatar, brand, card-grid, db, image-worker, lexicons, rendering]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -240,6 +252,8 @@ jobs:
           CARD_GRID_AFFECTED: ${{ needs.changes.outputs.card-grid }}
           DB: ${{ needs.db.result }}
           DB_AFFECTED: ${{ needs.changes.outputs.db }}
+          IMAGE_WORKER: ${{ needs.image-worker.result }}
+          IMAGE_WORKER_AFFECTED: ${{ needs.changes.outputs.image-worker }}
           LEXICONS: ${{ needs.lexicons.result }}
           LEXICONS_AFFECTED: ${{ needs.changes.outputs.lexicons }}
           RENDERING: ${{ needs.rendering.result }}

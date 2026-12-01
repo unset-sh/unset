@@ -23,20 +23,21 @@ skills are evidence, not permission to expand the task.
 `AGENTS.md` is the shared instruction source; each `CLAUDE.md` imports its adjacent `AGENTS.md`. Edit instructions
 with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 
-| Scope                                              | Ownership                                                            |
-| -------------------------------------------------- | -------------------------------------------------------------------- |
-| [apps/web](apps/web/AGENTS.md)                     | SvelteKit screens, SSR, web sessions and browser/device integrations |
-| [apps/api](apps/api/AGENTS.md)                     | Product operations, Elysia contracts, adapters and migrations        |
-| [packages/access](packages/access/AGENTS.md)       | OpenFGA model and `may()`                                            |
-| [packages/avatar](packages/avatar/AGENTS.md)       | Generated `ascii-framed-v1` avatar from a DID                        |
-| [packages/card-grid](packages/card-grid/AGENTS.md) | Card board columns and per-kind card size limits                     |
-| [packages/db](packages/db/AGENTS.md)               | Shared Drizzle schema and database helpers                           |
-| [packages/lexicons](packages/lexicons/AGENTS.md)   | `sh.unset.*` schemas and generated AT Protocol code                  |
-| [packages/brand](packages/brand/AGENTS.md)         | Visual contract, assets, guide and component gallery                 |
-| [packages/rendering](packages/rendering/AGENTS.md) | Deterministic images and embeds                                      |
-| [deploy](deploy/AGENTS.md)                         | Services, environment topology and rollout                           |
-| [.github/workflows](.github/workflows/AGENTS.md)   | Project CI callers; shared implementation belongs to tooling         |
-| [.agents](.agents/AGENTS.md)                       | Skills, specialists, MCP setup and pinned sources                    |
+| Scope                                              | Ownership                                                             |
+| -------------------------------------------------- | --------------------------------------------------------------------- |
+| [apps/web](apps/web/AGENTS.md)                     | SvelteKit screens, SSR, web sessions and browser/device integrations  |
+| [apps/api](apps/api/AGENTS.md)                     | Product operations, Elysia contracts, adapters and migrations         |
+| [apps/image-worker](apps/image-worker/AGENTS.md)   | Decoding uploaded pictures into library WebP, apart from every secret |
+| [packages/access](packages/access/AGENTS.md)       | OpenFGA model and `may()`                                             |
+| [packages/avatar](packages/avatar/AGENTS.md)       | Generated `ascii-framed-v1` avatar from a DID                         |
+| [packages/card-grid](packages/card-grid/AGENTS.md) | Card board columns and per-kind card size limits                      |
+| [packages/db](packages/db/AGENTS.md)               | Shared Drizzle schema and database helpers                            |
+| [packages/lexicons](packages/lexicons/AGENTS.md)   | `sh.unset.*` schemas and generated AT Protocol code                   |
+| [packages/brand](packages/brand/AGENTS.md)         | Visual contract, assets, guide and component gallery                  |
+| [packages/rendering](packages/rendering/AGENTS.md) | Deterministic images and embeds                                       |
+| [deploy](deploy/AGENTS.md)                         | Services, environment topology and rollout                            |
+| [.github/workflows](.github/workflows/AGENTS.md)   | Project CI callers; shared implementation belongs to tooling          |
+| [.agents](.agents/AGENTS.md)                       | Skills, specialists, MCP setup and pinned sources                     |
 
 Worker and mobile apps are planned. Create a folder with its first real responsibility. PDS image
 customization, shared automation and organisation policy have other owners; identify cross-repository
