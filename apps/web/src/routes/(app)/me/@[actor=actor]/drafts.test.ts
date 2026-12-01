@@ -7,6 +7,7 @@ import {
   draftsAfterReload,
   draftsAfterResize,
   draftsAfterSave,
+  draftsAfterSize,
   newDraft,
   openedDraft,
   openedDrafts,
@@ -342,6 +343,20 @@ describe("draftsAfterResize", () => {
     expect(toSend(next ?? [], [])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: { x: 0, y: 0, w: 3, h: 3 } },
       { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: { x: 2, y: 3, w: 2, h: 2 } },
+    ]);
+  });
+});
+
+describe("draftsAfterSize", () => {
+  test("gives the card the size its menu chose and lays out the cards it covers", () => {
+    const drafts = [
+      { ...openedDraft(first), layout: { x: 0, y: 0, w: 2, h: 2 } },
+      { ...openedDraft(second), layout: { x: 2, y: 0, w: 2, h: 2 } },
+    ];
+    expect(draftsAfterSize(drafts, first.rkey, { w: 2, h: 2 })).toBeNull();
+    expect(draftsAfterSize(drafts, first.rkey, { w: 3, h: 2 })?.map((draft) => [draft.id, draft.layout])).toEqual([
+      [first.rkey, { x: 0, y: 0, w: 3, h: 2 }],
+      [second.rkey, { x: 2, y: 2, w: 2, h: 2 }],
     ]);
   });
 });

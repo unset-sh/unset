@@ -1,16 +1,18 @@
 <script lang="ts">
   import { flushSync, tick, untrack } from "svelte";
+  import { createAttachmentKey } from "svelte/attachments";
   import { prefersReducedMotion } from "svelte/motion";
   import { enhance } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { CARD_TYPES } from "@unset-sh/card-grid";
+  import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
+  import { type CardActions, cardContribution, SURFACE_NAMES } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -20,6 +22,7 @@
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
+  import { contextActions } from "#lib/shell/context-menu.ts";
   import type { PageProps, SubmitFunction } from "./$types";
   import {
     addedDraft,
@@ -31,6 +34,7 @@
     draftsAfterDrag,
     draftsAfterMove,
     draftsAfterResize,
+    draftsAfterSize,
     edited,
     openedDrafts,
     saveBytes,
@@ -267,14 +271,36 @@
     return relayout(() => (documents = next));
   }
 
-  /** Removes the card and answers the id of the control that takes focus next. */
+  /** Gives the card the size its menu chose, and says so, as `move`. */
+  function resize(draft: Draft, size: CardSize, name: string): Promise<void> | null {
+    const next = draftsAfterSize(documents, draft.id, size);
+    if (next === null) return null;
+    void announce(`${name} resized, ${whereIs(draft.id, next)}. Not saved yet.`);
+    return relayout(() => (documents = next));
+  }
+
+  /**
+   * The cell after the card's on the screen that is not being deleted, or the add tile: where focus goes once the card
+   * is deleted. The cells are in the order the board shows them (card-board.svelte).
+   */
+  function nextFocus(draft: Draft): string {
+    const cells = [...document.querySelectorAll("[data-board-cell]")].map((cell) => cell.id);
+    const kept = new Set(documents.filter((each) => !each.deleted && each.id !== draft.id).map(cellId));
+    return cells.slice(cells.indexOf(cellId(draft)) + 1).find((id) => kept.has(id)) ?? "add-card";
+  }
+
+  /**
+   * Removes the card and answers the id of the control that takes focus next. A card never saved goes at once, and
+   * focus moves to the next card or the add tile; a saved card stays, marked, until the save, and its Undo takes focus.
+   */
   function remove(draft: Draft, name: string): string {
     if (draft.rkey === "") {
       // A card never saved has nothing to delete: it just goes.
+      const next = nextFocus(draft);
       void relayout(() => (documents = documents.filter((each) => each.id !== draft.id)));
       selected = null;
       void announce(`${name} removed.`);
-      return "add-card";
+      return next;
     }
     draft.deleted = true;
     void announce(`${name} will be deleted when you save.`);
@@ -298,7 +324,7 @@
   /** Where a press or focus keeps the selected card: a card, the add tile, a menu, a dialog or the save bar. */
   const KEEPS_SELECTION =
     '[data-board-cell], [data-board-add], [role="menu"], [role="dialog"], [role="alertdialog"], #save-bar';
-  const SIZE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete";
+  const SIZE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete Shift+F10";
   /** The keys a card takes, as aria-keyshortcuts names them: on a tablet or a phone a card moves only up and down. */
   const keysOf = (columns: number) =>
     `Alt+ArrowUp Alt+ArrowDown${columns === COLUMNS ? " Alt+ArrowLeft Alt+ArrowRight" : ""} ${SIZE_KEYS}`;
@@ -435,6 +461,33 @@
     focusAfterMenu = null;
     return next;
   }
+
+  /** A card as its menus see it: the cell's right-click menu and its More button show the same rows. */
+  function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
+    const name = nameAt(index);
+    return {
+      rules: textRules(),
+      size: place,
+      surface: draft.surface,
+      across: columns === COLUMNS,
+      canMove: (how: Move) => draftsAfterMove(documents, draft.id, how) !== null,
+      words: words[draft.id] ?? null,
+      onmove: (how: Move) => {
+        if (move(draft, how) !== null) focusAfterMenu = cellId(draft);
+      },
+      onsize: (size: CardSize) => void resize(draft, size, name),
+      onsurface: (surface: Surface) => {
+        draft.surface = surface;
+        void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
+      },
+      ondelete: () => (focusAfterMenu = remove(draft, name)),
+      onnote: (message: string) => void announce(message),
+      cell: cellId(draft),
+      closeFocus: takeFocusAfterMenu,
+    };
+  }
+  /** The cell's right-click menu, Shift+F10 and the menu key included, as an attachment spread with its attributes. */
+  const cellMenu = createAttachmentKey();
 </script>
 
 <svelte:head>
@@ -494,24 +547,31 @@
         rulesOf={textRules}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in it and Escape to come back, or Delete to delete it. Tab to its actions button for more."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in it and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `Text card, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
-        attributesOf={({ item: draft, index, columns }: Shown<Draft>) => ({
-          id: cellId(draft),
-          "data-selected": selected === draft.id || undefined,
-          "data-dragging": dragging === draft.id || undefined,
-          "aria-keyshortcuts": draft.deleted ? undefined : keysOf(columns),
-          onfocusin: () => (selected = draft.id),
-          onfocusout: (event: FocusEvent) => deselectOnLeave(event, draft),
-          onclick: () => (selected = draft.id),
-          // A right-click selects the card before the site's menu opens on it.
-          oncontextmenu: () => (selected = draft.id),
-          onkeydown: (event: KeyboardEvent & { currentTarget: HTMLElement }) =>
-            keyOnCell(event, draft, nameAt(index), columns),
-        })}
+        attributesOf={(entry: Shown<Draft>) => {
+          const { item: draft, index, columns } = entry;
+          return {
+            id: cellId(draft),
+            "data-selected": selected === draft.id || undefined,
+            "data-dragging": dragging === draft.id || undefined,
+            "aria-keyshortcuts": draft.deleted ? undefined : keysOf(columns),
+            onfocusin: () => (selected = draft.id),
+            onfocusout: (event: FocusEvent) => deselectOnLeave(event, draft),
+            onclick: () => (selected = draft.id),
+            // A right-click selects the card before the site's menu opens on it with the card's rows.
+            oncontextmenu: () => (selected = draft.id),
+            [cellMenu]: draft.deleted
+              ? undefined
+              : contextActions((target) => cardContribution(actionsOf(entry), target)),
+            onkeydown: (event: KeyboardEvent & { currentTarget: HTMLElement }) =>
+              keyOnCell(event, draft, nameAt(index), columns),
+          };
+        }}
       >
-        {#snippet cell({ item: draft, index, columns }: Shown<Draft>)}
+        {#snippet cell(entry: Shown<Draft>)}
+          {@const { item: draft, index, columns } = entry}
           {@const name = nameAt(index)}
           {#if draft.deleted}
             <!-- Not an alert: the status line below has already said it. -->
@@ -519,9 +579,9 @@
               <Alert.Title>{name} deleted</Alert.Title>
               <Alert.Description>It goes when you save. Not saved yet.</Alert.Description>
               <Alert.Action>
-                <Button id={undoId(draft)} type="button" variant="outline" size="xs" onclick={() => undo(draft, name)}>
-                  Undo
-                </Button>
+                <Button id={undoId(draft)} type="button" variant="outline" size="xs" onclick={() => undo(draft, name)}
+                  >Undo</Button
+                >
               </Alert.Action>
             </Alert.Root>
           {:else}
@@ -532,20 +592,7 @@
                 onend={(kept: boolean) => void endDrag(draft, kept, name)}
               />
             {/if}
-            <CardMenu
-              label={name}
-              bind:surface={draft.surface}
-              across={columns === 5}
-              canMove={(how: Move) => draftsAfterMove(documents, draft.id, how) !== null}
-              onmove={(how: Move) => {
-                if (move(draft, how) !== null) focusAfterMenu = cellId(draft);
-              }}
-              onsurface={(style: string) => void announce(`${name} style ${style}. Not saved yet.`)}
-              ondelete={() => (focusAfterMenu = remove(draft, name))}
-              onclosefocus={takeFocusAfterMenu}
-              onnote={(message: string) => void announce(message)}
-              words={words[draft.id] ?? null}
-            >
+            <CardMenu label={name} actions={actionsOf(entry)}>
               <TextCard
                 bind:value={draft.text}
                 bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
