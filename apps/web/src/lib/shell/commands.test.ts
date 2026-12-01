@@ -1,6 +1,6 @@
 // The commands the palette exposes without opening another view.
 import { describe, expect, test } from "vitest";
-import { commandsFor, filterFor, parseSearch } from "./commands.ts";
+import { commandsFor, filterFor, offerPageAction, pageActions, parseSearch } from "./commands.ts";
 
 describe("commandsFor", () => {
   test("a_visitor_can_only_go_home_or_sign_in", () => {
@@ -64,5 +64,18 @@ describe("palette prefixes", () => {
   test("a_search_without_a_prefix_matches_every_group", () => {
     expect(matches("theme")).toContain("Dark theme");
     expect(matches("notif")).toContain("Notifications");
+  });
+});
+
+describe("offerPageAction", () => {
+  test("a_page_action_is_offered_until_the_page_takes_it_back", () => {
+    let ran = 0;
+    const action = { id: "add-card", group: "do", label: "Add a card", icon: "add", run: () => (ran += 1) } as const;
+    const takeBack = offerPageAction(action);
+    expect(pageActions()).toEqual([action]);
+    pageActions()[0]?.run();
+    expect(ran).toBe(1);
+    takeBack();
+    expect(pageActions()).toEqual([]);
   });
 });

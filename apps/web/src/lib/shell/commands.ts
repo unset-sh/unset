@@ -1,6 +1,8 @@
-// The palette's pages and form actions. Bits UI owns search, ranking and selection; every entry runs directly.
+// The palette's pages and form actions, and the actions the open page offers. Bits UI owns search, ranking and
+// selection; every entry runs directly.
 // Hiding an action is presentation only: the destination route still checks its own policy.
 import { computeCommandScore } from "bits-ui";
+import { SvelteSet } from "svelte/reactivity";
 import type { IconName } from "#lib/components/icon/index.js";
 import { THEMES, type Theme } from "#lib/theme.ts";
 import { SETTINGS_PAGES } from "./settings.ts";
@@ -15,7 +17,23 @@ type Base = Readonly<{ id: string; label: string; icon: IconName; keywords?: str
 export type GoTo = Base & Readonly<{ group: "goto"; route: StaticRoute }>;
 export type Action = Base &
   Readonly<{ group: "do"; action: "/logout" } | { group: "do"; action: "/settings/appearance"; theme: Theme }>;
-export type Command = GoTo | Action;
+/** An action the page that is open offers (the profile editor's "Add a card"): it runs on that page, never posts. */
+export type PageAction = Base & Readonly<{ group: "do"; run: () => void }>;
+export type Command = GoTo | Action | PageAction;
+
+/** The actions the open pages offer, in the browser only: a page offers them from an effect, which the server never runs. */
+const onPage = new SvelteSet<PageAction>();
+
+/** Offers `action` in the palette until the returned function takes it back; call it from the page's `$effect`. */
+export function offerPageAction(action: PageAction): () => void {
+  onPage.add(action);
+  return () => void onPage.delete(action);
+}
+
+/** What the open pages offer, after the palette's own commands. */
+export function pageActions(): readonly PageAction[] {
+  return [...onPage];
+}
 
 /** What the palette offers this caller. No member form or settings link is offered to a visitor. */
 export function commandsFor(signedIn: boolean): readonly Command[] {
