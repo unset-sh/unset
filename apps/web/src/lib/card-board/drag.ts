@@ -24,8 +24,9 @@ export function cellPitch(width: number, columns: number, columnGap: number, row
   return { x: cell + columnGap, y: cell + rowGap };
 }
 
-/** The whole cells a drag of `delta` pixels has crossed, nearest first: half a cell or more counts as one. */
-export const snapped = (delta: number, pitch: number): number => Math.round(delta / pitch) || 0;
+/** The whole cells a drag of `delta` pixels has crossed, either way: half a cell or more counts as one. */
+export const snapped = (delta: number, pitch: number): number =>
+  Math.sign(delta) * Math.round(Math.abs(delta) / pitch) || 0;
 
 /** The single moves that take a card `across` columns (negative is left) and `down` rows (negative is up). */
 export function stepsFor(across: number, down: number): Move[] {

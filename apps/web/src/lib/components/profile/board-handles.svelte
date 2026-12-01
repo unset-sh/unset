@@ -1,14 +1,17 @@
 <!--
   The pointer's way to move and resize the selected card on the editor's board: brand's four resize corners
-  (data-board-handle), the four move edges around the cell (data-board-edge) and the "Drag to move" grip. Placed inside
-  the selected cell, beside its card. All of it is hidden from assistive technology and takes no focus: Alt and Shift
-  with the arrows, and the card's menu, do the same from the keyboard (WCAG 2.5.7).
+  (data-board-handle) and the four move edges around the cell (data-board-edge), with the "Drag to move" grip, a label
+  brand shows while an edge is hovered or the card is dragged (it takes no presses itself). Placed inside the selected
+  cell, beside its card. All of it is hidden from assistive technology and takes no focus: Alt and Shift with the
+  arrows, and the card's menu, do the same from the keyboard (WCAG 2.5.7).
 
   A press on a corner or an edge captures the pointer, and once it has travelled THRESHOLD pixels it is a drag: each
   time it crosses into another cell (#lib/card-board/drag.ts, from the board's measured width, columns and gaps)
   `ondrag` says how many cells across and down it has gone from where it started, and the page lays the board out
-  again. Releasing keeps the change; Escape or a cancelled pointer gives it back. The window hears the moves rather
-  than the corner alone, since a cell the page moves in the document can lose the capture.
+  again. Releasing keeps the change; Escape, a cancelled pointer or the window losing focus gives it back. The window
+  hears the moves rather than the corner alone. A cell the page moves in the document loses the capture (a move is a
+  removal and an insertion), so a lost capture is taken back while the pointer is still down, and cancels the drag
+  only when it cannot be.
 -->
 <script lang="ts">
   import type { Attachment } from "svelte/attachments";
@@ -76,6 +79,15 @@
           }),
           on(window, "pointercancel", (event) => {
             if (ours(event)) stop?.(false);
+          }),
+          on(window, "blur", () => stop?.(false)),
+          on(node, "lostpointercapture", () => {
+            try {
+              // Throws when the pointer is no longer down (Pointer Events 3, setPointerCapture).
+              node.setPointerCapture(press.pointerId);
+            } catch {
+              stop?.(false);
+            }
           }),
           on(
             window,

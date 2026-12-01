@@ -232,48 +232,52 @@
   let selected = $state<string | null>(null);
   /** The card a pointer is dragging, and the drafts as they stood when the drag began, to go back to on Escape. */
   let dragging = $state<string | null>(null);
-  let beforeDrag: { drafts: Draft[]; kind: Gesture["kind"] } | null = null;
+  let beforeDrag: { drafts: Draft[]; latest: Draft[]; kind: Gesture["kind"] } | null = null;
 
   /**
    * Lays the board out again with `change`, animated by a view transition where the browser has one and motion is
-   * welcome (brand names every cell and times the animation); flushSync makes the change inside the transition.
+   * welcome (brand names every cell and times the animation); flushSync makes the change inside the transition. The
+   * transition runs the change later, so this resolves once the page shows it (its `updateCallbackDone`).
    */
-  function relayout(change: () => void) {
-    if (typeof document.startViewTransition !== "function" || prefersReducedMotion.current) change();
-    else document.startViewTransition(() => flushSync(change));
+  async function relayout(change: () => void): Promise<void> {
+    if (typeof document.startViewTransition !== "function" || prefersReducedMotion.current) {
+      change();
+      await tick();
+    } else await document.startViewTransition(() => flushSync(change)).updateCallbackDone;
   }
 
-  /** Where the card `id` now is, as an announcement says it. Cards are numbered in the order they show. */
-  function whereIs(id: string): string {
-    const at = shown(documents).findIndex((each) => each.item.id === id);
-    const place = documents.find((each) => each.id === id)?.layout;
+  /** Where the card `id` is among `drafts`, as an announcement says it. Cards are numbered in the order they show. */
+  function whereIs(id: string, drafts: readonly Draft[]): string {
+    const at = shown(drafts).findIndex((each) => each.item.id === id);
+    const place = drafts.find((each) => each.id === id)?.layout;
     const where = place ? `: column ${place.x + 1}, row ${place.y + 1}, ${place.w} wide, ${place.h} tall` : "";
     return `now card ${at + 1}${where}`;
   }
 
-  /** Moves or widens the card, and says so; false when that changes nothing. */
-  function move(draft: Draft, how: Move, name: string): boolean {
+  /**
+   * Moves or widens the card, and says so; null when that changes nothing, else a promise that resolves once the page
+   * shows the change.
+   */
+  function move(draft: Draft, how: Move, name: string): Promise<void> | null {
     const next = draftsAfterMove(documents, draft.id, how);
-    if (next === null) return false;
-    relayout(() => (documents = next));
-    void announce(`${name} ${MOVED[how]}, ${whereIs(draft.id)}. Not saved yet.`);
-    return true;
+    if (next === null) return null;
+    void announce(`${name} ${MOVED[how]}, ${whereIs(draft.id, next)}. Not saved yet.`);
+    return relayout(() => (documents = next));
   }
 
-  /** Makes the card one row taller or shorter, and says so; false at its type's limit. */
-  function resizeRows(draft: Draft, taller: 1 | -1, name: string): boolean {
+  /** Makes the card one row taller or shorter, and says so; null at its type's limit, as `move`. */
+  function resizeRows(draft: Draft, taller: 1 | -1, name: string): Promise<void> | null {
     const next = draftsAfterResize(documents, draft.id, "se", 0, taller);
-    if (next === null) return false;
-    relayout(() => (documents = next));
-    void announce(`${name} made ${taller > 0 ? "taller" : "shorter"}, ${whereIs(draft.id)}. Not saved yet.`);
-    return true;
+    if (next === null) return null;
+    void announce(`${name} made ${taller > 0 ? "taller" : "shorter"}, ${whereIs(draft.id, next)}. Not saved yet.`);
+    return relayout(() => (documents = next));
   }
 
   /** Removes the card and answers the id of the control that takes focus next. */
   function remove(draft: Draft, name: string): string {
     if (draft.rkey === "") {
       // A card never saved has nothing to delete: it just goes.
-      relayout(() => (documents = documents.filter((each) => each.id !== draft.id)));
+      void relayout(() => (documents = documents.filter((each) => each.id !== draft.id)));
       selected = null;
       void announce(`${name} removed.`);
       return "add-card";
@@ -297,14 +301,17 @@
     ArrowDown: { across: 0, down: 1 },
   };
   const STEPS: Record<string, Move> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+  /** Where a press or focus keeps the selected card: a card, the add tile, a menu, a dialog or the save bar. */
+  const KEEPS_SELECTION =
+    '[data-board-cell], [data-board-add], [role="menu"], [role="dialog"], [role="alertdialog"], #save-bar';
   const SIZE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete";
   /** The keys a card takes, as aria-keyshortcuts names them: on a tablet or a phone a card moves only up and down. */
   const keysOf = (columns: number) =>
     `Alt+ArrowUp Alt+ArrowDown${columns === COLUMNS ? " Alt+ArrowLeft Alt+ArrowRight" : ""} ${SIZE_KEYS}`;
 
-  /** Brings the card back into view after the keyboard moved it, beside the save bar's edge. */
-  const reveal = (draft: Draft) =>
-    void tick().then(() => document.getElementById(cellId(draft))?.scrollIntoView({ block: "nearest" }));
+  /** Brings the card back into view once the page shows where the keyboard moved it. */
+  const reveal = (draft: Draft, shownNow: Promise<void>) =>
+    void shownNow.then(() => document.getElementById(cellId(draft))?.scrollIntoView({ block: "nearest" }));
 
   /**
    * A key on a card's cell. Only the cell itself takes the board's keys, never a field or a button inside it, so
@@ -317,6 +324,8 @@
     name: string,
     columns: number,
   ) {
+    // A drag owns the board until it ends; its own Escape cancels it.
+    if (dragging !== null) return;
     const cell = event.currentTarget;
     if (event.key === "Escape") {
       if (event.target === cell) selected = null;
@@ -333,17 +342,20 @@
       event.preventDefault();
       if (columns < COLUMNS && arrow.across !== 0) {
         void announce("On a screen this narrow, cards move only up and down.");
-      } else if (move(draft, step, name)) reveal(draft);
-      else void announce("Already at the edge.");
+      } else {
+        const shownNow = move(draft, step, name);
+        if (shownNow === null) void announce("Already at the edge.");
+        else reveal(draft, shownNow);
+      }
     } else if (arrow !== undefined && event.shiftKey && !event.altKey) {
       event.preventDefault();
-      const changed =
+      const shownNow =
         arrow.across !== 0
           ? move(draft, arrow.across > 0 ? "wider" : "narrower", name)
           : resizeRows(draft, arrow.down > 0 ? 1 : -1, name);
-      if (changed) reveal(draft);
-      else void announce("That is the limit for a text card.");
-    } else if ((event.key === "Delete" || event.key === "Backspace") && !event.altKey && !event.shiftKey) {
+      if (shownNow === null) void announce("That is the limit for a text card.");
+      else reveal(draft, shownNow);
+    } else if (event.key === "Delete" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       const next = remove(draft, name);
       void tick().then(() => document.getElementById(next)?.focus());
@@ -357,12 +369,23 @@
   function deselectOutside(event: PointerEvent) {
     if (selected === null || !(event.target instanceof Element)) return;
     // A press on a card or the add tile keeps it; one in the gaps between cards or an empty cell lets go, as elsewhere.
-    const kept = '[data-board-cell], [data-board-add], [role="menu"], [role="dialog"], [role="alertdialog"], #save-bar';
-    if (event.target.closest(kept) === null) selected = null;
+    if (event.target.closest(KEEPS_SELECTION) === null) selected = null;
+  }
+
+  /**
+   * Focus leaving the selected card for somewhere that does not keep it (Tab past the board) lets go too. Focus into
+   * the card's own words or button stays inside the cell, and its menu is a menu. No `relatedTarget` is the window
+   * losing focus or a press on nothing focusable, which the press above decides.
+   */
+  function deselectOnLeave(event: FocusEvent, draft: Draft) {
+    const to = event.relatedTarget;
+    if (selected !== draft.id || !(to instanceof Element) || to.closest(KEEPS_SELECTION) !== null) return;
+    selected = null;
   }
 
   function startDrag(draft: Draft, kind: Gesture["kind"]) {
-    beforeDrag = { drafts: $state.snapshot(documents), kind };
+    const drafts = $state.snapshot(documents);
+    beforeDrag = { drafts, latest: drafts, kind };
     dragging = draft.id;
   }
 
@@ -383,29 +406,33 @@
       next = draftsAfterResize(start, draft.id, wide ? gesture.corner : "se", wider, taller);
     }
     const shownNext = next ?? start.map((each) => ({ ...each }));
-    if (gesture.kind === "move") relayout(() => (documents = shownNext));
+    beforeDrag.latest = shownNext;
+    if (gesture.kind === "move") void relayout(() => (documents = shownNext));
     else documents = shownNext;
   }
 
-  function endDrag(draft: Draft, kept: boolean, name: string) {
+  async function endDrag(draft: Draft, kept: boolean, name: string) {
     const before = beforeDrag;
     beforeDrag = null;
     dragging = null;
     if (before === null) return;
     const what = before.kind === "move" ? "Move" : "Resize";
+    // The last preview may still be waiting in its transition, so what the drag leaves is the last one asked for.
+    const result = before.latest;
     if (!kept) {
-      relayout(() => (documents = before.drafts.map((each) => ({ ...each }))));
       void announce(`${what} cancelled.`);
+      await relayout(() => (documents = before.drafts.map((each) => ({ ...each }))));
     } else {
       const was = before.drafts.find((each) => each.id === draft.id)?.layout ?? null;
-      const now = documents.find((each) => each.id === draft.id)?.layout ?? null;
+      const now = result.find((each) => each.id === draft.id)?.layout ?? null;
       void announce(
         sameLayout(was, now)
           ? `${name} stayed where it was.`
-          : `${name} ${before.kind === "move" ? "moved" : "resized"}, ${whereIs(draft.id)}. Not saved yet.`,
+          : `${name} ${before.kind === "move" ? "moved" : "resized"}, ${whereIs(draft.id, result)}. Not saved yet.`,
       );
+      await tick();
     }
-    void tick().then(() => document.getElementById(cellId(draft))?.focus({ preventScroll: true }));
+    document.getElementById(cellId(draft))?.focus({ preventScroll: true });
   }
 
   function takeFocusAfterMenu(): string | null {
@@ -482,6 +509,7 @@
           "data-dragging": dragging === draft.id || undefined,
           "aria-keyshortcuts": draft.deleted ? undefined : keysOf(columns),
           onfocusin: () => (selected = draft.id),
+          onfocusout: (event: FocusEvent) => deselectOnLeave(event, draft),
           onclick: () => (selected = draft.id),
           // A right-click selects the card before the site's menu opens on it.
           oncontextmenu: () => (selected = draft.id),
@@ -507,7 +535,7 @@
               <BoardHandles
                 onstart={(kind: Gesture["kind"]) => startDrag(draft, kind)}
                 ondrag={(gesture: Gesture) => previewDrag(draft, gesture, columns)}
-                onend={(kept: boolean) => endDrag(draft, kept, name)}
+                onend={(kept: boolean) => void endDrag(draft, kept, name)}
               />
             {/if}
             <CardMenu
@@ -516,7 +544,7 @@
               across={columns === 5}
               canMove={(how: Move) => draftsAfterMove(documents, draft.id, how) !== null}
               onmove={(how: Move) => {
-                if (move(draft, how, name)) focusAfterMenu = cellId(draft);
+                if (move(draft, how, name) !== null) focusAfterMenu = cellId(draft);
               }}
               onsurface={(style: string) => void announce(`${name} style ${style}. Not saved yet.`)}
               ondelete={() => (focusAfterMenu = remove(draft, name))}

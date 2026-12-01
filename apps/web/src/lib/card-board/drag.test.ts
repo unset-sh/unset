@@ -21,9 +21,11 @@ describe("cellPitch", () => {
 });
 
 describe("snapped", () => {
-  test("counts the nearest whole cells, either way, and never answers -0", () => {
+  test("counts the nearest whole cells, half a cell alike either way, and never answers -0", () => {
     expect(snapped(67, 136)).toBe(0);
     expect(snapped(68, 136)).toBe(1);
+    expect(snapped(-68, 136)).toBe(-1);
+    expect(snapped(-67, 136)).toBe(0);
     expect(snapped(-210, 136)).toBe(-2);
     expect(Object.is(snapped(-10, 136), 0)).toBe(true);
   });
