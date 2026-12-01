@@ -280,3 +280,55 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    data-count on the count keeps its digits from shifting as they change. */
 [data-recipes="true"] [data-slot="textarea"][data-source] {font-family:var(--font-mono);font-size:.875rem;line-height:1.6;background:var(--surface-sunken);border-color:var(--line-strong);padding:.75rem;min-height:12rem;flex:1;resize:vertical;tab-size:2}
 [data-recipes="true"] [data-count] {font-variant-numeric:tabular-nums}
+
+/* Card kinds on the profile board (the card board mockup, step 4). Each kind's root fills its card's content.
+   Pictures: data-pictures with data-layout="one|mosaic|carousel"; each tile is data-picture (an <img>, or a
+   placeholder <div> holding an icon until images are served); data-more is the last mosaic tile's "+N".
+   A carousel's controls row is data-carousel-controls, its counter data-carousel-count. */
+[data-recipes="true"] [data-pictures] {position:relative;height:100%;min-height:0;display:grid;gap:4px;border-radius:var(--radius-sm);overflow:hidden}
+[data-recipes="true"] [data-pictures][data-layout="mosaic"] {grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr}
+[data-recipes="true"] [data-pictures][data-layout="mosaic"] > [data-picture]:first-child {grid-row:span 2}
+[data-recipes="true"] [data-picture] {display:grid;place-items:center;width:100%;height:100%;min-height:0;object-fit:cover;overflow:hidden;background:var(--surface-sunken);color:var(--muted-foreground)}
+[data-recipes="true"] [data-picture] > svg {width:1.5rem;height:1.5rem}
+[data-recipes="true"] [data-more] {background:var(--foreground);color:var(--background);font-weight:700;font-size:1.25rem;font-variant-numeric:tabular-nums}
+[data-recipes="true"] [data-carousel-controls] {position:absolute;inset:auto .6rem .6rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem;pointer-events:none}
+[data-recipes="true"] [data-carousel-controls] > * {pointer-events:auto}
+[data-recipes="true"] [data-carousel-controls] [data-slot="button"] {background:var(--background)}
+[data-recipes="true"] [data-carousel-count] {font:500 .75rem var(--font-mono);font-variant-numeric:tabular-nums;background:var(--background);color:var(--foreground);padding:.25rem .5rem;border-radius:var(--radius-sm)}
+/* Links: data-link-list on a <ul> of rows (icon, label in a <span>, data-arrow at the end), or data-link-icons on a
+   <ul> of icon-only tiles, each link with its accessible name. */
+[data-recipes="true"] [data-link-list] {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+[data-recipes="true"] [data-link-list] a {display:flex;align-items:center;gap:.7rem;min-height:2.75rem;padding:.55rem .25rem;border-bottom:1px solid var(--line);color:var(--foreground);text-decoration:none;font-size:.95rem}
+[data-recipes="true"] [data-link-list] li:last-child a {border-bottom:0}
+[data-recipes="true"] [data-link-list] a:hover span {text-decoration:underline;text-underline-offset:3px}
+[data-recipes="true"] [data-link-list] [data-arrow] {margin-left:auto;color:var(--muted-foreground)}
+[data-recipes="true"] [data-link-icons] {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-content:start}
+[data-recipes="true"] [data-link-icons] a {display:grid;place-items:center;height:2.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--foreground)}
+[data-recipes="true"] [data-link-icons] a:hover {border-color:var(--line-strong)}
+[data-recipes="true"] [data-link-icons] svg {width:1.25rem;height:1.25rem}
+/* Contact: data-contact stacks its text, data-contact-actions holds the buttons at the bottom. */
+[data-recipes="true"] [data-contact] {display:flex;flex-direction:column;gap:.7rem;height:100%}
+[data-recipes="true"] [data-contact-actions] {display:flex;flex-wrap:wrap;gap:.5rem;margin-top:auto}
+/* Code: data-code wraps a header (data-code-header: file name, then data-code-lang) and a <pre>, on the syntax
+   colours. Its border follows the card's surface. */
+[data-recipes="true"] [data-code] {display:flex;flex-direction:column;height:100%;min-height:0;background:var(--syntax-background);color:var(--syntax-foreground);border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--line)}
+[data-recipes="true"] [data-slot="card"][data-surface="plain"] [data-code] {border-color:transparent}
+[data-recipes="true"] [data-slot="card"][data-surface="outlined"] [data-code] {border-color:var(--line-strong)}
+[data-recipes="true"] [data-code-header] {display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.35rem .5rem .35rem .8rem;border-bottom:1px solid var(--line);font:500 .8rem var(--font-mono)}
+[data-recipes="true"] [data-code-lang] {color:var(--muted-foreground);font-size:.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 .3rem}
+[data-recipes="true"] [data-code] pre {margin:0;padding:.8rem;flex:1;min-height:0;overflow:auto;font:400 .85rem/1.6 var(--font-mono);tab-size:2}
+/* Projects: data-projects lays its data-project items side by side, each under a rule: a title (<strong>, or a link),
+   a description <p>, and data-project-meta at the bottom. */
+[data-recipes="true"] [data-projects] {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.8rem;height:100%}
+[data-recipes="true"] [data-project] {display:flex;flex-direction:column;gap:.25rem;min-width:0;border-top:2px solid var(--foreground);padding-top:.5rem;color:var(--foreground);text-decoration:none}
+[data-recipes="true"] [data-project] > :is(strong,a) {font-size:1rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}
+[data-recipes="true"] a[data-project]:hover > strong, [data-recipes="true"] [data-project] > a:hover {text-decoration:underline;text-underline-offset:3px}
+[data-recipes="true"] [data-project] > p {margin:0;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+[data-recipes="true"] [data-project-meta] {margin-top:auto;font:.8rem var(--font-mono);color:var(--muted-foreground)}
+/* Skills: data-chips holds data-chip items, rounded on the sunken surface. */
+[data-recipes="true"] [data-chips] {list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.4rem;align-content:flex-start}
+[data-recipes="true"] [data-chip] {display:inline-flex;align-items:center;height:1.75rem;padding:0 .7rem;border-radius:999px;background:var(--surface-sunken);border:1px solid var(--line);font-size:.85rem;font-weight:500}
+/* Article: data-article puts its data-article-cover (an image or placeholder) beside a text column. */
+[data-recipes="true"] [data-article] {display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:1rem;height:100%;min-height:0}
+[data-recipes="true"] [data-article] > :not([data-article-cover]) {display:flex;flex-direction:column;gap:.3rem;min-width:0}
+[data-recipes="true"] [data-article-cover] {border-radius:var(--radius-sm);min-height:0;overflow:hidden}
