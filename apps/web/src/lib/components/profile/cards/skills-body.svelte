@@ -10,6 +10,7 @@
   is selected and has room. Why the last save refused the card shows under it while no form is open.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import type { CardSize } from "@unset-sh/card-grid";
   import type { CardOf } from "#lib/card-board/cards.ts";
   import { itemField, movedItem, SKILLS_LIMITS, type SkillsContent, withItem } from "#lib/card-board/content.ts";
@@ -43,7 +44,12 @@
       { ...edit.content, items: withItem(edit.content.items, at, skill) },
       { message: adding ? "Skill added" : "Skill changed" },
     );
-    if (adding) added = itemId(edit, at);
+    if (adding) {
+      // The add form's close hands focus to the new item (takeAdded). An add that fills the card also takes the add
+      // row away, form and all, so focus is put there once the page shows it too.
+      added = itemId(edit, at);
+      void tick().then(() => document.getElementById(itemId(edit, at))?.focus());
+    }
     edit.onopen(null);
   }
 
