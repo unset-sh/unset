@@ -6,11 +6,13 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+  import type { Surface } from "#lib/card-surface.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
+  import { SURFACE_NAMES } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -541,17 +543,22 @@
             {/if}
             <CardMenu
               label={name}
-              bind:surface={draft.surface}
-              across={columns === 5}
-              canMove={(how: Move) => draftsAfterMove(documents, draft.id, how) !== null}
-              onmove={(how: Move) => {
-                if (move(draft, how) !== null) focusAfterMenu = cellId(draft);
+              actions={{
+                surface: draft.surface,
+                across: columns === COLUMNS,
+                canMove: (how: Move) => draftsAfterMove(documents, draft.id, how) !== null,
+                words: words[draft.id] ?? null,
+                onmove: (how: Move) => {
+                  if (move(draft, how) !== null) focusAfterMenu = cellId(draft);
+                },
+                onsurface: (surface: Surface) => {
+                  draft.surface = surface;
+                  void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
+                },
+                ondelete: () => (focusAfterMenu = remove(draft, name)),
+                onnote: (message: string) => void announce(message),
+                closeFocus: takeFocusAfterMenu,
               }}
-              onsurface={(style: string) => void announce(`${name} style ${style}. Not saved yet.`)}
-              ondelete={() => (focusAfterMenu = remove(draft, name))}
-              onclosefocus={takeFocusAfterMenu}
-              onnote={(message: string) => void announce(message)}
-              words={words[draft.id] ?? null}
             >
               <TextCard
                 bind:value={draft.text}
