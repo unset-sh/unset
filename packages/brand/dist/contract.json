@@ -1172,6 +1172,32 @@
       "ref": "palette.chart-5"
     },
     {
+      "id": "palette.avatar-ground",
+      "type": "color",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing color.avatar-ground. Consume its semantic or component role in UI.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "values": {
+        "light": "#fff",
+        "dark": "#161616"
+      }
+    },
+    {
+      "id": "color.avatar-ground",
+      "type": "color",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--avatar-ground",
+      "usage": "Ground of the generated avatar (ascii-framed-v1): the sunken surface in dark, the card surface in light.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "palette.avatar-ground"
+    },
+    {
       "id": "color.info",
       "type": "color",
       "kind": "semantic",

@@ -84,7 +84,7 @@ jobs:
       # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, agent assets, affected workspaces);
       # a bare `scripts` is a substring filter that also matches apps/*/scripts. The workspace jobs run their own tests;
       # a bare root `bun test` would need Postgres, OpenFGA and Valkey, which this job lacks.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
 
   api:
     needs: changes

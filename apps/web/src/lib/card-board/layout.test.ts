@@ -3,11 +3,13 @@ import { CARD_TYPES, type CardRules } from "@unset-sh/card-grid";
 import {
   arrange,
   type CardLayout,
+  grown,
   inDisplayOrder,
   layoutField,
   moved,
   parseLayoutField,
   placeAfter,
+  resized,
 } from "./layout.ts";
 
 const at = (x: number, y: number, w: number, h = 1): CardLayout => ({ x, y, w, h });
@@ -146,5 +148,40 @@ describe("layout fields", () => {
       expect(parseLayoutField(value), value).toBeNull();
     expect(parseLayoutField("0,0,1,13")).toBeNull();
     expect(parseLayoutField("0,99999,1,1")).toBeNull();
+  });
+});
+
+describe("grown", () => {
+  test("a south-east corner keeps the card's first column and row", () => {
+    expect(grown(at(1, 1, 2, 2), "se", 1, 1, TEXT)).toEqual(at(1, 1, 3, 3));
+    expect(grown(at(1, 1, 3, 3), "se", -1, -1, TEXT)).toEqual(at(1, 1, 2, 2));
+  });
+
+  test("a north-west corner keeps the last column and row, so the card's first ones move", () => {
+    expect(grown(at(2, 2, 2, 2), "nw", 1, 1, TEXT)).toEqual(at(1, 1, 3, 3));
+    expect(grown(at(1, 1, 3, 3), "nw", -1, 0, TEXT)).toEqual(at(2, 1, 2, 3));
+    expect(grown(at(0, 0, 2, 2), "ne", 0, 1, TEXT)).toEqual(at(0, 0, 2, 2));
+    expect(grown(at(3, 1, 2, 2), "sw", 2, 0, TEXT)).toEqual(at(1, 1, 4, 2));
+  });
+
+  test("stays within the type's limits and the grid's edges", () => {
+    expect(grown(at(0, 0, 2, 2), "se", -1, -1, TEXT)).toEqual(at(0, 0, 2, 2));
+    expect(grown(at(0, 0, 2, 2), "se", 9, 9, TEXT)).toEqual(at(0, 0, 5, 4));
+    expect(grown(at(2, 0, 2, 2), "se", 2, 0, TEXT)).toEqual(at(2, 0, 3, 2));
+    expect(grown(at(1, 0, 2, 2), "nw", 3, 0, TEXT)).toEqual(at(0, 0, 3, 2));
+  });
+});
+
+describe("resized", () => {
+  test("pushes a card the resized one now covers down, and is null when nothing changes", () => {
+    const places = [at(0, 0, 2, 2), at(2, 0, 2, 2)];
+    expect(resized(places, 0, "se", 1, 0, TEXT)).toEqual([at(0, 0, 3, 2), at(2, 2, 2, 2)]);
+    expect(resized(places, 0, "se", -1, 0, TEXT)).toBeNull();
+    expect(resized(places, 5, "se", 1, 0, TEXT)).toBeNull();
+  });
+
+  test("growing up takes the rows above and pushes the card there below it", () => {
+    const places = [at(0, 0, 2, 2), at(0, 2, 2, 2)];
+    expect(resized(places, 1, "nw", 0, 1, TEXT)).toEqual([at(0, 3, 2, 2), at(0, 0, 2, 3)]);
   });
 });

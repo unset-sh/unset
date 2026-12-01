@@ -2,8 +2,10 @@ import { describe, expect, test } from "vitest";
 import {
   addedDraft,
   type Draft,
+  draftsAfterDrag,
   draftsAfterMove,
   draftsAfterReload,
+  draftsAfterResize,
   draftsAfterSave,
   newDraft,
   openedDraft,
@@ -322,4 +324,43 @@ test("a reload keeps a draft that only moved or changed surface", () => {
       local,
     ),
   ).toEqual(local);
+});
+
+describe("draftsAfterResize", () => {
+  test("resizes the card from its corner and lays out the cards it covers, saving each as placed", () => {
+    const drafts = [
+      { ...openedDraft(first), layout: { x: 0, y: 0, w: 2, h: 2 } },
+      { ...openedDraft(second), layout: { x: 2, y: 0, w: 2, h: 2 } },
+    ];
+    expect(draftsAfterResize(drafts, first.rkey, "se", -1, 0)).toBeNull();
+    expect(draftsAfterResize(drafts, "missing", "se", 1, 0)).toBeNull();
+    const next = draftsAfterResize(drafts, first.rkey, "se", 1, 1);
+    expect(next?.map((draft) => [draft.id, draft.layout])).toEqual([
+      [first.rkey, { x: 0, y: 0, w: 3, h: 3 }],
+      [second.rkey, { x: 2, y: 3, w: 2, h: 2 }],
+    ]);
+    expect(toSend(next ?? [], [])).toEqual([
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: { x: 0, y: 0, w: 3, h: 3 } },
+      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: { x: 2, y: 3, w: 2, h: 2 } },
+    ]);
+  });
+});
+
+describe("draftsAfterDrag", () => {
+  test("lands where the same number of Alt and arrow moves would, and is null when none moves the card", () => {
+    const drafts = [
+      { ...openedDraft(first), layout: { x: 0, y: 0, w: 2, h: 2 } },
+      { ...openedDraft(second), layout: { x: 2, y: 0, w: 2, h: 2 } },
+    ];
+    expect(draftsAfterDrag(drafts, first.rkey, 0, 0)).toBeNull();
+    expect(draftsAfterDrag(drafts, first.rkey, -2, -1)).toBeNull();
+    const twice = draftsAfterMove(draftsAfterMove(drafts, first.rkey, "right") ?? [], first.rkey, "right");
+    expect(draftsAfterDrag(drafts, first.rkey, 2, 0)).toEqual(twice);
+    expect(draftsAfterDrag(drafts, first.rkey, 9, 0)?.find((draft) => draft.id === first.rkey)?.layout).toEqual({
+      x: 3,
+      y: 0,
+      w: 2,
+      h: 2,
+    });
+  });
 });

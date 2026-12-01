@@ -1,0 +1,112 @@
+name: Deploy to Staging
+
+# One-button deploy of the staging branch to the Coolify app unset-staging (project unset.sh, staging
+# environment, staging server). Image publication stays in image-staging-{api,web}.yml; this workflow only
+# picks already-pushed digests, writes them into Coolify and asks Coolify to deploy.
+#
+# Repository settings it needs:
+#   - secret COOLIFY_TOKEN: a Coolify API token with the deploy permission (and write, to update env vars)
+#   - secret COOLIFY_URL (optional): defaults to https://coolify.v2e.sh
+#   - variable COOLIFY_APP_UUID (optional): defaults to the unset-staging app
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit on staging to deploy (full or short SHA). Empty = newest commit with both staging images built.
+        type: string
+        required: false
+        default: ""
+      api_digest:
+        description: Override the API image digest (sha256:<64 hex>). Needs web_digest and ref too.
+        type: string
+        required: false
+        default: ""
+      web_digest:
+        description: Override the web image digest (sha256:<64 hex>). Needs api_digest and ref too.
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy staging to Coolify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: staging
+      url: https://staging.unset.sh
+    permissions:
+      contents: read
+      actions: read
+      packages: read # read the staging images to check their attestations
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      COOLIFY_URL: ${{ secrets.COOLIFY_URL || 'https://coolify.v2e.sh' }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      APP_UUID: ${{ vars.COOLIFY_APP_UUID || 'djfray5mjrm445cet4eefkuk' }}
+    steps:
+      - name: Deploy only from staging
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/staging ]; then
+            echo "::error::Run this workflow from the staging branch, not $REF."
+            exit 1
+          fi
+          if [ -z "$COOLIFY_TOKEN" ]; then
+            echo "::error::The COOLIFY_TOKEN secret is not set."
+            exit 1
+          fi
+
+      - name: Check out the deploy scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Pick the commit and image digests
+        id: pick
+        env:
+          IN_REF: ${{ inputs.ref }}
+          IN_API: ${{ inputs.api_digest }}
+          IN_WEB: ${{ inputs.web_digest }}
+        run: bash .github/scripts/staging-pick-images.sh
+
+      # Both digests, picked or typed in, must carry the build provenance that tooling's image-staging workflow
+      # attested for this repository's staging branch at the chosen commit. Nothing is deployed otherwise.
+      # https://cli.github.com/manual/gh_attestation_verify
+      - name: Verify the images' attestations
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+          API: ${{ steps.pick.outputs.api }}
+          WEB: ${{ steps.pick.outputs.web }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          for image in "api@sha256:$API" "web@sha256:$WEB"; do
+            gh attestation verify "oci://ghcr.io/unset-sh/staging/$image" \
+              --repo "$REPO" \
+              --signer-workflow unset-sh/tooling/.github/workflows/image-staging.yml \
+              --source-ref refs/heads/staging \
+              --source-digest "$SHA"
+          done
+          docker logout ghcr.io
+
+      - name: Update Coolify, deploy and wait
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+          API: ${{ steps.pick.outputs.api }}
+          WEB: ${{ steps.pick.outputs.web }}
+        run: bash .github/scripts/staging-coolify-deploy.sh

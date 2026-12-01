@@ -13,8 +13,9 @@
 .style-vega .cn-button svg {flex-shrink:0}
 /* A finger needs the large target: buttons grow to it on a coarse pointer and keep their size under a mouse. */
 @media(pointer:coarse) {.style-vega :is(.cn-button,.cn-button-size-xs,.cn-button-size-sm) {min-height:var(--target-large)} .style-vega :is(.cn-button-size-icon,.cn-button-size-icon-sm) {width:var(--target-large);min-width:var(--target-large);height:var(--target-large);min-height:var(--target-large)}}
-.style-vega :is(.cn-button-size-icon-xs,.cn-button-size-icon-sm) > svg {width:var(--icon-inline);height:var(--icon-inline)}
-.style-vega :is(.cn-button-size-icon,.cn-button-size-icon-lg) > svg {width:var(--icon-action);height:var(--icon-action)}
+/* A generated avatar keeps the size its consumer draws it at, inside an icon button too. */
+.style-vega :is(.cn-button-size-icon-xs,.cn-button-size-icon-sm) > svg:not([data-generated-avatar]) {width:var(--icon-inline);height:var(--icon-inline)}
+.style-vega :is(.cn-button-size-icon,.cn-button-size-icon-lg) > svg:not([data-generated-avatar]) {width:var(--icon-action);height:var(--icon-action)}
 .style-vega :is([data-slot="input-group"],[data-slot="input-group-control"],[data-slot="native-select"],[data-slot="select-trigger"],[data-slot="toggle"]) {min-height:var(--control-height)}
 .style-vega :is([data-slot="input-group-control"],[data-slot="native-select"],[data-slot="select-trigger"]) {font-size:var(--component-input-font-size)}
 .style-vega :is([data-slot="checkbox"],[data-slot="radio-group-item"]) {width:1.25rem;height:1.25rem}
@@ -252,3 +253,21 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 @supports (animation-timeline:scroll()) {[data-recipes="true"] [data-board-scroll] {animation:unset-board-fade linear both;animation-timeline:scroll(self);animation-range:calc(100% - 3rem) 100%}}
 [data-recipes="true"] [data-board-scroll]:focus-visible {-webkit-mask-image:none;mask-image:none}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
+
+/* The generated avatar (ascii-framed-v1, Alex, 2026-12-01, the avatar design handoff): an inline SVG marked
+   data-generated-avatar, its glyphs <text> elements. A person's is a circle (data-shape="circle"), a community's a square
+   (data-shape="square") whose corner follows the drawn size (data-corner small below 24px, medium to 63px, large from
+   64px). The consumer picks the ink (data-ink 1 to 5, the chart colours); frame glyphs, the ring and dots are
+   data-part="frame", accent glyphs data-part="accent". */
+[data-generated-avatar] {display:block;flex-shrink:0;background:var(--avatar-ground);fill:var(--chart-1);font-family:var(--font-mono);font-weight:600;border-radius:5px}
+[data-generated-avatar][data-ink="2"] {fill:var(--chart-2)}
+[data-generated-avatar][data-ink="3"] {fill:var(--chart-3)}
+[data-generated-avatar][data-ink="4"] {fill:var(--chart-4)}
+[data-generated-avatar][data-ink="5"] {fill:var(--chart-5)}
+[data-generated-avatar] [data-part="frame"] {fill:var(--line)}
+[data-generated-avatar] [data-part="accent"] {fill:var(--link)}
+[data-generated-avatar][data-corner="small"] {border-radius:3px}
+[data-generated-avatar][data-corner="large"] {border-radius:10px}
+[data-generated-avatar][data-shape="circle"] {border-radius:50%}
+/* Forced colours: the ground and glyphs take system colours, whatever the ink (hence the [data-ink] selector). */
+@media(forced-colors:active){[data-generated-avatar]:is([data-ink],:not([data-ink])) {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}

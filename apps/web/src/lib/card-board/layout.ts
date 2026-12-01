@@ -147,13 +147,57 @@ function target(place: CardLayout, move: Move, rules: CardRules): CardLayout {
 export function moved(places: readonly CardLayout[], at: number, move: Move, rules: CardRules): CardLayout[] | null {
   const from = places[at];
   if (from === undefined) return null;
-  const to = target(from, move, rules);
-  if (sameLayout(to, from)) return null;
+  return settled(places, at, target(from, move, rules), move === "down");
+}
+
+/** A card's corner, as the resize handle that drags it names it: north or south, then west or east. */
+export type Corner = "nw" | "ne" | "sw" | "se";
+
+/**
+ * The place a card at `from` takes when its `corner` is dragged `wider` columns and `taller` rows larger (negative is
+ * smaller), within its type's `rules` and the grid. The opposite corner stays where it is, so a west or north corner
+ * moves the card's first column or row, and no edge passes the grid's.
+ */
+export function grown(from: CardLayout, corner: Corner, wider: number, taller: number, rules: CardRules): CardLayout {
+  const within = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+  const right = from.x + from.w;
+  const bottom = from.y + from.h;
+  const west = corner.endsWith("w");
+  const north = corner.startsWith("n");
+  const w = within(from.w + wider, rules.min.w, Math.min(rules.max.w, west ? right : COLUMNS - from.x));
+  const h = within(from.h + taller, rules.min.h, north ? Math.min(rules.max.h, bottom) : rules.max.h);
+  return { x: west ? right - w : from.x, y: north ? bottom - h : from.y, w, h };
+}
+
+/**
+ * The places after the card at `at` is resized from its `corner` (see `grown`), or null when that changes nothing.
+ * The resized card claims its cells first, and a card it now covers is pushed down until it fits, as `moved` does.
+ */
+export function resized(
+  places: readonly CardLayout[],
+  at: number,
+  corner: Corner,
+  wider: number,
+  taller: number,
+  rules: CardRules,
+): CardLayout[] | null {
+  const from = places[at];
+  if (from === undefined) return null;
+  return settled(places, at, grown(from, corner, wider, taller, rules), false);
+}
+
+/**
+ * The places once the card at `at` takes `to`, or null when that changes nothing. Every other card keeps its place
+ * unless the moved one covers it, and then it is pushed down until it fits. With `under`, the other cards claim their
+ * places first, so the moved card goes under the one it lands on instead. Empty rows close up.
+ */
+function settled(places: readonly CardLayout[], at: number, to: CardLayout, under: boolean): CardLayout[] | null {
+  if (sameLayout(to, places[at] ?? null)) return null;
   const others = places
     .map((place, index) => ({ place, index }))
     .filter(({ index }) => index !== at)
     .sort((a, b) => byPlace(a.place, b.place));
-  const turn = move === "down" ? [...others, { place: to, index: at }] : [{ place: to, index: at }, ...others];
+  const turn = under ? [...others, { place: to, index: at }] : [{ place: to, index: at }, ...others];
   const cells = new Cells();
   const next: CardLayout[] = [...places];
   for (const { place, index } of turn) {
