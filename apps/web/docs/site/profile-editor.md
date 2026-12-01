@@ -130,9 +130,12 @@ picture and asks you to remove it and add it again.
   pictures already added today, or another picture still being added.
 - Pictures can be added on local, `.test` and staging deployments only. Elsewhere the field says "Pictures can't be
   added here yet."
-- The page can't show the picture yet: it allows images from its own address only, so a new picture shows its file
-  name and size, marked "not saved yet", and a saved one its description (or "No description"), marked "Saved". In a
-  project's or article's form, the bin button beside it removes the picture.
+- A new picture can't be shown until it is saved: the page allows images from its own address only, so it shows its
+  file name and size, marked "not saved yet". Once saved, the picture is drawn, in the editor too once the page has
+  the saved card, and its form shows its description (or "No description"), marked "Saved". In a project's or
+  article's form, the bin button beside it removes the picture.
+- A saved picture whose file can't be read (gone from your PDS, or the PDS unreachable) shows the photo placeholder,
+  still named by its description.
 - If you signed in before pictures could be added, a save that holds a new picture asks you to sign in again, which
   grants the page what it needs.
 
@@ -163,7 +166,8 @@ A save can fail in these ways; in each, your changes stay on the page.
 
 ## What isn't possible yet
 
-- **Seeing pictures.** Pages draw a placeholder with the picture's description; the picture itself can't be shown yet.
+- **Cropping.** A picture is drawn whole, cut to fill its tile; the crop a card records is not applied yet.
+- **A project's picture on its card.** It shows in the project's form; the projects card doesn't draw it.
 - **Card titles.** The editor has no field for a card's own title (links, projects), or for a contact card's heading
   and words. Whatever the card already holds is kept.
 
@@ -179,7 +183,22 @@ A save can fail in these ways; in each, your changes stay on the page.
 | `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`     | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
 | `src/lib/card-board/`                                         | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
 | `src/lib/card-board/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
+| `src/lib/card-board/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
 | `src/lib/components/profile/`                                 | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
+
+### Drawing pictures
+
+Every picture is brand's picture tile (`data-picture`, `cards/picture-placeholder.svelte`, or the editor's tile button
+in `pictures-body.svelte`): the photo icon, then an `<img>` of its library image with `loading="lazy"` and
+`decoding="async"`, which brand lays over the tile. The `<img>` carries the description; while it is there the tile
+drops its own `role="img"` and name. A draft, or a reference to anything but an `sh.unset.embed.image` record, has no
+drawing. The page's `img-src 'self'` allows the same-origin `/images/` route, so no CSP change was needed.
+
+When the route answers 404 or 503 the `<img>` is removed and the tile is the image again. `cards/picture-drawing.ts`
+notices the failure with an attachment rather than an `onerror` attribute: for an `onerror` on an `<img>`, Svelte's
+server markup writes an inline `onerror="this.__e=event"` to replay an early error after hydration, which the app's
+`script-src` refuses. The attachment listens for `error` and treats an image the browser already gave up on as
+failed. Without script the server's `<img>` stays, and a failed one shows its description as the browser's alt text.
 
 ### Styling
 

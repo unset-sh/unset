@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { libraryImageAddress, libraryImageUrl } from "./library-image.ts";
+import { drawingOf, libraryImageAddress, libraryImageUrl } from "./library-image.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const CID = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
@@ -27,5 +27,14 @@ describe("libraryImageAddress", () => {
     expect(libraryImageAddress(DID, "../x", CID)).toBeUndefined();
     expect(libraryImageAddress(DID, "..", CID)).toBeUndefined();
     expect(libraryImageAddress(DID, "x", "B".repeat(20))).toBeUndefined();
+  });
+});
+
+describe("drawingOf", () => {
+  test("draws_a_library_image_and_nothing_for_a_draft_or_another_record", () => {
+    const uri = `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2i`;
+    expect(drawingOf({ image: { uri, cid: CID } })).toBe(libraryImageUrl({ uri, cid: CID }));
+    expect(drawingOf({ draft: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b" })).toBeUndefined();
+    expect(drawingOf({ image: { uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2i`, cid: CID } })).toBeUndefined();
   });
 });
