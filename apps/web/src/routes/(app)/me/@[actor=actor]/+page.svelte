@@ -301,7 +301,7 @@
     { type: "code", name: "Code", icon: "tabler:code", description: "A snippet with a copy button" },
     { type: "projects", name: "Projects", icon: "tabler:folder", description: "Repositories, one per cell" },
     { type: "skills", name: "Skills", icon: "tabler:tags", description: "Tags that fold into +N" },
-    { type: "article", name: "Article", icon: "tabler:file-description", description: "A post with its cover" },
+    { type: "article", name: "Article", icon: "tabler:news", description: "A post with its cover" },
   ] as const satisfies readonly {
     type: keyof typeof CARD_TYPES;
     name: string;
