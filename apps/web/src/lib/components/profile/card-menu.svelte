@@ -1,6 +1,7 @@
 <!--
   The card's "More" button: a dropdown of the same rows (card-actions.ts) the site's right-click menu shows for the card
   (the page hands the shell those with `contextActions` on the card's cell), so keyboard and touch reach every one.
+  `groups` are those rows: a text card's (`cardGroups`), or a card the editor cannot change (`fixedGroups`).
   Bits UI owns the dropdown's keyboard, focus and ARIA (bits-ui 2.20.6 DropdownMenu). Closing it gives focus back to
   the card's cell, or to the control a row named.
 -->
@@ -10,24 +11,29 @@
   import ActionRows from "#lib/components/shell/action-rows.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
-  import type { ContextAction } from "#lib/shell/context-menu.ts";
-  import { type CardActions, cardGroups } from "./card-actions.ts";
+  import type { ContextAction, ContextGroup } from "#lib/shell/context-menu.ts";
 
   let {
     label,
-    actions,
+    groups,
+    cell,
+    afterClose,
     children,
   }: {
     /** The card's name, as the More button announces it ("Card 2 actions"). */
     label: string;
-    actions: CardActions;
+    groups: ContextGroup[];
+    /** The id of the card's cell, where focus goes back when the menu closes. */
+    cell: string;
+    /** The id of the control a row handed focus to, or null for none (CardActions `closeFocus`). */
+    afterClose: () => string | null;
     children: Snippet;
   } = $props();
 
   const run = (action: ContextAction) => void action.onSelect();
 
   function closeFocus(event: Event) {
-    const next = actions.closeFocus() ?? actions.cell;
+    const next = afterClose() ?? cell;
     event.preventDefault();
     void tick().then(() => document.getElementById(next)?.focus());
   }
@@ -48,7 +54,7 @@
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content class="w-56" align="end" collisionPadding={8} onCloseAutoFocus={closeFocus}>
-      <ActionRows Menu={DropdownMenu} groups={cardGroups(actions)} {run} />
+      <ActionRows Menu={DropdownMenu} {groups} {run} />
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 </div>

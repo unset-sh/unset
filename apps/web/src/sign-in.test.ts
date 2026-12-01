@@ -106,6 +106,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
       documents: shown.documents,
+      cards: [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
     });
   }
   const live = token !== undefined && state.tokens.has(token);

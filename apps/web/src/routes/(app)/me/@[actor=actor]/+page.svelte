@@ -8,22 +8,29 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
+  import type { PublicCard } from "#lib/card-board/cards.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
-  import { Icon, type IconName } from "#lib/components/icon/index.js";
+  import { Icon } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
-  import { type CardActions, cardContribution, SURFACE_NAMES } from "#lib/components/profile/card-actions.ts";
+  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
+  import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
+  import {
+    type CardActions,
+    cardContribution,
+    cardGroups,
+    SURFACE_NAMES,
+  } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
-  import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
   import { offerPageAction } from "#lib/shell/commands.ts";
@@ -136,9 +143,10 @@
             ? "Saved."
             : "",
   );
-  // Every card on a page is a text card so far.
+  // Every card the editor holds is a text card so far.
   const textRules = () => CARD_TYPES.text;
-  const publicPlaced = $derived(arrange(data.publicDocuments, (document) => document.layout ?? null, textRules));
+  const publicRules = (card: PublicCard) => CARD_TYPES[card.kind];
+  const publicPlaced = $derived(arrange(data.publicCards, (card) => card.layout ?? null, publicRules));
 
   /** Says `message`, again when it repeats the last one: a live region reads a change, and the same text is none. */
   async function announce(message: string) {
@@ -290,26 +298,10 @@
   };
 
   /**
-   * The kinds of card the add dialog lists, by their type in the board's rules, with the names and descriptions of the
-   * design review's mockup (RULES). Only a text card can be made so far; the others are listed under "Coming later",
-   * unavailable, so the member sees what is coming.
+   * The kinds of card the add dialog lists, in the registry's order with its names, icons and descriptions. Only a text
+   * card can be made so far; the others are listed under "Coming later", unavailable, so the member sees what is coming.
    */
-  const KINDS = [
-    { type: "text", name: "Text", icon: "tabler:file-text", description: "Writing, headings and lists" },
-    { type: "pictures", name: "Pictures", icon: "tabler:photo", description: "One picture, a mosaic or a carousel" },
-    { type: "links", name: "Links", icon: "tabler:link", description: "Your sites and accounts, with their icons" },
-    { type: "contact", name: "Contact", icon: "tabler:mail", description: "Buttons to reach you" },
-    { type: "code", name: "Code", icon: "tabler:code", description: "A snippet with a copy button" },
-    { type: "projects", name: "Projects", icon: "tabler:folder", description: "Repositories, one per cell" },
-    { type: "skills", name: "Skills", icon: "tabler:tags", description: "Tags that fold into +N" },
-    { type: "article", name: "Article", icon: "tabler:news", description: "A post with its cover" },
-  ] as const satisfies readonly {
-    type: keyof typeof CARD_TYPES;
-    name: string;
-    icon: IconName;
-    description: string;
-  }[];
-  type Kind = (typeof KINDS)[number];
+  type Kind = (typeof KIND_ORDER)[number];
 
   /** The add dialog is open: from the add tile, N on the board, or the palette's "Add a card". */
   let adding = $state(false);
@@ -722,22 +714,13 @@
       ownPage={data.profile.did}
     />
     {#if data.asPublic}
-      {#if data.publicDocuments.length > 0}
-        <CardBoard placed={publicPlaced} rulesOf={textRules} keyOf={(_: unknown, index: number) => index}>
-          {#snippet cell({ item, position, count }: Shown<PageProps["data"]["publicDocuments"][number]>)}
-            <Card.Root>
-              <!-- A card's words scroll inside its cell, so the region takes focus to scroll from the keyboard. -->
-              <Card.Content
-                data-board-scroll
-                tabindex={0}
-                role="region"
-                aria-label="Text card, {position + 1} of {count}"
-              >
-                <MarkdownDocument content={item.text} />
-              </Card.Content>
-            </Card.Root>
+      {#if data.publicCards.length > 0}
+        <CardBoard placed={publicPlaced} rulesOf={publicRules} keyOf={(_: unknown, index: number) => index}>
+          {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
+            <ProfileCard card={item} label="{cardName(item.kind)}, {position + 1} of {count}" size={place} />
           {/snippet}
         </CardBoard>
+        <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>
       {:else}
         <p>Nothing on this page is public.</p>
       {/if}
@@ -786,6 +769,7 @@
         {#snippet cell(entry: Shown<Draft>)}
           {@const { item: draft, index, columns } = entry}
           {@const name = nameAt(index)}
+          {@const actions = actionsOf(entry)}
           {#if selected === draft.id}
             <BoardHandles
               onstart={(kind: Gesture["kind"]) => startDrag(draft, kind)}
@@ -793,7 +777,7 @@
               onend={(kept: boolean) => void endDrag(draft, kept, name)}
             />
           {/if}
-          <CardMenu label={name} actions={actionsOf(entry)}>
+          <CardMenu label={name} groups={cardGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
             <TextCard
               bind:value={draft.text}
               bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
@@ -901,10 +885,11 @@
 {/if}
 
 {#snippet kindRow(kind: Kind)}
-  <Icon name={kind.icon} />
+  {@const { icon, name, description } = CARD_KINDS[kind]}
+  <Icon name={icon} />
   <span class="flex min-w-0 flex-col">
-    <span class="font-semibold">{kind.name}</span>
-    <span class="truncate text-sm font-normal text-muted-foreground">{kind.description}</span>
+    <span class="font-semibold">{name}</span>
+    <span class="truncate text-sm font-normal text-muted-foreground">{description}</span>
   </span>
 {/snippet}
 
@@ -936,14 +921,13 @@
     </Dialog.Header>
     <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
     <div class="grid gap-1">
-      {#each KINDS as kind (kind.type)}
-        {@const type = kind.type}
-        {#if type === "text"}
+      {#each KIND_ORDER as kind (kind)}
+        {#if kind === "text"}
           <Button
             type="button"
             variant="ghost"
             class="h-auto justify-start gap-3 py-2 text-left"
-            onclick={() => addCard(type)}
+            onclick={() => addCard(kind)}
           >
             {@render kindRow(kind)}
           </Button>
@@ -952,8 +936,8 @@
     </div>
     <h3 id="add-card-later" class="px-2 pt-2 text-xs font-medium text-muted-foreground">Coming later</h3>
     <div role="group" aria-labelledby="add-card-later" class="grid gap-1">
-      {#each KINDS as kind (kind.type)}
-        {#if kind.type !== "text"}
+      {#each KIND_ORDER as kind (kind)}
+        {#if kind !== "text"}
           <Button type="button" variant="ghost" class="h-auto justify-start gap-3 py-2 text-left" disabled>
             {@render kindRow(kind)}
             <span class="ml-auto text-xs font-normal text-muted-foreground">Later</span>

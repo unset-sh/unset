@@ -30,7 +30,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       profile: null,
       name: "",
       documents: [],
-      publicDocuments: [],
+      publicCards: [],
       asPublic: false,
       error: messageOf(read.code),
     };
@@ -44,7 +44,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
         profile: null,
         name: "",
         documents: [],
-        publicDocuments: [],
+        publicCards: [],
         asPublic: true,
         error: messageOf(shown.code),
       };
@@ -53,7 +53,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       profile: shown.profile,
       name: profileName(shown.profile),
       documents: [],
-      publicDocuments: shown.documents,
+      publicCards: shown.cards,
       asPublic: true,
       error: null,
     };
@@ -63,7 +63,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     profile: read.profile,
     name: profileName(read.profile),
     documents: page.ok ? page.documents : [],
-    publicDocuments: [],
+    publicCards: [],
     asPublic: false,
     error: page.ok ? null : messageOf(page.code),
   };

@@ -278,10 +278,20 @@ describe("backend accounts", () => {
   test("a public profile is read with no session", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "handle.invalid", displayName: "Ada" };
     const documents = [{ text: "A day on the coast." }];
-    const { accounts, seen } = over(200, { ...profile, documents });
-    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, documents });
+    const cards = [
+      { kind: "text", text: "A day on the coast." },
+      { kind: "skills", items: ["Svelte"], layout: { x: 0, y: 2, w: 2, h: 1 } },
+    ];
+    const { accounts, seen } = over(200, { ...profile, documents, cards });
+    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards });
     expect(seen[0]?.headers.has("authorization")).toBe(false);
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
+    await expect(
+      over(200, { ...profile, documents, cards: [{ kind: "text", text: " " }] }).accounts.publicProfile(
+        "x",
+        deadline(),
+      ),
+    ).rejects.toThrow(AppError);
     const missing = over(404, problem(404, "not_found")).accounts;
     expect(await missing.publicProfile("missing.example", deadline())).toEqual({ ok: false, code: "http.not_found" });
     await expect(over(400, problem(400, "invalid_request")).accounts.publicProfile("x", deadline())).resolves.toEqual({
