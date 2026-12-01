@@ -6,7 +6,7 @@ export { $nsid };
 type Main = {
     $type: 'sh.unset.actor.page';
     /**
-     * The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Writers list the cards in the order the grid shows them, top row first and then left to right, so the reading order and the grid agree. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page.
+     * The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Writers should list the cards in the order the grid shows them, top row first and then left to right, so the reading order and the grid agree. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page.
      */
     cards?: CardRef[];
     /**

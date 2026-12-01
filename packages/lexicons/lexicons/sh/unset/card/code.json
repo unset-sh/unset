@@ -21,7 +21,7 @@
         "text": {
           "type": "string",
           "maxGraphemes": 10000,
-          "maxLength": 20000,
+          "maxLength": 40000,
           "description": "The code."
         }
       }

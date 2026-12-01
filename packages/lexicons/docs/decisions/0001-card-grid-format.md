@@ -1,6 +1,6 @@
 # 0001: How the profile page's card grid is stored
 
-Status: accepted for the approved profile design (Alex, 2026-12-01: "go and implement it until its done"). Date: 2026-12-01.
+Status: proposed, for Alex's review with unset #312. It implements the profile design he approved on 2026-12-01. Date: 2026-12-01.
 Nothing is published, so these changes need no new NSIDs.
 
 ## Placement stays on the page
@@ -13,8 +13,9 @@ Nothing is published, so these changes need no new NSIDs.
   (`app.blento.card`), so a move there rewrites every card it touches.
 - Explicit x/y is needed for a free desktop position. Growing a card up or left from a corner changes x/y and w/h;
   only the final values are stored, as react-grid-layout does.
-- Tablet (3 columns) and phone (2 columns) are derived by packing in `cards` order and never stored.
-- Writers list `cards` in the order the desktop grid shows them (top row first, then left to right), so reading
+- Tablet (3 columns) and phone (2 columns) are derived by packing in `cards` order and never stored (the card board
+  being built in apps/web; today's reader shows narrow screens one column wide).
+- Writers should list `cards` in the order the desktop grid shows them (top row first, then left to right), so reading
   order, packing order and readers that ignore layout agree.
 - The lexicon sets no maximum on `x`, `y`, `w` or `h`. Limits cannot change once published, and one stored
   `x: 9` would fail validation of the whole page. Readers clamp instead.
@@ -46,7 +47,7 @@ NSID. Readers hide a card whose kind they do not know.
   `list` or `icons`; projects `full` or `titles`. Absent or unknown means the default, so an unknown value never
   hides the card, as an `enum` would. "Automatic" is stored as an absent field, never as the word `auto`.
 - A link's `icon` is now a name from the reader's own set (`website`, `email`, `bluesky`, `github` and so on), or
-  absent for automatic. This replaces the uploaded icon blob of 2026-11-25: no upload, no re-encoding, no
+  absent for automatic. This replaces the uploaded icon blob chosen on 2026-11-25 (unset-sh/lexicons #9): no upload, no re-encoding, no
   untrusted image in the reader.
 - A contact `#email` button gains an optional `label`.
 - An article stores what it shows (address, title, description, cover image, date). Readers never fetch the linked
@@ -62,4 +63,6 @@ NSID. Readers hide a card whose kind they do not know.
 - Lexicon style guide (atproto.com/guides/lexinomicon): prefer `knownValues` to `enum`, prefer open unions.
 - `@atproto/lex-builder` 0.1.23 output in `src/generated/`: `knownValues` narrows types only; an open union is
   `l.typedUnion(refs, false)`.
-- Blento record `app.blento.card` (one live record seen on 2026-12-01), react-grid-layout README.
+- Blento: a live `app.blento.card` record with x/y/w/h and a page key,
+  <https://aturi.to/profile/cameron.stream/app.blento.card/3medc73v76ktq> (seen 2026-12-01).
+- react-grid-layout README, <https://github.com/react-grid-layout/react-grid-layout>.

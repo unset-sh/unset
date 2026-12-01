@@ -43,7 +43,7 @@ const main = /*#__PURE__*/ l.typedObject<Main>(
     language: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string({ maxLength: 32 }),
     ),
-    text: /*#__PURE__*/ l.string({ maxGraphemes: 10000, maxLength: 20000 }),
+    text: /*#__PURE__*/ l.string({ maxGraphemes: 10000, maxLength: 40000 }),
   }),
 )
 

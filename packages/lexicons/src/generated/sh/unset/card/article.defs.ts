@@ -49,7 +49,7 @@ const main = /*#__PURE__*/ l.typedObject<Main>(
   'main',
   /*#__PURE__*/ l.object({
     uri: /*#__PURE__*/ l.string({ format: 'uri', maxLength: 2000 }),
-    title: /*#__PURE__*/ l.string({ maxGraphemes: 300, maxLength: 3000 }),
+    title: /*#__PURE__*/ l.string({ maxGraphemes: 200, maxLength: 2000 }),
     description: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string({ maxGraphemes: 300, maxLength: 3000 }),
     ),

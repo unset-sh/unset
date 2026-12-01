@@ -15,8 +15,8 @@
         },
         "title": {
           "type": "string",
-          "maxGraphemes": 300,
-          "maxLength": 3000,
+          "maxGraphemes": 200,
+          "maxLength": 2000,
           "description": "The article's title."
         },
         "description": {
