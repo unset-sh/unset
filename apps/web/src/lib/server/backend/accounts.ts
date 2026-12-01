@@ -61,6 +61,7 @@ function documentBody(document: DocumentDraft) {
     case "projects":
       return { ...document, content: { ...content, items: [...content.items] } };
     case "code":
+    case "article":
       return { ...document, content };
   }
 }

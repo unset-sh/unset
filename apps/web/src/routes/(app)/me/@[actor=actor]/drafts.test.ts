@@ -558,6 +558,9 @@ describe("a card's items", () => {
     });
     expect(
       openedDraft({ kind: "article", uri: "https://example.com/a", title: "A", rkey: "3a", cid: "cid-a" }).content,
+    ).toEqual({ kind: "article", uri: "https://example.com/a", title: "A" });
+    expect(
+      openedDraft({ kind: "pictures", surface: "outlined", images: [], rkey: "3p", cid: "cid-p" }).content,
     ).toBeNull();
   });
 

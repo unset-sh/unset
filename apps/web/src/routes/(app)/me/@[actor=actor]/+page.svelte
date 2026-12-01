@@ -10,6 +10,7 @@
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
   import {
+    type ArticleContent,
     type CodeContent,
     CONTACT_LIMITS,
     contentOf,
@@ -28,6 +29,7 @@
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { type ItemEditor, itemId } from "#lib/components/profile/cards/item-editor.ts";
+  import ArticleBody from "#lib/components/profile/cards/article-body.svelte";
   import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
   import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
   import LinksBody from "#lib/components/profile/cards/links-body.svelte";
@@ -453,7 +455,7 @@
     void announce(`${change.message}. Not saved yet.`);
   }
 
-  /** What a card's body needs to edit its items in place (links, contact buttons, skills, projects). */
+  /** What a card's body needs to edit its items in place (links, contact buttons, skills, projects, an article). */
   function itemEditor<C extends ItemContent>(draft: Draft, content: C): ItemEditor<C> {
     const problem = problemOf(draft);
     return {
@@ -714,8 +716,8 @@
    * While the member edits, a link in a text card goes nowhere: a click, a middle click or a drag of it would leave
    * the page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
    * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". A links
-   * card's links, a contact card's buttons and a projects card's projects have no address while the member edits
-   * (links-body.svelte, contact-body.svelte, projects-body.svelte), and every other card is inert (ProfileCard
+   * card's links, a contact card's buttons, a projects card's projects and an article's title have no address while the
+   * member edits (links-body.svelte, contact-body.svelte, projects-body.svelte, article-body.svelte), and every other card is inert (ProfileCard
    * `editing`), so their links take no events at all.
    */
   function inertLink(event: MouseEvent | DragEvent) {
@@ -814,18 +816,28 @@
       ondelete: () => (focusAfterMenu = remove(draft)),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
-      ...(draft.content === null || draft.content.kind === "code" ? {} : { items: itemsActions(draft, draft.content) }),
-      ...(draft.content?.kind === "code" ? { edit: { label: "Edit code…", onedit: () => editCode(draft) } } : {}),
+      ...contentActions(draft),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
     };
   }
   /**
+   * A card's menu rows for what it holds: "Edit code…" or "Edit article…" for a card with one form, else its items'.
+   */
+  function contentActions(draft: Draft): Pick<CardActions, "items" | "edit"> {
+    const { content } = draft;
+    if (content === null) return {};
+    if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => editCode(draft) } };
+    if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => openForm(draft, 0) } };
+    return { items: itemsActions(draft, content) };
+  }
+
+  /**
    * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links or projects card
    * shows them. A card that has as many as it can take keeps the row, disabled.
    */
-  function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent>): ItemsActions {
+  function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent | ArticleContent>): ItemsActions {
     const onadd = () => openForm(draft, "add");
     switch (content.kind) {
       case "contact":
@@ -910,7 +922,7 @@
         {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills or projects, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -1002,6 +1014,15 @@
               <!-- Its projects open their forms here, so it is not inert. -->
               <Card.Root data-surface={draft.surface}>
                 <ProjectsBody
+                  card={{ ...card, ...draft.content }}
+                  label={name}
+                  editor={itemEditor(draft, draft.content)}
+                />
+              </Card.Root>
+            {:else if card.kind === "article" && draft.content?.kind === "article"}
+              <!-- Its title opens its form here, so it is not inert. -->
+              <Card.Root data-surface={draft.surface}>
+                <ArticleBody
                   card={{ ...card, ...draft.content }}
                   label={name}
                   editor={itemEditor(draft, draft.content)}

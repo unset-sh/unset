@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
+  type ArticleContent,
+  articleErrors,
+  articleFields,
+  articleOf,
   buttonErrors,
   buttonFields,
   buttonOf,
@@ -425,5 +429,79 @@ describe("a code card's content", () => {
       fileName: "Use at most 100 characters.",
       text: "Use at most 10,000 characters.",
     });
+  });
+});
+
+const article: ArticleContent = {
+  kind: "article",
+  uri: "https://example.com/post",
+  title: "On bridges",
+  description: "Why they stand.",
+  cover: picture,
+  publishedAt: "2026-11-30T09:15:00Z",
+};
+
+describe("an article card's content", () => {
+  test("is its body without the surface, its cover included, and parses back", () => {
+    expect(contentOf({ ...article, surface: "filled" })).toEqual(article);
+    expect(parseContent(JSON.stringify(article))).toEqual(article);
+  });
+
+  test("refuses what the API would refuse as a whole, and an address the editor never makes", () => {
+    const bad = (value: unknown) => parseContent(JSON.stringify(value));
+    expect(bad({ kind: "article", title: "A" })).toBeNull();
+    expect(bad({ ...article, uri: "ftp://example.com/" })).toBeNull();
+    expect(bad({ ...article, title: "x".repeat(2001) })).toBeNull();
+    expect(bad({ ...article, description: "x".repeat(3001) })).toBeNull();
+    expect(bad({ ...article, publishedAt: "" })).toBeNull();
+    expect(bad({ ...article, cover: { alt: "" } })).toBeNull();
+    expect(bad({ ...article, site: "example.com" })).toBeNull();
+  });
+
+  test("the form starts as the article holds it, its date as a day", () => {
+    expect(articleFields(article)).toEqual({
+      uri: "https://example.com/post",
+      title: "On bridges",
+      description: "Why they stand.",
+      published: "2026-11-30",
+    });
+    expect(
+      articleFields({ kind: "article", uri: "https://a.example/", title: "A", publishedAt: "soon" }).published,
+    ).toBe("");
+  });
+
+  test("an article needs an http(s) address and a title, and a real day if any", () => {
+    const fields = articleFields(article);
+    expect(articleErrors(fields)).toEqual({});
+    expect(articleErrors({ uri: "", title: " ", description: "", published: "" })).toEqual({
+      uri: "Enter the article's address.",
+      title: "Enter the article's title.",
+    });
+    expect(articleErrors({ ...fields, uri: "mailto:a@example.com" }).uri).toBe(
+      "Use an address that starts with https:// or http://.",
+    );
+    expect(articleErrors({ ...fields, published: "2026-02-30" }).published).toBe(
+      "Enter the day it came out, or leave it empty.",
+    );
+    expect(articleErrors({ ...fields, title: "x".repeat(201), description: "x".repeat(301) })).toEqual({
+      title: "Use at most 200 characters.",
+      description: "Use at most 300 characters.",
+    });
+  });
+
+  test("the article the form makes keeps its cover, and its stored time while its day stays", () => {
+    expect(articleOf(articleFields(article), article)).toEqual(article);
+    expect(Object.keys(articleOf(articleFields(article), article))).toEqual([
+      "kind",
+      "uri",
+      "title",
+      "description",
+      "cover",
+      "publishedAt",
+    ]);
+    const moved = articleOf({ ...articleFields(article), published: "2026-12-01", description: " " }, article);
+    expect(moved).toEqual({ ...article, description: undefined, publishedAt: "2026-12-01T00:00:00.000Z" });
+    expect("description" in moved).toBe(false);
+    expect("publishedAt" in articleOf({ ...articleFields(article), published: "" }, article)).toBe(false);
   });
 });
