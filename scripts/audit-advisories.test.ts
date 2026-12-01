@@ -21,13 +21,14 @@ function findingsOf(stdout: string) {
 }
 
 describe("advisory baseline", () => {
-  test("records the five triaged advisories with a path and a revisit condition", () => {
+  test("records the six triaged advisories with a path and a revisit condition", () => {
     const baseline = loadBaseline(baselineText);
     const byId = new Map(baseline.exceptions.map((entry) => [entry.advisory, entry]));
     expect([...byId.keys()].sort()).toEqual([
       "GHSA-238p-pmpm-9mq7",
       "GHSA-2g4f-4pwh-qvx6",
       "GHSA-67mh-4wv8-2f99",
+      "GHSA-c859-jr93-m5j4",
       "GHSA-g3hv-75wg-m249",
       "GHSA-mrhx-c7xc-m3w5",
     ]);
@@ -42,6 +43,7 @@ describe("advisory baseline", () => {
     expect(byId.get("GHSA-238p-pmpm-9mq7")?.dependencyPath).toContain("katex@0.19.1");
     expect(byId.get("GHSA-67mh-4wv8-2f99")?.dependencyPath).toContain("esbuild@0.18.20");
     expect(byId.get("GHSA-g3hv-75wg-m249")?.dependencyPath).toContain("minimatch@10.2.6");
+    expect(byId.get("GHSA-c859-jr93-m5j4")?.reason).toContain("Neither parent calls escape()");
     expect(byId.get("GHSA-mrhx-c7xc-m3w5")?.dependencyPath).toContain("zod@3.25.76");
     expect(byId.get("GHSA-mrhx-c7xc-m3w5")?.reason).toContain("Zod 4 is not forced");
   });
@@ -51,8 +53,9 @@ describe("advisory baseline", () => {
     expect(decision.kind).toBe("pass");
     if (decision.kind !== "pass") return;
     expect(decision.reported).toBe(3);
-    expect(decision.absent).toEqual(["GHSA-238p-pmpm-9mq7", "GHSA-67mh-4wv8-2f99"]);
-    expect(formatDecision(decision)).toContain("2 baseline advisories not in this report");
+    // The 2026-11-27 report predates GHSA-c859-jr93-m5j4 (published 2026-12-01).
+    expect(decision.absent).toEqual(["GHSA-238p-pmpm-9mq7", "GHSA-67mh-4wv8-2f99", "GHSA-c859-jr93-m5j4"]);
+    expect(formatDecision(decision)).toContain("3 baseline advisories not in this report");
   });
 
   test("a triaged advisory that disappears still passes", () => {
