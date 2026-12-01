@@ -19,8 +19,8 @@ export const linksShow = (card: CardOf<"links">, size: CardSize): "list" | "icon
   size.w === 1 && size.h === 1 ? "icons" : (card.show ?? "list");
 
 /**
- * Brand's drawing for each link icon name. Brand's pinned Tabler set has no Tangled or Leaflet mark, so those draw as a
- * website until it does.
+ * Brand's drawing for each link icon name. Tangled's logo is brand's pinned Simple Icons drawing; Leaflet has none
+ * (Simple Icons' "leaflet" is the mapping library, not leaflet.pub), so it draws as a website until brand has one.
  */
 const LINK_ICONS: Record<LinkIconName, IconName> = {
   website: "tabler:world",
@@ -28,7 +28,7 @@ const LINK_ICONS: Record<LinkIconName, IconName> = {
   link: "link",
   bluesky: "tabler:brand-bluesky",
   github: "tabler:brand-github",
-  tangled: "tabler:world",
+  tangled: "simple:tangled",
   leaflet: "tabler:world",
   mastodon: "tabler:brand-mastodon",
   matrix: "tabler:brand-matrix",
