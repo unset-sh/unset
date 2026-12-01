@@ -7,6 +7,7 @@
   import { Separator } from "#lib/components/ui/separator/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
+  import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -17,6 +18,9 @@
   const nameError = $derived(field === "displayName" ? error : null);
   const descriptionError = $derived(field === "description" ? error : null);
   const formError = $derived(field === null ? error : null);
+  // A save reloads the page, which leaves focus on the document. Put it on what the save produced: the field it refused,
+  // or the notice (Svelte attachments, svelte.dev/docs/svelte/@attach).
+  const focus: Attachment<HTMLElement> = (node) => node.focus();
 </script>
 
 <svelte:head><title>Your profile · Unset</title></svelte:head>
@@ -46,6 +50,7 @@
               type="text"
               value={form?.values?.displayName ?? data.profile?.displayName ?? ""}
               maxlength={PROFILE_LIMITS.displayName.units}
+              {@attach nameError !== null ? focus : undefined}
               autocomplete="nickname"
               aria-invalid={nameError !== null ? true : undefined}
               aria-describedby={nameError !== null ? "name-error" : "name-hint"}
@@ -62,6 +67,7 @@
               name="description"
               value={form?.values?.description ?? data.profile?.description ?? ""}
               maxlength={PROFILE_LIMITS.description.units}
+              {@attach descriptionError !== null ? focus : undefined}
               rows={4}
               aria-invalid={descriptionError !== null ? true : undefined}
               aria-describedby={descriptionError !== null ? "description-error" : "description-hint"}
@@ -71,8 +77,8 @@
             >
             {#if descriptionError !== null}<Field.Error id="description-error">{descriptionError}</Field.Error>{/if}
           </Field.Field>
-          {#if formError !== null}<p role="alert">{formError}</p>{/if}
-          {#if form?.saved}<p role="status">Saved.</p>{/if}
+          {#if formError !== null}<p role="alert" tabindex="-1" {@attach focus}>{formError}</p>{/if}
+          {#if form?.saved}<p role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
         </Field.Group>
       </form>
     {:else if error !== null}
