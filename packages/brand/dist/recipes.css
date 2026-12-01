@@ -152,3 +152,101 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 @media(forced-colors:active){:focus-visible{outline:2px solid CanvasText!important;outline-offset:3px}}
 
 [data-recipes="true"] [data-slot="alert"][data-tone="info"] {color:var(--component-alert-info-foreground);background:var(--component-alert-info-background)}
+
+/* Card board: the profile page's grid of cards (Alex, 2026-12-01, the interactive mockup in the design review). Mark the
+   page's container data-card-board and the grid inside it data-board-cells; each card's cell is data-board-cell and the
+   consumer places it with grid-column/grid-row. Five columns at 930px and wider, three from 590px, two below, read back
+   from --board-columns by the consumer's packing. Rows are square: a cell is as tall as it is wide. */
+[data-recipes="true"] [data-card-board] {container-type:inline-size}
+[data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:5;--board-gap:1rem;display:grid;gap:var(--board-gap);grid-template-columns:repeat(var(--board-columns),minmax(0,1fr));grid-auto-rows:calc((100cqw - (var(--board-columns) - 1) * var(--board-gap)) / var(--board-columns))}
+/* Range syntax, so a fractional width under zoom (929.5px) falls on the same side as Tailwind's @max-[930px] in the web app. */
+@container (width < 930px) {[data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:3}}
+@container (width < 590px) {[data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:2;--board-gap:.75rem}}
+[data-recipes="true"] [data-board-cell] {position:relative;min-width:0;display:flex}
+[data-recipes="true"] [data-board-cell] > [data-slot="card"] {flex:1;min-width:0;overflow:hidden}
+/* A card whose content is its own surface (pictures, code) runs to its edge: no padding, and no fill to choose. */
+[data-recipes="true"] [data-slot="card"][data-bleed] {padding:0;gap:0}
+/* Editing (data-editing on the board). The selected cell carries the focus colour two steps outside its edge, the same
+   ring as keyboard focus; a plain card shows a dashed edge so it can be found while there is nothing else to see. */
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is([data-selected],:focus-visible) {outline:var(--focus-width) solid var(--ring);outline-offset:4px;border-radius:var(--radius)}
+[data-recipes="true"] [data-card-board][data-editing] [data-slot="card"][data-surface="plain"] {outline:1px dashed var(--border);outline-offset:-1px}
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:not([data-selected]):hover > [data-slot="card"][data-surface="plain"] {outline-color:var(--line-strong)}
+/* Resize corners (data-board-handle with data-corner nw, ne, sw or se) and the move edge (data-board-edge) show only on
+   the selected cell. A corner is a 24px target, 44px on a touch screen, drawn as a dot in the focus colour. */
+[data-recipes="true"] :is([data-board-handle],[data-board-edge]) {display:none;position:absolute;z-index:2;touch-action:none}
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] :is([data-board-handle],[data-board-edge]) {display:block}
+[data-recipes="true"] [data-board-handle] {width:var(--target-compact);height:var(--target-compact);border-radius:50%}
+[data-recipes="true"] [data-board-handle]::after {content:"";position:absolute;inset:5px;border-radius:50%;background:var(--ring);border:2px solid var(--background)}
+[data-recipes="true"] [data-board-handle][data-corner="nw"] {left:calc(var(--target-compact) / -2);top:calc(var(--target-compact) / -2);cursor:nwse-resize}
+[data-recipes="true"] [data-board-handle][data-corner="ne"] {right:calc(var(--target-compact) / -2);top:calc(var(--target-compact) / -2);cursor:nesw-resize}
+[data-recipes="true"] [data-board-handle][data-corner="sw"] {left:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nesw-resize}
+[data-recipes="true"] [data-board-handle][data-corner="se"] {right:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nwse-resize}
+@media(pointer:coarse) {[data-recipes="true"] [data-board-handle] {width:var(--target-large);height:var(--target-large);margin:calc((var(--target-compact) - var(--target-large)) / 2)} [data-recipes="true"] [data-board-handle]::after {inset:14px}}
+[data-recipes="true"] [data-board-edge] {cursor:move}
+[data-recipes="true"] [data-board-edge][data-side="top"] {top:-11px;left:-6px;right:-6px;height:12px}
+[data-recipes="true"] [data-board-edge][data-side="bottom"] {bottom:-11px;left:-6px;right:-6px;height:12px}
+[data-recipes="true"] [data-board-edge][data-side="left"] {left:-11px;top:-6px;bottom:-6px;width:12px}
+[data-recipes="true"] [data-board-edge][data-side="right"] {right:-11px;top:-6px;bottom:-6px;width:12px}
+/* While a card is dragged it lifts; the cards it passes move aside (the consumer's view transition). */
+[data-recipes="true"] [data-board-cell][data-dragging] {z-index:3}
+[data-recipes="true"] [data-board-cell][data-dragging] > [data-slot="card"] {box-shadow:0 18px 40px color-mix(in oklab,var(--foreground) 22%,transparent);transform:scale(1.015);transition:transform .15s ease-out,box-shadow .15s ease-out}
+/* Inside the selected card, each piece that opens its own editor (a link, a picture, a project, a skill, a button)
+   is data-editable-item and shows a dashed edge in the focus colour on hover. An add row (data-role="add-item")
+   is a quiet dashed button. A picture with no description carries data-role="missing-alt", drawn as a danger tag. */
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-editable-item] {cursor:text}
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-editable-item]:hover {outline:1px dashed var(--ring);outline-offset:2px;border-radius:var(--radius-sm)}
+[data-recipes="true"] [data-role="add-item"] {display:flex;align-items:center;justify-content:center;gap:var(--control-gap);min-height:var(--control-height);padding-inline:.75rem;border:1px dashed var(--line-strong);border-radius:var(--radius-sm);background:transparent;color:var(--muted-foreground);font-size:.875rem}
+[data-recipes="true"] [data-role="add-item"]:hover {color:var(--foreground);border-color:var(--foreground)}
+[data-recipes="true"] [data-role="missing-alt"] {position:absolute;inset-inline-start:.5rem;inset-block-start:.5rem;padding:.125rem .45rem;border-radius:var(--radius-sm);background:var(--danger-action);color:var(--on-danger-action);font-size:.75rem;font-weight:600}
+/* A context menu's size choices sit in a grid of three (data-menu-grid on the radio group), the current one filled. */
+[data-recipes="true"] [data-menu-grid] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+[data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] {justify-content:center;padding-inline:0;font-family:var(--font-mono);font-size:.8125rem}
+[data-recipes="true"] [data-menu-grid] > [role="menuitemradio"][data-state="checked"] {background:var(--ring);color:var(--background)}
+[data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] > [data-slot$="indicator"] {display:none}
+/* The floating save bar: an alert lifted off the page (data-elevated), with the menus' shadow. Its position is the consumer's. */
+[data-recipes="true"] [data-slot="alert"][data-elevated] {box-shadow:0 10px 30px color-mix(in oklab,var(--foreground) 18%,transparent)}
+@media(prefers-reduced-motion:reduce){[data-recipes="true"] [data-board-cell][data-dragging] > [data-slot="card"] {transform:none}}
+
+/* Card board, second pass (the build thread's brief, 2026-12-01). */
+/* The actions button (data-board-actions, the ⋯ that opens the card's menu) shows on the selected cell for touch, and
+   on any cell whose actions button has keyboard focus. It sits inside the top-end corner. On a touch screen only the
+   bottom-end resize corner stays, so the 44px button and 44px corners never overlap (WCAG 2.5.8); the menu's size
+   grid and Shift + arrows cover the other corners. */
+[data-recipes="true"] [data-board-actions] {position:absolute;z-index:2;inset-block-start:.375rem;inset-inline-end:.375rem;opacity:0;pointer-events:none}
+[data-recipes="true"] [data-board-actions]:focus-visible {opacity:1;pointer-events:auto}
+@media(pointer:coarse) {
+ [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-board-actions] {opacity:1;pointer-events:auto}
+ [data-recipes="true"] [data-board-handle]:not([data-corner="se"]) {display:none!important}
+}
+/* The add tile (data-board-add), last in the grid: a dashed outline filling its cell. The consumer sets its span. */
+[data-recipes="true"] [data-board-add] {width:100%;height:100%;min-height:var(--target-large);border:2px dashed var(--line-strong);border-radius:var(--radius);background:transparent;color:var(--foreground);font-weight:600}
+[data-recipes="true"] [data-board-add]:hover {border-color:var(--foreground);background:var(--interaction-surface)}
+/* The grip (data-board-grip, an arrows-move icon and "Drag to move") appears centred on the top edge while a move
+   edge is hovered or a cell is dragged; it is aria-hidden, the words for sighted mouse users only. */
+[data-recipes="true"] [data-board-grip] {position:absolute;z-index:3;inset-block-start:-1.1rem;inset-inline-start:50%;translate:-50% 0;display:none;align-items:center;gap:.35rem;height:1.75rem;padding-inline:.6rem;border:1px solid var(--ring);border-radius:999px;background:var(--surface-raised);color:var(--foreground);font-size:.75rem;font-weight:600;white-space:nowrap;pointer-events:none}
+[data-recipes="true"] [data-board-grip] > svg {width:var(--icon-inline);height:var(--icon-inline);color:var(--ring)}
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is(:has([data-board-edge]:hover),[data-dragging]) [data-board-grip] {display:inline-flex}
+/* A new draft card (data-new on its cell) rises in once. */
+@keyframes unset-board-enter {from {opacity:0;transform:translateY(.5rem) scale(.97)}}
+[data-recipes="true"] [data-board-cell][data-new] > [data-slot="card"] {animation:unset-board-enter .22s cubic-bezier(.2,.8,.2,1)}
+/* Cells that move, resize or leave animate between layouts when the consumer wraps the change in a view transition.
+   Each cell gets its own name from the element itself, so no inline style is needed (the app's policy refuses them). */
+[data-recipes="true"] [data-board-cell] {view-transition-name:match-element;view-transition-class:board-cell}
+::view-transition-group(.board-cell) {animation-duration:.2s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation-duration:.2s}
+/* The size grid follows the type's widest size: data-columns 1 to 5 (default 3), one row per height. */
+[data-recipes="true"] [data-menu-grid][data-columns="1"] {grid-template-columns:minmax(0,1fr)}
+[data-recipes="true"] [data-menu-grid][data-columns="2"] {grid-template-columns:repeat(2,minmax(0,1fr))}
+[data-recipes="true"] [data-menu-grid][data-columns="4"] {grid-template-columns:repeat(4,minmax(0,1fr))}
+[data-recipes="true"] [data-menu-grid][data-columns="5"] {grid-template-columns:repeat(5,minmax(0,1fr))}
+[data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] {min-width:2.75rem}
+/* A key shown inside a filled button (the save bar's "Ctrl S") takes the button's colours with a thin edge. */
+[data-recipes="true"] :is(.cn-button-variant-default,.cn-button-variant-destructive) [data-slot="kbd"] {background:transparent;color:inherit;box-shadow:inset 0 0 0 1px currentColor;opacity:.85}
+/* A scrolling region inside a square cell (data-board-scroll, focusable) fills the card and fades its last 2rem while
+   there is more below; where scroll-driven animation is supported the fade goes away at the end. */
+@property --board-fade {syntax:"<length>";inherits:false;initial-value:2rem}
+@keyframes unset-board-fade {to {--board-fade:0rem}}
+[data-recipes="true"] [data-board-scroll] {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent)}
+@supports (animation-timeline:scroll()) {[data-recipes="true"] [data-board-scroll] {animation:unset-board-fade linear both;animation-timeline:scroll(self);animation-range:calc(100% - 3rem) 100%}}
+[data-recipes="true"] [data-board-scroll]:focus-visible {-webkit-mask-image:none;mask-image:none}
+@media(prefers-reduced-motion:reduce){[data-recipes="true"] [data-board-cell][data-new] > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
