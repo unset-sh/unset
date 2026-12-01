@@ -64,6 +64,7 @@ describe("the build context", () => {
       `!${APP}/package.json`,
       "!apps/web/package.json",
       "!packages/access/package.json",
+      "!packages/avatar/package.json",
       "!packages/brand/package.json",
       "!packages/card-grid/package.json",
       "!packages/db/package.json",

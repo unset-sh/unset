@@ -205,7 +205,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-menu-grid] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
 [data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] {justify-content:center;padding-inline:0;font-family:var(--font-mono);font-size:.8125rem}
 [data-recipes="true"] [data-menu-grid] > [role="menuitemradio"][data-state="checked"] {background:var(--ring);color:var(--background)}
-[data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] > [data-slot$="indicator"] {display:none}
+/* The check mark goes: the filled chip says which size is chosen. The dropdown's indicator has a data-slot, the context menu's only its class. */
+[data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] > :is([data-slot$="indicator"],[class*="-item-indicator"]) {display:none}
 /* The floating save bar: an alert lifted off the page (data-elevated), with the menus' shadow. Its position is the consumer's. */
 [data-recipes="true"] [data-slot="alert"][data-elevated] {box-shadow:0 10px 30px color-mix(in oklab,var(--foreground) 18%,transparent)}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {transform:none}}
