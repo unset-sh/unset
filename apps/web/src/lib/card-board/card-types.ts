@@ -1,7 +1,8 @@
 // How large each kind of card may be on the board, whether it stretches into a hole on a tablet or a phone, and the
-// surfaces it offers (the design review's interactive mockup, RULES and FLEX, Alex 2026-12-01). An app rule, not the record's: the lexicon sets
-// no limit, so another app may size cards its own way, and a stored size outside these limits is clamped when it is
-// read, never refused. Sizes are in board cells: `w` columns of the desktop's five, `h` square rows.
+// surfaces it offers (the design review's interactive mockup, RULES and FLEX, Alex 2026-12-01). An app rule, not the
+// record's: the lexicon sets no limit, so another app may size cards its own way, and a stored size outside these
+// limits is clamped when it is read, never refused. Sizes are in board cells: `w` columns of the desktop's five, `h`
+// square rows.
 
 import type { Surface } from "#lib/card-surface.ts";
 

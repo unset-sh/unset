@@ -223,6 +223,7 @@
   }
 
   const cellId = (draft: Draft) => `card-${draft.id}`;
+  const undoId = (draft: Draft) => `card-undo-${draft.id}`;
   const MOVED: Record<Move, string> = {
     left: "moved left",
     right: "moved right",
@@ -295,19 +296,22 @@
     return cells.slice(cells.indexOf(cellId(draft)) + 1).find((id) => kept.has(id)) ?? "add-card";
   }
 
-  /** Removes the card and answers the id of the control that takes focus next: the next card, or the add tile. */
+  /**
+   * Removes the card and answers the id of the control that takes focus next. A card never saved goes at once, and
+   * focus moves to the next card or the add tile; a saved card stays, marked, until the save, and its Undo takes focus.
+   */
   function remove(draft: Draft, name: string): string {
-    const next = nextFocus(draft);
     if (draft.rkey === "") {
       // A card never saved has nothing to delete: it just goes.
+      const next = nextFocus(draft);
       void relayout(() => (documents = documents.filter((each) => each.id !== draft.id)));
       selected = null;
       void announce(`${name} removed.`);
-    } else {
-      draft.deleted = true;
-      void announce(`${name} will be deleted when you save.`);
+      return next;
     }
-    return next;
+    draft.deleted = true;
+    void announce(`${name} will be deleted when you save.`);
+    return undoId(draft);
   }
 
   async function undo(draft: Draft, name: string) {
@@ -583,7 +587,9 @@
               <Alert.Title>{name} deleted</Alert.Title>
               <Alert.Description>It goes when you save. Not saved yet.</Alert.Description>
               <Alert.Action>
-                <Button type="button" variant="outline" size="xs" onclick={() => undo(draft, name)}>Undo</Button>
+                <Button id={undoId(draft)} type="button" variant="outline" size="xs" onclick={() => undo(draft, name)}
+                  >Undo</Button
+                >
               </Alert.Action>
             </Alert.Root>
           {:else}

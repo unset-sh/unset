@@ -1,8 +1,8 @@
 <!--
   The rows of a context menu or a dropdown menu from groups of actions (#lib/shell/context-menu.ts), one group after
   another with a separator between. A group whose actions carry `checked` is a radio group; one with `columns` is laid
-  out as brand's menu grid (data-menu-grid), which takes the choices as its direct children, so its heading names an
-  outer group. A row's `shortcut` is the menu's Shortcut, hidden from assistive technology: the keys work on the card,
+  out as brand's menu grid (data-menu-grid), which takes the choices as its direct children, so its heading sits in an
+  outer group and names the grid by id. A row's `shortcut` is the menu's Shortcut, hidden from assistive technology: the keys work on the card,
   not in the menu. Rows are Bits UI's, so its keyboard, focus and ARIA come with them (bits-ui 2.20.6 ContextMenu and
   DropdownMenu).
 -->
@@ -22,11 +22,16 @@
     /** Runs a row's action; the caller decides what a refusal looks like. */
     run: (action: ContextAction) => void;
   } = $props();
+
+  /** The id of a grid group's heading, which names its radio group too. */
+  const uid = $props.id();
+  const headingId = (index: number) => `${uid}-heading-${index}`;
 </script>
 
-{#snippet radios(group: ContextGroup)}
+{#snippet radios(group: ContextGroup, index: number)}
   <Menu.RadioGroup
     value={group.actions.find((action) => action.checked)?.label ?? ""}
+    aria-labelledby={group.columns !== undefined && group.heading ? headingId(index) : undefined}
     data-menu-grid={group.columns === undefined ? undefined : ""}
     data-columns={group.columns}
   >
@@ -49,11 +54,11 @@
   {#if index > 0}<Menu.Separator />{/if}
   {#if group.columns !== undefined}
     <Menu.Group>
-      {#if group.heading}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading>{/if}
-      {@render radios(group)}
+      {#if group.heading}<Menu.GroupHeading id={headingId(index)}>{group.heading}</Menu.GroupHeading>{/if}
+      {@render radios(group, index)}
     </Menu.Group>
   {:else if group.actions.some((action) => action.checked !== undefined)}
-    {@render radios(group)}
+    {@render radios(group, index)}
   {:else}
     <Menu.Group>
       {#if group.heading}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading>{/if}
