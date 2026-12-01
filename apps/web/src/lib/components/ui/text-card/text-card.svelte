@@ -37,7 +37,7 @@
 			<Card.Title id={titleId}>{title}</Card.Title>
 		</Card.Header>
 	{/if}
-	<Card.Content>
+	<Card.Content data-board-scroll>
 		<MarkdownBody
 			bind:value
 			bind:actions
