@@ -10,6 +10,7 @@
 // opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
 // names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so does a place-only
 // entry, which orders or lays out a card without its text.
+import { CARD_TYPES, fitsBoard } from "@unset-sh/card-grid";
 import { documentCommit, type CardWrite, type CommitRefusal } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
@@ -56,7 +57,8 @@ export type OwnedRead =
 
 /** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
 export type DraftRef = { readonly rkey: string; readonly index: number };
-export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed";
+/** `layout_invalid`: a layout the save changes is off the board or outside a text card's sizes (@unset-sh/card-grid). */
+export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed" | "layout_invalid";
 
 export type OwnedSave = {
   /** Each edit now stored, with the card's CID, the same one when only the page changed. */
@@ -121,6 +123,9 @@ type Step = {
 /** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
 const refOf = (step: Step): DraftRef => ({ rkey: step.kind === "create" ? "" : step.rkey, index: step.index });
 
+const sameLayout = (a: CardLayout, b: CardLayout | undefined): boolean =>
+  b !== undefined && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
 function isDocument(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   const content = (value as { content?: { $type?: unknown } }).content;
@@ -158,7 +163,9 @@ export async function saveOwnedDocuments(
     unsaved.push(...all);
     return answer(stoppedOf(page.failure) ?? "pds_unreachable");
   }
-  const listed = new Set(cardRefs(did, page.value).map((ref) => ref.rkey));
+  const refs = cardRefs(did, page.value);
+  const listed = new Set(refs.map((ref) => ref.rkey));
+  const stored = new Map(refs.map((ref) => [ref.rkey, ref.layout]));
   let steps: Step[] = [];
   const named = new Set<string>();
   for (let index = 0; index < drafts.length; index += 1) {
@@ -174,6 +181,15 @@ export async function saveOwnedDocuments(
       named.add(draft.rkey);
     }
     const placed = "delete" in draft || draft.layout === undefined ? {} : { layout: draft.layout };
+    // A layout the save changes must fit the board; one it keeps as stored passes, even below today's limits.
+    if (
+      placed.layout &&
+      !sameLayout(placed.layout, stored.get(draft.rkey)) &&
+      !fitsBoard(placed.layout, CARD_TYPES.text)
+    ) {
+      refused.push({ ...ref, code: "layout_invalid" });
+      continue;
+    }
     if ("text" in draft && draft.rkey === "") {
       const created = createDocument(draft.text, now, draft.surface);
       if (!created.ok) {
