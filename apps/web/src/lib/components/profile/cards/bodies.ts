@@ -5,6 +5,7 @@
 
 import type { CardSize } from "@unset-sh/card-grid";
 import type { CardOf, ContactButton, LinkIconName, LinkItem } from "#lib/card-board/cards.ts";
+import { isPlainAddress } from "#lib/card-board/content.ts";
 import type { IconName } from "#lib/components/icon/index.js";
 
 /** How a pictures card shows its pictures at `size`: one cell shows the first picture alone. */
@@ -62,13 +63,10 @@ export const linkLabel = (item: LinkItem): string => item.label ?? hostOf(item.u
 
 /**
  * A mailto link for a published address, or undefined when the address could add anything to the link but itself (a
- * second recipient, a subject, a body): one @, no white space and none of mailto's separators (RFC 6068 §2).
+ * second recipient, a subject, a body): one plain address (content.ts isPlainAddress), which the editor also requires.
  */
-export function mailtoHref(address: string): string | undefined {
-  return /^[^\s@?#&%,;:/\\<>"]+@[^\s@?#&%,;:/\\<>"]+\.[^\s@?#&%,;:/\\<>".]+$/.test(address)
-    ? `mailto:${address}`
-    : undefined;
-}
+export const mailtoHref = (address: string): string | undefined =>
+  isPlainAddress(address) ? `mailto:${address}` : undefined;
 
 const PRESETS = {
   "book-call": { label: "Book a call", icon: "tabler:calendar" },

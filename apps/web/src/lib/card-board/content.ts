@@ -105,6 +105,14 @@ export function isWebAddress(uri: string): boolean {
   return protocol === "http:" || protocol === "https:";
 }
 
+/**
+ * Whether `address` is one plain email address: one @, a dot in the domain, no white space and none of mailto's
+ * separators (RFC 6068 §2), so a mailto link made of it cannot add a recipient, a header or a body. The API refuses
+ * any other (apps/api src/domains/profile/save-content.ts PLAIN_ADDRESS), and a reader draws no link for one.
+ */
+export const isPlainAddress = (address: string): boolean =>
+  /^[^\s@?#&%,;:/\\<>"]+@[^\s@?#&%,;:/\\<>"]+\.[^\s@?#&%,;:/\\<>".]+$/.test(address);
+
 /** What a link's form holds while the member edits it. Automatic leaves the icon to the address. */
 export type LinkFields = { uri: string; label: string; icon: LinkIconName | "automatic" };
 
