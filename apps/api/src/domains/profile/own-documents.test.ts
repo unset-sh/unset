@@ -52,23 +52,41 @@ describe("readOwnedDocuments", () => {
     });
   });
 
-  test("every kind a reader shows is listed in page order with its rkey, CID and body; documents stay markdown", async () => {
+  test("every card is listed in page order with its rkey, CID and body, an unknown kind without one", async () => {
     const LINKS = `at://${DID}/sh.unset.card/3jzfcijpj2z2l`;
     const UNKNOWN = `at://${DID}/sh.unset.card/3jzfcijpj2z2u`;
+    const EMPTY = `at://${DID}/sh.unset.card/3jzfcijpj2z2e`;
+    const BROKEN = `at://${DID}/sh.unset.card/3jzfcijpj2z2x`;
     const links = {
       ...card,
       surface: "plain",
       content: { $type: "sh.unset.card.links", items: [{ uri: "https://example.com", label: "Site" }] },
     };
-    const unknown = { ...card, content: { $type: "com.example.card", text: "?" } };
-    const values: Record<string, unknown> = { "3jzfcijpj2z2a": card, "3jzfcijpj2z2l": links, "3jzfcijpj2z2u": unknown };
+    const unknown = { ...card, surface: "outlined", content: { $type: "com.example.card", text: "?" } };
+    // A links card whose only link is not http(s): the link is dropped and the empty card is listed.
+    const empty = { ...card, content: { $type: "sh.unset.card.links", items: [{ uri: "javascript:alert(1)" }] } };
+    // A card that breaks the lexicon (links without items) stays hidden.
+    const broken = { ...card, content: { $type: "sh.unset.card.links" } };
+    const values: Record<string, unknown> = {
+      "3jzfcijpj2z2a": card,
+      "3jzfcijpj2z2l": links,
+      "3jzfcijpj2z2u": unknown,
+      "3jzfcijpj2z2e": empty,
+      "3jzfcijpj2z2x": broken,
+    };
     const result = await readOwnedDocuments(
       repo({
         loadPage: async () => ({
           ok: true,
           value: {
             ...page,
-            cards: [{ uri: LINKS, layout: { x: 0, y: 0, w: 1, h: 2 } }, { uri: UNKNOWN }, { uri: NOTE }],
+            cards: [
+              { uri: LINKS, layout: { x: 0, y: 0, w: 1, h: 2 } },
+              { uri: UNKNOWN },
+              { uri: BROKEN },
+              { uri: EMPTY },
+              { uri: NOTE },
+            ],
           },
         }),
         loadCard: async (_did, rkey) => ({ ok: true, value: values[rkey], cid: `bafyrei-${rkey}` }),
@@ -86,6 +104,8 @@ describe("readOwnedDocuments", () => {
           layout: { x: 0, y: 0, w: 1, h: 2 },
           items: [{ uri: "https://example.com", label: "Site" }],
         },
+        { kind: "unknown", rkey: "3jzfcijpj2z2u", cid: "bafyrei-3jzfcijpj2z2u", surface: "outlined" },
+        { kind: "links", rkey: "3jzfcijpj2z2e", cid: "bafyrei-3jzfcijpj2z2e", items: [] },
         { kind: "text", rkey: "3jzfcijpj2z2a", cid: "bafyrei-3jzfcijpj2z2a", text: "Shore" },
       ],
       documents: [{ rkey: "3jzfcijpj2z2a", cid: "bafyrei-3jzfcijpj2z2a", text: "Shore" }],
@@ -837,7 +857,7 @@ describe("saveOwnedDocuments", () => {
     ]);
   });
 
-  test("each kind's layout is checked against its own sizes, and a kind this version does not know is refused", async () => {
+  test("each kind's layout is checked against its own sizes, an unknown kind against the loosest of them", async () => {
     const unknown = { ...card, content: { $type: "com.example.card", text: "?" } };
     const result = await saveOwnedDocuments(
       repo({
@@ -850,7 +870,8 @@ describe("saveOwnedDocuments", () => {
         { rkey: "3jzfcijpj2z2p", cid: CID, place: true, layout: { x: 0, y: 0, w: 4, h: 1 } },
         // A text card is at least 2×2.
         { rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { x: 0, y: 1, w: 1, h: 1 } },
-        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 2, w: 2, h: 2 } },
+        // No kind is taller than 4 rows (text, links).
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 2, w: 1, h: 5 } },
       ],
       NOW,
     );
@@ -859,6 +880,18 @@ describe("saveOwnedDocuments", () => {
       { rkey: "3jzfcijpj2z2a", code: "layout_invalid", index: 1 },
       { rkey: "3jzfcijpj2z2b", code: "layout_invalid", index: 2 },
     ]);
+    // The loosest limits run from 1×1 (most kinds' minimum) to 5×4 (text's maximum), on the five-column board.
+    const unknownAt = (layout: { x: number; y: number; w: number; h: number }) =>
+      saveOwnedDocuments(
+        repo({ ...pageOf([{ uri: OTHER }]), ...cardsOf({ "3jzfcijpj2z2b": unknown }) }),
+        DID,
+        [{ rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout }],
+        NOW,
+      );
+    expect((await unknownAt({ x: 0, y: 0, w: 1, h: 1 })).refused).toEqual([]);
+    expect((await unknownAt({ x: 1, y: 0, w: 5, h: 4 })).refused).toEqual([
+      { rkey: "3jzfcijpj2z2b", code: "layout_invalid", index: 0 },
+    ]);
     const fits = await saveOwnedDocuments(
       repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": contact }) }),
       DID,
@@ -866,6 +899,29 @@ describe("saveOwnedDocuments", () => {
       NOW,
     );
     expect(fits.refused).toEqual([]);
+  });
+
+  test("an unknown kind is placed and deleted like any card", async () => {
+    const unknown = { ...card, content: { $type: "com.example.card", text: "?" } };
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([{ uri: NOTE }, PICTURE, { uri: OTHER }]),
+        ...cardsOf({ "3jzfcijpj2z2p": unknown, "3jzfcijpj2z2b": unknown }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 0, w: 5, h: 4 } },
+        { rkey: "3jzfcijpj2z2p", cid: CID, delete: true },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2b", cid: CID, index: 0 }]);
+    expect(result.deleted).toEqual([{ rkey: "3jzfcijpj2z2p", index: 1 }]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.rkey}`)).toEqual(["delete 3jzfcijpj2z2p", "update self"]);
+    expect(writes[0]?.[1]?.record?.cards).toEqual([{ uri: NOTE }, { uri: OTHER, layout: { x: 0, y: 0, w: 5, h: 4 } }]);
   });
 
   test("a restyle writes only the surface, the content kept, and places the card", async () => {

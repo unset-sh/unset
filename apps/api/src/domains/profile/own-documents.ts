@@ -11,12 +11,12 @@
 // opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
 // names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so do a place-only
 // entry, which orders or lays out a card without its content, and a restyle, which changes only its surface.
-import { CARD_TYPES, type CardKind, fitsBoard } from "@unset-sh/card-grid";
+import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
 import { documentCommit, type CardWrite, type CommitRefusal, sameLayout } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
-import { type CardBody, cardBody, type Surface } from "./card-kinds.ts";
+import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import type { StoreFailure } from "./store.ts";
 
@@ -64,8 +64,15 @@ export type DocumentRestyle = {
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
-/** A card as the public page shows it, with the record key, the CID a save swaps on, and its layout on the page. */
-export type OwnerCard = CardBody & { readonly rkey: string; readonly cid: string; readonly layout?: CardLayout };
+/**
+ * A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`: empty cards kept, an unknown kind without a
+ * body), with the record key, the CID a save swaps on, and its layout on the page.
+ */
+export type OwnerCard = (CardBody | UnknownCard) & {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly layout?: CardLayout;
+};
 
 export type OwnedRead =
   | { readonly ok: true; readonly cards: readonly OwnerCard[]; readonly documents: readonly OwnerDocument[] }
@@ -74,9 +81,10 @@ export type OwnedRead =
 /** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
 export type DraftRef = { readonly rkey: string; readonly index: number };
 /**
- * `layout_invalid`: a layout the save changes is off the board or outside its kind's sizes (@unset-sh/card-grid), or
- * on a card whose kind this version does not know. `surface_invalid`: a surface the card's kind does not offer
- * (pictures and code have no filled), or a card whose kind this version does not know.
+ * `layout_invalid`: a layout the save changes is off the board or outside its kind's sizes (@unset-sh/card-grid; the
+ * loosest of them for a kind this version does not know), or on a card that breaks the lexicon. `surface_invalid`: a
+ * surface the card's kind does not offer (pictures and code have no filled; an unknown kind offers none), or a card
+ * that breaks the lexicon.
  */
 export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed" | "layout_invalid" | "surface_invalid";
 
@@ -92,6 +100,24 @@ export type OwnedSave = {
   readonly stopped?: Stopped;
 };
 
+const sizes = Object.values(CARD_TYPES);
+/**
+ * The loosest limits any kind of card takes, from CARD_TYPES: a card whose kind this version does not know may be laid
+ * out at any size some kind allows. It offers no surface, so it is never restyled. fitsBoard reads only min and max.
+ */
+const smallest = {
+  w: Math.min(...sizes.map((rules) => rules.min.w)),
+  h: Math.min(...sizes.map((rules) => rules.min.h)),
+};
+const UNKNOWN_KIND: CardRules = {
+  min: smallest,
+  max: { w: Math.max(...sizes.map((rules) => rules.max.w)), h: Math.max(...sizes.map((rules) => rules.max.h)) },
+  initial: smallest,
+  stretches: false,
+  surfaces: [],
+};
+const rulesOf = (kind: CardKind | "unknown"): CardRules => (kind === "unknown" ? UNKNOWN_KIND : CARD_TYPES[kind]);
+
 const stoppedOf = (failure: StoreFailure): Stopped | undefined =>
   failure === "pds_unreachable" || failure === "session_ended" || failure === "scope_missing" ? failure : undefined;
 
@@ -106,9 +132,9 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
       return { ok: false, reason: card.failure };
     }
     if (card.cid === null) continue;
-    // What a reader would show: a kind this version does not know, or a card with nothing to show, is left out.
+    // A card that breaks the lexicon, or whose body is broken, is left out; an empty or unknown one is listed.
     const record = parsedCard(card.value);
-    const body = record === undefined ? undefined : cardBody(record);
+    const body = record === undefined ? undefined : ownerCardBody(record);
     if (body === undefined) continue;
     cards.push({ ...body, rkey: ref.rkey, cid: card.cid, ...(ref.layout === undefined ? {} : { layout: ref.layout }) });
   }
@@ -207,10 +233,10 @@ export async function saveOwnedDocuments(
     const placed = "delete" in draft || draft.layout === undefined ? {} : { layout: draft.layout };
     // A layout the save changes must fit the board at its kind's sizes; one it keeps as stored passes, even below
     // today's limits. A card that is not listed or changed elsewhere is refused for that first.
-    const misplaced = (kind: CardKind | undefined) =>
+    const misplaced = (kind: CardKind | "unknown" | undefined) =>
       placed.layout != null &&
       !sameLayout(stored.get(draft.rkey), placed.layout) &&
-      (kind === undefined || !fitsBoard(placed.layout, CARD_TYPES[kind]));
+      (kind === undefined || !fitsBoard(placed.layout, rulesOf(kind)));
     if ("text" in draft && draft.rkey === "") {
       if (misplaced("text")) {
         refused.push({ ...ref, code: "layout_invalid" });
@@ -256,14 +282,14 @@ export async function saveOwnedDocuments(
     }
     // An edit saves a text card; any other entry keeps the stored card's kind.
     const record = parsedCard(card.value);
-    const kind = "text" in draft ? "text" : record === undefined ? undefined : cardBody(record)?.kind;
+    const kind = "text" in draft ? "text" : record === undefined ? undefined : ownerCardBody(record)?.kind;
     if (misplaced(kind)) {
       refused.push({ ...ref, code: "layout_invalid" });
       continue;
     }
     if ("restyle" in draft) {
       const next = restyled(card.value, draft.surface);
-      if (kind === undefined || next === undefined || !CARD_TYPES[kind].surfaces.includes(draft.surface)) {
+      if (kind === undefined || next === undefined || !rulesOf(kind).surfaces.includes(draft.surface)) {
         refused.push({ ...ref, code: "surface_invalid" });
         continue;
       }

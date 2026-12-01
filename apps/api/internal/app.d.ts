@@ -1211,6 +1211,17 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                     w: number;
                                     h: number;
                                 };
+                            } | {
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "unknown";
+                                surface?: "filled" | "outlined" | "plain";
                             })[];
                             documents: {
                                 rkey: string;

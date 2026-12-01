@@ -659,6 +659,40 @@ describe("saving the caller's cards", () => {
     ]);
   });
 
+  test("the owner reads an empty card with its empty body and an unknown kind without one", async () => {
+    const EMPTY = `at://${ME}/sh.unset.card/3jzfcijpj2z2e`;
+    const UNKNOWN = `at://${ME}/sh.unset.card/3jzfcijpj2z2u`;
+    const values: Record<string, unknown> = {
+      "3jzfcijpj2z2e": { $type: "sh.unset.card", content: { $type: "sh.unset.card.skills", items: [] } },
+      "3jzfcijpj2z2u": { $type: "sh.unset.card", surface: "plain", content: { $type: "com.example.card" } },
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          loadPage: async () => ({
+            ok: true,
+            value: {
+              $type: "sh.unset.actor.page",
+              cards: [{ uri: EMPTY }, { uri: UNKNOWN, layout: { x: 0, y: 0, w: 1, h: 1 } }],
+            },
+          }),
+          loadCard: async (_did, rkey) => ({ ok: true, cid: CID, value: values[rkey] }),
+        },
+      }),
+    );
+    const read = await app.handle(new Request("http://backend/me/page/documents"));
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({
+      cards: [
+        { kind: "skills", rkey: "3jzfcijpj2z2e", cid: CID, items: [] },
+        { kind: "unknown", rkey: "3jzfcijpj2z2u", cid: CID, surface: "plain", layout: { x: 0, y: 0, w: 1, h: 1 } },
+      ],
+      documents: [],
+    });
+  });
+
   test("the owner reads a links card with its rkey and CID, and a restyle writes only its surface", async () => {
     const LINKS = `at://${ME}/sh.unset.card/3jzfcijpj2z2l`;
     const links = {

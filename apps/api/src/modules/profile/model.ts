@@ -48,23 +48,28 @@ const FramedSurface = t.UnionEnum(FRAMED_SURFACES);
 /**
  * One card as a reader shows it, by `kind` (the content's lexicon type, named for web), with `placed`'s fields on
  * every kind: the layout on a public page, and the record key and CID too for the owner (src/modules/page/model.ts).
- * A kind this version does not know, or a card with nothing to show, is not sent. Links are http or https only; email
+ * A kind this version does not know is not sent here. A card with nothing to show is not sent to a reader; the owner's
+ * editor gets it (`keepEmpty`), so its lists and text may be empty there. Links are http or https only; email
  * addresses are as published, for the reader to check before building a mailto link.
  */
-export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(placed: P) =>
-  t.Union([
+export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(
+  placed: P,
+  { keepEmpty }: { readonly keepEmpty: boolean },
+) => {
+  const least = keepEmpty ? 0 : 1;
+  return t.Union([
     closed({
       kind: t.Literal("text"),
       ...placed,
       surface: Surface,
-      text: t.String({ minLength: 1, maxLength: 80_000 }),
+      text: t.String({ minLength: least, maxLength: 80_000 }),
       images: t.Optional(Images),
     }),
     closed({
       kind: t.Literal("pictures"),
       ...placed,
       surface: FramedSurface,
-      images: t.Array(ImageUse, { minItems: 1, maxItems: 100 }),
+      images: t.Array(ImageUse, { minItems: least, maxItems: 100 }),
       show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
     }),
     closed({
@@ -80,7 +85,7 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(placed: P) 
           description: t.Optional(t.String({ maxLength: 2000 })),
           icon: t.Optional(t.UnionEnum(LINK_ICONS)),
         }),
-        { minItems: 1, maxItems: 20 },
+        { minItems: least, maxItems: 20 },
       ),
     }),
     closed({
@@ -112,7 +117,7 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(placed: P) 
       surface: FramedSurface,
       fileName: t.Optional(t.String({ maxLength: 400 })),
       language: t.Optional(t.String({ maxLength: 32 })),
-      text: t.String({ minLength: 1, maxLength: 40_000 }),
+      text: t.String({ minLength: least, maxLength: 40_000 }),
     }),
     closed({
       kind: t.Literal("projects"),
@@ -128,14 +133,14 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(placed: P) 
           uri: t.Optional(Uri),
           image: t.Optional(ImageUse),
         }),
-        { minItems: 1, maxItems: 15 },
+        { minItems: least, maxItems: 15 },
       ),
     }),
     closed({
       kind: t.Literal("skills"),
       ...placed,
       surface: Surface,
-      items: t.Array(t.String({ maxLength: 400 }), { minItems: 1, maxItems: 30 }),
+      items: t.Array(t.String({ maxLength: 400 }), { minItems: least, maxItems: 30 }),
     }),
     closed({
       kind: t.Literal("article"),
@@ -148,7 +153,8 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(placed: P) 
       publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
     }),
   ]);
-const PublicCard = cardSchema({ layout: t.Optional(Layout) });
+};
+const PublicCard = cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false });
 
 /**
  * A public profile plus the cards on its main page, in page order, each with its layout there. `documents` repeats
