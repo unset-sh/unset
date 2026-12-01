@@ -97,7 +97,7 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   framework, library or tool already does the job through its skill, docs and installed types, and use it. Write it
   by hand only when none does, and say in the PR which feature you checked and why it falls short. Prefer official
   integrations and generators over replacements. Leave no dead code: delete what your change makes unused, and use
-  `bun run lint` (unused variables and imports) before searching by hand. Use kebab-case paths except framework, protocol and upstream names.
+  `bun run lint` (unused variables and imports) and `bun run unused` (unused files, exports and dependencies) before searching by hand. Use kebab-case paths except framework, protocol and upstream names.
 - API domains own product rules; modules validate requests and call ports; adapters own framework,
   database and vendor integrations; the composition root wires known dependencies. Add abstractions for
   present responsibilities. Keep vendor types/errors inside their owning adapter and maintain the
