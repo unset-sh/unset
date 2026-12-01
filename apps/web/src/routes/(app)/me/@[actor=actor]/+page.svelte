@@ -183,10 +183,14 @@
   /** The save shortcut as the Save button shows it; aria-keyshortcuts names both to assistive technology. */
   const saveKeys = browser && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ S" : "Ctrl S";
 
-  /** Ctrl+S or Command+S saves while there is something to save and no save is out, instead of saving the web page. */
+  /**
+   * Ctrl+S or Command+S saves while there is something to save and no save is out, instead of saving the web page.
+   * An open dialog (Discard's question, the add dialog) or a key something else has taken keeps it.
+   */
   function saveShortcut(event: KeyboardEvent) {
-    if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
-    if (event.key.toLowerCase() !== "s" || data.asPublic || changed.length === 0 || saving !== null) return;
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+    if (data.asPublic || confirmingDiscard || adding || changed.length === 0 || saving !== null) return;
     event.preventDefault();
     saveForm?.requestSubmit();
   }
@@ -327,7 +331,8 @@
    * only where it is focused (WCAG 2.2 SC 2.1.4). Ctrl+N and Command+N stay the browser's.
    */
   function addShortcut(event: KeyboardEvent) {
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "n") return;
+    if (event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "n") return;
     const target = event.target;
     if (data.asPublic || dragging !== null || !(target instanceof HTMLElement)) return;
     if (target.closest("[data-card-board]") === null || target.isContentEditable) return;
