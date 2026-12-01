@@ -5,7 +5,6 @@ import { JoseKey } from "@atproto/jwk-jose";
 import { createDidResolver, type IdentityNetwork } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { ConfigError, Secret } from "../../../shared/config/index.ts";
-import { AtprotoResponseTooLargeError } from "../bounded-fetch.ts";
 import {
   clientMetadata,
   createOAuthClient,
@@ -194,59 +193,6 @@ describe("client", () => {
     await client.identityResolver.resolve("alice.example.com").catch(() => undefined);
     await client.identityResolver.resolve("alice.example.com").catch(() => undefined);
     expect(lookups).toBe(2);
-  });
-
-  test("oauth_fetch_refuses_an_oversized_body_before_the_library_parses_it", async () => {
-    const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-    const huge = "x".repeat(1024 * 1024 + 1);
-    let fetches = 0;
-    let parsed = 0;
-    const options = baseOptions();
-    const document = {
-      id: did,
-      alsoKnownAs: ["at://alice.example.com"],
-      service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.example.com" }],
-    };
-    const network: IdentityNetwork = {
-      txt: async () => ({ kind: "records", records: [`did=${did}`] }),
-      get: async () => ({ kind: "response", status: 200, body: bytes(document) }),
-    };
-    const { client } = await createOAuthClient({
-      ...options,
-      network,
-      resolveDid: createDidResolver({
-        network,
-        plcUrl: new URL("https://plc.directory"),
-        cacheTtlS: 60,
-        cacheMax: 10,
-      }),
-      fetch: async () => {
-        fetches += 1;
-        return new Response(huge, { status: 200, headers: { "content-type": "application/json" } });
-      },
-    });
-    const original = JSON.parse;
-    JSON.parse = ((text: string, reviver?: (key: string, value: unknown) => unknown) => {
-      if (text.length > 1024 * 1024) parsed += 1;
-      return original(text, reviver);
-    }) as typeof JSON.parse;
-    let thrown: unknown;
-    try {
-      await client.authorize("alice.example.com");
-    } catch (error) {
-      thrown = error;
-    } finally {
-      JSON.parse = original;
-    }
-    const chain: unknown[] = [];
-    let current = thrown;
-    while (current instanceof Error && chain.length < 6) {
-      chain.push(current);
-      current = current.cause;
-    }
-    expect(chain.some((error) => error instanceof AtprotoResponseTooLargeError)).toBe(true);
-    expect(fetches).toBeGreaterThan(0);
-    expect(parsed).toBe(0);
   });
 
   test("client_logs_deleted_sessions_by_reason_only", async () => {

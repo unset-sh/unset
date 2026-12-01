@@ -8,7 +8,6 @@ import { publicDocuments, type PublicDocument } from "../../domains/profile/publ
 import { readField } from "../../domains/profile/profile.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
 
 const PROFILE = { collection: "sh.unset.actor.profile", rkey: "self" } as const;
@@ -42,9 +41,9 @@ async function txtFor(hostname: string, timeoutMs: number): Promise<string[] | n
 }
 
 export function createPublicProfiles(options: PublicProfileOptions) {
-  // The resolvers and the Agent parse the response, so it is capped first (bounded-fetch.ts).
+  // The resolvers and the Agent parse the response; the egress guard has capped it already (libraryFetch).
   // Bun's Fetch type adds preconnect. Nothing here calls it, and a preconnect would open a socket outside the guard.
-  const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
+  const fetch = Object.assign(options.fetch.bind(undefined), { preconnect: () => undefined });
   const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
   const handles = new AtprotoHandleResolver({
     fetch,
