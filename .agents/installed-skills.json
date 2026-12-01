@@ -1106,9 +1106,9 @@
       "claude_source_path": ".agents/specialists/claude/architecture-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/architecture-reviewer.toml",
       "claude_path": ".claude/agents/architecture-reviewer.md",
-      "claude_sha256": "a505e044e8e1fbb5ab73075499593018acd762f3c1371d6cff0862b347412c63",
+      "claude_sha256": "f937545fc8b01789d376b02068fba73c5bc727090d4a9db5237043a4b63a0911",
       "codex_path": ".codex/agents/architecture-reviewer.toml",
-      "codex_sha256": "14f1f548615af5cb7aadc3076ffea08a5ffd8bcfde23722d0c81a5a829105555",
+      "codex_sha256": "3a246a12f932a308224dec80311a89eff510ec3481c569182b6a4ced479a33cc",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1308,9 +1308,9 @@
       "upstream_body_sha256": "94d379f46eed1076651543efaba5f984117132384502d02060fa608c1ca4547c",
       "skills": ["svelte-code-writer", "svelte-core-bestpractices"],
       "claude_path": ".claude/agents/svelte-file-editor.md",
-      "claude_sha256": "47c0150a52834d4f42d599ce47c00e7230b23277ca108ca2a421c27e4cdce306",
+      "claude_sha256": "f04df30d784688d6334fba1da59841a9d5f85db0f5e63766eca671359a6a551b",
       "codex_path": ".codex/agents/svelte-file-editor.toml",
-      "codex_sha256": "8522f3eacd820a0be171adf4b3368454cc9d9753db81af6c3f77f9153089f418",
+      "codex_sha256": "aabdb8ed5dcb7ca63af855b5e786bf4dec7e883188cd8e8ebd37b65d3b2fb585",
       "adaptation": "Native metadata format and repository resource paths. Claude tools allow-list is Read, Grep, Glob, Edit, Write, mcp__svelte__*, and Bash only for `python3 .agents/tools/run.py svelte`. The unpinned npx fallback is replaced with launcher id svelte. Upstream vendor file unchanged. Central specialist definitions have byte-identical real-file client exports. Codex inherits parent model, permissions and MCPs; it has no separate Read/Grep/Glob allow-list.",
       "claude_source_path": ".agents/specialists/claude/svelte-file-editor.md",
       "codex_source_path": ".agents/specialists/codex/svelte-file-editor.toml"
