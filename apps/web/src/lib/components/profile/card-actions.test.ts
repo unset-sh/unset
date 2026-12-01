@@ -1,6 +1,7 @@
 // The rows a card's menus offer: one list for the right-click menu and the More button.
 import { describe, expect, test } from "vitest";
-import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+import { CARD_TYPES } from "@unset-sh/card-grid";
+import type { WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
 import { type CardActions, cardContribution, cardGroups, sizesOf } from "./card-actions.ts";
 
 const card = (change: Partial<CardActions> = {}): CardActions => ({
@@ -75,5 +76,19 @@ describe("cardContribution", () => {
     expect(contribution.links).toBe(false);
     expect(contribution.closeFocus?.()).toBe("card-1");
     expect(cardContribution(card({ closeFocus: () => "add-card" }), outside).closeFocus?.()).toBe("add-card");
+  });
+
+  test("inside the words, their rows come first and the block types fold into a Turn into submenu", () => {
+    const words = {
+      hasSelection: () => false,
+      selectAll: () => undefined,
+      block: () => undefined,
+    } as unknown as WordsActions;
+    const inside = { closest: () => ({}) } as unknown as Element;
+    const [edit, turnInto, moves] = cardContribution(card({ words }), inside).groups;
+    expect(edit?.actions.map((a) => a.label)).toEqual(["Cut", "Copy", "Paste", "Select all"]);
+    expect(turnInto).toMatchObject({ heading: "Turn into", submenu: true });
+    expect(moves?.heading).toBeUndefined();
+    expect(moves?.actions[0]?.label).toBe("Move left");
   });
 });

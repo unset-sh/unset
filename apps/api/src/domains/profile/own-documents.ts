@@ -10,7 +10,8 @@
 // opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
 // names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so does a place-only
 // entry, which orders or lays out a card without its text.
-import { documentCommit, type CardWrite, type CommitRefusal } from "./page-commit.ts";
+import { CARD_TYPES, fitsBoard } from "@unset-sh/card-grid";
+import { documentCommit, type CardWrite, type CommitRefusal, sameLayout } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type CardLayout, cardRefs, DOCUMENT_TYPE } from "./public-page.ts";
@@ -56,7 +57,8 @@ export type OwnedRead =
 
 /** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
 export type DraftRef = { readonly rkey: string; readonly index: number };
-export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed";
+/** `layout_invalid`: a layout the save changes is off the board or outside a text card's sizes (@unset-sh/card-grid). */
+export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed" | "layout_invalid";
 
 export type OwnedSave = {
   /** Each edit now stored, with the card's CID, the same one when only the page changed. */
@@ -158,7 +160,9 @@ export async function saveOwnedDocuments(
     unsaved.push(...all);
     return answer(stoppedOf(page.failure) ?? "pds_unreachable");
   }
-  const listed = new Set(cardRefs(did, page.value).map((ref) => ref.rkey));
+  const refs = cardRefs(did, page.value);
+  const listed = new Set(refs.map((ref) => ref.rkey));
+  const stored = new Map(refs.map((ref) => [ref.rkey, ref.layout]));
   let steps: Step[] = [];
   const named = new Set<string>();
   for (let index = 0; index < drafts.length; index += 1) {
@@ -174,7 +178,17 @@ export async function saveOwnedDocuments(
       named.add(draft.rkey);
     }
     const placed = "delete" in draft || draft.layout === undefined ? {} : { layout: draft.layout };
+    // A layout the save changes must fit the board; one it keeps as stored passes, even below today's limits. A card
+    // that is not listed or changed elsewhere is refused for that first.
+    const misplaced =
+      placed.layout != null &&
+      !sameLayout(stored.get(draft.rkey), placed.layout) &&
+      !fitsBoard(placed.layout, CARD_TYPES.text);
     if ("text" in draft && draft.rkey === "") {
+      if (misplaced) {
+        refused.push({ ...ref, code: "layout_invalid" });
+        continue;
+      }
       const created = createDocument(draft.text, now, draft.surface);
       if (!created.ok) {
         refused.push({ ...ref, code: created.code });
@@ -211,6 +225,10 @@ export async function saveOwnedDocuments(
     }
     if (card.cid !== draft.cid) {
       conflicts.push(ref);
+      continue;
+    }
+    if (misplaced) {
+      refused.push({ ...ref, code: "layout_invalid" });
       continue;
     }
     // This route saves markdown cards; another kind is not the editor's to delete or place.

@@ -60,6 +60,8 @@
       "ignoreDependencies": ["@typescript/native", "trusted-types"],
     },
     "packages/access": { "entry": ["src/**/*.test.ts"] },
+    "packages/avatar": { "entry": ["src/**/*.test.ts"] },
+    "packages/card-grid": { "entry": ["src/**/*.test.ts"] },
     "packages/lexicons": {
       "entry": ["src/**/*.test.ts"],
       // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins

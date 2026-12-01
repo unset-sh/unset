@@ -7,8 +7,7 @@
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { CARD_TYPES, type CardSize } from "#lib/card-board/card-types.ts";
-  import type { Surface } from "#lib/card-surface.ts";
+  import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
@@ -53,12 +52,6 @@
   import { type Problem, problemsOf } from "./refusals.ts";
 
   let { data, form }: PageProps = $props();
-
-  const letter = $derived.by(() => {
-    const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(data.name);
-    const [first] = segments;
-    return (first?.segment ?? "?").toLocaleUpperCase("en");
-  });
 
   /** Plain counter for the ids of cards not saved yet; never read by the template. */
   let nextDraft = 0;
@@ -637,7 +630,6 @@
     {#if data.error}<p>{data.error}</p>{/if}
     <ProfileHeader
       name={data.name}
-      {letter}
       handle={data.profile.handle}
       did={data.profile.did}
       description={data.profile.description}

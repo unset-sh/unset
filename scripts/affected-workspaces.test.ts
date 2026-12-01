@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { affectedIds, gateError, loadWorkspaces, outputLines } from "./affected-workspaces.ts";
+import { affectedIds, envKey, gateError, loadWorkspaces, outputLines } from "./affected-workspaces.ts";
 
 const repo = join(import.meta.dirname, "..");
 
@@ -109,12 +109,14 @@ describe("this repository", () => {
       .sort((left, right) => left[0].localeCompare(right[0]));
     expect(edges).toEqual([
       ["access", []],
-      ["api", ["@unset-sh/access", "@unset-sh/db", "@unset-sh/lexicons"]],
+      ["api", ["@unset-sh/access", "@unset-sh/card-grid", "@unset-sh/db", "@unset-sh/lexicons"]],
+      ["avatar", []],
       ["brand", []],
+      ["card-grid", []],
       ["db", []],
       ["lexicons", []],
       ["rendering", ["@unset-sh/brand"]],
-      ["web", ["@unset-sh/api", "@unset-sh/brand"]],
+      ["web", ["@unset-sh/api", "@unset-sh/avatar", "@unset-sh/brand", "@unset-sh/card-grid"]],
     ]);
   });
 
@@ -148,6 +150,11 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["packages/access/model/auth.fga"], workspaces))).toEqual(["access", "api", "web"]);
     expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual(["api", "db", "web"]);
+    expect(sorted(affectedIds(["packages/card-grid/src/card-types.ts"], workspaces))).toEqual([
+      "api",
+      "card-grid",
+      "web",
+    ]);
     expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual(["api", "lexicons", "web"]);
     expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["rendering"]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
@@ -163,9 +170,17 @@ describe("script output", () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=false", "brand=true", "db=false", "lexicons=false", "rendering=true", "web=true"].join(
-        "\n",
-      ) + "\n",
+      [
+        "access=false",
+        "api=false",
+        "avatar=false",
+        "brand=true",
+        "card-grid=false",
+        "db=false",
+        "lexicons=false",
+        "rendering=true",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -173,9 +188,17 @@ describe("script output", () => {
     const result = await run([], "apps/api/src/main.ts\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=true", "brand=false", "db=false", "lexicons=false", "rendering=false", "web=true"].join(
-        "\n",
-      ) + "\n",
+      [
+        "access=false",
+        "api=true",
+        "avatar=false",
+        "brand=false",
+        "card-grid=false",
+        "db=false",
+        "lexicons=false",
+        "rendering=false",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -183,8 +206,17 @@ describe("script output", () => {
     const result = await run([], "bun.lock\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=true", "api=true", "brand=true", "db=true", "lexicons=true", "rendering=true", "web=true"].join("\n") +
-        "\n",
+      [
+        "access=true",
+        "api=true",
+        "avatar=true",
+        "brand=true",
+        "card-grid=true",
+        "db=true",
+        "lexicons=true",
+        "rendering=true",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -224,8 +256,8 @@ describe("the ci gate", () => {
   test("the workflow's environment is what --gate reads", async () => {
     const values: Record<string, string> = { CHANGES: "success", ROOT: "success" };
     for (const workspace of loadWorkspaces(repo)) {
-      values[workspace.id.toUpperCase()] = "success";
-      values[`${workspace.id.toUpperCase()}_AFFECTED`] = "false";
+      values[envKey(workspace.id)] = "success";
+      values[`${envKey(workspace.id)}_AFFECTED`] = "false";
     }
     const passed = await run(["--gate"], "", inheritedEnv(values));
     expect(passed.code).toBe(0);
@@ -260,7 +292,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
     for (const workspace of loadWorkspaces(repo)) {
       const block = jobBlock(yml, workspace.id);
-      const key = workspace.id.toUpperCase();
+      const key = envKey(workspace.id);
       expect(block).toContain(`needs.changes.outputs.${workspace.id} == 'true'`);
       expect(jobBlock(yml, "changes")).toContain(`${workspace.id}: \${{ steps.affected.outputs.${workspace.id} }}`);
       expect(jobBlock(yml, "ci")).toContain(`${key}:`);
@@ -274,8 +306,10 @@ describe("ci.yml", () => {
     const imagesByJob = {
       api: ["openfga", "postgres", "rustfs"],
       access: ["openfga"],
+      avatar: [],
       web: ["valkey"],
       brand: [],
+      "card-grid": [],
       db: [],
       lexicons: [],
       rendering: [],
@@ -287,12 +321,16 @@ describe("ci.yml", () => {
     }
     expect(jobBlock(yml, "api")).toContain("bun run --filter @unset-sh/api check");
     expect(jobBlock(yml, "access")).toContain("bun test packages/access");
+    expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );
     expect(jobBlock(yml, "lexicons")).toContain("bun test packages/lexicons");
     expect(jobBlock(yml, "brand")).toContain("bun run --filter @unset-sh/brand check");
     expect(jobBlock(yml, "db")).toContain("bun run --filter @unset-sh/db check");
+    expect(jobBlock(yml, "card-grid")).toContain(
+      "bun run --filter @unset-sh/card-grid check && bun test packages/card-grid",
+    );
     expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
   });
 });

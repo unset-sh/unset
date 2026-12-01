@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+  import { CARD_TYPES } from "@unset-sh/card-grid";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
@@ -9,11 +9,6 @@
 
   let { data }: PageProps = $props();
   type PublicDocument = PageProps["data"]["documents"][number];
-  const letter = $derived.by(() => {
-    const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(data.name);
-    const [first] = segments;
-    return (first?.segment ?? "?").toLocaleUpperCase("en");
-  });
   // Every card on a page is a text card so far.
   const textRules = () => CARD_TYPES.text;
   const placed = $derived(arrange(data.documents, (document) => document.layout ?? null, textRules));
@@ -21,7 +16,6 @@
 
 <ProfileHeader
   name={data.name}
-  {letter}
   handle={data.profile.handle}
   did={data.profile.did}
   description={data.profile.description}
