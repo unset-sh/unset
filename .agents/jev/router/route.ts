@@ -126,12 +126,15 @@ if (import.meta.filename === process.argv[1]) {
     const missing = ensureSdk();
     if (missing) throw new Error(`SDK not installed: ${missing}. See .agents/artifacts/jev-sdk-install.log`);
     const s = await suggest(task);
-    if (s && worthSaying(s)) {
+    if (s) {
+      // Every routed prompt is logged, even when the note is not worth adding, so a Jev call never goes unrecorded.
       mkdirSync(dirname(logFile), { recursive: true });
       appendFileSync(
         logFile,
         `${JSON.stringify({ at: new Date().toISOString(), session: event.session_id ?? "", ...s })}\n`,
       );
+    }
+    if (s && worthSaying(s)) {
       process.stdout.write(
         `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: renderContext(s) } })}\n`,
       );
