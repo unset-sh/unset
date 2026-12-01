@@ -13,14 +13,7 @@
 -->
 <script lang="ts">
   import type { CardOf, ProjectItem } from "#lib/card-board/cards.ts";
-  import {
-    itemField,
-    movedItem,
-    PROJECTS_LIMITS,
-    type ProjectsContent,
-    withItem,
-    withoutItem,
-  } from "#lib/card-board/content.ts";
+  import { itemField, movedItem, PROJECTS_LIMITS, type ProjectsContent, withItem } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -68,7 +61,7 @@
           );
         },
         onremove: () => {
-          const next = withoutItem(list, index);
+          const next = list.toSpliced(index, 1);
           const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
           edit.onchange(
             { ...edit.content, items: next },

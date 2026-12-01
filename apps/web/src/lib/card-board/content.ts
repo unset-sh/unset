@@ -155,12 +155,9 @@ export function movedItem<T>(list: readonly T[], from: number, to: number): T[] 
   return next;
 }
 
-/** `list` without the entry at `at`. */
-export const withoutItem = <T>(list: readonly T[], at: number): T[] => list.filter((_, index) => index !== at);
-
-/** `list` with `entry` at `at`, in place of the one there, or after the last when `at` is the list's length. */
+/** `list` with `entry` at `at`, in place of the one there (ES2023 `with`), or after the last at the list's length. */
 export const withItem = <T>(list: readonly T[], at: number, entry: T): T[] =>
-  at >= list.length ? [...list, entry] : list.map((each, index) => (index === at ? entry : each));
+  at >= list.length ? [...list, entry] : list.with(at, entry);
 
 /**
  * The item a refusal's `field` names inside the content ("items/3/uri": item 3, its `uri`), or undefined when it names

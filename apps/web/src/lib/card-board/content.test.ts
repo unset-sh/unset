@@ -27,7 +27,6 @@ import {
   type SkillsContent,
   withinLimit,
   withItem,
-  withoutItem,
   withProjectsShow,
   withShow,
 } from "./content.ts";
@@ -84,7 +83,6 @@ describe("list changes", () => {
   });
 
   test("removes, replaces and appends", () => {
-    expect(withoutItem(["a", "b", "c"], 1)).toEqual(["a", "c"]);
     expect(withItem(["a", "b"], 1, "x")).toEqual(["a", "x"]);
     expect(withItem(["a", "b"], 2, "x")).toEqual(["a", "b", "x"]);
   });

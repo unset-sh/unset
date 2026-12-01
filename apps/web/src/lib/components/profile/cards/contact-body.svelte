@@ -14,14 +14,7 @@
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
   import type { CardOf, ContactButton } from "#lib/card-board/cards.ts";
-  import {
-    CONTACT_LIMITS,
-    type ContactContent,
-    itemField,
-    movedItem,
-    withItem,
-    withoutItem,
-  } from "#lib/card-board/content.ts";
+  import { CONTACT_LIMITS, type ContactContent, itemField, movedItem, withItem } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -74,7 +67,7 @@
           );
         },
         onremove: () => {
-          const next = withoutItem(list, index);
+          const next = list.toSpliced(index, 1);
           const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
           edit.onchange(
             { ...edit.content, buttons: next },
