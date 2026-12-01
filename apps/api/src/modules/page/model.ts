@@ -99,7 +99,8 @@ export const OwnedDocumentsBody = closed({
  * and an optional `layout`, only places a card of any kind: its record is not written, so a save that only moves
  * cards does not carry their content. `restyle: true`, with a rkey, CID, `surface` and an optional `layout`, places a
  * card of any kind and writes its record with only `surface` changed. `content`, with a rkey and CID, writes a card's
- * content (any kind but markdown), its surface and other fields kept, and places it as `place` does.
+ * content (any kind but markdown), its other fields kept, and places it as `place` does; an optional `surface` changes
+ * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -117,7 +118,13 @@ export const DocumentEditBody = closed({
       // Members match in order: delete wins over any other marker; content comes before restyle and place, so an entry
       // that also names either keeps its content; and restyle comes before place, so an entry that names both keeps
       // its surface. `content` is this member's marker: it is required.
-      closed({ rkey: Rkey, cid: Cid, content: Content, layout: t.Optional(t.Nullable(Layout)) }),
+      closed({
+        rkey: Rkey,
+        cid: Cid,
+        content: Content,
+        surface: t.Optional(Surface),
+        layout: t.Optional(t.Nullable(Layout)),
+      }),
       closed({
         rkey: Rkey,
         cid: Cid,
