@@ -12,21 +12,23 @@
         "properties": {
           "content": {
             "type": "union",
-            "closed": true,
             "refs": [
               "sh.unset.md.defs#document",
-              "sh.unset.embed.defs#pictures",
+              "sh.unset.card.pictures",
               "sh.unset.card.links",
-              "sh.unset.card.buttons",
-              "sh.unset.card.showcase"
+              "sh.unset.card.contact",
+              "sh.unset.card.code",
+              "sh.unset.card.projects",
+              "sh.unset.card.skills",
+              "sh.unset.card.article"
             ],
-            "description": "What the card holds: a markdown document, pictures from the library, links, buttons, or a showcase. The links, buttons, and showcase names are sh.unset.card.* and may be revised before these lexicons are published."
+            "description": "What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, or an article. Readers hide a card whose kind they do not know."
           },
           "surface": {
             "type": "string",
             "maxLength": 32,
             "knownValues": ["filled", "outlined", "plain"],
-            "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled."
+            "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures and code have no filled surface: readers draw filled as outlined."
           },
           "createdAt": {
             "type": "string",

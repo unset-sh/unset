@@ -4,15 +4,15 @@
 
 import { l } from '@atproto/lex-schema'
 
-const $nsid = 'sh.unset.card.buttons'
+const $nsid = 'sh.unset.card.contact'
 
 type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** A card body: a short pitch with buttons. The first button is the main one. */
+/** A card body: a short pitch with buttons to reach the account. The first button is the main one. */
 type Main = {
-  $type?: 'sh.unset.card.buttons'
+  $type?: 'sh.unset.card.contact'
 
   /**
    * The pitch's heading.
@@ -32,7 +32,7 @@ type Main = {
 
 export type { Main }
 
-/** A card body: a short pitch with buttons. The first button is the main one. */
+/** A card body: a short pitch with buttons to reach the account. The first button is the main one. */
 const main = /*#__PURE__*/ l.typedObject<Main>(
   $nsid,
   'main',
@@ -78,12 +78,17 @@ export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
 
 /** Opens an email to a published address. */
 type Email = {
-  $type?: 'sh.unset.card.buttons#email'
+  $type?: 'sh.unset.card.contact#email'
 
   /**
    * An email address. Readers check that it is a single plain address before building a mailto link from it.
    */
   address: string
+
+  /**
+   * Button text. Without a label, readers show the address.
+   */
+  label?: string
 }
 
 export type { Email }
@@ -94,6 +99,9 @@ const email = /*#__PURE__*/ l.typedObject<Email>(
   'email',
   /*#__PURE__*/ l.object({
     address: /*#__PURE__*/ l.string({ maxLength: 254 }),
+    label: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string({ maxGraphemes: 40, maxLength: 400 }),
+    ),
   }),
 )
 
@@ -101,7 +109,7 @@ export { email }
 
 /** Opens a link. */
 type Link = {
-  $type?: 'sh.unset.card.buttons#link'
+  $type?: 'sh.unset.card.contact#link'
 
   /**
    * An http or https URL. Readers ignore any other scheme.

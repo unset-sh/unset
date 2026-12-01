@@ -25,7 +25,7 @@ const note = (text: string) => ({
 const pictures = {
   $type: CARD_COLLECTION,
   content: {
-    $type: "sh.unset.embed.defs#pictures",
+    $type: "sh.unset.card.pictures",
     images: [{ image: { uri: SHORE, cid: CID }, alt: "A shoreline" }],
   },
 };
@@ -138,24 +138,32 @@ describe("publicDocuments", () => {
     expect(await publicDocuments(DID, later.read)).toEqual({ ok: true, documents: [{ text: "After the gap." }] });
   });
 
-  test("links, buttons, and showcase cards are skipped, and so is a document that does not parse", async () => {
+  test("other kinds of card are skipped, a kind this version does not know included, and so is a document that does not parse", async () => {
     const card = (rkey: string) => `at://${DID}/${CARD_COLLECTION}/${rkey}`;
     const body = (content: unknown) => ({ $type: CARD_COLLECTION, content });
     const records = new Map<string, unknown>([
       [
         "page",
-        page([card("3jzfcijpj2z2d"), card("3jzfcijpj2z2e"), card("3jzfcijpj2z2f"), card("3jzfcijpj2z2g"), NOTE]),
+        page([
+          card("3jzfcijpj2z2d"),
+          card("3jzfcijpj2z2e"),
+          card("3jzfcijpj2z2f"),
+          card("3jzfcijpj2z2g"),
+          card("3jzfcijpj2z2h"),
+          NOTE,
+        ]),
       ],
       [card("3jzfcijpj2z2d"), body({ $type: "sh.unset.card.links", items: [{ uri: "https://example.com" }] })],
       [
         card("3jzfcijpj2z2e"),
         body({
-          $type: "sh.unset.card.buttons",
-          buttons: [{ $type: "sh.unset.card.buttons#link", uri: "https://example.com" }],
+          $type: "sh.unset.card.contact",
+          buttons: [{ $type: "sh.unset.card.contact#link", uri: "https://example.com" }],
         }),
       ],
-      [card("3jzfcijpj2z2f"), body({ $type: "sh.unset.card.showcase", items: [{ title: "A talk" }] })],
+      [card("3jzfcijpj2z2f"), body({ $type: "sh.unset.card.projects", items: [{ title: "A talk" }] })],
       [card("3jzfcijpj2z2g"), note("![remote](https://example.com/a.png)")],
+      [card("3jzfcijpj2z2h"), body({ $type: "com.example.card.weather", city: "Lisbon" })],
       [NOTE, note("Kept.")],
     ]);
     expect(await publicDocuments(DID, readOf(records).read)).toEqual({ ok: true, documents: [{ text: "Kept." }] });

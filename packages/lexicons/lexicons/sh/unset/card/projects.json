@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "sh.unset.card.showcase",
+  "id": "sh.unset.card.projects",
   "defs": {
     "main": {
       "type": "object",
       "required": ["items"],
-      "description": "A card body: a showcase of titled items such as projects, writing or talks.",
+      "description": "A card body: titled items such as projects, writing or talks.",
       "properties": {
         "title": {
           "type": "string",
@@ -13,11 +13,11 @@
           "maxLength": 1000,
           "description": "Heading shown above the items."
         },
-        "layout": {
+        "show": {
           "type": "string",
           "maxLength": 32,
-          "knownValues": ["list", "carousel", "grid"],
-          "description": "How readers arrange the items. Absent or unknown means carousel."
+          "knownValues": ["full", "titles"],
+          "description": "How much of each item readers show: its description too, or titles only. Absent or unknown means full."
         },
         "items": {
           "type": "array",

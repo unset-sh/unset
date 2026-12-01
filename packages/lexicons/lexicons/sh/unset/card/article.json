@@ -1,0 +1,41 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.card.article",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["uri", "title"],
+      "description": "A card body: one article or post published elsewhere, with what to show for it stored here. Readers never fetch the linked page.",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 2000,
+          "description": "Where the article is. An http or https URL; readers ignore any other scheme."
+        },
+        "title": {
+          "type": "string",
+          "maxGraphemes": 300,
+          "maxLength": 3000,
+          "description": "The article's title."
+        },
+        "description": {
+          "type": "string",
+          "maxGraphemes": 300,
+          "maxLength": 3000,
+          "description": "A line or two about the article."
+        },
+        "cover": {
+          "type": "ref",
+          "ref": "sh.unset.embed.defs#imageRef",
+          "description": "A library image shown as the article's cover, with its alt text."
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the article was published."
+        }
+      }
+    }
+  }
+}

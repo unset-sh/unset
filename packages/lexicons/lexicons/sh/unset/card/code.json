@@ -1,0 +1,30 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.card.code",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["text"],
+      "description": "A card body: a code snippet, shown as text with a copy button. Readers never run it.",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "maxGraphemes": 100,
+          "maxLength": 400,
+          "description": "Name shown above the code, such as headline.css."
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Lowercase name of the code's language for highlighting, such as css or typescript. Absent means readers guess from the file name; a name they do not know means no highlighting."
+        },
+        "text": {
+          "type": "string",
+          "maxGraphemes": 10000,
+          "maxLength": 20000,
+          "description": "The code."
+        }
+      }
+    }
+  }
+}

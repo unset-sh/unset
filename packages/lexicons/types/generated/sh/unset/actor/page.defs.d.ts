@@ -6,7 +6,7 @@ export { $nsid };
 type Main = {
     $type: 'sh.unset.actor.page';
     /**
-     * The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page.
+     * The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Writers list the cards in the order the grid shows them, top row first and then left to right, so the reading order and the grid agree. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page.
      */
     cards?: CardRef[];
     /**
@@ -139,7 +139,7 @@ type CardRef = {
      */
     uri: l.AtUriString;
     /**
-     * Where the card sits on the page's grid. A layout hint: other apps may ignore it and lay the cards out their own way. Absent, or a card that overlaps one placed before it, means readers place the card in the next free full-width row, in reading order. A later optional field may add separate geometry for narrow screens.
+     * Where the card sits on the page's grid. A layout hint: other apps may ignore it and lay the cards out their own way. Absent, or a card that overlaps one placed before it, means readers place the card in the next free full-width row, in reading order.
      */
     layout?: GridPlace;
 };
@@ -147,7 +147,7 @@ export type { CardRef };
 /** One place in the page order, and where the card sits on the page's grid. */
 declare const cardRef: l.TypedObjectSchema<"sh.unset.actor.page#cardRef", l.Validator<CardRef, CardRef>>;
 export { cardRef };
-/** A card's cell on the page's grid. Readers draw the grid 5 columns wide and clamp a card that runs past the last column; on narrow screens they show the cards one column wide, in the order of cards. Rows are as tall as readers choose. These are reader behaviour, not limits on the record. */
+/** A card's cell on the page's grid, as laid out 5 columns wide. Readers clamp a card that runs past the last column or is taller than they draw, and on narrower screens lay the cards out their own way, in the order of cards. Rows are as tall as readers choose. How large each kind of card may be is the app's rule, not the record's. */
 type GridPlace = {
     $type?: 'sh.unset.actor.page#gridPlace';
     /**
@@ -168,6 +168,6 @@ type GridPlace = {
     h: number;
 };
 export type { GridPlace };
-/** A card's cell on the page's grid. Readers draw the grid 5 columns wide and clamp a card that runs past the last column; on narrow screens they show the cards one column wide, in the order of cards. Rows are as tall as readers choose. These are reader behaviour, not limits on the record. */
+/** A card's cell on the page's grid, as laid out 5 columns wide. Readers clamp a card that runs past the last column or is taller than they draw, and on narrower screens lay the cards out their own way, in the order of cards. Rows are as tall as readers choose. How large each kind of card may be is the app's rule, not the record's. */
 declare const gridPlace: l.TypedObjectSchema<"sh.unset.actor.page#gridPlace", l.Validator<GridPlace, GridPlace>>;
 export { gridPlace };

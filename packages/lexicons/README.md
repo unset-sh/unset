@@ -28,6 +28,8 @@ after running it (`lex install --ci` deletes them too).
 
 ## Adding or changing a lexicon
 
+Decisions about the shape of these records are in [`docs/decisions/`](docs/decisions/).
+
 Edit `lexicons/sh/unset/<name>.json`, then run `bun run generate` and commit the schema and the generated code
 together. `bun run check` fails while the generated code is out of date.
 

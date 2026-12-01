@@ -49,15 +49,3 @@ export type { ImageRef };
 /** One use of a library image: which record, its alt text here, and an optional window. Readers show nothing for a use whose image record is missing. */
 declare const imageRef: l.TypedObjectSchema<"sh.unset.embed.defs#imageRef", l.Validator<ImageRef, ImageRef>>;
 export { imageRef };
-/** Pictures shown together: uses of library images (sh.unset.embed.image), not copies of them. A crop is a window on the stored image; the file is not changed. Deleting an image record leaves a dangling reference here, which shows nothing. */
-type Pictures = {
-    $type?: 'sh.unset.embed.defs#pictures';
-    /**
-     * The images, in the order they are shown.
-     */
-    images: ImageRef[];
-};
-export type { Pictures };
-/** Pictures shown together: uses of library images (sh.unset.embed.image), not copies of them. A crop is a window on the stored image; the file is not changed. Deleting an image record leaves a dangling reference here, which shows nothing. */
-declare const pictures: l.TypedObjectSchema<"sh.unset.embed.defs#pictures", l.Validator<Pictures, Pictures>>;
-export { pictures };

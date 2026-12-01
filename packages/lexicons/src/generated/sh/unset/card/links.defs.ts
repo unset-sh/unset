@@ -10,7 +10,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they draw the link's named icon, else their own icon for a known site. */
 type Main = {
   $type?: 'sh.unset.card.links'
 
@@ -20,9 +20,9 @@ type Main = {
   title?: string
 
   /**
-   * How readers arrange the links. Absent or unknown means list.
+   * How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list.
    */
-  layout?: 'list' | 'carousel' | 'grid' | l.UnknownString
+  show?: 'list' | 'icons' | l.UnknownString
 
   /**
    * In display order.
@@ -32,7 +32,7 @@ type Main = {
 
 export type { Main }
 
-/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they use the link's own icon, else their own list of known sites. */
+/** A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they draw the link's named icon, else their own icon for a known site. */
 const main = /*#__PURE__*/ l.typedObject<Main>(
   $nsid,
   'main',
@@ -40,11 +40,10 @@ const main = /*#__PURE__*/ l.typedObject<Main>(
     title: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string({ maxGraphemes: 100, maxLength: 1000 }),
     ),
-    layout: /*#__PURE__*/ l.optional(
-      /*#__PURE__*/ l.string<{
-        maxLength: 32
-        knownValues: ['list', 'carousel', 'grid']
-      }>({ maxLength: 32 }),
+    show: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{ maxLength: 32; knownValues: ['list', 'icons'] }>(
+        { maxLength: 32 },
+      ),
     ),
     items: /*#__PURE__*/ l.array(
       /*#__PURE__*/ l.ref<Link>((() => link) as any),
@@ -93,9 +92,19 @@ type Link = {
   description?: string
 
   /**
-   * A small square icon for the link, uploaded with it. Readers check and re-encode it, and show it no larger than an icon. Absent: the reader's own icon for a known site, or none.
+   * Which icon readers draw for the link, from their own set. Absent means readers choose one from the link's address; an unknown value means a plain link icon.
    */
-  icon?: l.BlobRef
+  icon?:
+    | 'website'
+    | 'email'
+    | 'link'
+    | 'bluesky'
+    | 'github'
+    | 'tangled'
+    | 'leaflet'
+    | 'mastodon'
+    | 'matrix'
+    | l.UnknownString
 }
 
 export type { Link }
@@ -113,10 +122,20 @@ const link = /*#__PURE__*/ l.typedObject<Link>(
       /*#__PURE__*/ l.string({ maxGraphemes: 200, maxLength: 2000 }),
     ),
     icon: /*#__PURE__*/ l.optional(
-      /*#__PURE__*/ l.blob({
-        accept: ['image/png', 'image/jpeg', 'image/webp'],
-        maxSize: 100000,
-      }),
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: [
+          'website',
+          'email',
+          'link',
+          'bluesky',
+          'github',
+          'tangled',
+          'leaflet',
+          'mastodon',
+          'matrix',
+        ]
+      }>({ maxLength: 32 }),
     ),
   }),
 )
