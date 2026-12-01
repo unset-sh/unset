@@ -114,11 +114,13 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
             "`surface_invalid`. `content`, with a rkey and CID, writes the content of a card of any kind but " +
             "markdown in the shape the read gives it (`kind` and its body, without `surface`), and places the card " +
             "as `place` does. The body replaces every field the read shows, each item, button and image whole; a " +
-            "link that is not http or https, which the read leaves out, is dropped. The record's other fields, the " +
+            "link, or a project item's address, that is not http or https, which the read leaves out, is dropped. " +
+            "The record's other fields, the " +
             "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +
             "after the written ones. Its kind must be the stored card's (`kind_mismatch`). No image is added: an " +
             "image use must name one already on the card (`image_new`), and a picture is listed once " +
-            "(`image_repeat`). The whole record is checked against the lexicon; a refusal names the first refused " +
+            "(`image_repeat`): a pictures card stored with the same picture twice refuses every change that keeps " +
+            "both until the duplicate is removed. The whole record is checked against the lexicon; a refusal names the first refused " +
             "`field` inside the content (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`): a " +
             "link that is not http or https (`uri_scheme`), an email that is not one plain address " +
             "(`email_invalid`), a lexicon length (`text_too_long`, `list_too_long`) or another lexicon rule, such " +

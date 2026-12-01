@@ -2,16 +2,18 @@
 // it (card-kinds.ts `ownerCardBody`, without `surface`, which a restyle changes): links, contact, code, skills,
 // projects, article or pictures. A markdown card keeps its text edit (./save-document.ts). The owner's save is the new
 // value of every field the read shows, each item, button and image whole, so a show, icon or preset value this
-// version does not know, and a field of an item, button or image it does not know, are replaced. A link whose address
-// is not http or https, which the read drops and readers ignore, is dropped too. Kept as stored: the record's other
-// fields (surface, createdAt), the content's other keys, and contact buttons of a kind this version does not know
-// (another app's union member), after the written buttons in their stored order, counted toward the lexicon's limit.
-// No image is added here: an image use must name a library image (uri and CID) already on the card, so pictures are
-// reordered, removed or given another alt text or crop, and a project or article keeps or drops the image it has.
-// Content the editor sends back as it read it writes nothing. The whole record is then validated with the lexicon's
-// generated code, and its first issue names the refused field. Rules the lexicon leaves to readers or to this app are
-// checked first: a link that is not http or https, an email that is not one plain address, and a new image. A crop is
-// checked against the lexicon only; one that does not fit the image's pixels is drawn as the full frame by readers.
+// version does not know, and a field of an item, button or image it does not know, are replaced. A link, and a
+// project item's address, that is not http or https, which the read drops and readers ignore, is dropped too. Kept as
+// stored: the record's other fields (surface, createdAt), the content's other keys, and contact buttons of a kind this
+// version does not know (another app's union member), after the written buttons in their stored order, counted toward
+// the lexicon's limit. No image is added here: an image use must name a library image (uri and CID) already on the
+// card, so pictures are reordered, removed or given another alt text or crop, and a project or article keeps or drops
+// the image it has. A picture is listed once: a pictures card stored with the same picture twice refuses every change
+// that keeps both (`image_repeat`) until the duplicate is removed. Content the editor sends back as it read it writes
+// nothing. The whole record is then validated with the lexicon's generated code, and its first issue names the refused
+// field. Rules the lexicon leaves to readers or to this app are checked first: a link that is not http or https, an
+// email that is not one plain address, and a new image. A crop is checked against the lexicon only; one that does not
+// fit the image's pixels is drawn as the full frame by readers.
 import { isDeepStrictEqual } from "node:util";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";

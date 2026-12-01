@@ -390,6 +390,91 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
     });
   });
 
+  test("sending back the read writes nothing for skills, projects and pictures, with images and optional keys", () => {
+    const skills = cardOf({ $type: "sh.unset.card.skills", items: ["Rust", "Svelte"] });
+    expect(saveContent(skills, { kind: "skills", items: ["Rust", "Svelte"] })).toEqual({
+      ok: true,
+      changed: false,
+      record: skills,
+    });
+    const projects = cardOf({
+      $type: "sh.unset.card.projects",
+      title: "Work",
+      show: "full",
+      items: [
+        {
+          title: "Shore",
+          tag: "2026",
+          description: "A walk",
+          uri: "https://example.com",
+          image: { ...use("3jzfcijpj2z2i"), crop },
+        },
+        // The read leaves out an address that is not http or https.
+        { title: "Harbour", uri: "ftp://example.com" },
+      ],
+    });
+    expect(
+      saveContent(projects, {
+        kind: "projects",
+        title: "Work",
+        show: "full",
+        items: [
+          {
+            title: "Shore",
+            tag: "2026",
+            description: "A walk",
+            uri: "https://example.com",
+            image: { ...use("3jzfcijpj2z2i"), crop },
+          },
+          { title: "Harbour" },
+        ],
+      }),
+    ).toEqual({ ok: true, changed: false, record: projects });
+    const pictures = cardOf({
+      $type: "sh.unset.card.pictures",
+      show: "mosaic",
+      images: [{ ...use("3jzfcijpj2z2i"), crop }, use("3jzfcijpj2z2j", "")],
+    });
+    expect(
+      saveContent(pictures, {
+        kind: "pictures",
+        show: "mosaic",
+        images: [{ ...use("3jzfcijpj2z2i"), crop }, use("3jzfcijpj2z2j", "")],
+      }),
+    ).toEqual({ ok: true, changed: false, record: pictures });
+  });
+
+  test("a project item's address that is not http or https is uri_scheme at its place", () => {
+    const stored = cardOf({ $type: "sh.unset.card.projects", items: [{ title: "Shore" }] });
+    expect(
+      saveContent(stored, {
+        kind: "projects",
+        items: [
+          { title: "Shore", uri: "https://example.com" },
+          { title: "Harbour", uri: "javascript:alert(1)" },
+        ],
+      }),
+    ).toEqual({ ok: false, code: "uri_scheme", field: "items/1/uri" });
+  });
+
+  test("a pictures card stored with a picture twice refuses a change that keeps both, and saves one without", () => {
+    const stored = cardOf({
+      $type: "sh.unset.card.pictures",
+      images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2i")],
+    });
+    expect(saveContent(stored, { kind: "pictures", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2i")] }).ok).toBe(
+      true,
+    );
+    expect(
+      saveContent(stored, { kind: "pictures", show: "one", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2i")] }),
+    ).toEqual({
+      ok: false,
+      code: "image_repeat",
+      field: "images/1",
+    });
+    expect(saveContent(stored, { kind: "pictures", images: [use("3jzfcijpj2z2i")] }).ok).toBe(true);
+  });
+
   test("content for a markdown card, or for a card that breaks the lexicon, is kind_mismatch", () => {
     const markdown = cardOf({ $type: "sh.unset.md.defs#document", text: "Shore" });
     expect(saveContent(markdown, { kind: "skills", items: [] })).toEqual({ ok: false, code: "kind_mismatch" });
