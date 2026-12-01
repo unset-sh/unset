@@ -7,6 +7,7 @@ import {
   draftsAfterSave,
   newDraft,
   openedDraft,
+  openedDrafts,
   type SavedCard,
   type Sent,
   saveBytes,
@@ -175,15 +176,32 @@ describe("toSend", () => {
       { ...newDraft("draft-1"), text: "Fresh" },
       newDraft("draft-2"),
     ];
-    expect(toSend(drafts)).toEqual([
+    expect(toSend(drafts, [])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, text: "New words" },
       { id: second.rkey, rkey: second.rkey, cid: second.cid, text: second.text, surface: "outlined" },
       { id: "draft-1", rkey: "", cid: "", text: "Fresh" },
     ]);
   });
 
+  test("a page read out of display order is written in display order, every saved card as a place", () => {
+    const top = { ...first, layout: { x: 0, y: 0, w: 2, h: 2 } };
+    const right = { ...second, layout: { x: 2, y: 0, w: 2, h: 2 } };
+    const below = { rkey: "3jzfcijpj2z2c", cid: "cid-c1", text: "Below.", layout: { x: 0, y: 2, w: 2, h: 2 } };
+    const read = [below, right, top];
+    const drafts = openedDrafts(read);
+    expect(drafts.map((draft) => draft.id)).toEqual([top.rkey, right.rkey, below.rkey]);
+    expect(toSend(drafts, [top, right, below])).toEqual([]);
+    expect(toSend(drafts, read).map((entry) => entry.id)).toEqual([top.rkey, right.rkey, below.rkey]);
+    const edited = drafts.map((draft) => (draft.id === top.rkey ? { ...draft, text: "Edited" } : draft));
+    expect(toSend(edited, read)).toEqual([
+      { id: top.rkey, rkey: top.rkey, cid: top.cid, text: "Edited" },
+      { id: right.rkey, rkey: right.rkey, cid: right.cid, place: true },
+      { id: below.rkey, rkey: below.rkey, cid: below.cid, place: true },
+    ]);
+  });
+
   test("a deleted card goes as a delete, and a deleted card with edits sends nothing else", () => {
-    expect(toSend([{ ...openedDraft(first), text: "Edited", deleted: true }, openedDraft(second)])).toEqual([
+    expect(toSend([{ ...openedDraft(first), text: "Edited", deleted: true }, openedDraft(second)], [])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true },
     ]);
   });
@@ -191,7 +209,7 @@ describe("toSend", () => {
   test("once a card moves, every other saved card goes as a place, without its words, in reading order", () => {
     const moved = draftsAfterMove([openedDraft(first), { ...openedDraft(second), text: "Edited" }], second.rkey, "up");
     expect(moved?.map((draft) => draft.id)).toEqual([second.rkey, first.rkey]);
-    expect(toSend(moved ?? [])).toEqual([
+    expect(toSend(moved ?? [], [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, text: "Edited", layout: full(0) },
       { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2) },
     ]);
@@ -199,11 +217,11 @@ describe("toSend", () => {
 
   test("an emptied saved card is still placed when cards move, and keeps its stored words for a new surface", () => {
     const moved = draftsAfterMove([{ ...openedDraft(first), text: "  " }, openedDraft(second)], second.rkey, "up");
-    expect(toSend(moved ?? [])).toEqual([
+    expect(toSend(moved ?? [], [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0) },
       { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2) },
     ]);
-    expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }])).toEqual([
+    expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }], [])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, text: first.text, surface: "plain" },
     ]);
   });
@@ -215,8 +233,8 @@ describe("addedDraft", () => {
     expect(empty.layout).toEqual({ x: 0, y: 0, w: 2, h: 2 });
     const next = addedDraft([{ ...openedDraft(first), layout: { x: 0, y: 0, w: 2, h: 2 } }], "draft-1");
     expect(next.layout).toEqual({ x: 2, y: 0, w: 2, h: 2 });
-    expect(toSend([next])).toEqual([]);
-    expect(toSend([{ ...next, text: "Hello" }])).toEqual([
+    expect(toSend([next], [])).toEqual([]);
+    expect(toSend([{ ...next, text: "Hello" }], [])).toEqual([
       { id: "draft-1", rkey: "", cid: "", text: "Hello", layout: { x: 2, y: 0, w: 2, h: 2 } },
     ]);
   });

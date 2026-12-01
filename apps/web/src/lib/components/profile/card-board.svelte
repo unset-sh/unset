@@ -25,6 +25,7 @@
     help,
     labelOf,
     cell,
+    add,
   }: {
     /** Every card at its desktop place, as `arrange` returns them. */
     placed: readonly Placed<T>[];
@@ -38,6 +39,8 @@
     /** A cell's name in the editor ("Text card, 3 of 7, 2 wide, 2 tall"). */
     labelOf?: (shown: Shown<T>) => string;
     cell: Snippet<[Shown<T>]>;
+    /** The add tile, last on the board in a row of its own, given the classes that place it there. */
+    add?: Snippet<[string]>;
   } = $props();
 
   const helpId = $props.id();
@@ -55,6 +58,17 @@
       ]),
     );
   });
+
+  /** The first row below every card on a board. */
+  const below = (cards: readonly Placed<T>[]) => Math.max(0, ...cards.map(({ place }) => place.y + place.h));
+  // Two cells wide and one tall, one cell on a phone.
+  const addClasses = $derived(
+    cellClasses(
+      { x: 0, y: below(desktop), w: 2, h: 1 },
+      { x: 0, y: below(tablet), w: 2, h: 1 },
+      { x: 0, y: below(phone), w: 1, h: 1 },
+    ),
+  );
 
   let cells = $state<HTMLElement>();
   /** The board's width, unknown on the server and until the first measure. */
@@ -93,7 +107,7 @@
   {#if help !== undefined}<p id={helpId} class="sr-only">{help}</p>{/if}
   <div data-board-cells bind:this={cells}>
     {#each shown as { item, index, place }, position (keyOf(item, index))}
-      {@const entry = { item, place, position, count: shown.length, columns }}
+      {@const entry = { item, index, place, position, count: shown.length, columns }}
       <BoardCell
         class={classes.get(index)}
         tabindex={editing ? 0 : undefined}
@@ -103,5 +117,6 @@
         {@render cell(entry)}
       </BoardCell>
     {/each}
+    {@render add?.(addClasses)}
   </div>
 </div>

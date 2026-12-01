@@ -16,10 +16,11 @@ export type Placed<T> = { readonly item: T; readonly index: number; readonly pla
 
 /**
  * A card as a board shows it at its current width: its place there, where it comes among the `count` cards in the
- * order the board shows them, and the board's columns.
+ * order the board shows them, and the board's columns. `index` is its place in the page's reading order.
  */
 export type Shown<T> = {
   readonly item: T;
+  readonly index: number;
   readonly place: CardLayout;
   readonly position: number;
   readonly count: number;

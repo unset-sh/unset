@@ -122,14 +122,39 @@ export function shown(drafts: readonly Draft[]) {
 }
 
 /**
- * What a save sends, in reading order. A card goes as an edit when its words or surface changed, or it is new; when
- * any card moved, every other saved card goes as a place, since the page keeps the order of the cards a save names. A
- * saved card's layout or surface goes only when it changed. A deleted card goes as a delete. Empty words are never sent: an empty
- * card is not saved, and emptying a card does not delete it, so an emptied card's change of surface keeps its stored
- * words, and a move still places it.
+ * The drafts a page of saved cards opens with, in the desktop board's display order (top row first, then left to
+ * right), which is the order a save writes the cards in, whatever order the record held them in.
  */
-export function toSend(drafts: readonly Draft[]): Sent[] {
-  const anyMoved = drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout));
+export function openedDrafts(cards: readonly SavedCard[]): Draft[] {
+  return inDisplayOrder(
+    arrange(
+      cards,
+      (card) => card.layout ?? null,
+      () => TEXT,
+    ),
+  ).map(({ item }) => openedDraft(item));
+}
+
+/** Whether the saved cards among `drafts` stand in another order than in `cards`, the page as it was read. */
+function reordered(drafts: readonly Draft[], cards: readonly SavedCard[]): boolean {
+  const held = new Set(cards.map((card) => card.rkey));
+  const now = drafts.filter((draft) => !draft.deleted && held.has(draft.rkey)).map((draft) => draft.rkey);
+  const kept = new Set(now);
+  const was = cards.map((card) => card.rkey).filter((rkey) => kept.has(rkey));
+  return now.some((rkey, at) => rkey !== was[at]);
+}
+
+/**
+ * What a save sends, in reading order. A card goes as an edit when its words or surface changed, or it is new; when
+ * any card moved, or the drafts stand in another order than `cards` (the page as it was read) holds them, every other
+ * saved card goes as a place, since the page keeps the order of the cards a save names. That way a save writes the
+ * page's cards in the drafts' order, the board's display order. A saved card's layout or surface goes only when it
+ * changed. A deleted card goes as a delete. Empty words are never sent: an empty card is not saved, and emptying a
+ * card does not delete it, so an emptied card's change of surface keeps its stored words, and a move still places it.
+ */
+export function toSend(drafts: readonly Draft[], cards: readonly SavedCard[]): Sent[] {
+  const anyMoved =
+    drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout)) || reordered(drafts, cards);
   const sent: Sent[] = [];
   for (const draft of drafts) {
     const { id, rkey, cid } = draft;

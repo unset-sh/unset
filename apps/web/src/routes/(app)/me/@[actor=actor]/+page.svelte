@@ -27,7 +27,7 @@
     draftsAfterSave,
     draftsAfterMove,
     edited,
-    openedDraft,
+    openedDrafts,
     saveBytes,
     shown,
     toSend,
@@ -46,7 +46,7 @@
   /** Plain counter for the ids of cards not saved yet; never read by the template. */
   let nextDraft = 0;
   const added = (drafts: readonly Draft[]): Draft => addedDraft(drafts, `draft-${nextDraft++}`);
-  const opened = (cards: readonly SavedCard[]): Draft[] => (cards.length > 0 ? cards.map(openedDraft) : [added([])]);
+  const opened = (cards: readonly SavedCard[]): Draft[] => (cards.length > 0 ? openedDrafts(cards) : [added([])]);
 
   /** The cards as the member edits them. They outlive a reload of the page's data, which never drops typed words. */
   let documents = $state<Draft[]>(untrack(() => opened(data.documents)));
@@ -59,7 +59,17 @@
     const found = problems.get(draft.id);
     return found !== undefined && found.text === draft.text ? found : undefined;
   };
-  const unwritten = $derived(documents.filter((draft) => !draft.deleted && problemOf(draft) !== undefined).length);
+  /** A card's name, by its place in the page's reading order. */
+  const nameAt = (index: number) => `Card ${index + 1}`;
+  /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
+  const placed = $derived(shown(documents));
+  /** What the save bar says of each card the last save left unwritten: its name and why. */
+  const unwritten = $derived(
+    placed.flatMap(({ item, index }) => {
+      const problem = item.deleted ? undefined : problemOf(item);
+      return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved: ${problem.reason}`];
+    }),
+  );
   /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
   let words = $state<Record<string, WordsActions | null | undefined>>({});
   /** The card just added, which takes the caret once its editor exists. */
@@ -83,8 +93,10 @@
   });
 
   /** What Save sends now, in the order the page shows the cards. */
-  const changed = $derived(toSend(documents));
+  const changed = $derived(toSend(documents, data.documents));
   const dirty = $derived(documents.some(edited));
+  /** Something the member did is waiting to be saved; a page read out of display order alone is not that. */
+  const unsaved = $derived(dirty && changed.length > 0);
   // Why the last save was not saved, from the action's answer. Both are written here too: Discard clears them, and an
   // answer that never reached the action sets them, until the next answer does.
   let sessionEnded = $derived(form?.save?.stopped === "session_ended");
@@ -95,9 +107,9 @@
   const noticeText = $derived(
     tooLarge || sessionEnded || failure !== ""
       ? "" // The "Not saved" alert is role="alert" and says it itself.
-      : changed.length > 0
-        ? unwritten > 0
-          ? `${unwritten === 1 ? "A card" : `${unwritten} cards`} not saved.`
+      : unsaved
+        ? unwritten.length > 0
+          ? `${unwritten.join(". ")}.`
           : "Unsaved changes."
         : dirty
           ? "Nothing to save."
@@ -105,8 +117,6 @@
             ? "Saved."
             : "",
   );
-  /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
-  const placed = $derived(shown(documents));
   // Every card on a page is a text card so far.
   const textRules = () => CARD_TYPES.text;
   const publicPlaced = $derived(arrange(data.publicDocuments, (document) => document.layout ?? null, textRules));
@@ -312,11 +322,11 @@
         keyOf={(draft: Draft) => draft.id}
         editing
         help="Tab to a card, then to its actions button to move it, change its style or delete it."
-        labelOf={({ position, count, place }: Shown<Draft>) =>
-          `Text card, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall`}
+        labelOf={({ item, position, count, place }: Shown<Draft>) =>
+          `Text card, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
       >
-        {#snippet cell({ item: draft, position, columns }: Shown<Draft>)}
-          {@const name = `Card ${position + 1}`}
+        {#snippet cell({ item: draft, index, columns }: Shown<Draft>)}
+          {@const name = nameAt(index)}
           {#if draft.deleted}
             <!-- Not an alert: the status line below has already said it. -->
             <Alert.Root role="group" aria-label="{name} deleted" data-tone="info" class="flex-1">
@@ -351,20 +361,15 @@
                 autofocus={draft.id === focusOn}
               />
             </CardMenu>
-            {@const problem = problemOf(draft)}
-            {#if problem !== undefined}
-              <Alert.Root role="group" aria-label="{name} not saved" data-tone="danger">
-                <Alert.Title>{name} not saved</Alert.Title>
-                <Alert.Description>{problem.reason}</Alert.Description>
-              </Alert.Root>
-            {/if}
           {/if}
         {/snippet}
+        {#snippet add(classes: string)}
+          <button id="add-card" type="button" data-board-add class={classes} onclick={addCard}>
+            <Icon name="add" size={16} />
+            Add a card
+          </button>
+        {/snippet}
       </CardBoard>
-      <Button id="add-card" type="button" variant="outline" class="w-full" onclick={addCard}>
-        <Icon name="add" size={16} />
-        Add a card
-      </Button>
     {/if}
     {#if showNotice}
       <!-- A bar that stays at the bottom of the window, so it is in view wherever the member is on the page. -->
@@ -388,15 +393,15 @@
               >
             </Alert.Action>
           </Alert.Root>
-        {:else if changed.length > 0}
+        {:else if unsaved}
           <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning">
             <Alert.Title>Unsaved changes</Alert.Title>
             <Alert.Description>
-              {#if unwritten > 0}
-                {unwritten === 1 ? "A card" : `${unwritten} cards`} couldn't be saved. The reason is under {unwritten ===
-                1
-                  ? "it"
-                  : "each"}. Your words are still here.
+              {#if unwritten.length > 0}
+                <ul>
+                  {#each unwritten as line (line)}<li>{line}</li>{/each}
+                </ul>
+                Your words are still here.
               {:else}
                 This page has changes to save.
               {/if}
