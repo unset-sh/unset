@@ -2,7 +2,7 @@
   An article card: what the member saved about a post (its cover, title, description, site and date), linking to it in
   a new tab outside SvelteKit's router (rel="external"), which it says (NEW_TAB_NOTE). The card is a group named by
   its label. The page never fetches the post (packages/lexicons/docs/decisions/0001-card-grid-format.md). No cover
-  can be drawn yet, so it is its placeholder.
+  can be drawn yet, so it is its placeholder. Brand's article recipe (data-article) sets the cover beside the words.
 -->
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
@@ -17,13 +17,10 @@
   const href = $derived(httpHref(card.uri));
 </script>
 
-<Card.Content
-  role="group"
-  aria-label={label}
-  class={["grid min-h-0 flex-1 gap-4", card.cover !== undefined && "grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"]}
->
-  {#if card.cover !== undefined}<PicturePlaceholder alt={card.cover.alt} />{/if}
-  <div class="flex min-w-0 flex-col gap-1">
+<Card.Content data-article role="group" aria-label={label} class="min-h-0 flex-1">
+  {#if card.cover !== undefined}<PicturePlaceholder alt={card.cover.alt} data-article-cover />{/if}
+  <!-- Without a cover the words take both of brand's columns. -->
+  <div class={[card.cover === undefined && "col-span-full"]}>
     <Card.Title>
       {#if href === undefined}
         {card.title}

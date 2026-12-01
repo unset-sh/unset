@@ -1,7 +1,8 @@
 <!--
   A pictures card, by its `show` (bodies.ts picturesShow): the first picture alone, one at a time with arrows and a
   count, or a mosaic of two and "+N". The card runs to its edge (brand's data-bleed). No picture can be drawn yet, so
-  each is its placeholder (picture-placeholder.svelte).
+  each is its placeholder (picture-placeholder.svelte). Brand's pictures recipe (data-pictures, data-layout) lays
+  the tiles out and floats the carousel's count and arrows over its picture.
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
@@ -21,23 +22,27 @@
   const turn = (by: 1 | -1) => (chosen = (at + by + count) % count);
 </script>
 
-{#if show === "mosaic"}
-  <div role="group" aria-label={label} class="grid min-h-0 flex-1 grid-cols-[2fr_1fr] grid-rows-2 gap-1">
+<div
+  data-pictures
+  data-layout={show === "mosaic" ? "mosaic" : show === "carousel" ? "carousel" : "one"}
+  role="group"
+  aria-roledescription={show === "carousel" ? "carousel" : undefined}
+  aria-label={label}
+>
+  {#if show === "mosaic"}
     {#each card.images.slice(0, 2) as image, index (index)}
-      <PicturePlaceholder alt={image.alt} class={index === 0 ? "row-span-2" : ""} />
+      <PicturePlaceholder alt={image.alt} />
     {/each}
     {#if count > 2}
-      <p class="flex items-center justify-center font-semibold">
+      <p data-picture data-more>
         <span aria-hidden="true">+{count - 2}</span><span class="sr-only">and {count - 2} more pictures</span>
       </p>
     {/if}
-  </div>
-{:else if show === "carousel"}
-  {@const image = card.images[at]}
-  <div role="group" aria-roledescription="carousel" aria-label={label} class="flex min-h-0 flex-1 flex-col">
-    {#if image !== undefined}<PicturePlaceholder alt={image.alt} class="flex-1" />{/if}
-    <div class="flex items-center justify-between gap-2 p-2">
-      <span class="text-sm" aria-live="polite">{at + 1} / {count}</span>
+  {:else if show === "carousel"}
+    {@const image = card.images[at]}
+    {#if image !== undefined}<PicturePlaceholder alt={image.alt} />{/if}
+    <div data-carousel-controls>
+      <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
       <span class="flex gap-1">
         <Button type="button" variant="outline" size="icon-sm" aria-label="Previous picture" onclick={() => turn(-1)}>
           <Icon name="tabler:chevron-left" size={16} />
@@ -47,7 +52,7 @@
         </Button>
       </span>
     </div>
-  </div>
-{:else if card.images[0] !== undefined}
-  <PicturePlaceholder alt={card.images[0].alt} class="flex-1" />
-{/if}
+  {:else if card.images[0] !== undefined}
+    <PicturePlaceholder alt={card.images[0].alt} />
+  {/if}
+</div>

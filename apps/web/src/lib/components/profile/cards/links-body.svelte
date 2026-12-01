@@ -3,7 +3,8 @@
   label. Only an http(s) address is a link (the API drops any other, and the page checks again with httpHref, whose
   normalised address is the one drawn); a link opens in a new tab outside SvelteKit's router (rel="external"), as a
   text card's links do, and says so (NEW_TAB_NOTE). The list scrolls inside its cell as a text card's words do, so the
-  region takes focus to scroll from the keyboard.
+  region takes focus to scroll from the keyboard. Brand draws the rows (data-link-list) and the icon tiles
+  (data-link-icons).
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
@@ -32,8 +33,9 @@
 {/if}
 <Card.Content data-board-scroll tabindex={0} role="region" aria-label={label}>
   <ul
+    data-link-list={show === "list" || undefined}
+    data-link-icons={show === "icons" || undefined}
     aria-labelledby={card.title === undefined ? undefined : titleId}
-    class={show === "icons" ? "grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2" : "flex flex-col gap-1"}
   >
     {#each items as { item, href }, index (index)}
       <li>
@@ -44,12 +46,11 @@
           aria-describedby={NEW_TAB_NOTE}
           aria-label={show === "icons" ? linkLabel(item) : undefined}
           title={show === "icons" ? linkLabel(item) : item.description}
-          class="flex min-h-11 items-center gap-3"
         >
           <Icon name={linkIcon(item)} />
           {#if show === "list"}
-            <span class="min-w-0 flex-1 truncate">{linkLabel(item)}</span>
-            <Icon name="tabler:arrow-up-right" size={16} />
+            <span>{linkLabel(item)}</span>
+            <Icon name="tabler:arrow-up-right" size={16} data-arrow aria-hidden="true" />
           {/if}
         </a>
       </li>

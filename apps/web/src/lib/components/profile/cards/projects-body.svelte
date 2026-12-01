@@ -21,28 +21,19 @@
   </Card.Header>
 {/if}
 <Card.Content tabindex={0} role="region" aria-label={label} class="min-h-0 flex-1 overflow-x-auto">
-  <ul
-    aria-labelledby={card.title === undefined ? undefined : titleId}
-    class="grid h-full auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-4"
-  >
+  <ul data-projects aria-labelledby={card.title === undefined ? undefined : titleId}>
     {#each card.items as item, index (index)}
       {@const href = item.uri === undefined ? undefined : httpHref(item.uri)}
-      <li class="flex min-w-0 flex-col gap-1">
+      <li data-project>
         {#if href === undefined}
-          <span class="truncate font-semibold">{item.title}</span>
+          <strong>{item.title}</strong>
         {:else}
-          <a
-            {href}
-            rel="external noopener noreferrer"
-            target="_blank"
-            aria-describedby={NEW_TAB_NOTE}
-            class="truncate font-semibold">{item.title}</a
-          >
+          <a {href} rel="external noopener noreferrer" target="_blank" aria-describedby={NEW_TAB_NOTE}>{item.title}</a>
         {/if}
         {#if card.show !== "titles" && item.description !== undefined}
-          <span class="line-clamp-2 text-sm text-muted-foreground">{item.description}</span>
+          <p>{item.description}</p>
         {/if}
-        {#if item.tag !== undefined}<span class="mt-auto text-sm text-muted-foreground">{item.tag}</span>{/if}
+        {#if item.tag !== undefined}<span data-project-meta>{item.tag}</span>{/if}
       </li>
     {/each}
   </ul>

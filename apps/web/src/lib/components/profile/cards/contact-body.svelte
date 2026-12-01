@@ -2,7 +2,8 @@
   A contact card: its heading, its words and its buttons, the first one filled. A card one cell wide shows its first
   button alone, as the mockup does. A link is http(s) (the API drops any other, and the page checks again) and opens
   in a new tab, which it says (NEW_TAB_NOTE); an email address becomes a mailto link only when it is one address and
-  nothing else (bodies.ts mailtoHref), else its words. The card is a group named by its label.
+  nothing else (bodies.ts mailtoHref), else its words. The card is a group named by its label, laid out by brand's
+  contact recipe (data-contact, its buttons in data-contact-actions).
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
@@ -18,8 +19,7 @@
   const buttons = $derived(size.w === 1 ? card.buttons.slice(0, 1) : card.buttons);
 </script>
 
-<!-- The group keeps the card's own spacing (brand's --card-spacing) between its header and its buttons. -->
-<div role="group" aria-label={label} class="flex min-h-0 flex-1 flex-col gap-(--card-spacing)">
+<div data-contact role="group" aria-label={label}>
   {#if card.heading !== undefined || card.text !== undefined}
     <Card.Header>
       {#if card.heading !== undefined}<Card.Title>{card.heading}</Card.Title>{/if}
@@ -27,7 +27,7 @@
     </Card.Header>
   {/if}
   {#if buttons.length > 0}
-    <Card.Footer class="mt-auto flex flex-wrap gap-2">
+    <div data-contact-actions>
       {#each buttons as button, index (index)}
         {@const { label: words, icon } = contactButton(button)}
         {@const href = button.type === "email" ? mailtoHref(button.address) : httpHref(button.uri)}
@@ -42,6 +42,6 @@
           >
         {/if}
       {/each}
-    </Card.Footer>
+    </div>
   {/if}
 </div>
