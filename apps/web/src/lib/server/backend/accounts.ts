@@ -385,12 +385,12 @@ export function createBackendAccounts(options: {
     // Eden Treaty 2.0.0-rc.1 sends any object body as JSON (dist/chunk-THXYEBIY.mjs: `typeof body == "object"` sets
     // application/json and JSON.stringify), so a picture's bytes would reach the API as "{"0":…}". This one call is
     // made with the same fetch, mutual TLS included, and read against the route's own type.
-    uploadImage: (token, bytes, deadline) =>
+    uploadImage: (token, picture, deadline) =>
       call(async () => {
         const response = await fetcher(`${options.url.replace(/\/$/, "")}/me/images`, {
           method: "POST",
           headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" },
-          body: bytes,
+          body: picture,
           signal: deadline,
         });
         const value: unknown = await response.json().catch(() => null);

@@ -426,7 +426,8 @@ function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly d
         : "restyle" in sent && read.openedSurface === sent.surface && heldOf(read.card) === heldOf(draft.card);
   if (written && card.cid !== draft.cid) {
     next = { ...next, cid: read.cid, card: read.card, opened: read.opened, openedSurface: read.openedSurface };
-    // A draft is used up once published: the content names the library image it became from now on.
+    // Once published, the content names the library image the draft became, so the next save sends that image and
+    // never publishes the draft (which backend keeps until its day is out) a second time.
     if (content !== undefined) next = withDraftsPublished(next, content.published);
   }
   // The page entry was written when the card sits where the save put it.

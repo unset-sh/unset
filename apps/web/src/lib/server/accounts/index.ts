@@ -186,14 +186,10 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
   /**
-   * Sends a picture's bytes, which the API checks, converts and keeps as a draft for a day; a save then publishes it
-   * by its id. Nothing reaches the member's PDS here.
+   * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+   * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
    */
-  uploadImage(
-    token: string,
-    bytes: Uint8Array<ArrayBuffer>,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
+  uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
   setVisibility(

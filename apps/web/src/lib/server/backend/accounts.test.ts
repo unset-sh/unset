@@ -453,7 +453,7 @@ describe("backend accounts", () => {
   test("a_picture_goes_as_its_bytes_with_the_bearer_and_comes_back_as_a_draft", async () => {
     const draft = { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 2560, height: 1440 };
     const { accounts, seen } = over(201, draft);
-    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
     const signal = deadline();
     expect(await accounts.uploadImage(TOKEN, bytes, signal)).toEqual({ ok: true, draft });
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/images");
@@ -485,7 +485,11 @@ describe("backend accounts", () => {
       [500, "failed", { ok: false, code: "picture.unavailable" }],
     ] as const) {
       expect(
-        await over(status, problem(status, code)).accounts.uploadImage(TOKEN, new Uint8Array(1), deadline()),
+        await over(status, problem(status, code)).accounts.uploadImage(
+          TOKEN,
+          new Blob([new Uint8Array(1)]),
+          deadline(),
+        ),
       ).toEqual(mapped);
     }
     for (const [status, body] of [
@@ -494,9 +498,9 @@ describe("backend accounts", () => {
       [201, { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 9999, height: 1 }],
       [500, "not json"],
     ] as const) {
-      await expect(over(status, body).accounts.uploadImage(TOKEN, new Uint8Array(1), deadline())).rejects.toThrow(
-        "service.unavailable",
-      );
+      await expect(
+        over(status, body).accounts.uploadImage(TOKEN, new Blob([new Uint8Array(1)]), deadline()),
+      ).rejects.toThrow("service.unavailable");
     }
   });
 

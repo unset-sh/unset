@@ -121,8 +121,8 @@ can move, resize or delete it, but not change what it holds.
 
 A picture is added from the pictures card's **Add picture** tile or its menu row, or from the **Picture** field of a
 project's form or the **Cover** field of an article's form. Choosing a file sends it at once; the field says "Adding
-…" while it goes. Once added, the picture's description form opens (for a pictures card), and the picture is saved
-with the card the next time you save. Until then it is a draft, which lasts a day: after that, a save names the
+…" while it goes. Only one picture goes at a time. Once added, the picture's description form opens (for a
+pictures card), and the picture is saved with the card the next time you save. Until then it is a draft, which lasts a day: after that, a save names the
 picture and asks you to remove it and add it again.
 
 - Use a still JPEG, PNG, WebP or AVIF, up to 30 MB, at most 12,000 pixels on a side and 70 million in all. Each
@@ -211,15 +211,30 @@ The API takes one entry per card. An answer lists `conflicts` and `refused` entr
 An image use is either a library image already on the card (`{image: {uri, cid}, alt, crop?}`) or a picture added
 since (`{draft, alt, crop?}`), in a pictures card's `images`, a project's `image` or an article's `cover`. The save
 publishes each draft where it was sent; the answer names no images, so `draftsAfterSave` reads the reloaded card and
-takes the library image at each draft's place (`publishedDrafts` and `withPublished` in `content.ts`). The draft is
-then used up, and the next save sends the library image.
+takes the library image at each draft's place (`publishedDrafts` and `withPublished` in `content.ts`). From then on
+the content names that library image, so the next save never publishes the draft again. The API does not remove a
+published draft: it keeps every draft until its day is out.
 
 The browser sends a picture to web's own `POST /me/images` as `multipart/form-data`, never to the API. That route
 takes up to 30 MB plus 64 KiB for the form's envelope, the largest body of any route, so it sets adapter-node's
 `BODY_SIZE_LIMIT` (`src/lib/server/http/body-cap.ts`); every other route keeps its own limit. It sends the file's bytes
 on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` in `src/lib/server/backend/
-accounts.ts`), with a 60-second deadline. Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that one call uses
-the same fetch directly. Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See `apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
+accounts.ts`). Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that one call uses the same fetch directly.
+Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See
+`apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
+
+The route's work is in `receive.ts`, with its numbers in `limits.ts`:
+
+- **One at a time.** Web holds one upload per member and four in all, claimed before the body is read. Another is
+  refused at once with `picture.busy`, so web holds at most four pictures (about 120 MB) at a time. The file is passed
+  on as it came, not copied.
+- **Two deadlines.** Receiving the picture may take 66 seconds: a 30 MB picture and its envelope over an uplink of
+  at least 4 Mbit/s, with 5 seconds to spare. A slower connection gets `http.deadline` for a full-size picture and can send a smaller
+  one. The API then has 40 seconds from when the body has arrived, for its conversion (30 seconds by default) and the
+  internal transfer. The route's own deadline is the sum plus 5 seconds, 111 seconds.
+- **Why an endpoint, not a form action.** The cards sit inside the page's save form, where another form can't nest,
+  and an action on the owner page would share its policy, raising Save's 24 KB body limit to 30 MB. The gate answers
+  its own refusals as plain text, which SvelteKit's `deserialize` can't read either way.
 
 ### Tests
 
