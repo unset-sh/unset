@@ -11,6 +11,7 @@
 -->
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
+  import type { HTMLAttributes } from "svelte/elements";
   import type { CardRules } from "#lib/card-board/card-types.ts";
   import { COLUMNS, inDisplayOrder, type Placed, type Shown } from "#lib/card-board/layout.ts";
   import { pack } from "#lib/card-board/packing.ts";
@@ -24,6 +25,7 @@
     editing = false,
     help,
     labelOf,
+    attributesOf,
     cell,
     add,
   }: {
@@ -38,6 +40,8 @@
     help?: string;
     /** A cell's name in the editor ("Text card, 3 of 7, 2 wide, 2 tall"). */
     labelOf?: (shown: Shown<T>) => string;
+    /** What else the editor puts on a cell: its id, selection state, keys and events. */
+    attributesOf?: (shown: Shown<T>) => HTMLAttributes<HTMLElement>;
     cell: Snippet<[Shown<T>]>;
     /** The add tile, last on the board in a row of its own, given the classes that place it there. */
     add?: Snippet<[string]>;
@@ -112,7 +116,7 @@
         class={classes.get(index)}
         tabindex={editing ? 0 : undefined}
         aria-label={editing ? labelOf?.(entry) : undefined}
-        aria-describedby={editing && help !== undefined ? helpId : undefined}
+        {...attributesOf?.(entry)}
       >
         {@render cell(entry)}
       </BoardCell>
