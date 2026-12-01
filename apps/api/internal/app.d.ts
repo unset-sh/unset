@@ -984,7 +984,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             }[];
                             refused: {
                                 rkey: string;
-                                code: "card_repeated" | "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "not_listed" | "page_full" | "page_invalid";
+                                code: "card_repeated" | "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "layout_invalid" | "not_listed" | "page_full" | "page_invalid";
                                 index: number;
                             }[];
                             unsaved: {

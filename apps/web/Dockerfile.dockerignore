@@ -9,6 +9,7 @@
 !packages/access/package.json
 !packages/avatar/package.json
 !packages/brand/package.json
+!packages/card-grid/package.json
 !packages/db/package.json
 !packages/lexicons/package.json
 !packages/rendering/package.json
@@ -23,5 +24,7 @@
 !packages/brand/icons/
 !packages/brand/logo/
 !packages/brand/source.json
+!packages/card-grid/src/
 apps/web/src/**/*.test.ts
 packages/avatar/src/**/*.test.ts
+packages/card-grid/src/**/*.test.ts

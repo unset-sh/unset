@@ -1,0 +1,16 @@
+{
+  "name": "@unset-sh/card-grid",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/card-types.ts"
+  },
+  "scripts": {
+    "check": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-only"
+}

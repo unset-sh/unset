@@ -40,6 +40,7 @@
     "@unset-sh/api": "workspace:*",
     "@unset-sh/avatar": "workspace:*",
     "@unset-sh/brand": "workspace:*",
+    "@unset-sh/card-grid": "workspace:*",
     "bits-ui": "2.20.6",
     "cn": "0.5.0",
     "dependency-cruiser": "18.7.2",

@@ -27,7 +27,7 @@ def selected(path):
         return False
     if path in ROOT_FILES:
         return True
-    roots = ('apps/api/', 'apps/web/', 'packages/access/', 'packages/db/', 'packages/lexicons/',
+    roots = ('apps/api/', 'apps/web/', 'packages/access/', 'packages/card-grid/', 'packages/db/', 'packages/lexicons/',
              'packages/brand/', 'packages/rendering/', 'docs/', 'deploy/')
     return path.startswith(roots) and (p.suffix in EXTENSIONS or p.name in {'Dockerfile', 'Dockerfile.dockerignore', '.dockerignore'}
                                       or path == 'packages/access/model/fga.mod'

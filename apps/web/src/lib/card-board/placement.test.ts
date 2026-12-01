@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { MAX_SPAN } from "./card-types.ts";
+import { MAX_SPAN } from "@unset-sh/card-grid";
 import { type CardLayout, COLUMNS } from "./layout.ts";
 import { BELOW, cellClasses, ROW_CLASSES } from "./placement.ts";
 

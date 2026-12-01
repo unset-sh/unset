@@ -510,7 +510,7 @@ describe("saveOwnedDocuments", () => {
     const result = await saveOwnedDocuments(
       repo(recording(writes)),
       DID,
-      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", layout: { x: 2, y: 1, w: 3, h: 1 } }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", layout: { x: 2, y: 1, w: 3, h: 2 } }],
       NOW,
     );
     expect(writes).toHaveLength(1);
@@ -519,7 +519,7 @@ describe("saveOwnedDocuments", () => {
         op: "update",
         collection: "sh.unset.actor.page",
         rkey: "self",
-        record: { ...page, cards: [{ uri: NOTE, layout: { x: 2, y: 1, w: 3, h: 1 } }] },
+        record: { ...page, cards: [{ uri: NOTE, layout: { x: 2, y: 1, w: 3, h: 2 } }] },
       },
     ]);
     expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: CID, index: 0 }]);
@@ -693,7 +693,7 @@ describe("saveOwnedDocuments", () => {
       repo({ ...pageOf([{ uri: NOTE }, { uri: OTHER }]), ...recording(writes) }),
       DID,
       [
-        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 0, w: 5, h: 1 } },
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 0, w: 5, h: 2 } },
         { rkey: "3jzfcijpj2z2a", cid: CID, place: true },
       ],
       NOW,
@@ -704,7 +704,7 @@ describe("saveOwnedDocuments", () => {
           op: "update",
           collection: "sh.unset.actor.page",
           rkey: "self",
-          record: { ...page, cards: [{ uri: OTHER, layout: { x: 0, y: 0, w: 5, h: 1 } }, { uri: NOTE }] },
+          record: { ...page, cards: [{ uri: OTHER, layout: { x: 0, y: 0, w: 5, h: 2 } }, { uri: NOTE }] },
         },
       ],
     ]);
@@ -744,7 +744,7 @@ describe("saveOwnedDocuments", () => {
       }),
       DID,
       [
-        { rkey: "3jzfcijpj2z2a", cid: NEXT, place: true, layout: { x: 0, y: 0, w: 1, h: 1 } },
+        { rkey: "3jzfcijpj2z2a", cid: NEXT, place: true, layout: { x: 0, y: 0, w: 2, h: 2 } },
         { rkey: "3jzfcijpj2z2p", cid: CID, place: true },
         { rkey: "not-on-the-page", cid: CID, place: true },
       ],
@@ -773,5 +773,77 @@ describe("saveOwnedDocuments", () => {
     expect(writes.map((batch) => batch.map((write) => `${write.op} ${write.rkey}`))).toEqual([
       ["update 3jzfcijpj2z2a"],
     ]);
+  });
+
+  test("a create, an edit and a place-only entry laid out off the board or below a text card's size are refused", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([{ uri: NOTE }, { uri: OTHER }]), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "", cid: "", text: "New", layout: { x: 4, y: 0, w: 2, h: 2 } },
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 1, h: 1 } },
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 3, y: 2, w: 3, h: 2 } },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([
+      { rkey: "", code: "layout_invalid", index: 0 },
+      { rkey: "3jzfcijpj2z2a", code: "layout_invalid", index: 1 },
+      { rkey: "3jzfcijpj2z2b", code: "layout_invalid", index: 2 },
+    ]);
+    expect(writes).toEqual([]);
+    expect(result.saved).toEqual([]);
+  });
+
+  test("a layout inside the board saves beside a refused one", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([{ uri: NOTE }, { uri: OTHER }]), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { x: 3, y: 0, w: 2, h: 4 } },
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 0, w: 2, h: 5 } },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2b", code: "layout_invalid", index: 1 }]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: CID, index: 0 }]);
+    expect(writes[0]?.[0]?.record?.cards).toEqual([{ uri: NOTE, layout: { x: 3, y: 0, w: 2, h: 4 } }, { uri: OTHER }]);
+  });
+
+  test("a stored layout below today's limits is kept as it is, and only a change to it is checked", async () => {
+    const writes: DocumentWrite[][] = [];
+    const small = { x: 0, y: 0, w: 1, h: 1 };
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([{ uri: NOTE, layout: small }]), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: small }],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: cidOf("3jzfcijpj2z2a"), index: 0 }]);
+    expect(writes[0]?.map((write) => write.op)).toEqual(["update"]);
+    const moved = await saveOwnedDocuments(
+      repo(pageOf([{ uri: NOTE, layout: small }])),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { ...small, x: 1 } }],
+      NOW,
+    );
+    expect(moved.refused).toEqual([{ rkey: "3jzfcijpj2z2a", code: "layout_invalid", index: 0 }]);
+  });
+
+  test("a card changed elsewhere or not on the page is refused for that before its layout", async () => {
+    const result = await saveOwnedDocuments(
+      repo(pageOf([{ uri: NOTE }])),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: "bafystale", place: true, layout: { x: 4, y: 0, w: 2, h: 2 } },
+        { rkey: "3jzfcijpj2z2z", cid: CID, place: true, layout: { x: 4, y: 0, w: 2, h: 2 } },
+      ],
+      NOW,
+    );
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
+    expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2z", code: "not_listed", index: 1 }]);
   });
 });

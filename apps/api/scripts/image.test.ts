@@ -66,6 +66,7 @@ describe("the build context", () => {
       "!packages/access/package.json",
       "!packages/avatar/package.json",
       "!packages/brand/package.json",
+      "!packages/card-grid/package.json",
       "!packages/db/package.json",
       "!packages/lexicons/package.json",
       "!packages/rendering/package.json",
@@ -73,6 +74,7 @@ describe("the build context", () => {
       `!${APP}/src/`,
       "!packages/access/src/",
       "!packages/access/model/",
+      "!packages/card-grid/src/",
       "!packages/db/src/",
       "!packages/lexicons/src/",
     ]);
@@ -99,6 +101,12 @@ describe("the build context", () => {
     expect(included("packages/access/src/openfga/index.ts")).toBe(true);
     expect(included("packages/access/model/core.fga")).toBe(true);
     expect(included("packages/access/src/openfga/openfga.test.ts")).toBe(false);
+  });
+
+  test("holds packages/card-grid, but not its tests", () => {
+    expect(dockerfile).toContain("COPY packages/card-grid/src /app/packages/card-grid/src");
+    expect(included("packages/card-grid/src/card-types.ts")).toBe(true);
+    expect(included("packages/card-grid/src/card-types.test.ts")).toBe(false);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
