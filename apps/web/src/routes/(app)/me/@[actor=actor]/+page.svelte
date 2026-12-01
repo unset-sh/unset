@@ -180,8 +180,16 @@
 
   /** The save bar's own form, which Ctrl+S (Command+S on a Mac) submits from anywhere on the page. */
   let saveForm = $state<HTMLFormElement>();
+  /**
+   * The browser's platform: the User-Agent Client Hints brand where the browser has one ("macOS"), else
+   * navigator.platform ("MacIntel", "iPhone"), which MDN gives for choosing between ⌘ and Ctrl in a shortcut's label.
+   */
+  const platform = browser
+    ? ((navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ??
+      navigator.platform)
+    : "";
   /** The save shortcut as the Save button shows it; aria-keyshortcuts names both to assistive technology. */
-  const saveKeys = browser && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ S" : "Ctrl S";
+  const saveKeys = /^(mac|iphone|ipad)/i.test(platform) ? "⌘ S" : "Ctrl S";
 
   /**
    * Ctrl+S or Command+S saves while there is something to save and no save is out, instead of saving the web page.
