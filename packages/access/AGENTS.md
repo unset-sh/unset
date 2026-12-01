@@ -30,21 +30,12 @@ Tool names and profiles refer to [the installed catalog](../../.agents/tools/REA
 
 ## Organisation-scoped grants
 
-Alex, 2026-11-30: a grant on an organisation's object counts only for that organisation's members (no
-outside guests for now), and an object's or role's organisation is fixed once created.
-
-- The model enforces membership: `org_document` `can_read` and `can_update` intersect the grant with
-  `member from organization`. A document with no `organization` tuple denies everyone.
-- The model cannot see whose role a grant names, since OpenFGA validates each tuple alone. A member of two
-  organisations granted through the other organisation's role still passes (`tests.fga.yaml`).
-- So the first code that writes `organization`, `role#assignee` or direct grant tuples must: read the role's
-  and the object's organisation from the application database and refuse a mismatch (a domain error, no
-  tuple); write each object's and role's one `organization` tuple at creation and never another; add a typed
-  `Fact` per grant here and in the API's access port; and test the refusal and a failed write. Nothing writes
-  these tuples today.
-- Open question for Alex: must community moderators be members of the community's organisation?
-  `communities.fga` still accepts any `role#assignee` as moderator, so leave community moderator grants
-  unwritten until he decides.
+The model holds only what the API writes today: profiles and accounts. Organisations, roles, communities, modules
+and entitlements were drafted and removed until a feature writes them; git history has the draft. Alex's rules
+for them (2026-11-30) still hold: a grant on an organisation's object counts only for that organisation's members
+(no outside guests for now), an object's or role's organisation is fixed once created, and the first writer reads
+both organisations from the application database and refuses a mismatch, since OpenFGA validates each tuple alone.
+Open question for Alex: must community moderators be members of the community's organisation?
 
 A model change gets a new model id. On staging, rebuild the API image first, because the model is written
 from the image the API will run: `dc run --rm --no-deps openfga-model`
