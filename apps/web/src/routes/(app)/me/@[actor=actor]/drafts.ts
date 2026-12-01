@@ -185,12 +185,22 @@ export function toSend(drafts: readonly Draft[], cards: readonly SavedCard[]): S
  * row first, so the reading order a narrow screen and a save use is the order the wide grid shows.
  */
 export function draftsAfterMove(drafts: readonly Draft[], id: string, move: Move): Draft[] | null {
+  return relaid(drafts, id, (places, at) => moved(places, at, move, TEXT));
+}
+
+/**
+ * The drafts once `change` lays out the grid again from the card `id`'s place in it, or null when it changes nothing.
+ * Every card takes the place `change` gives it, and the drafts take the grid's order, top row first.
+ */
+function relaid(
+  drafts: readonly Draft[],
+  id: string,
+  change: (places: CardLayout[], at: number) => CardLayout[] | null,
+): Draft[] | null {
   const placed = shown(drafts);
-  const next = moved(
+  const next = change(
     placed.map(({ place }) => place),
     placed.findIndex(({ item }) => item.id === id),
-    move,
-    TEXT,
   );
   if (next === null) return null;
   const laid = placed.map(({ item, index }) => {

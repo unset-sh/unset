@@ -147,13 +147,21 @@ function target(place: CardLayout, move: Move, rules: CardRules): CardLayout {
 export function moved(places: readonly CardLayout[], at: number, move: Move, rules: CardRules): CardLayout[] | null {
   const from = places[at];
   if (from === undefined) return null;
-  const to = target(from, move, rules);
-  if (sameLayout(to, from)) return null;
+  return settled(places, at, target(from, move, rules), move === "down");
+}
+
+/**
+ * The places once the card at `at` takes `to`, or null when that changes nothing. Every other card keeps its place
+ * unless the moved one covers it, and then it is pushed down until it fits. With `under`, the other cards claim their
+ * places first, so the moved card goes under the one it lands on instead. Empty rows close up.
+ */
+function settled(places: readonly CardLayout[], at: number, to: CardLayout, under: boolean): CardLayout[] | null {
+  if (sameLayout(to, places[at] ?? null)) return null;
   const others = places
     .map((place, index) => ({ place, index }))
     .filter(({ index }) => index !== at)
     .sort((a, b) => byPlace(a.place, b.place));
-  const turn = move === "down" ? [...others, { place: to, index: at }] : [{ place: to, index: at }, ...others];
+  const turn = under ? [...others, { place: to, index: at }] : [{ place: to, index: at }, ...others];
   const cells = new Cells();
   const next: CardLayout[] = [...places];
   for (const { place, index } of turn) {
