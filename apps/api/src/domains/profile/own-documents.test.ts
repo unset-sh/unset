@@ -484,7 +484,7 @@ describe("saveOwnedDocuments", () => {
 
   test("a delete of a card not on the page, or not a markdown card, is refused", async () => {
     const writes: DocumentWrite[][] = [];
-    const pictures = { ...card, content: { $type: "sh.unset.embed.defs#pictures", images: [] } };
+    const pictures = { ...card, content: { $type: "sh.unset.card.pictures", images: [] } };
     const result = await saveOwnedDocuments(
       repo({
         ...pageOf([{ uri: NOTE }, PICTURE]),
@@ -735,7 +735,7 @@ describe("saveOwnedDocuments", () => {
 
   test("a place-only entry on a stale CID conflicts, and one on a card not listed or not markdown is refused", async () => {
     const writes: DocumentWrite[][] = [];
-    const pictures = { ...card, content: { $type: "sh.unset.embed.defs#pictures", images: [] } };
+    const pictures = { ...card, content: { $type: "sh.unset.card.pictures", images: [] } };
     const result = await saveOwnedDocuments(
       repo({
         ...pageOf([{ uri: NOTE }, PICTURE]),
