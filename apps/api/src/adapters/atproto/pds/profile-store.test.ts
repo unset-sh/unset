@@ -210,6 +210,24 @@ describe("editing the profile", () => {
     expect(w.puts).toEqual([]);
   });
 
+  test("a stored picture is read as JSON, so the record validates and goes back unchanged", async () => {
+    // The Agent hands back a blob as a BlobRef class (@atproto/lexicon 0.7.22 jsonToLex), which the generated
+    // validator refuses; read as JSON, it validates, and the write sends the same blob JSON back.
+    const w = world();
+    const avatar = {
+      $type: "blob",
+      ref: { $link: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" },
+      mimeType: "image/png",
+      size: 10,
+    };
+    w.repo.value = { $type: "sh.unset.actor.profile", avatar, createdAt: NOW };
+    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({
+      ok: true,
+      profile: { did: DID, displayName: "Alice" },
+    });
+    expect(w.repo.value).toEqual({ $type: "sh.unset.actor.profile", avatar, displayName: "Alice", createdAt: NOW });
+  });
+
   test("a stored record another client broke is not written back", async () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", description: 7, createdAt: NOW };
