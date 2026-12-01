@@ -24,17 +24,11 @@ export type ProfilesPort = {
 
 /** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
 export type PublicProfileView = ProfileView & { readonly handle: string };
-/** One markdown card on the public page, and its cell on the page's grid; `cards` holds every kind. */
-export type PublicDocumentView = {
-  readonly text: string;
-  readonly layout?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
-};
 export type PublicProfilesPort = {
   read(actor: string): Promise<
     | {
         ok: true;
         profile: PublicProfileView;
-        documents: readonly PublicDocumentView[];
         cards: readonly PublicCard[];
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
