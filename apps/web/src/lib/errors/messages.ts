@@ -51,6 +51,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "picture.too_detailed": "That picture has too much detail to store. Try a smaller or simpler one.",
   "picture.too_many": "You have added 50 pictures today, the most for one day. Try again tomorrow.",
   "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
+  "picture.crowded": "Pictures are busy right now. Try again in a minute.",
   "picture.unavailable": "The picture could not be added right now. Try again.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).

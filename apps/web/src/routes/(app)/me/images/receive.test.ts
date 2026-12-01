@@ -79,7 +79,7 @@ describe("receiving a picture", () => {
     expect(inFlight).toEqual({ members: new Set(), size: 0 });
   });
 
-  test("past the process's few uploads, anyone's is busy", async () => {
+  test("past the process's few uploads, anyone else's is crowded out", async () => {
     const inFlight = createInFlight();
     for (let i = 0; i < MAX_IN_FLIGHT; i += 1) inFlight.members.add(`did:plc:${i}`);
     inFlight.size = MAX_IN_FLIGHT;
@@ -91,14 +91,15 @@ describe("receiving a picture", () => {
       inFlight,
       upload: async () => ({ ok: true, draft: DRAFT }),
     });
-    expect(await answer.text()).toBe("picture.busy\n");
+    expect(await answer.text()).toBe("picture.crowded\n");
     expect(other.read()).toBe(false);
   });
 
-  test("a body that does not arrive in its budget is the deadline, and the claim is let go", async () => {
+  test("a body past its budget is the deadline, and its claim holds until the read settles", async () => {
     const inFlight = createInFlight();
     const request = upload();
-    request.formData = () => new Promise(() => {});
+    let settle = () => {};
+    request.formData = () => new Promise((_, fail) => (settle = () => fail(new TypeError("connection closed"))));
     const answer = await receivePicture({
       request,
       did: "did:plc:a",
@@ -109,7 +110,22 @@ describe("receiving a picture", () => {
     });
     expect(answer.status).toBe(503);
     expect(await answer.text()).toBe("http.deadline\n");
-    expect(inFlight.size).toBe(0);
+    expect(answer.headers.get("connection")).toBe("close");
+    // The body may still be arriving: the member and the place stay taken.
+    expect(inFlight).toEqual({ members: new Set(["did:plc:a"]), size: 1 });
+    const again = watched();
+    const busy = await receivePicture({
+      request: again.request,
+      did: "did:plc:a",
+      deadline: deadline(),
+      inFlight,
+      upload: async () => ({ ok: true, draft: DRAFT }),
+    });
+    expect(await busy.text()).toBe("picture.busy\n");
+    expect(again.read()).toBe(false);
+    settle();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(inFlight).toEqual({ members: new Set(), size: 0 });
   });
 
   test("no picture, and backend's refusals, are plain-text catalog codes", async () => {

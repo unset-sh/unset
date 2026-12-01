@@ -25,6 +25,7 @@ describe("an upload's answer", () => {
       "picture.too_detailed",
       "picture.too_many",
       "picture.busy",
+      "picture.crowded",
       "picture.unavailable",
     ] as const) {
       expect(await uploadedOf(plain(400, code), file)).toEqual({ ok: false, message: messageOf(code), signIn: false });

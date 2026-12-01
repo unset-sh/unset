@@ -2,6 +2,7 @@
   import { flushSync, tick, untrack } from "svelte";
   import { createAttachmentKey } from "svelte/attachments";
   import { prefersReducedMotion } from "svelte/motion";
+  import { SvelteSet } from "svelte/reactivity";
   import { browser } from "$app/env";
   import { enhance } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
@@ -519,7 +520,7 @@
           ? undefined
           : { reason: problem.reason, ...(problem.field === undefined ? {} : { field: problem.field }) },
       padding: itemPadding,
-      upload: addPicture,
+      upload: (file) => addPicture(draft.id, file),
       uploaded: (id) => uploads[id],
     };
   }
@@ -530,11 +531,22 @@
    */
   const uploads = $state<Record<string, { name: string; size: number }>>({});
 
-  /** Sends a picture to web's own POST /me/images (upload.ts), never to backend, and keeps what it was added from. */
-  async function addPicture(file: File): Promise<Uploaded> {
-    const answer = await uploadPicture(file, resolve("/(app)/me/images"));
-    if (answer.ok) uploads[answer.draft] = { name: answer.name, size: answer.size };
-    return answer;
+  /** The cards a picture is being added to: their menu's Add picture row waits, as their Add picture tile does. */
+  const addingTo = new SvelteSet<string>();
+
+  /**
+   * Sends a picture for card `id` to web's own POST /me/images (upload.ts), never to backend, and keeps what it was
+   * added from.
+   */
+  async function addPicture(id: string, file: File): Promise<Uploaded> {
+    addingTo.add(id);
+    try {
+      const answer = await uploadPicture(file, resolve("/(app)/me/images"));
+      if (answer.ok) uploads[answer.draft] = { name: answer.name, size: answer.size };
+      return answer;
+    } finally {
+      addingTo.delete(id);
+    }
   }
   /** The card a pointer is dragging, and the drafts as they stood when the drag began, to go back to on Escape. */
   let dragging = $state<string | null>(null);
@@ -921,7 +933,7 @@
         return {
           add: {
             label: "Add picture",
-            canAdd: content.images.length < PICTURES_LIMITS.images,
+            canAdd: content.images.length < PICTURES_LIMITS.images && !addingTo.has(draft.id),
             onadd: () => {
               selected = draft.id;
               document.getElementById(pictureFileId({ id: cellId(draft) }))?.click();

@@ -52,6 +52,8 @@ export const ERROR_CODES = {
   "picture.too_detailed": { status: 422, public: true },
   "picture.too_many": { status: 429, public: true },
   "picture.busy": { status: 503, public: true },
+  /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
+  "picture.crowded": { status: 503, public: true },
   "picture.unavailable": { status: 503, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
