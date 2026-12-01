@@ -125,10 +125,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    and redraws in its own colour, where it drops a box shadow. */
 [data-recipes="true"] [data-slot="card"][data-surface="outlined"] {background:transparent;box-shadow:none;outline:1px solid var(--border);outline-offset:-1px}
 [data-recipes="true"] [data-slot="card"][data-surface="plain"] {background:transparent;box-shadow:none}
-/* Words selected in the markdown editor (Milkdown Crepe 7.23.0) are drawn in a softer tint of the selection role, so the
-   words stay in their own colour and stay legible on both themes (Alex, 2026-11-30: the full-strength fill is too hard).
-   Crepe paints them with its selected colour (reset.css), within a shade of a card's own fill, which is too faint. */
-[data-recipes="true"] .milkdown .ProseMirror *::selection {background:color-mix(in oklab,var(--selection) 30%,transparent);color:inherit}
+/* Words selected in the markdown editor (Milkdown Crepe 7.23.0) and in a source textarea (data-source) are drawn on a
+   slightly stronger shade of the surface they sit on, a neutral mix of the text colour, never the blue selection role or
+   the system highlight; the words keep their own colour (Alex, 2026-12-01: "just a slightly darker shade of background"). */
+[data-recipes="true"] :is(.milkdown .ProseMirror *, [data-slot="textarea"][data-source])::selection {background:color-mix(in oklab,var(--foreground) 14%,transparent);color:inherit}
 /* Prose: the words of a page or card in markdown, one scale for the editor (Milkdown Crepe 7.23.0) and the page that shows them
    (a container marked data-prose, whose headings carry data-level: the markdown depth, since the page sets its headings one
    element level below the profile name). Body 1rem/1.65 in a 68ch measure; markdown level 1 is 1.5rem, 2 is 1.25rem, 3 is
@@ -280,6 +280,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    data-count on the count keeps its digits from shifting as they change. */
 [data-recipes="true"] [data-slot="textarea"][data-source] {font-family:var(--font-mono);font-size:.875rem;line-height:1.6;background:var(--surface-sunken);border-color:var(--line-strong);padding:.75rem;min-height:12rem;flex:1;resize:vertical;tab-size:2}
 [data-recipes="true"] [data-count] {font-variant-numeric:tabular-nums}
+/* Focused, a source textarea darkens its own fill a shade instead of drawing the blue focus ring (Alex, 2026-12-01). An
+   invalid one keeps its danger ring; forced colours keep a system outline. */
+[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible:not([aria-invalid="true"]) {box-shadow:none;background:color-mix(in oklab,var(--surface-sunken),var(--foreground) 7%)}
+@media(forced-colors:active){[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible {outline:2px solid Highlight;outline-offset:1px}}
 
 /* Card kinds on the profile board (the card board mockup, step 4). Each kind's root fills its card's content.
    Pictures: data-pictures with data-layout="one|mosaic|carousel"; each tile is data-picture (an <img>, or a
