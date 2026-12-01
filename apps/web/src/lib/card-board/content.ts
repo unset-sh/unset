@@ -1,12 +1,13 @@
-// What the editor may change inside a card of a kind with items (links, contact buttons, skills, projects), a code
-// card's file or an article's words, and the checks it makes before a save sends it. A save sends a card's content whole, in the shape the
-// owner's read gives it without `surface` (apps/api src/domains/profile/save-content.ts `CardContent`), a project's
-// picture and an article's cover included as they were read. The API answers a show or icon value it does not know, or a string longer than its
-// schema allows, by refusing the whole save (422, apps/api src/modules/page/model.ts and src/modules/profile/model.ts
-// `linksFields`, `contactFields`, `skillsFields`, `projectsFields`, `codeFields`, `articleFields`), so the editor offers only known
-// values and holds each field within the lexicon's limits (packages/lexicons/lexicons/sh/unset/card/links.json,
-// contact.json, skills.json, projects.json, code.json, article.json): graphemes, which a member counts, and UTF-8 bytes, which the
-// lexicon's maxLength counts and which are never fewer than the UTF-16 code units the API's schema counts.
+// What the editor may change inside a card of a kind with items (links, contact buttons, skills, projects, pictures), a
+// code card's file or an article's words, and the checks it makes before a save sends it. A save sends a card's
+// content whole, in the shape the owner's read gives it without `surface` (apps/api src/domains/profile/save-content.ts
+// `CardContent`), every image use (a project's picture, an article's cover, each picture's library image and crop)
+// included as it was read. The API answers a show or icon value it does not know, or a string longer than its schema
+// allows, by refusing the whole save (422, apps/api src/modules/page/model.ts and src/modules/profile/model.ts
+// `linksFields`, `contactFields`, `skillsFields`, `projectsFields`, `picturesFields`, `codeFields`, `articleFields`), so
+// the editor offers only known values and holds each field within the lexicon's limits (packages/lexicons/lexicons/sh/
+// unset/card/*.json): graphemes, which a member counts, and UTF-8 bytes, which the lexicon's maxLength counts and which
+// are never fewer than the UTF-16 code units the API's schema counts.
 
 import { graphemeCount } from "#lib/profile-limits.ts";
 import type { CardOf, ContactButton, ImageUse, LinkIconName, LinkItem, OwnedBody, ProjectItem } from "./cards.ts";
@@ -29,9 +30,12 @@ export type CodeContent = Omit<CardOf<"code">, "surface" | "layout">;
 /** An article card's content: what a save sends for it. */
 export type ArticleContent = Omit<CardOf<"article">, "surface" | "layout">;
 
+/** A pictures card's content: what a save sends for it. */
+export type PicturesContent = Omit<CardOf<"pictures">, "surface" | "layout">;
+
 /** The content of a card the editor changes in place: its items, a code card's file, or an article's words. */
 export type ItemContent =
-  LinksContent | ContactContent | SkillsContent | ProjectsContent | CodeContent | ArticleContent;
+  LinksContent | ContactContent | SkillsContent | ProjectsContent | PicturesContent | CodeContent | ArticleContent;
 
 /** A limit on a text field: at most `bytes` UTF-8 bytes and, when given, `graphemes` user-perceived characters. */
 export type TextLimit = { readonly bytes: number; readonly graphemes?: number };
@@ -86,6 +90,15 @@ export const ARTICLE_LIMITS = {
   publishedAt: { bytes: 64 },
 } as const satisfies Record<string, TextLimit>;
 
+/** The lexicon's limits for a pictures card (pictures.json, sh.unset.embed.defs#imageRef `alt`). */
+export const PICTURES_LIMITS = {
+  images: 100,
+  alt: { graphemes: 2000, bytes: 6000 },
+} as const satisfies Record<string, number | TextLimit>;
+
+/** How a pictures card can show its pictures (pictures.json `show`). */
+export const PICTURES_SHOWS = ["one", "carousel", "mosaic"] as const;
+
 /** How a projects card can show its projects (projects.json `show`): with their descriptions, or titles only. */
 export const PROJECTS_SHOWS = ["full", "titles"] as const;
 
@@ -123,6 +136,7 @@ export function contentOf(body: OwnedBody): ItemContent | null {
     case "contact":
     case "skills":
     case "projects":
+    case "pictures":
     case "code":
     case "article": {
       const { surface: _surface, ...content } = body;
@@ -137,9 +151,9 @@ export function contentOf(body: OwnedBody): ItemContent | null {
  * Whether two contents hold the same. Content keeps the key order the owner's read gives it (apps/api src/domains/
  * profile/card-kinds.ts: a card's kind, title or heading and text, show, then its list; a link's uri, label,
  * description, icon; a button's type, address or uri, preset, label; a project's title, tag, description, uri, image;
- * a code card's kind, fileName, language, text; an article's kind, uri, title, description, cover, publishedAt), which
- * contentOf keeps and every builder here follows, so their JSON
- * compares them.
+ * a code card's kind, fileName, language, text; an article's kind, uri, title, description, cover, publishedAt; a
+ * pictures card's kind, images, show; an image use's image, alt, crop), which contentOf keeps and every builder here
+ * follows, so their JSON compares them.
  */
 export const sameContent = (a: ItemContent | null, b: ItemContent | null): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -160,6 +174,13 @@ export const withProjectsShow = (content: ProjectsContent, show: (typeof PROJECT
   items: content.items,
 });
 
+/** A pictures card's content shown as `show`, with its keys in the read's order. */
+export const withPicturesShow = (content: PicturesContent, show: (typeof PICTURES_SHOWS)[number]): PicturesContent => ({
+  kind: "pictures",
+  images: content.images,
+  show,
+});
+
 /** `list` with the entry at `from` moved to `to`, or null when either is outside it or they are the same. */
 export function movedItem<T>(list: readonly T[], from: number, to: number): T[] | null {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return null;
@@ -174,11 +195,13 @@ export const withItem = <T>(list: readonly T[], at: number, entry: T): T[] =>
   at >= list.length ? [...list, entry] : list.with(at, entry);
 
 /**
- * The item a refusal's `field` names inside the content ("items/3/uri": item 3, its `uri`), or undefined when it names
- * a field of the card itself (apps/api src/domains/profile/save-content.ts `CONTENT_FIELD`).
+ * The item a refusal's `field` names inside the content ("items/3/uri": item 3, its `uri`; "images/4/crop/x": picture
+ * 4, its `crop`), or undefined when it names a field of the card itself (apps/api src/domains/profile/save-content.ts
+ * `CONTENT_FIELD`).
  */
 export function itemField(field: string | undefined): { index: number; key: string | undefined } | undefined {
-  const found = field === undefined ? null : /^(?:items|buttons)\/([0-9]{1,2})(?:\/([a-z]+))?$/i.exec(field);
+  const found =
+    field === undefined ? null : /^(?:items|buttons|images)\/([0-9]{1,3})(?:\/([a-z]+)(?:\/[a-z]+)?)?$/i.exec(field);
   if (found === null) return undefined;
   return { index: Number(found[1]), key: found[2] };
 }
@@ -449,6 +472,20 @@ export function articleOf(fields: ArticleFields, was: ArticleContent): ArticleCo
   };
 }
 
+/** What is wrong with a picture's description as typed, or undefined when it can be saved. */
+export const altError = (alt: string): string | undefined =>
+  withinLimit(alt.trim(), PICTURES_LIMITS.alt) ? undefined : `Use at most ${PICTURES_LIMITS.alt.graphemes} characters.`;
+
+/**
+ * The picture described as `alt` (trimmed), in the read's key order (image, alt, crop). Its library image and its crop
+ * stay exactly as they were read: a save may name only an image already on the card (`image_new`).
+ */
+export const withAlt = (use: ImageUse, alt: string): ImageUse => ({
+  image: use.image,
+  alt: alt.trim(),
+  ...(use.crop === undefined ? {} : { crop: use.crop }),
+});
+
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json =>
@@ -566,6 +603,18 @@ function articleOfJson(value: Json): ArticleContent | null {
   return cover === undefined || imageUseOf(cover) !== null ? (value as ArticleContent) : null;
 }
 
+/**
+ * A pictures card's content. A picture listed twice, and one not already on the card, are left to the API, which
+ * names the picture (`image_repeat`, `image_new`) so the editor can say which.
+ */
+function picturesOfJson(value: Json): PicturesContent | null {
+  if (!onlyKeys(value, ["kind", "images", "show"])) return null;
+  const { images, show } = value;
+  if (!known(PICTURES_SHOWS, show)) return null;
+  if (!Array.isArray(images) || images.length > PICTURES_LIMITS.images) return null;
+  return images.every((use) => imageUseOf(use) !== null) ? (value as PicturesContent) : null;
+}
+
 function linksOfJson(value: Json): LinksContent | null {
   if (!onlyKeys(value, ["kind", "title", "show", "items"])) return null;
   const { title, show, items } = value;
@@ -602,6 +651,8 @@ export function parseContent(json: string): ItemContent | null {
       return codeOfJson(value);
     case "article":
       return articleOfJson(value);
+    case "pictures":
+      return picturesOfJson(value);
     default:
       return null;
   }

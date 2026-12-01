@@ -1,0 +1,80 @@
+<!--
+  The form a picture opens in the editor (item-popover.svelte): its description, which a screen reader reads in its
+  place. The field starts as the picture holds it, and Done hands back the description (content.ts withAlt keeps the
+  picture's library image and crop as they were read), or says what is wrong under the field and puts focus on it;
+  Cancel and Escape leave the picture as it was. Why the last save refused this picture shows while the description
+  is the one that save sent: under the field when the save named it, else above the field (a picture listed twice).
+-->
+<script lang="ts">
+  import { tick, untrack } from "svelte";
+  import { altError, PICTURES_LIMITS } from "#lib/card-board/content.ts";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import * as Field from "#lib/components/ui/field/index.js";
+  import * as Popover from "#lib/components/ui/popover/index.js";
+  import { Textarea } from "#lib/components/ui/textarea/index.js";
+
+  let {
+    alt,
+    refused,
+    onapply,
+  }: {
+    /** The picture's description as it stands. */
+    alt: string;
+    /** The part of this picture the last save refused ("alt", or none for the picture as a whole), and why. */
+    refused?: { key: string | undefined; reason: string } | undefined;
+    onapply: (alt: string) => void;
+  } = $props();
+
+  const id = $props.id();
+  /** The description when the form opened: what the last save sent, while its refusal shows. */
+  const opened = untrack(() => alt);
+  let value = $state(opened);
+  /** Done was pressed once: from then on the field says what is wrong with it as the member types. */
+  let checked = $state(false);
+  const stillRefused = $derived(refused !== undefined && value === opened ? refused : undefined);
+  const error = $derived(
+    (checked ? altError(value) : undefined) ?? (stillRefused?.key === "alt" ? stillRefused.reason : undefined),
+  );
+  /** Why the save refused the picture as a whole, not its description. */
+  const pictureError = $derived(
+    stillRefused !== undefined && stillRefused.key !== "alt" ? stillRefused.reason : undefined,
+  );
+  const describedBy = $derived(
+    [`${id}-hint`, error === undefined ? "" : `${id}-error`, pictureError === undefined ? "" : `${id}-picture`]
+      .filter((each) => each !== "")
+      .join(" "),
+  );
+
+  /** Done applies the description, or puts focus back on the field that says what is wrong with it, every time. */
+  function done(event: SubmitEvent) {
+    event.preventDefault();
+    checked = true;
+    if (altError(value) === undefined) onapply(value);
+    else void tick().then(() => document.getElementById(`${id}-alt`)?.focus());
+  }
+</script>
+
+<form class="grid gap-4" novalidate onsubmit={done}>
+  {#if pictureError !== undefined}<Field.Error id="{id}-picture">{pictureError}</Field.Error>{/if}
+  <Field.Field data-invalid={error !== undefined || undefined}>
+    <Field.Label for="{id}-alt">Description</Field.Label>
+    <Textarea
+      id="{id}-alt"
+      maxlength={PICTURES_LIMITS.alt.bytes}
+      bind:value
+      aria-invalid={error !== undefined || undefined}
+      aria-describedby={describedBy}
+    />
+    <Field.Description id="{id}-hint"
+      >What the picture shows, for people who can't see it. Up to {PICTURES_LIMITS.alt.graphemes.toLocaleString("en")}
+      characters.</Field.Description
+    >
+    {#if error !== undefined}<Field.Error id="{id}-error">{error}</Field.Error>{/if}
+  </Field.Field>
+  <div class="flex justify-end gap-2">
+    <Popover.Close>
+      {#snippet child({ props })}<Button {...props} variant="outline" size="sm">Cancel</Button>{/snippet}
+    </Popover.Close>
+    <Button type="submit" size="sm">Done</Button>
+  </div>
+</form>

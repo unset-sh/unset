@@ -1,7 +1,7 @@
 <!--
   One card on a profile, of any kind: brand's card with the card's surface (data-surface) and, for pictures and code,
   no padding (data-bleed), around the body its kind's registry entry names (registry.ts). The public page draws every
-  card through this, and the editor every card but its text, links and contact cards, whose items it edits. The editor
+  card through this, and the editor only the cards whose content it does not edit in place. The editor
   passes the surface the member chose, which may not be saved yet, and `editing`, which makes the card inert: its
   links, buttons and scroll regions take no pointer or keyboard focus (Tab passes them), so the board's cell around it
   keeps focus, selection and its menu. The card itself carries `inert`, not a wrapper, since brand lays out the card

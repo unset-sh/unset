@@ -15,6 +15,13 @@ export const LINKS_SHOW_OPTIONS = [
   ["icons", "Icons"],
 ] as const;
 
+/** How a pictures card can show its pictures, as its menu names them. */
+export const PICTURES_SHOW_OPTIONS = [
+  ["one", "One picture"],
+  ["carousel", "Carousel"],
+  ["mosaic", "Mosaic"],
+] as const;
+
 /** How a projects card can show its projects, as its menu names them. */
 export const PROJECTS_SHOW_OPTIONS = [
   ["full", "With descriptions"],

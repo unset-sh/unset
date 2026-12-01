@@ -18,6 +18,7 @@
     LINKS_LIMITS,
     PROJECTS_LIMITS,
     SKILLS_LIMITS,
+    withPicturesShow,
     withProjectsShow,
     withShow,
   } from "#lib/card-board/content.ts";
@@ -33,6 +34,7 @@
   import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
   import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
   import LinksBody from "#lib/components/profile/cards/links-body.svelte";
+  import PicturesBody from "#lib/components/profile/cards/pictures-body.svelte";
   import ProjectsBody from "#lib/components/profile/cards/projects-body.svelte";
   import SkillsBody from "#lib/components/profile/cards/skills-body.svelte";
   import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
@@ -42,6 +44,7 @@
     type ItemsActions,
     cardGroups,
     LINKS_SHOW_OPTIONS,
+    PICTURES_SHOW_OPTIONS,
     PROJECTS_SHOW_OPTIONS,
     showChoices,
     SURFACE_NAMES,
@@ -455,7 +458,7 @@
     void announce(`${change.message}. Not saved yet.`);
   }
 
-  /** What a card's body needs to edit its items in place (links, contact buttons, skills, projects, an article). */
+  /** What a card's body needs to edit its items in place (links, buttons, skills, projects, pictures, an article). */
   function itemEditor<C extends ItemContent>(draft: Draft, content: C): ItemEditor<C> {
     const problem = problemOf(draft);
     return {
@@ -834,8 +837,8 @@
   }
 
   /**
-   * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links or projects card
-   * shows them. A card that has as many as it can take keeps the row, disabled.
+   * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links, projects or
+   * pictures card shows them. A card that has as many as it can take keeps the row, disabled.
    */
   function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent | ArticleContent>): ItemsActions {
     const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm(draft, "add") });
@@ -850,6 +853,15 @@
           show: showChoices(PROJECTS_SHOW_OPTIONS, content.show ?? "full", (show) =>
             changeContent(draft, withProjectsShow(content, show), {
               message: `Projects shown ${show === "full" ? "with descriptions" : "as titles only"}`,
+            }),
+          ),
+        };
+      case "pictures":
+        // No add row: adding a picture waits for uploads (POST /me/images); pictures-body.svelte has the seam.
+        return {
+          show: showChoices(PICTURES_SHOW_OPTIONS, content.show ?? "carousel", (show) =>
+            changeContent(draft, withPicturesShow(content, show), {
+              message: `Pictures shown as ${show === "one" ? "one picture" : `a ${show}`}`,
             }),
           ),
         };
@@ -918,7 +930,7 @@
         {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -1012,6 +1024,16 @@
                 <ProjectsBody
                   card={{ ...card, ...draft.content }}
                   label={name}
+                  editor={itemEditor(draft, draft.content)}
+                />
+              </Card.Root>
+            {:else if card.kind === "pictures" && draft.content?.kind === "pictures"}
+              <!-- Its pictures open their forms here, so it is not inert. It runs to its edge, as ProfileCard draws it. -->
+              <Card.Root data-surface={draft.surface} data-bleed>
+                <PicturesBody
+                  card={{ ...card, ...draft.content }}
+                  label={name}
+                  size={place}
                   editor={itemEditor(draft, draft.content)}
                 />
               </Card.Root>
