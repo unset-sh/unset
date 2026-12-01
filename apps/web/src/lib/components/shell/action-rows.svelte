@@ -11,6 +11,7 @@
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import type { ContextAction, ContextGroup } from "#lib/shell/context-menu.ts";
+  import { MediaQuery } from "svelte/reactivity";
 
   let {
     Menu,
@@ -22,6 +23,13 @@
     /** Runs a row's action; the caller decides what a refusal looks like. */
     run: (action: ContextAction) => void;
   } = $props();
+
+  /**
+   * Where a submenu opens. Beside its row on a wide screen; on a narrow one neither side has room, and Bits UI only
+   * shifts a menu along its row's edge (bits-ui 2.20.6 use-floating-layer: shift with crossAxis false), so it opens
+   * below its row, where the shift keeps it on screen.
+   */
+  const narrow = new MediaQuery("max-width: 40rem");
 
   /** The id of a grid group's heading, which names its radio group too. */
   const uid = $props.id();
@@ -92,7 +100,9 @@
   {#if group.submenu && group.heading}
     <Menu.Sub>
       <Menu.SubTrigger>{group.heading}</Menu.SubTrigger>
-      <Menu.SubContent>{@render body(group, index, true)}</Menu.SubContent>
+      <Menu.SubContent side={narrow.current ? "bottom" : "right"} collisionPadding={8}
+        >{@render body(group, index, true)}</Menu.SubContent
+      >
     </Menu.Sub>
   {:else}
     {@render body(group, index, false)}
