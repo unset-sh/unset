@@ -10,6 +10,7 @@
   tab order only while the card is selected, after the card's cell, so Tab crosses an unselected card in one stop, and
   the list scrolls to the one that takes focus. An add row (brand's data-role="add-item") ends the list while the card
   is selected and has room. Why the last save refused the card shows under it while no form is open.
+  In the editor a card with no projects says so in the gallery's Empty, which brand styles; readers hide it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -17,6 +18,7 @@
   import { itemField, movedItem, PROJECTS_LIMITS, type ProjectsContent, withItem } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
@@ -123,6 +125,11 @@
 {:else}
   {@const edit = editor}
   <Card.Content class="min-h-0 flex-1">
+    {#if card.items.length === 0}
+      <Empty.Root>
+        <Empty.Header><Empty.Description>No projects yet.</Empty.Description></Empty.Header>
+      </Empty.Root>
+    {/if}
     <!-- Each project's button takes focus, and the list scrolls to it, so the list itself is no tab stop here. -->
     <ul
       data-projects

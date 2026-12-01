@@ -13,7 +13,8 @@
 
   Adding a picture waits for uploads (POST /me/images): its tile goes last in the editing layout, as brand's
   data-role="add-item" button, and the page's menu gains its add row (ItemsActions `add`) then. Until it exists there
-  is no add tile, rather than one that does nothing.
+  is no add tile, rather than one that does nothing, and a card with no pictures says so in the gallery's Empty, which
+  brand styles.
 -->
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
@@ -21,6 +22,7 @@
   import { itemField, movedItem, type PicturesContent, withAlt } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
@@ -95,40 +97,46 @@
 
 {#if editor !== undefined}
   {@const edit = editor}
-  <div data-pictures data-layout="edit" role="group" aria-label={label}>
-    {#each card.images as image, index (index)}
-      <ItemPopover
-        id={itemId(edit, index)}
-        open={edit.open === index}
-        onopen={(open) => edit.onopen(open ? index : null)}
-        label="Edit picture description"
-        padding={edit.padding}
-      >
-        {#snippet trigger(props)}
-          <button
-            type="button"
-            {...props}
-            tabindex={edit.active ? 0 : -1}
-            data-picture
-            data-editable-item
-            data-item
-            aria-label={tileName(image.alt, index)}
-            {@attach contextActions(() => rowsOf(edit, index))}
-          >
-            <Icon name="tabler:photo" />
-            {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
-          </button>
-        {/snippet}
-        <PictureForm
-          alt={image.alt}
-          refused={refused?.index === index && edit.problem !== undefined
-            ? { key: refused.key, reason: edit.problem.reason }
-            : undefined}
-          onapply={(alt) => describe(edit, index, alt)}
-        />
-      </ItemPopover>
-    {/each}
-  </div>
+  {#if card.images.length === 0}
+    <Empty.Root>
+      <Empty.Header><Empty.Description>Pictures can be added once upload is ready.</Empty.Description></Empty.Header>
+    </Empty.Root>
+  {:else}
+    <div data-pictures data-layout="edit" role="group" aria-label={label}>
+      {#each card.images as image, index (index)}
+        <ItemPopover
+          id={itemId(edit, index)}
+          open={edit.open === index}
+          onopen={(open) => edit.onopen(open ? index : null)}
+          label="Edit picture description"
+          padding={edit.padding}
+        >
+          {#snippet trigger(props)}
+            <button
+              type="button"
+              {...props}
+              tabindex={edit.active ? 0 : -1}
+              data-picture
+              data-editable-item
+              data-item
+              aria-label={tileName(image.alt, index)}
+              {@attach contextActions(() => rowsOf(edit, index))}
+            >
+              <Icon name="tabler:photo" />
+              {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
+            </button>
+          {/snippet}
+          <PictureForm
+            alt={image.alt}
+            refused={refused?.index === index && edit.problem !== undefined
+              ? { key: refused.key, reason: edit.problem.reason }
+              : undefined}
+            onapply={(alt) => describe(edit, index, alt)}
+          />
+        </ItemPopover>
+      {/each}
+    </div>
+  {/if}
   {#if edit.problem !== undefined && edit.open === null}
     <Field.Error>{edit.problem.reason}</Field.Error>
   {/if}
