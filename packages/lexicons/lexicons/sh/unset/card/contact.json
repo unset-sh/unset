@@ -1,11 +1,11 @@
 {
   "lexicon": 1,
-  "id": "sh.unset.card.buttons",
+  "id": "sh.unset.card.contact",
   "defs": {
     "main": {
       "type": "object",
       "required": ["buttons"],
-      "description": "A card body: a short pitch with buttons. The first button is the main one.",
+      "description": "A card body: a short pitch with buttons to reach the account. The first button is the main one.",
       "properties": {
         "heading": {
           "type": "string",
@@ -39,6 +39,12 @@
           "type": "string",
           "maxLength": 254,
           "description": "An email address. Readers check that it is a single plain address before building a mailto link from it."
+        },
+        "label": {
+          "type": "string",
+          "maxGraphemes": 40,
+          "maxLength": 400,
+          "description": "Button text. Without a label, readers show the address."
         }
       }
     },

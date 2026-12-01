@@ -164,14 +164,16 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 @container (width < 930px) {[data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:3}}
 @container (width < 590px) {[data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:2;--board-gap:.75rem}}
 [data-recipes="true"] [data-board-cell] {position:relative;min-width:0;display:flex}
-[data-recipes="true"] [data-board-cell] > [data-slot="card"] {flex:1;min-width:0;overflow:hidden}
+/* A wrapper the app puts between the cell and its card (a menu trigger, for instance) passes the cell's size on. */
+[data-recipes="true"] [data-board-cell] > [data-board-content] {flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+[data-recipes="true"] :is([data-board-cell], [data-board-cell] > [data-board-content]) > [data-slot="card"] {flex:1;min-width:0;overflow:hidden}
 /* A card whose content is its own surface (pictures, code) runs to its edge: no padding, and no fill to choose. */
 [data-recipes="true"] [data-slot="card"][data-bleed] {padding:0;gap:0}
 /* Editing (data-editing on the board). The selected cell carries the focus colour two steps outside its edge, the same
    ring as keyboard focus; a plain card shows a dashed edge so it can be found while there is nothing else to see. */
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is([data-selected],:focus-visible) {outline:var(--focus-width) solid var(--ring);outline-offset:4px;border-radius:var(--radius)}
 [data-recipes="true"] [data-card-board][data-editing] [data-slot="card"][data-surface="plain"] {outline:1px dashed var(--border);outline-offset:-1px}
-[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:not([data-selected]):hover > [data-slot="card"][data-surface="plain"] {outline-color:var(--line-strong)}
+[data-recipes="true"] [data-card-board][data-editing] :is([data-board-cell]:not([data-selected]):hover, [data-board-cell]:not([data-selected]):hover > [data-board-content]) > [data-slot="card"][data-surface="plain"] {outline-color:var(--line-strong)}
 /* Resize corners (data-board-handle with data-corner nw, ne, sw or se) and the move edge (data-board-edge) show only on
    the selected cell. A corner is a 24px target, 44px on a touch screen, drawn as a dot in the focus colour. */
 [data-recipes="true"] :is([data-board-handle],[data-board-edge]) {display:none;position:absolute;z-index:2;touch-action:none}
@@ -190,7 +192,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-board-edge][data-side="right"] {right:-11px;top:-6px;bottom:-6px;width:12px}
 /* While a card is dragged it lifts; the cards it passes move aside (the consumer's view transition). */
 [data-recipes="true"] [data-board-cell][data-dragging] {z-index:3}
-[data-recipes="true"] [data-board-cell][data-dragging] > [data-slot="card"] {box-shadow:0 18px 40px color-mix(in oklab,var(--foreground) 22%,transparent);transform:scale(1.015);transition:transform .15s ease-out,box-shadow .15s ease-out}
+[data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {box-shadow:0 18px 40px color-mix(in oklab,var(--foreground) 22%,transparent);transform:scale(1.015);transition:transform .15s ease-out,box-shadow .15s ease-out}
 /* Inside the selected card, each piece that opens its own editor (a link, a picture, a project, a skill, a button)
    is data-editable-item and shows a dashed edge in the focus colour on hover. An add row (data-role="add-item")
    is a quiet dashed button. A picture with no description carries data-role="missing-alt", drawn as a danger tag. */
@@ -206,7 +208,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] > [data-slot$="indicator"] {display:none}
 /* The floating save bar: an alert lifted off the page (data-elevated), with the menus' shadow. Its position is the consumer's. */
 [data-recipes="true"] [data-slot="alert"][data-elevated] {box-shadow:0 10px 30px color-mix(in oklab,var(--foreground) 18%,transparent)}
-@media(prefers-reduced-motion:reduce){[data-recipes="true"] [data-board-cell][data-dragging] > [data-slot="card"] {transform:none}}
+@media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {transform:none}}
 
 /* Card board, second pass (the build thread's brief, 2026-12-01). */
 /* The actions button (data-board-actions, the ⋯ that opens the card's menu) shows on the selected cell for touch, and
@@ -229,7 +231,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is(:has([data-board-edge]:hover),[data-dragging]) [data-board-grip] {display:inline-flex}
 /* A new draft card (data-new on its cell) rises in once. */
 @keyframes unset-board-enter {from {opacity:0;transform:translateY(.5rem) scale(.97)}}
-[data-recipes="true"] [data-board-cell][data-new] > [data-slot="card"] {animation:unset-board-enter .22s cubic-bezier(.2,.8,.2,1)}
+[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:unset-board-enter .22s cubic-bezier(.2,.8,.2,1)}
 /* Cells that move, resize or leave animate between layouts when the consumer wraps the change in a view transition.
    Each cell gets its own name from the element itself, so no inline style is needed (the app's policy refuses them). */
 [data-recipes="true"] [data-board-cell] {view-transition-name:match-element;view-transition-class:board-cell}
@@ -250,7 +252,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-board-scroll] {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent)}
 @supports (animation-timeline:scroll()) {[data-recipes="true"] [data-board-scroll] {animation:unset-board-fade linear both;animation-timeline:scroll(self);animation-range:calc(100% - 3rem) 100%}}
 [data-recipes="true"] [data-board-scroll]:focus-visible {-webkit-mask-image:none;mask-image:none}
-@media(prefers-reduced-motion:reduce){[data-recipes="true"] [data-board-cell][data-new] > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
+@media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
 
 /* The generated avatar (ascii-framed-v1, Alex, 2026-12-01, the avatar design handoff): an inline SVG marked
    data-generated-avatar, its glyphs <text> elements. A person's is a circle (data-shape="circle"), a community's a square
