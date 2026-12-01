@@ -12,7 +12,7 @@
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Icon, type IconName } from "#lib/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import { type CardActions, cardContribution, SURFACE_NAMES } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
@@ -21,10 +21,12 @@
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
+  import { offerPageAction } from "#lib/shell/commands.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import type { PageProps, SubmitFunction } from "./$types";
   import {
@@ -87,8 +89,6 @@
   );
   /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
   let words = $state<Record<string, WordsActions | null | undefined>>({});
-  /** The card just added, which takes the caret once its editor exists. */
-  let focusOn = $state<string | null>(null);
   /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
   let focusAfterMenu: string | null = null;
   /** What the last card action did, read out by assistive technology. */
@@ -258,10 +258,76 @@
     };
   };
 
+  /**
+   * The kinds of card the add dialog lists, by their type in the board's rules (the design review's mockup). Only a
+   * text card can be made so far; the others are listed, unavailable, so the member sees what is coming.
+   */
+  const KINDS = [
+    { type: "text", name: "Text", icon: "tabler:file-text" },
+    { type: "pictures", name: "Pictures", icon: "tabler:photo" },
+    { type: "links", name: "Links", icon: "tabler:link" },
+    { type: "contact", name: "Contact", icon: "tabler:mail" },
+    { type: "code", name: "Code", icon: "tabler:code" },
+    { type: "projects", name: "Projects", icon: "tabler:folder" },
+    { type: "skills", name: "Skills", icon: "tabler:tags" },
+    { type: "article", name: "Article", icon: "tabler:file-description" },
+  ] as const satisfies readonly { type: keyof typeof CARD_TYPES; name: string; icon: IconName }[];
+
+  /** The add dialog is open: from the add tile, N on the board, or the palette's "Add a card". */
+  let adding = $state(false);
+  /** The card just added: brand rises it in once (data-new), unless motion is unwelcome. */
+  let fresh = $state<string | null>(null);
+  /** The cell that takes focus once the add dialog closes on the card it added. */
+  let focusAfterAdd: string | null = null;
+
+  // The palette offers "Add a card" while the editor is open.
+  $effect(() => {
+    if (data.asPublic || data.profile === null) return;
+    return offerPageAction({
+      id: "add-card",
+      group: "do",
+      label: "Add a card",
+      icon: "add",
+      keywords: ["new card"],
+      run: () => (adding = true),
+    });
+  });
+
+  /** Adds a text card after the others, selected, and closes the dialog, which hands it focus. */
   function addCard() {
     const draft = added(documents);
     documents.push(draft);
-    focusOn = draft.id;
+    selected = draft.id;
+    fresh = prefersReducedMotion.current ? null : draft.id;
+    focusAfterAdd = cellId(draft);
+    adding = false;
+    const { w, h } = CARD_TYPES.text.initial;
+    void announce(`${CARD_NAME}, ${w} wide, ${h} tall added. Not saved yet.`);
+  }
+
+  /** Once the add dialog closes on a new card, the card takes focus and comes into view; otherwise Bits UI decides. */
+  function focusAdded(event: Event) {
+    const id = focusAfterAdd;
+    focusAfterAdd = null;
+    if (id === null) return;
+    event.preventDefault();
+    const cell = document.getElementById(id);
+    cell?.focus({ preventScroll: true });
+    cell?.scrollIntoView({ block: "nearest" });
+  }
+
+  /**
+   * N opens the add dialog while focus is on the board, outside a field or the words: a one-key shortcut that works
+   * only where it is focused (WCAG 2.2 SC 2.1.4). Ctrl+N and Command+N stay the browser's.
+   */
+  function addShortcut(event: KeyboardEvent) {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "n") return;
+    const target = event.target;
+    if (data.asPublic || dragging !== null || !(target instanceof HTMLElement)) return;
+    if (target.closest("[data-card-board]") === null || target.isContentEditable) return;
+    if (target.matches("input, textarea, select")) return;
+    event.preventDefault();
+    adding = true;
   }
 
   const cellId = (draft: Draft) => `card-${draft.id}`;
@@ -599,7 +665,7 @@
         rulesOf={textRules}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in it and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in it and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `Text card, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -608,6 +674,11 @@
             id: cellId(draft),
             "data-selected": selected === draft.id || undefined,
             "data-dragging": dragging === draft.id || undefined,
+            "data-new": fresh === draft.id || undefined,
+            // Brand's rise-in is shown once: the next render of the cell is an ordinary one.
+            onanimationend: () => {
+              if (fresh === draft.id) fresh = null;
+            },
             "aria-keyshortcuts": keysOf(columns),
             onfocusin: () => (selected = draft.id),
             onfocusout: (event: FocusEvent) => deselectOnLeave(event, draft),
@@ -637,14 +708,22 @@
               surface={draft.surface}
               label={name}
               placeholder="Write…"
-              autofocus={draft.id === focusOn}
             />
           </CardMenu>
         {/snippet}
         {#snippet add(classes: string)}
-          <button id="add-card" type="button" data-board-add class={classes} onclick={addCard}>
+          <button
+            id="add-card"
+            type="button"
+            data-board-add
+            class={classes}
+            aria-haspopup="dialog"
+            aria-keyshortcuts="N"
+            onclick={() => (adding = true)}
+          >
             <Icon name="add" size={16} />
             Add a card
+            <Kbd aria-hidden="true">N</Kbd>
           </button>
         {/snippet}
       </CardBoard>
@@ -724,7 +803,32 @@
 {/snippet}
 
 <svelte:document onpointerdown={deselectOutside} />
-<svelte:window onkeydown={saveShortcut} />
+<svelte:window
+  onkeydown={(event) => {
+    saveShortcut(event);
+    addShortcut(event);
+  }}
+/>
+
+<Dialog.Root bind:open={adding}>
+  <Dialog.Content onCloseAutoFocus={focusAdded}>
+    <Dialog.Header>
+      <Dialog.Title>Add a card</Dialog.Title>
+      <Dialog.Description>
+        Pick a type. It appears on your page as a draft; change its size and style there, then save.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="grid gap-2">
+      {#each KINDS as kind (kind.type)}
+        <!-- Only a text card can be made so far. -->
+        <Button type="button" variant="outline" disabled={kind.type !== "text"} onclick={addCard}>
+          <Icon name={kind.icon} />
+          {kind.name}{kind.type === "text" ? "" : " (later)"}
+        </Button>
+      {/each}
+    </div>
+  </Dialog.Content>
+</Dialog.Root>
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
   <AlertDialog.Content>
