@@ -33,7 +33,9 @@ WORKDIR /app/apps/image-worker
 COPY apps/image-worker/src src
 USER 65532:65532
 EXPOSE 8090
+# GET /health on the plain loopback probe (src/main.ts, PROBE_PORT, default 8091): the worker itself needs a client
+# certificate.
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
-  CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PORT ?? 8090}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PROBE_PORT ?? 8091}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 ENTRYPOINT ["bun"]
 CMD ["src/main.ts"]

@@ -41,7 +41,6 @@ export function createWorker(run: RunJob = runJob) {
   return {
     maxRequestBodySize: MAX_UPLOAD_BYTES,
     routes: {
-      "/health": new Response("ok"),
       "/convert": {
         async POST(request: Request) {
           const length = Number(request.headers.get("content-length"));

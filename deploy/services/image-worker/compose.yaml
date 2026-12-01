@@ -1,6 +1,7 @@
 # The image worker (apps/image-worker): decodes members' uploaded pictures and writes the WebP a library image holds.
-# It holds no secret and no data. An environment joins it to one internal network shared with the API alone, with no
-# route out, so a decoder exploit reaches only the picture it was sent. Two conversions at once fit in 1 GiB.
+# It holds no data and no secret but its own TLS identity, which the environment supplies as INTERNAL_TLS_*_FILE; it
+# answers only callers with a client certificate. An environment joins it to one internal network shared with the API
+# alone, with no route out, so a decoder exploit reaches only the picture it was sent. Two conversions at once fit in 1 GiB.
 services:
   image-worker:
     image: ghcr.io/unset-sh/staging/image-worker@sha256:${IMAGE_WORKER_IMAGE_DIGEST:?Set the reviewed image worker digest (64 hex characters)}
