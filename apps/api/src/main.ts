@@ -5,6 +5,7 @@ import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
+import { createPictureUpload } from "./adapters/atproto/pds/blob-upload.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
@@ -17,6 +18,7 @@ import {
   createSessions,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
+import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
 import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -151,6 +153,12 @@ const profiles = createProfiles({
     return verdict.status === "verified" ? verdict.handle : undefined;
   },
   now: () => new Date().toISOString(),
+  // The generated avatar a first save adds. A failure saves the edit without it; the line names the reason, no member.
+  avatar: {
+    draw: drawAvatar,
+    upload: createPictureUpload(pdsCall),
+    skipped: (reason) => log.warn("profile.avatar_skipped", { reason }),
+  },
 });
 const pages = createProfileVisibility({
   store: createPageStore(pdsCall),

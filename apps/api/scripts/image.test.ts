@@ -77,6 +77,14 @@ describe("the build context", () => {
       "!packages/card-grid/src/",
       "!packages/db/src/",
       "!packages/lexicons/src/",
+      "!packages/avatar/src/",
+      "!packages/rendering/tsconfig.json",
+      "!packages/rendering/tsconfig.build.json",
+      "!packages/rendering/scripts/clean.ts",
+      "!packages/rendering/src/",
+      "!packages/brand/dist/",
+      "!packages/brand/fonts/",
+      "!packages/brand/logo/",
     ]);
   });
 
@@ -107,6 +115,23 @@ describe("the build context", () => {
     expect(dockerfile).toContain("COPY packages/card-grid/src /app/packages/card-grid/src");
     expect(included("packages/card-grid/src/card-types.ts")).toBe(true);
     expect(included("packages/card-grid/src/card-types.test.ts")).toBe(false);
+  });
+
+  test("holds the generated avatar: packages/avatar, rendering's build and the brand files it reads", () => {
+    expect(dockerfile).toContain("COPY packages/avatar/src /app/packages/avatar/src");
+    expect(included("packages/avatar/src/ascii-framed.ts")).toBe(true);
+    expect(included("packages/avatar/src/ascii-framed.test.ts")).toBe(false);
+    // Built in its own stage from its sources; only dist/ reaches the runtime.
+    expect(dockerfile).toContain("RUN bun run --filter @unset-sh/rendering build");
+    expect(dockerfile).toContain("COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist");
+    expect(included("packages/rendering/src/index.ts")).toBe(true);
+    expect(included("packages/rendering/src/contract/parse.test.ts")).toBe(false);
+    for (const folder of ["dist", "fonts", "logo"]) {
+      expect(dockerfile).toContain(`COPY packages/brand/${folder} /app/packages/brand/${folder}`);
+    }
+    expect(included("packages/brand/dist/resolved.json")).toBe(true);
+    expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
+    expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
