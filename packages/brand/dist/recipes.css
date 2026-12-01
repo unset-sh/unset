@@ -128,7 +128,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* Words selected in the markdown editor (Milkdown Crepe 7.23.0) and in a source textarea (data-source) are drawn on a
    slightly stronger shade of the surface they sit on, a neutral mix of the text colour, never the blue selection role or
    the system highlight; the words keep their own colour (Alex, 2026-12-01: "just a slightly darker shade of background"). */
-[data-recipes="true"] :is(.milkdown .ProseMirror *, [data-slot="textarea"][data-source])::selection {background:color-mix(in oklab,var(--foreground) 14%,transparent);color:inherit}
+[data-recipes="true"] :is(.milkdown .ProseMirror *, [data-slot="textarea"][data-source])::selection {background:color-mix(in oklab,var(--foreground) 22%,transparent);color:inherit}
 /* Prose: the words of a page or card in markdown, one scale for the editor (Milkdown Crepe 7.23.0) and the page that shows them
    (a container marked data-prose, whose headings carry data-level: the markdown depth, since the page sets its headings one
    element level below the profile name). Body 1rem/1.65 in a 68ch measure; markdown level 1 is 1.5rem, 2 is 1.25rem, 3 is
@@ -280,9 +280,12 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    data-count on the count keeps its digits from shifting as they change. */
 [data-recipes="true"] [data-slot="textarea"][data-source] {font-family:var(--font-mono);font-size:.875rem;line-height:1.6;background:var(--surface-sunken);border-color:var(--line-strong);padding:.75rem;min-height:12rem;flex:1;resize:vertical;tab-size:2}
 [data-recipes="true"] [data-count] {font-variant-numeric:tabular-nums}
-/* Focused, a source textarea darkens its own fill a shade instead of drawing the blue focus ring (Alex, 2026-12-01). An
+/* Focused, a source textarea darkens its own fill a shade instead of drawing the blue focus outline (brand's
+   :focus-visible rule) or ring (Alex, 2026-12-01). An
    invalid one keeps its danger ring; forced colours keep a system outline. */
-[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible:not([aria-invalid="true"]) {box-shadow:none;background:color-mix(in oklab,var(--surface-sunken),var(--foreground) 7%)}
+[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible:not([aria-invalid="true"]) {outline:none;box-shadow:none;background:color-mix(in oklab,var(--surface-sunken),var(--foreground) 7%)}
+/* The card editor's words likewise draw no focus ring of their own: the selected cell's ring already marks the card. */
+[data-recipes="true"] .milkdown .ProseMirror:focus-visible {outline:none}
 @media(forced-colors:active){[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible {outline:2px solid Highlight;outline-offset:1px}}
 
 /* Card kinds on the profile board (the card board mockup, step 4). Each kind's root fills its card's content.
