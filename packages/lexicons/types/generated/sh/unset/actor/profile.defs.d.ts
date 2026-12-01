@@ -14,6 +14,10 @@ type Main = {
      */
     avatar?: l.BlobRef;
     /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+    generatedAvatar?: GeneratedAvatar;
+    /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
     description?: string;
@@ -42,6 +46,11 @@ export declare const $build: {
          | undefined;
         avatar?: l.BlobRef
         /**
+         * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+         */
+         | undefined;
+        generatedAvatar?: GeneratedAvatar
+        /**
          * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
          */
          | undefined;
@@ -60,6 +69,11 @@ export declare const $build: {
          */
          | undefined;
         avatar?: l.BlobRef
+        /**
+         * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+         */
+         | undefined;
+        generatedAvatar?: GeneratedAvatar
         /**
          * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
          */
@@ -81,6 +95,11 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
      | undefined;
     avatar?: l.BlobRef
     /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
+    /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
      | undefined;
@@ -101,6 +120,11 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
      | undefined;
     avatar?: l.BlobRef
     /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
+    /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
      | undefined;
@@ -119,6 +143,11 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
      */
      | undefined;
     avatar?: l.BlobRef
+    /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
@@ -139,6 +168,11 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
      | undefined;
     avatar?: l.BlobRef
     /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
+    /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
      | undefined;
@@ -157,6 +191,11 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
      */
      | undefined;
     avatar?: l.BlobRef
+    /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
@@ -177,6 +216,11 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
      | undefined;
     avatar?: l.BlobRef
     /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
+    /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
      | undefined;
@@ -195,6 +239,11 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
      */
      | undefined;
     avatar?: l.BlobRef
+    /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
     /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
@@ -215,6 +264,11 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
      | undefined;
     avatar?: l.BlobRef
     /**
+     * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+     */
+     | undefined;
+    generatedAvatar?: GeneratedAvatar
+    /**
      * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
      */
      | undefined;
@@ -225,3 +279,31 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
      | undefined;
     $type: "sh.unset.actor.profile";
 }>;
+/** One generated avatar as four square PNG pictures. A reader picks the shape its frame has and the theme it shows. */
+type GeneratedAvatar = {
+    $type?: 'sh.unset.actor.profile#generatedAvatar';
+    /**
+     * How the pictures were drawn from the DID. The same scheme and DID always give the same pictures.
+     */
+    scheme: 'ascii-framed-v1' | l.UnknownString;
+    /**
+     * The circle on the dark theme's ground; outside the circle is transparent.
+     */
+    circleDark: l.BlobRef;
+    /**
+     * The circle on the light theme's ground; outside the circle is transparent.
+     */
+    circleLight: l.BlobRef;
+    /**
+     * The framed square on the dark theme's ground.
+     */
+    squareDark: l.BlobRef;
+    /**
+     * The framed square on the light theme's ground.
+     */
+    squareLight: l.BlobRef;
+};
+export type { GeneratedAvatar };
+/** One generated avatar as four square PNG pictures. A reader picks the shape its frame has and the theme it shows. */
+declare const generatedAvatar: l.TypedObjectSchema<"sh.unset.actor.profile#generatedAvatar", l.Validator<GeneratedAvatar, GeneratedAvatar>>;
+export { generatedAvatar };

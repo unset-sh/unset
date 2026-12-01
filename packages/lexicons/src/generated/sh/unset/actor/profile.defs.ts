@@ -25,6 +25,11 @@ type Main = {
   avatar?: l.BlobRef
 
   /**
+   * The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field.
+   */
+  generatedAvatar?: GeneratedAvatar
+
+  /**
    * A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link.
    */
   description?: string
@@ -50,6 +55,9 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
         accept: ['image/png', 'image/jpeg'],
         maxSize: 1000000,
       }),
+    ),
+    generatedAvatar: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.ref<GeneratedAvatar>((() => generatedAvatar) as any),
     ),
     description: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string({ maxGraphemes: 256, maxLength: 2560 }),
@@ -79,3 +87,65 @@ export const $parse = /*#__PURE__*/ main.parse.bind(main)
 export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main)
 export const $validate = /*#__PURE__*/ main.validate.bind(main)
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
+
+/** One generated avatar as four square PNG pictures. A reader picks the shape its frame has and the theme it shows. */
+type GeneratedAvatar = {
+  $type?: 'sh.unset.actor.profile#generatedAvatar'
+
+  /**
+   * How the pictures were drawn from the DID. The same scheme and DID always give the same pictures.
+   */
+  scheme: 'ascii-framed-v1' | l.UnknownString
+
+  /**
+   * The circle on the dark theme's ground; outside the circle is transparent.
+   */
+  circleDark: l.BlobRef
+
+  /**
+   * The circle on the light theme's ground; outside the circle is transparent.
+   */
+  circleLight: l.BlobRef
+
+  /**
+   * The framed square on the dark theme's ground.
+   */
+  squareDark: l.BlobRef
+
+  /**
+   * The framed square on the light theme's ground.
+   */
+  squareLight: l.BlobRef
+}
+
+export type { GeneratedAvatar }
+
+/** One generated avatar as four square PNG pictures. A reader picks the shape its frame has and the theme it shows. */
+const generatedAvatar = /*#__PURE__*/ l.typedObject<GeneratedAvatar>(
+  $nsid,
+  'generatedAvatar',
+  /*#__PURE__*/ l.object({
+    scheme: /*#__PURE__*/ l.string<{
+      maxLength: 64
+      knownValues: ['ascii-framed-v1']
+    }>({ maxLength: 64 }),
+    circleDark: /*#__PURE__*/ l.blob({
+      accept: ['image/png'],
+      maxSize: 1000000,
+    }),
+    circleLight: /*#__PURE__*/ l.blob({
+      accept: ['image/png'],
+      maxSize: 1000000,
+    }),
+    squareDark: /*#__PURE__*/ l.blob({
+      accept: ['image/png'],
+      maxSize: 1000000,
+    }),
+    squareLight: /*#__PURE__*/ l.blob({
+      accept: ['image/png'],
+      maxSize: 1000000,
+    }),
+  }),
+)
+
+export { generatedAvatar }
