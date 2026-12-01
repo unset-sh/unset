@@ -119,10 +119,11 @@
   }
 </script>
 
-{#each CORNERS as corner (corner)}
-  <span data-board-handle data-corner={corner} aria-hidden="true" {@attach drag(corner)}></span>
-{/each}
+<!-- The corners come after the edges: they overlap at each corner, and the later one takes the press. -->
 {#each SIDES as side (side)}
   <span data-board-edge data-side={side} aria-hidden="true" {@attach drag()}></span>
+{/each}
+{#each CORNERS as corner (corner)}
+  <span data-board-handle data-corner={corner} aria-hidden="true" {@attach drag(corner)}></span>
 {/each}
 <span data-board-grip aria-hidden="true"><Icon name="tabler:arrows-move" size={16} />Drag to move</span>

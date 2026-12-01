@@ -258,10 +258,10 @@
    * Moves or widens the card, and says so; null when that changes nothing, else a promise that resolves once the page
    * shows the change.
    */
-  function move(draft: Draft, how: Move, name: string): Promise<void> | null {
+  function move(draft: Draft, how: Move): Promise<void> | null {
     const next = draftsAfterMove(documents, draft.id, how);
     if (next === null) return null;
-    void announce(`${name} ${MOVED[how]}, ${whereIs(draft.id, next)}. Not saved yet.`);
+    void announce(`Card ${MOVED[how]}, ${whereIs(draft.id, next)}. Not saved yet.`);
     return relayout(() => (documents = next));
   }
 
@@ -329,7 +329,8 @@
     const cell = event.currentTarget;
     if (event.key === "Escape") {
       if (event.target === cell) selected = null;
-      else if (!event.defaultPrevented) {
+      // The words' editor takes Escape for itself (ProseMirror's selectParentNode), so it is the card's from there too.
+      else if (!event.defaultPrevented || (event.target instanceof HTMLElement && event.target.isContentEditable)) {
         event.preventDefault();
         cell.focus();
       }
@@ -343,7 +344,7 @@
       if (columns < COLUMNS && arrow.across !== 0) {
         void announce("On a screen this narrow, cards move only up and down.");
       } else {
-        const shownNow = move(draft, step, name);
+        const shownNow = move(draft, step);
         if (shownNow === null) void announce("Already at the edge.");
         else reveal(draft, shownNow);
       }
@@ -351,7 +352,7 @@
       event.preventDefault();
       const shownNow =
         arrow.across !== 0
-          ? move(draft, arrow.across > 0 ? "wider" : "narrower", name)
+          ? move(draft, arrow.across > 0 ? "wider" : "narrower")
           : resizeRows(draft, arrow.down > 0 ? 1 : -1, name);
       if (shownNow === null) void announce("That is the limit for a text card.");
       else reveal(draft, shownNow);
@@ -428,7 +429,7 @@
       void announce(
         sameLayout(was, now)
           ? `${name} stayed where it was.`
-          : `${name} ${before.kind === "move" ? "moved" : "resized"}, ${whereIs(draft.id, result)}. Not saved yet.`,
+          : `Card ${before.kind === "move" ? "moved" : "resized"}, ${whereIs(draft.id, result)}. Not saved yet.`,
       );
       await tick();
     }
@@ -544,7 +545,7 @@
               across={columns === 5}
               canMove={(how: Move) => draftsAfterMove(documents, draft.id, how) !== null}
               onmove={(how: Move) => {
-                if (move(draft, how, name) !== null) focusAfterMenu = cellId(draft);
+                if (move(draft, how) !== null) focusAfterMenu = cellId(draft);
               }}
               onsurface={(style: string) => void announce(`${name} style ${style}. Not saved yet.`)}
               ondelete={() => (focusAfterMenu = remove(draft, name))}
@@ -554,7 +555,7 @@
             >
               <TextCard
                 bind:value={draft.text}
-                bind:actions={words[draft.id]}
+                bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
                 surface={draft.surface}
                 label={name}
                 placeholder="Write…"
