@@ -5,7 +5,7 @@
 // previews the public read.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { layoutField } from "#lib/page-grid.ts";
+import { layoutField } from "#lib/card-board/layout.ts";
 import type { DocumentSave } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
