@@ -49,16 +49,19 @@ export function taskText(prompt: string): string {
   return parts.filter(Boolean).join("\n\n");
 }
 
-/** Reads the fallback model's one-line JSON answer, or null when it is not a valid pick from the known roles. */
+/**
+ * Reads the fallback model's one-line JSON answer, or null when it is not a valid pick from the known roles.
+ * An unknown helper is dropped; an unknown lead rejects the answer, since the lead is the pick that matters.
+ */
 export function parseFallback(text: string, roles: readonly string[]): { specialists: string[]; tier: Tier } | null {
   const json = /\{[^{}]*\}/.exec(text)?.[0];
   if (!json) return null;
   try {
     const v = JSON.parse(json) as { specialists?: unknown; tier?: unknown };
-    if (!Array.isArray(v.specialists) || !v.specialists.every((r) => typeof r === "string" && roles.includes(r)))
-      return null;
+    if (!Array.isArray(v.specialists) || !v.specialists.every((r) => typeof r === "string")) return null;
+    if (v.specialists.length > 0 && !roles.includes(v.specialists[0])) return null;
     if (v.tier !== "haiku" && v.tier !== "sonnet" && v.tier !== "opus") return null;
-    return { specialists: v.specialists as string[], tier: v.tier };
+    return { specialists: v.specialists.filter((r) => roles.includes(r)), tier: v.tier };
   } catch {
     return null;
   }
