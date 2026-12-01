@@ -14,8 +14,15 @@
 -->
 <script lang="ts">
   import { tick } from "svelte";
-  import type { CardOf, ProjectItem } from "#lib/card-board/cards.ts";
-  import { itemField, movedItem, PROJECTS_LIMITS, type ProjectsContent, withItem } from "#lib/card-board/content.ts";
+  import type { CardOf } from "#lib/card-board/cards.ts";
+  import {
+    itemField,
+    movedItem,
+    PROJECTS_LIMITS,
+    type ProjectsContent,
+    type ProjectWrite,
+    withItem,
+  } from "#lib/card-board/content.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Empty from "#lib/components/ui/empty/index.js";
@@ -28,8 +35,16 @@
   import ItemPopover from "./item-popover.svelte";
   import ProjectForm from "./project-form.svelte";
 
-  let { card, label, editor }: { card: CardOf<"projects">; label: string; editor?: ItemEditor<ProjectsContent> } =
-    $props();
+  let {
+    card,
+    label,
+    editor,
+  }: {
+    /** The card as read, or in the editor as it stands, a project's picture possibly a draft. */
+    card: Omit<CardOf<"projects">, "items"> & ProjectsContent;
+    label: string;
+    editor?: ItemEditor<ProjectsContent>;
+  } = $props();
 
   const titleId = $props.id();
   /** The project the last save refused, and the field in it. */
@@ -37,7 +52,7 @@
   /** The project an add just made, which takes focus once the add form closes. */
   let added: string | null = null;
 
-  function apply(edit: ItemEditor<ProjectsContent>, at: number, item: ProjectItem) {
+  function apply(edit: ItemEditor<ProjectsContent>, at: number, item: ProjectWrite) {
     const adding = at >= edit.content.items.length;
     edit.onchange(
       { ...edit.content, items: withItem(edit.content.items, at, item) },
@@ -165,6 +180,8 @@
                   ? { key: refused.key, reason: edit.problem.reason }
                   : undefined}
                 onapply={(next) => apply(edit, index, next)}
+                upload={edit.upload}
+                uploaded={edit.uploaded}
               />
             </ItemPopover>
           </strong>
@@ -187,7 +204,11 @@
             {#snippet trigger(props)}
               <button {...props} type="button" data-role="add-item"><Icon name="add" size={16} />Add project</button>
             {/snippet}
-            <ProjectForm onapply={(next) => apply(edit, edit.content.items.length, next)} />
+            <ProjectForm
+              onapply={(next) => apply(edit, edit.content.items.length, next)}
+              upload={edit.upload}
+              uploaded={edit.uploaded}
+            />
           </ItemPopover>
         </li>
       {/if}

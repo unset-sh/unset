@@ -38,6 +38,9 @@ const REASONS: Readonly<Record<string, string>> = {
   image_address: "A picture in this card isn't one from your library. Remove it, or pick one from your library.",
   image_repeat: "A picture is used more than once in this card. Remove the repeat, then save again.",
   image_new: "A picture here isn't one this card already had. Remove it, then save again.",
+  // A draft lasts a day (apps/api src/modules/images): one older, or one already published, has gone.
+  image_draft_missing:
+    "A picture you added here has expired: pictures not saved within a day are dropped. Remove it, add it again, then save.",
   page_full: "Your page is full. Delete a card to make room, then save again.",
   surface_invalid: "This card doesn't come in that style. Pick another style from its menu, then save again.",
   layout_invalid: "This card can't be that size. Pick another size from its menu, then save again.",

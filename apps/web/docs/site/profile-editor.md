@@ -88,7 +88,7 @@ says so ("Links, 1 wide, 2 tall added. Not saved yet."). Focus then goes where y
 
 - **Text**: the card. Press Enter to write in it. An empty text card isn't saved.
 - **Links, Contact, Skills, Projects**: the card's add row, so Enter opens the form for its first item.
-- **Pictures**: the card. It starts empty, because pictures can't be added until upload exists.
+- **Pictures**: the card. It starts empty, with an **Add picture** tile.
 - **Code**: the code form opens. Cancel leaves the card empty; you can fill it in later or delete it.
 - **Article**: the article form opens, because an article needs an address and a title before it can be saved.
   Closing the form without them (Cancel, Escape or a click outside) takes the card away again, and focus goes back
@@ -103,19 +103,37 @@ Cards of every kind but text are edited in place. An item is edited in a small f
 you type after the first Done, and puts focus on the field that is wrong. Limits come from the lexicon and live in
 `src/lib/card-board/content.ts`.
 
-| Card     | What you can do                                                                                                                        | Limits                                                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Text     | Write in place, or edit as Markdown.                                                                                                   | 20,000 characters; an empty card isn't saved.                                      |
-| Links    | Add, edit, reorder and remove links: address, label, icon (automatic from the address, or one from the list). Show as a list or icons. | 20 links. Addresses must start with `https://` or `http://`. Label 100 characters. |
-| Contact  | Add, edit, reorder and remove buttons: a link or an email address, a label, and optionally a preset (book a call, hire, subscribe).    | 5 buttons. Label 40 characters. The email must be one plain address.               |
-| Skills   | Add, edit, reorder and remove skills.                                                                                                  | 30 skills, 40 characters each.                                                     |
-| Projects | Add, edit, reorder and remove projects: title, tag, description and an optional address. Show with descriptions or titles only.        | 15 projects. Title 120, tag 40, description 300 characters.                        |
-| Pictures | Edit a picture's description, reorder pictures, remove one. Show as one picture, a carousel or a mosaic. You can't add one.            | 100 pictures. Description 2,000 characters.                                        |
-| Code     | Edit the file name, language and code in one form. The language is chosen from the file name unless you pick one.                      | Code 10,000 characters. File name 100.                                             |
-| Article  | Edit the address, title, description and published date. The cover stays as it is.                                                     | Title 200, description 300 characters.                                             |
+| Card     | What you can do                                                                                                                          | Limits                                                                             |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Text     | Write in place, or edit as Markdown.                                                                                                     | 20,000 characters; an empty card isn't saved.                                      |
+| Links    | Add, edit, reorder and remove links: address, label, icon (automatic from the address, or one from the list). Show as a list or icons.   | 20 links. Addresses must start with `https://` or `http://`. Label 100 characters. |
+| Contact  | Add, edit, reorder and remove buttons: a link or an email address, a label, and optionally a preset (book a call, hire, subscribe).      | 5 buttons. Label 40 characters. The email must be one plain address.               |
+| Skills   | Add, edit, reorder and remove skills.                                                                                                    | 30 skills, 40 characters each.                                                     |
+| Projects | Add, edit, reorder and remove projects: title, tag, description, an optional address and picture. Show with descriptions or titles only. | 15 projects. Title 120, tag 40, description 300 characters.                        |
+| Pictures | Add a picture, edit its description, reorder pictures, remove one. Show as one picture, a carousel or a mosaic.                          | 100 pictures. Description 2,000 characters.                                        |
+| Code     | Edit the file name, language and code in one form. The language is chosen from the file name unless you pick one.                        | Code 10,000 characters. File name 100.                                             |
+| Article  | Edit the address, title, description, published date and cover.                                                                          | Title 200, description 300 characters.                                             |
 
 A card of a kind this version doesn't know, or one that breaks Unset's rules, shows as "A card from another app". You
 can move, resize or delete it, but not change what it holds.
+
+### Adding pictures
+
+A picture is added from the pictures card's **Add picture** tile or its menu row, or from the **Picture** field of a
+project's form or the **Cover** field of an article's form. Choosing a file sends it at once; the field says "Adding
+…" while it goes. Once added, the picture's description form opens (for a pictures card), and the picture is saved
+with the card the next time you save. Until then it is a draft, which lasts a day: after that, a save names the
+picture and asks you to remove it and add it again.
+
+- Use a still JPEG, PNG, WebP or AVIF, up to 30 MB, at most 12,000 pixels on a side and 70 million in all. Each
+  refusal says what to change: too large, not a picture, a moving picture, damaged, too detailed to store, 50
+  pictures already added today, or another picture still being added.
+- Pictures can be added on local, `.test` and staging deployments only. Elsewhere the field says "Pictures can't be
+  added here yet."
+- The page can't show the picture yet: it allows images from its own address only, so a new picture shows its file
+  name and size, and a saved one its description.
+- If you signed in before pictures could be added, a save that holds a new picture asks you to sign in again, which
+  grants the page what it needs.
 
 Removing an item or a card can be undone from the save bar until your next change.
 
@@ -139,12 +157,12 @@ A save can fail in these ways; in each, your changes stay on the page.
 - **Conflict.** The card changed somewhere else since you opened it. Copy your words, reload the page, then make the
   change again on the new version.
 - **Signed out.** The bar links to sign-in. Your words are still on the page.
+- **Sign in again for pictures.** Your sign-in is older than picture saving. The bar links to sign-in.
 - **No connection or a server error.** "That didn't go through. Try again in a moment."
 
 ## What isn't possible yet
 
-- **Picture upload.** You can't add a picture to a pictures card, or upload for an article or project cover. Adding
-  waits for the upload route (`POST /me/images`), so there is no add tile rather than one that does nothing.
+- **Seeing pictures.** Pages draw a placeholder with the picture's description; the picture itself can't be shown yet.
 - **Card titles.** The editor has no field for a card's own title (links, projects), or for a contact card's heading
   and words. Whatever the card already holds is kept.
 
@@ -152,14 +170,15 @@ A save can fail in these ways; in each, your changes stay on the page.
 
 ### Where the code is
 
-| Path                                                      | What it holds                                                                                                                 |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/(app)/me/@[actor=actor]/+page.svelte`         | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
-| `…/+page.server.ts`, `save-form.ts`                       | The load, and the `save` action that reads the form.                                                                          |
-| `…/drafts.ts`                                             | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
-| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts` | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
-| `src/lib/card-board/`                                     | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
-| `src/lib/components/profile/`                             | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
+| Path                                                          | What it holds                                                                                                                 |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`             | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
+| `…/+page.server.ts`, `save-form.ts`                           | The load, and the `save` action that reads the form.                                                                          |
+| `…/drafts.ts`                                                 | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
+| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`     | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
+| `src/lib/card-board/`                                         | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
+| `src/lib/card-board/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
+| `src/lib/components/profile/`                                 | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
 
 ### Styling
 
@@ -187,7 +206,20 @@ a title.
 
 The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
 `refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index;
-`draftsAfterSave` in `drafts.ts` takes them only when the card at that `rkey` holds what was sent. See `apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
+`draftsAfterSave` in `drafts.ts` takes them only when the card at that `rkey` holds what was sent.
+
+An image use is either a library image already on the card (`{image: {uri, cid}, alt, crop?}`) or a picture added
+since (`{draft, alt, crop?}`), in a pictures card's `images`, a project's `image` or an article's `cover`. The save
+publishes each draft where it was sent; the answer names no images, so `draftsAfterSave` reads the reloaded card and
+takes the library image at each draft's place (`publishedDrafts` and `withPublished` in `content.ts`). The draft is
+then used up, and the next save sends the library image.
+
+The browser sends a picture to web's own `POST /me/images` as `multipart/form-data`, never to the API. That route
+takes up to 30 MB plus 64 KiB for the form's envelope, the largest body of any route, so it sets adapter-node's
+`BODY_SIZE_LIMIT` (`src/lib/server/http/body-cap.ts`); every other route keeps its own limit. It sends the file's bytes
+on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` in `src/lib/server/backend/
+accounts.ts`), with a 60-second deadline. Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that one call uses
+the same fetch directly. Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See `apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
 
 ### Tests
 

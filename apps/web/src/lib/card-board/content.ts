@@ -2,7 +2,7 @@
 // code card's file or an article's words, and the checks it makes before a save sends it. A save sends a card's content
 // whole, for a saved card or for a new one it creates, in the shape the owner's read gives it without `surface`
 // (apps/api src/domains/profile/save-content.ts `CardContent`), every image use (a project's picture, an article's
-// cover, each picture's library image and crop) included as it was read. The API answers a show or icon value it does
+// cover, each picture's library image and crop) included as it was read, or as a draft added since (DraftImage). The API answers a show or icon value it does
 // not know, or a string longer than its schema allows, by refusing the whole save (422, apps/api
 // src/modules/page/model.ts and src/modules/profile/model.ts `linksFields`, `contactFields`, `skillsFields`,
 // `projectsFields`, `picturesFields`, `codeFields`, `articleFields`), so the editor offers only known values and holds
@@ -11,7 +11,23 @@
 // the API's schema counts.
 
 import { graphemeCount } from "#lib/profile-limits.ts";
-import type { CardOf, ContactButton, ImageUse, LinkIconName, LinkItem, OwnedBody, ProjectItem } from "./cards.ts";
+import type { CardOf, ContactButton, Crop, ImageUse, LinkIconName, LinkItem, OwnedBody, ProjectItem } from "./cards.ts";
+
+/**
+ * A picture added since the page opened, before a save publishes it: the id of the draft POST /me/images answered,
+ * which lasts a day, with its description and crop (apps/api src/modules/profile/model.ts `ImageWrite`). A save that
+ * names a draft that has gone is refused with `image_draft_missing`, naming the field.
+ */
+export type DraftImage = { readonly draft: string; readonly alt: string; readonly crop?: Crop };
+
+/** An image use a save may send: a library image already on the card, or a draft. */
+export type ImageWrite = ImageUse | DraftImage;
+
+/** Whether `use` is a draft, not yet a library image. */
+export const isDraftImage = (use: ImageWrite): use is DraftImage => "draft" in use;
+
+/** A project as a save may send it: its picture may be a draft. */
+export type ProjectWrite = Omit<ProjectItem, "image"> & { readonly image?: ImageWrite };
 
 /** A links card's content: what a save sends for it. */
 export type LinksContent = Omit<CardOf<"links">, "surface" | "layout">;
@@ -23,16 +39,20 @@ export type ContactContent = Omit<CardOf<"contact">, "surface" | "layout">;
 export type SkillsContent = Omit<CardOf<"skills">, "surface" | "layout">;
 
 /** A projects card's content: what a save sends for it. */
-export type ProjectsContent = Omit<CardOf<"projects">, "surface" | "layout">;
+export type ProjectsContent = Omit<CardOf<"projects">, "surface" | "layout" | "items"> & {
+  readonly items: readonly ProjectWrite[];
+};
 
 /** A code card's content: what a save sends for it. */
 export type CodeContent = Omit<CardOf<"code">, "surface" | "layout">;
 
 /** An article card's content: what a save sends for it. */
-export type ArticleContent = Omit<CardOf<"article">, "surface" | "layout">;
+export type ArticleContent = Omit<CardOf<"article">, "surface" | "layout" | "cover"> & { readonly cover?: ImageWrite };
 
 /** A pictures card's content: what a save sends for it. */
-export type PicturesContent = Omit<CardOf<"pictures">, "surface" | "layout">;
+export type PicturesContent = Omit<CardOf<"pictures">, "surface" | "layout" | "images"> & {
+  readonly images: readonly ImageWrite[];
+};
 
 /** The content of a card the editor changes in place: its items, a code card's file, or an article's words. */
 export type ItemContent =
@@ -322,7 +342,7 @@ export function skillError(skill: string): string | undefined {
 /** What a project's form holds while the member edits it. */
 export type ProjectFields = { title: string; tag: string; description: string; uri: string };
 
-export const projectFields = (item?: ProjectItem): ProjectFields => ({
+export const projectFields = (item?: ProjectWrite): ProjectFields => ({
   title: item?.title ?? "",
   tag: item?.tag ?? "",
   description: item?.description ?? "",
@@ -350,10 +370,10 @@ export function projectErrors(fields: ProjectFields): Partial<Record<keyof Proje
 }
 
 /**
- * The project the form makes, keeping its picture (which the form does not change) in the read's key order: title,
- * tag, description, uri, image. An empty tag, description or address is none.
+ * The project the form makes, with `image` as its picture (none when undefined), in the read's key order: title, tag,
+ * description, uri, image. An empty tag, description or address is none.
  */
-export function projectOf(fields: ProjectFields, was?: ProjectItem): ProjectItem {
+export function projectOf(fields: ProjectFields, image: ImageWrite | undefined): ProjectWrite {
   const tag = fields.tag.trim();
   const description = fields.description.trim();
   const uri = fields.uri.trim();
@@ -362,7 +382,7 @@ export function projectOf(fields: ProjectFields, was?: ProjectItem): ProjectItem
     ...(tag === "" ? {} : { tag }),
     ...(description === "" ? {} : { description }),
     ...(uri === "" ? {} : { uri }),
-    ...(was?.image === undefined ? {} : { image: was.image }),
+    ...(image === undefined ? {} : { image }),
   };
 }
 
@@ -451,11 +471,11 @@ export function articleErrors(fields: ArticleFields): Partial<Record<keyof Artic
 }
 
 /**
- * The article the form makes, keeping its cover (which the form does not change), in the read's key order: kind, uri,
- * title, description, cover, publishedAt. A date the member left on its day keeps the time it was stored with; a new
- * day is that day's start in UTC. An empty description or day is none.
+ * The article the form makes, with `cover` (none when undefined), in the read's key order: kind, uri, title,
+ * description, cover, publishedAt. A date the member left on its day keeps the time it was stored with; a new day is
+ * that day's start in UTC. An empty description or day is none.
  */
-export function articleOf(fields: ArticleFields, was: ArticleContent): ArticleContent {
+export function articleOf(fields: ArticleFields, was: ArticleContent, cover: ImageWrite | undefined): ArticleContent {
   const description = fields.description.trim();
   const publishedAt =
     fields.published === ""
@@ -468,7 +488,7 @@ export function articleOf(fields: ArticleFields, was: ArticleContent): ArticleCo
     uri: fields.uri.trim(),
     title: fields.title.trim(),
     ...(description === "" ? {} : { description }),
-    ...(was.cover === undefined ? {} : { cover: was.cover }),
+    ...(cover === undefined ? {} : { cover }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
   };
 }
@@ -478,14 +498,85 @@ export const altError = (alt: string): string | undefined =>
   withinLimit(alt.trim(), PICTURES_LIMITS.alt) ? undefined : `Use at most ${PICTURES_LIMITS.alt.graphemes} characters.`;
 
 /**
- * The picture described as `alt` (trimmed), in the read's key order (image, alt, crop). Its library image and its crop
- * stay exactly as they were read: a save may name only an image already on the card (`image_new`).
+ * The picture described as `alt` (trimmed), in the read's key order (image or draft, alt, crop). Its library image or
+ * draft and its crop stay exactly as they were: a save may name only an image already on the card (`image_new`) or a
+ * draft.
  */
-export const withAlt = (use: ImageUse, alt: string): ImageUse => ({
-  image: use.image,
-  alt: alt.trim(),
-  ...(use.crop === undefined ? {} : { crop: use.crop }),
-});
+export const withAlt = <U extends ImageWrite>(use: U, alt: string): U =>
+  ({
+    ...(isDraftImage(use) ? { draft: use.draft } : { image: use.image }),
+    alt: alt.trim(),
+    ...(use.crop === undefined ? {} : { crop: use.crop }),
+  }) as U;
+
+/** A new picture's use: its draft, with no description yet. */
+export const draftUse = (draft: string): DraftImage => ({ draft, alt: "" });
+
+/** The image uses `content` holds, by place: each picture, each project's picture (or none), an article's cover. */
+function usesOf(content: ItemContent): readonly (ImageWrite | undefined)[] {
+  switch (content.kind) {
+    case "pictures":
+      return content.images;
+    case "projects":
+      return content.items.map((item) => item.image);
+    case "article":
+      return [content.cover];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The library image each draft `sent` named became, by draft id, read from the card a save wrote (`read`): the image
+ * use at the draft's place, when the card holds as many uses as were sent and the one there is a library image with
+ * the draft's description and crop. A save publishes each draft where it was sent (apps/api src/domains/profile/
+ * own-documents.ts), and the answer names no images, so the card's own fields are the evidence.
+ */
+export function publishedDrafts(sent: ItemContent, read: ItemContent | null): Map<string, ImageUse["image"]> {
+  const published = new Map<string, ImageUse["image"]>();
+  if (read === null || read.kind !== sent.kind) return published;
+  const before = usesOf(sent);
+  const after = usesOf(read);
+  if (before.length !== after.length) return published;
+  before.forEach((use, at) => {
+    const now = after[at];
+    if (use === undefined || now === undefined || !isDraftImage(use) || isDraftImage(now)) return;
+    if (now.alt === use.alt && JSON.stringify(now.crop) === JSON.stringify(use.crop))
+      published.set(use.draft, now.image);
+  });
+  return published;
+}
+
+/** `use` as the library image its draft became, when `published` names it; else as it is. */
+function publishedUse<U extends ImageWrite | undefined>(use: U, published: ReadonlyMap<string, ImageUse["image"]>) {
+  if (use === undefined || !isDraftImage(use)) return use;
+  const image = published.get(use.draft);
+  if (image === undefined) return use;
+  return { image, alt: use.alt, ...(use.crop === undefined ? {} : { crop: use.crop }) } satisfies ImageUse;
+}
+
+/**
+ * `content` with every draft `published` names as the library image it became, keeping its description and crop as
+ * they stand in `content`, so a draft the member described again while the save was out keeps the new description.
+ */
+export function withPublished(content: ItemContent, published: ReadonlyMap<string, ImageUse["image"]>): ItemContent {
+  if (published.size === 0) return content;
+  switch (content.kind) {
+    case "pictures":
+      return { ...content, images: content.images.map((use) => publishedUse(use, published)) };
+    case "projects":
+      return {
+        ...content,
+        items: content.items.map((item) =>
+          item.image === undefined ? item : { ...item, image: publishedUse(item.image, published) },
+        ),
+      };
+    case "article":
+      return content.cover === undefined ? content : { ...content, cover: publishedUse(content.cover, published) };
+    default:
+      return content;
+  }
+}
 
 type Json = Record<string, unknown>;
 
@@ -544,19 +635,30 @@ const CROP_ASPECTS = ["1:1", "9:16", "16:9"] as const;
 const integer = (value: unknown, least: number, most: number): boolean =>
   Number.isInteger(value) && (value as number) >= least && (value as number) <= most;
 
-/** An image use as the API's schema takes it (apps/api src/modules/profile/model.ts `ImageUse`, `Crop`), or null. */
-function imageUseOf(value: unknown): ImageUse | null {
-  if (!isObject(value) || !onlyKeys(value, ["image", "alt", "crop"])) return null;
-  const { image, alt, crop } = value;
-  if (!isObject(image) || !onlyKeys(image, ["uri", "cid"])) return null;
-  if (typeof image.uri !== "string" || !optionalString(image.uri, 8192, 1)) return null;
-  if (typeof image.cid !== "string" || !optionalString(image.cid, 256, 1)) return null;
+/** A draft's id as the API's schema takes it: a UUID (apps/api src/modules/profile/model.ts `ImageWrite`). */
+const DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * An image use as the API's schema takes it in a save (apps/api src/modules/profile/model.ts `ImageWrite`: a library
+ * image's `ImageUse`, or a draft by its id; `Crop`), or null.
+ */
+function imageUseOf(value: unknown): ImageWrite | null {
+  if (!isObject(value)) return null;
+  const { image, draft, alt, crop } = value;
+  if (draft !== undefined) {
+    if (!onlyKeys(value, ["draft", "alt", "crop"]) || typeof draft !== "string" || !DRAFT_ID.test(draft)) return null;
+  } else {
+    if (!onlyKeys(value, ["image", "alt", "crop"])) return null;
+    if (!isObject(image) || !onlyKeys(image, ["uri", "cid"])) return null;
+    if (typeof image.uri !== "string" || !optionalString(image.uri, 8192, 1)) return null;
+    if (typeof image.cid !== "string" || !optionalString(image.cid, 256, 1)) return null;
+  }
   if (typeof alt !== "string" || !optionalString(alt, 6000)) return null;
-  if (crop === undefined) return value as ImageUse;
+  if (crop === undefined) return value as ImageWrite;
   if (!isObject(crop) || !onlyKeys(crop, ["aspect", "x", "y", "width", "height"])) return null;
   if (crop.aspect === undefined || !known(CROP_ASPECTS, crop.aspect)) return null;
   const inFrame = integer(crop.x, 0, 9999) && integer(crop.y, 0, 9999);
-  return inFrame && integer(crop.width, 1, 10_000) && integer(crop.height, 1, 10_000) ? (value as ImageUse) : null;
+  return inFrame && integer(crop.width, 1, 10_000) && integer(crop.height, 1, 10_000) ? (value as ImageWrite) : null;
 }
 
 function skillsOfJson(value: Json): SkillsContent | null {
@@ -567,7 +669,7 @@ function skillsOfJson(value: Json): SkillsContent | null {
   return valid ? (value as SkillsContent) : null;
 }
 
-function projectOfJson(value: unknown): ProjectItem | null {
+function projectOfJson(value: unknown): ProjectWrite | null {
   if (!isObject(value) || !onlyKeys(value, ["title", "tag", "description", "uri", "image"])) return null;
   const { title, tag, description, uri, image } = value;
   if (typeof title !== "string" || !optionalString(title, PROJECTS_LIMITS.itemTitle.bytes)) return null;
@@ -575,7 +677,7 @@ function projectOfJson(value: unknown): ProjectItem | null {
   if (!optionalString(description, PROJECTS_LIMITS.description.bytes)) return null;
   if (uri !== undefined && (typeof uri !== "string" || !optionalString(uri, PROJECTS_LIMITS.uri.bytes, 1))) return null;
   if (uri !== undefined && !isWebAddress(uri)) return null;
-  return image === undefined || imageUseOf(image) !== null ? (value as ProjectItem) : null;
+  return image === undefined || imageUseOf(image) !== null ? (value as ProjectWrite) : null;
 }
 
 function projectsOfJson(value: Json): ProjectsContent | null {
