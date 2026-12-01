@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { ComponentProps, Snippet } from "svelte";
+  import ContextMenu from "#lib/components/shell/context-menu.svelte";
   import TabRow from "#lib/components/shell/tab-row.svelte";
   import TopBar from "#lib/components/shell/top-bar.svelte";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
@@ -17,10 +18,12 @@
   >{T.skip}</a
 >
 
-<div class="flex min-h-svh flex-col">
-  <TopBar {shell} {ownActor} {bell} />
-  <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
-    <TabRow tabs={shell.tabs} />
-    <div class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</div>
-  </main>
-</div>
+<ContextMenu>
+  <div class="flex min-h-svh flex-col">
+    <TopBar {shell} {ownActor} {bell} />
+    <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
+      <TabRow tabs={shell.tabs} />
+      <div class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</div>
+    </main>
+  </div>
+</ContextMenu>

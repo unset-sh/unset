@@ -1,0 +1,115 @@
+/**
+ * The site's right-click menu, decided in one place. The shell (components/shell/context-menu.svelte) owns one menu;
+ * a page or component that has actions for an element registers a provider on it with `{@attach contextActions(...)}`,
+ * and a right-click collects the providers on the element and its ancestors, innermost first, after the defaults for
+ * what was clicked: a link's address, selected text, and the page itself when nothing else applies.
+ *
+ * Shift + right-click always keeps the browser's menu, which has what a page cannot offer (spelling suggestions,
+ * autofill, "Inspect"), and so does a click on a text field or editable text that no provider has claimed. A touch
+ * long-press keeps the browser's selection handles; the page's own buttons reach the same actions for touch.
+ */
+import type { Attachment } from "svelte/attachments";
+import type { IconName } from "#lib/components/icon/index.js";
+
+export type ContextAction = {
+  label: string;
+  icon?: IconName;
+  disabled?: boolean;
+  destructive?: boolean;
+  /** Set on a choice among several (a radio row): whether this one is the current choice. */
+  checked?: boolean;
+  /** A rejection is announced as "The browser did not allow that." rather than lost. */
+  onSelect: () => void | Promise<void>;
+};
+
+export type ContextGroup = { heading?: string; actions: ContextAction[] };
+
+/** What a provider adds for one right-click, read when the menu opens. */
+export type Contribution = {
+  groups: ContextGroup[];
+  /** The id of the control focus goes to when the menu closes, or null to give it back to where it was. */
+  closeFocus?: (() => string | null) | undefined;
+  /** Replaces the closing line that says how to reach the browser's menu. */
+  hint?: string | undefined;
+};
+
+export type ContextProvider = (target: Element) => Contribution;
+
+const providers = new WeakMap<Element, ContextProvider>();
+
+/** Registers `provider` for right-clicks inside the element it is attached to. */
+export function contextActions(provider: ContextProvider): Attachment<HTMLElement> {
+  return (node) => {
+    providers.set(node, provider);
+    return () => void providers.delete(node);
+  };
+}
+
+/** Whether a context-menu event opens our menu. The Menu key and Shift+F10 arrive with no button and no Shift. */
+export function opensMenu(event: { shiftKey: boolean; pointerType?: string }): boolean {
+  return !event.shiftKey && event.pointerType !== "touch";
+}
+
+export const BROWSER_MENU_HINT = "Shift + right-click for the browser's menu.";
+
+const OPENABLE = new Set(["http:", "https:", "mailto:"]);
+
+/** A link's rows, or none for an address the browser would not open from a page (javascript:, data:, a bad URL). */
+export function linkGroup(link: { href: string }, openInNewTab: (href: string) => void): ContextGroup[] {
+  let url: URL;
+  try {
+    url = new URL(link.href);
+  } catch {
+    return [];
+  }
+  if (!OPENABLE.has(url.protocol)) return [];
+  return [
+    {
+      actions: [
+        { label: "Open in new tab", onSelect: () => openInNewTab(url.href) },
+        { label: "Copy link address", onSelect: () => navigator.clipboard.writeText(url.href) },
+      ],
+    },
+  ];
+}
+
+const EDITABLE = 'input, textarea, select, [contenteditable="true"]';
+
+export type Collected = Contribution & { hint: string };
+
+/**
+ * What a right-click on `target` offers, or null when the browser's own menu should open. `selected` is the text
+ * selected on the page now, read before the menu opens and takes focus.
+ */
+export function collect(
+  target: Element,
+  selected: string,
+  openInNewTab: (href: string) => void,
+  page: ContextGroup[],
+): Collected | null {
+  const groups: ContextGroup[] = [];
+  let closeFocus: Contribution["closeFocus"];
+  let hint: string | undefined;
+  let claimed = false;
+
+  const link = target.closest("a[href]");
+  if (link instanceof HTMLAnchorElement) groups.push(...linkGroup(link, openInNewTab));
+
+  for (let at: Element | null = target; at !== null; at = at.parentElement) {
+    const provider = providers.get(at);
+    if (provider === undefined) continue;
+    const contribution = provider(target);
+    claimed = true;
+    groups.push(...contribution.groups);
+    closeFocus ??= contribution.closeFocus;
+    hint ??= contribution.hint;
+  }
+
+  const editable = target.closest(EDITABLE) !== null;
+  if (editable && !claimed) return null;
+  if (!editable && selected !== "") {
+    groups.unshift({ actions: [{ label: "Copy", onSelect: () => navigator.clipboard.writeText(selected) }] });
+  }
+  if (groups.length === 0) groups.push(...page);
+  return { groups, closeFocus, hint: hint ?? BROWSER_MENU_HINT };
+}
