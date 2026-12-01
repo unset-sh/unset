@@ -2,6 +2,7 @@
   import { flushSync, tick, untrack } from "svelte";
   import { createAttachmentKey } from "svelte/attachments";
   import { prefersReducedMotion } from "svelte/motion";
+  import { browser } from "$app/env";
   import { enhance } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -20,6 +21,7 @@
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import { Kbd } from "#lib/components/ui/kbd/index.js";
   import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
   import { TextCard } from "#lib/components/ui/text-card/index.ts";
@@ -168,6 +170,31 @@
     sessionEnded = false;
     problems = new Map();
   }
+
+  /** The save bar's own form, which Ctrl+S (Command+S on a Mac) submits from anywhere on the page. */
+  let saveForm = $state<HTMLFormElement>();
+  /** The save shortcut as the Save button shows it; aria-keyshortcuts names both to assistive technology. */
+  const saveKeys = browser && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ S" : "Ctrl S";
+
+  /** Ctrl+S or Command+S saves while there is something to save and no save is out, instead of saving the web page. */
+  function saveShortcut(event: KeyboardEvent) {
+    if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+    if (event.key.toLowerCase() !== "s" || data.asPublic || changed.length === 0 || saving !== null) return;
+    event.preventDefault();
+    saveForm?.requestSubmit();
+  }
+
+  /** The floating save bar's height, while it shows. */
+  let barHeight = $state(0);
+  // Whatever scrolls into view (a focused control, a card the keyboard moved) stops above the floating save bar
+  // (WCAG 2.2 SC 2.4.11 Focus Not Obscured). The bar sits 1rem above the window's bottom edge (its bottom-4). The
+  // page's Content-Security-Policy refuses style attributes, so the padding is set through the CSSOM.
+  $effect(() => {
+    if (!showNotice || barHeight === 0) return;
+    const root = document.documentElement.style;
+    root.setProperty("scroll-padding-bottom", `calc(${barHeight}px + 1rem)`);
+    return () => root.removeProperty("scroll-padding-bottom");
+  });
 
   const save: SubmitFunction = ({ formData, cancel }) => {
     // One save at a time: a second one would send the same new cards again before the first gives them rkeys.
@@ -507,7 +534,7 @@
     <p><a href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}>Back to editing</a></p>
   {/if}
 {:else}
-  <form method="POST" action="?/save" class="flex flex-col gap-6" use:enhance={save}>
+  <form method="POST" action="?/save" class="flex flex-col gap-6" bind:this={saveForm} use:enhance={save}>
     {#if data.error}<p>{data.error}</p>{/if}
     <ProfileHeader
       name={data.name}
@@ -622,9 +649,9 @@
     {/if}
     {#if showNotice}
       <!-- A bar that stays at the bottom of the window, so it is in view wherever the member is on the page. -->
-      <div id="save-bar" class="sticky bottom-4 z-10 -mx-2 shadow-md">
+      <div id="save-bar" class="sticky bottom-4 z-10" bind:offsetHeight={barHeight}>
         {#if tooLarge || sessionEnded || failure !== ""}
-          <Alert.Root id="save-notice" tabindex={-1} data-tone="danger">
+          <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
             <Alert.Title>Not saved</Alert.Title>
             <Alert.Description>
               {#if tooLarge}
@@ -636,14 +663,14 @@
               {/if}
             </Alert.Description>
             <Alert.Action>
-              <Button type="submit" size="xs" disabled={changed.length === 0 || saving !== null}>Save</Button>
               <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
                 >Discard</Button
               >
+              {@render saveButton(changed.length === 0 || saving !== null)}
             </Alert.Action>
           </Alert.Root>
         {:else if unsaved}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning">
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning" data-elevated>
             <Alert.Title>Unsaved changes</Alert.Title>
             <Alert.Description>
               {#if unwritten.length > 0}
@@ -652,18 +679,18 @@
                 </ul>
                 Your words are still here.
               {:else}
-                This page has changes to save.
+                Your page has changes to save.
               {/if}
             </Alert.Description>
             <Alert.Action>
-              <Button type="submit" size="xs" disabled={saving !== null}>Save</Button>
               <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
                 >Discard</Button
               >
+              {@render saveButton(saving !== null)}
             </Alert.Action>
           </Alert.Root>
         {:else if dirty}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info">
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info" data-elevated>
             <Alert.Title>Nothing to save</Alert.Title>
             <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
             <Alert.Action>
@@ -671,7 +698,7 @@
             </Alert.Action>
           </Alert.Root>
         {:else if saved}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success">
+          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success" data-elevated>
             <Alert.Title>Saved</Alert.Title>
             <Alert.Description>Your page is up to date.</Alert.Description>
           </Alert.Root>
@@ -681,7 +708,14 @@
   </form>
 {/if}
 
+{#snippet saveButton(disabled: boolean)}
+  <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
+    >Save <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
+  >
+{/snippet}
+
 <svelte:document onpointerdown={deselectOutside} />
+<svelte:window onkeydown={saveShortcut} />
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
   <AlertDialog.Content>
