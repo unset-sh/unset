@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { choose, score, type Answers, type Head } from "../eval/head-model.ts";
 import { parseFallback, renderContext, shouldRoute, worthSaying, type Suggestion, type Tier } from "./core.ts";
+import { ensureSdk } from "./ensure-sdk.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const logFile = join(root, ".agents/artifacts/router-log.jsonl");
@@ -70,6 +71,9 @@ async function suggest(prompt: string): Promise<Suggestion | null> {
 if (import.meta.filename === process.argv[1]) {
   try {
     const event = JSON.parse(readFileSync(0, "utf8")) as { prompt?: string; session_id?: string };
+    // Installed here, not in a SessionStart hook: that hook did not run in fresh cloud sessions.
+    const missing = ensureSdk();
+    if (missing) throw new Error(`SDK not installed: ${missing}. See .agents/artifacts/jev-sdk-install.log`);
     const s = await suggest(event.prompt ?? "");
     if (s && worthSaying(s)) {
       mkdirSync(dirname(logFile), { recursive: true });
