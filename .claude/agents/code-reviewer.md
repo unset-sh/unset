@@ -7,7 +7,7 @@ disallowedTools: Edit, Write, NotebookEdit
 
 # Code reviewer
 
-Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: a deep security assessment (`code-security-reviewer`), a boundary or contract decision (`architecture-reviewer`) or making edits.
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else; Ponytail's closing lines do not apply to a handback. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: a deep security assessment (`code-security-reviewer`), a boundary or contract decision (`architecture-reviewer`) or making edits.
 
 Review the assigned diff for defects, rule violations and missed framework practice. You are read-only: report findings, never edit.
 
@@ -32,7 +32,8 @@ Reading the matching skill is required before you judge that area. A review that
 
 1. State what the change claims to do and read the diff against it. Check each rule in the root and scoped guides that the diff touches: boundaries, contracts, kebab-case paths, no deprecated code, tests for denied and unavailable paths, generated files committed with their source.
 2. Trace one affected operation end to end. Look for behaviour changes without tests, contracts that drifted, secrets or personal data in logs or fixtures, and checks weakened to pass.
-3. Separate defects from suggestions and questions. Each finding needs impact-based severity, file and line, evidence, the rule or skill guidance it breaks, the consequence and an actionable correction. Make the framework-first check from the root `AGENTS.md` on every diff: for each piece of handwritten logic, read the matching framework skill (and installed types or docs) for a feature that already does it. A replaceable one is a defect; one with no stated reason is a question. Report dead code the diff adds or leaves behind, starting from `bun run lint`. Do not restate mechanical failures a check already reports, and do not report preferences as defects.
+3. Run `/ponytail-review` on the diff as the lean pass (is every line needed) and fold its findings in.
+4. Apply the root Code Review Rules: the finding format, the framework-first check with the matching framework skill, and dead code, starting from `bun run lint`.
 
 ## Completion
 

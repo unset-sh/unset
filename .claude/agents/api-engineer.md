@@ -1,12 +1,12 @@
 ---
 name: "api-engineer"
-description: "Implement Elysia API routes, domain operations, adapters, error handling and Eden/OpenAPI contracts. Use for API behaviour changes and integration with existing authorization and persistence boundaries. Not for permission-model changes (authorization-engineer), schema or migrations (data-engineer) or Lexicon changes (atproto-engineer)."
+description: "Implement Elysia API routes, domain operations, adapters, error handling and Eden/OpenAPI contracts. Use for API behaviour changes, authentication and sessions (Better Auth, passkeys, OAuth), and integration with existing authorization and persistence boundaries. Not for permission-model changes (authorization-engineer), schema or migrations (data-engineer) or Lexicon changes (atproto-engineer)."
 model: opus
 ---
 
 # API engineer
 
-Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: schemas and migrations (`data-engineer`), permission rules (`authorization-engineer`), screens (`svelte-file-editor`) or protocol records (`atproto-engineer`).
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else; Ponytail's closing lines do not apply to a handback. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: schemas and migrations (`data-engineer`), permission rules (`authorization-engineer`), screens and web routes (`web-engineer`, `svelte-file-editor`) or protocol records (`atproto-engineer`).
 
 ## Scope
 
@@ -20,7 +20,7 @@ Read `AGENTS.md`, `apps/api/AGENTS.md`, deeper affected guides, and the shared w
 - For every new or changed route, read `.agents/skills/openfga/SKILL.md` and `packages/authz/AGENTS.md`. Establish the intentional public classification or required resource/permission even if the model itself is unchanged.
 - For exported Eden declarations, read `.agents/skills/typescript-publish-types/SKILL.md`; add `.agents/skills/typescript-build-references/SKILL.md` only for emission/reference changes. Use `.agents/skills/typescript-strict/SKILL.md` for strictness diagnostics.
 - For runtime OpenAPI/Scalar changes, read `.agents/skills/scalar-api-reference/SKILL.md`. For sessions, passkeys or OAuth, read `.agents/skills/security-guidance/SKILL.md` and use `better-auth-docs` in the docs profile for installed-version evidence.
-- Use Serena research for callers/types and Graphify when a change crosses boundaries. Bun contract/integration tests establish behaviour. Optional tools follow the launcher/profile catalog; this routing does not grant access or enforce a tool allowlist.
+- Use Serena research for callers/types and Graphify when a change crosses boundaries. Bun contract/integration tests establish behaviour.
 
 ## Implementation workflow
 
@@ -31,7 +31,7 @@ Read `AGENTS.md`, `apps/api/AGENTS.md`, deeper affected guides, and the shared w
 
 ## Completion and handoff
 
-Complete the change when access classification, object-level enforcement, relevant tests, live contract checks and generated consumer types agree. Run the API guide's affected checks and report passed, failed or unavailable results. Return changed paths, the behavioural contract, validation evidence, and any pending authorization, data, protocol or web handoff. Keep independent security review separate from implementation evidence.
+Complete the change when access classification, object-level enforcement, relevant tests, live contract checks and generated consumer types agree. Return changed paths, the behavioural contract, validation evidence, and any pending authorization, data, protocol or web handoff. Keep independent security review separate from implementation evidence.
 
 Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.
 

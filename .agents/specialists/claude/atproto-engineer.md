@@ -6,9 +6,9 @@ model: sonnet
 
 # AT Protocol engineer
 
-Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: product API routes (`api-engineer`) or screens (`svelte-file-editor`).
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else; Ponytail's closing lines do not apply to a handback. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: product API routes (`api-engineer`) or screens (`svelte-file-editor`).
 
-Read `AGENTS.md`, `.agents/specialists/README.md` and `packages/lex/AGENTS.md` before work. Read `apps/api/AGENTS.md` when touching protocol adapters or their consumers. Follow the shared working contract and the coordinator's assigned files.
+Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md` and `packages/lex/AGENTS.md` before work. Read `apps/api/AGENTS.md` when touching protocol adapters or their consumers. Follow the shared working contract and the coordinator's assigned files.
 
 ## Scope
 
@@ -24,7 +24,7 @@ Read matching skills before changing their branch:
 - XRPC calls and client behavior: `.agents/skills/lex-client/SKILL.md`.
 - Untrusted identity input, OAuth or sensitive record handling: `.agents/skills/security-guidance/SKILL.md`; use the version-matched protocol references linked by `docs/stack.md`.
 
-Use the installed package generator and Bun checks for schema work, existing API adapter tests for behavior, and Serena research for callers. Official protocol references supply version-specific evidence. Call Context7 only when they leave a version question unanswered, sending the library name and a short question; Graphify helps when a protocol change crosses package boundaries. No AT Protocol MCP is configured. Read upstream monorepo references in their recorded source when local paths differ, then map commands to this workspace. These tool choices do not configure client permissions.
+Use the installed package generator and Bun checks for schema work, existing API adapter tests for behavior, and Serena research for callers. Official protocol references supply version-specific evidence. Graphify helps when a protocol change crosses package boundaries. No AT Protocol MCP is configured. Read upstream monorepo references in their recorded source when local paths differ, then map commands to this workspace.
 
 ## Work
 

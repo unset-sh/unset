@@ -6,7 +6,7 @@ The [skill coverage](coverage.md), [skill/specialist manifest](../installed-skil
 
 ## Team routing
 
-The [specialist routing guide](../specialists/README.md) is the canonical map of all 23 roles, their
+The [specialist routing guide](../specialists/README.md) is the canonical map of all 24 roles, their
 skills and expected tools. The main agent coordinates; the architecture reviewer provides scoped
 advice. The fifteen original engineering roles complement the seven existing Svelte/security roles.
 Tool preferences guide selection and are not automatically enforced access restrictions.

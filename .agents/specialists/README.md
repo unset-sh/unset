@@ -1,6 +1,6 @@
 # Specialist routing
 
-Twenty-three specialist definitions are available for Codex and Claude: sixteen original Unset engineering roles
+Twenty-four specialist definitions are available for Codex and Claude: seventeen original Unset engineering roles
 and seven preserved upstream roles. Select the role whose trigger matches the assigned responsibility.
 The main agent coordinates the task and integrates the results.
 
@@ -13,7 +13,7 @@ The main agent coordinates the task and integrates the results.
 3. Use the smallest relevant tool set from the [launcher catalog](../tools/launchers.json) and
    [profiles](../tools/profiles/). Tool preferences in a prompt are routing guidance, not enforced isolation.
    Optional profiles need client activation and their stated target/access; report unavailable capabilities.
-4. Models are set in each Claude definition: Haiku for `git-engineer` and `pr-shepherd`; Sonnet for `atproto-engineer`,
+4. Models are set in each Claude definition: Haiku for `git-engineer`; Sonnet for `pr-shepherd`, `web-engineer`, `svelte-file-editor`, `atproto-engineer`,
    `design-system-engineer`, `platform-engineer`, `browser-qa`, `agent-tooling-engineer`, `code-reviewer`, `test-engineer`, `e2e-engineer`, `documentation-engineer`, `web-designer` and the security
    reviewers; Opus for `api-engineer`, `data-engineer`, `authorization-engineer` and `architecture-reviewer`.
    Codex roles inherit the parent model. No definition activates services, provisions access, spends
@@ -24,13 +24,12 @@ The main agent coordinates the task and integrates the results.
    assumptions and the next handoff. Distinguish source review, automated checks and observed runtime behavior.
    The coordinator selects an independent reviewer where the change needs one.
 
-7. Check fit first. A role's definition ends its opening with a "Not for" line. If the task mainly belongs to another
-   role, stop and reply `HANDBACK: <role> — <reason>` and nothing else, so a wrong choice costs one short turn.
-   The coordinator then re-dispatches. When passing a job to a role whose definition has no such line (the
-   upstream security and Svelte roles), include the same instruction in the job.
+7. Check fit first. Every role's definition opens with a fit check that ends in a "Not for" line. If the task mainly
+   belongs to another role, stop and reply `HANDBACK: <role> — <reason>` and nothing else, without Ponytail's
+   closing lines, so a wrong choice costs one short turn. The coordinator then re-dispatches.
 
-Use a specialist for a useful bounded assignment. Routine edits can stay with the main agent. Reading a
-skill remains required when its condition matches, whether or not a specialist is dispatched.
+Use a specialist for a useful bounded assignment. Routine edits stay with the main agent. A specialist does its
+own job and never re-delegates. Ponytail's rules reach every specialist through its SubagentStart hook.
 
 ## Engineering roles
 
@@ -39,12 +38,12 @@ Read the role body for conditional skill paths and completion checks.
 
 | Specialist                                                 | Trigger / ownership                                                                       | Main skills                                                                                           | Tools when needed                                                                    |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [architecture-reviewer](claude/architecture-reviewer.md)   | Boundaries, data authority, contracts and deployment trade-offs; advisory decision        | `unset-architecture-review`; relevant `aws-well-architected-review` methods                           | Graphify, Serena research. Context7 only after installed guidance leaves a version question unanswered. AWS methodology needs no operational account |
-| [api-engineer](claude/api-engineer.md)                     | API routes, operations, adapters and Eden/OpenAPI contracts                               | `elysiajs`, `openfga`, `scalar-api-reference`; conditional TypeScript/security guidance               | Serena, Better Auth docs, Bun contract checks. Context7 only after the Elysia skill leaves a version question unanswered |
+| [architecture-reviewer](claude/architecture-reviewer.md)   | Boundaries, data authority, contracts and deployment trade-offs; advisory decision        | `unset-architecture-review`; relevant `aws-well-architected-review` methods                           | Graphify, Serena research. AWS methodology needs no operational account |
+| [api-engineer](claude/api-engineer.md)                     | API routes, operations, adapters, Eden/OpenAPI contracts, and authentication and sessions | `elysiajs`, `openfga`, `scalar-api-reference`; conditional TypeScript/security guidance               | Serena, Better Auth docs, Bun contract checks |
 | [authorization-engineer](claude/authorization-engineer.md) | Permissions, relationships, visibility and tuple synchronization                          | `openfga`, `security-guidance`; scoped security/architecture review                                   | `fga` CLI, OpenFGA tests, documentation-only `openfga-docs`                          |
 | [data-engineer](claude/data-engineer.md)                   | Schema, queries, migration mechanics, transactions and cache consistency                  | `drizzle`, `postgresql-best-practices`; `valkey` for caching                                          | Drizzle check/export, read-only PostgreSQL profile, disposable fixtures              |
-| [git-engineer](claude/git-engineer.md)                     | Branches, commits, pull requests, merges, and cleanup of merged branches                 | Repository git rules in `AGENTS.md` and `working.md`. No general git skill pack is installed.         | `git` and `gh`. Delete a remote branch only after its pull request is merged.        |
-| [atproto-engineer](claude/atproto-engineer.md)             | Lexicons, XRPC, identifiers, PDS records and protocol compatibility                       | `lex-setup`, `lex-schema`, `lex-data`, `lex-client`                                                   | Package generators/checks, adapter tests. Context7 only after official protocol references leave a version question unanswered. No AT Protocol MCP is configured |
+| [git-engineer](claude/git-engineer.md)                     | Branches, commits, pull requests, and cleanup of merged branches; merging goes to `pr-shepherd` | Repository git rules in `AGENTS.md` and `working.md`. No general git skill pack is installed.         | `git` and `gh`. Delete a remote branch only after its pull request is merged.        |
+| [atproto-engineer](claude/atproto-engineer.md)             | Lexicons, XRPC, identifiers, PDS records and protocol compatibility                       | `lex-setup`, `lex-schema`, `lex-data`, `lex-client`                                                   | Package generators/checks, adapter tests. No AT Protocol MCP is configured |
 | [design-system-engineer](claude/design-system-engineer.md) | Shared visual/component contracts, tokens, themes and approved brand/UI SDK work          | `shadcn-svelte`, `ui-sdk`, Svelte skills, `ui-ux-pro-max` (persists only into `packages/brand`); TanStack for relevant tables                                | Svelte analyzer, shadcn CLI, one browser controller                                  |
 | [platform-engineer](claude/platform-engineer.md)           | Images, Compose, service topology, health and repository CI callers                       | Docker skills, `typescript-project-setup`, `typescript-update`, `iac-security-review`, `github-actions-hardening`; relevant GitHub/Dependabot guidance | Docker/Compose, Trivy, current GitHub app, scoped storage inspection                 |
 | [browser-qa](claude/browser-qa.md)                         | Reproduction and acceptance of user flows, responsive states, keyboard/focus and failures | `playwright-cli`; applicable Svelte/security guidance                                                 | Playwright or Chrome DevTools, existing checks; one controller per session           |
@@ -53,21 +52,24 @@ Read the role body for conditional skill paths and completion checks.
 | [code-reviewer](claude/code-reviewer.md)                   | Read-only review of a PR or diff; loads the framework skill for each touched area         | Svelte, shadcn-svelte, `elysiajs`, `drizzle`, `openfga`, `lex-*`, `typescript-*`, OWASP skills       | Serena research, `git diff`. Edit, Write and NotebookEdit are disallowed              |
 | [test-engineer](claude/test-engineer.md)                   | Unit and integration tests on the disposable Postgres, OpenFGA, Valkey and RustFS stack   | `openfga`, `drizzle`, `postgresql-best-practices`, `valkey`, `elysiajs`, `typescript-strict`         | Bun and Vitest, `fga` read-only wrapper, root `compose.yaml`                          |
 | [e2e-engineer](claude/e2e-engineer.md)                     | Repeatable Playwright tests of web flows; asks before adding the dependency               | `playwright-cli`, Svelte, `shadcn-svelte`, `web-security-review`                                      | Playwright MCP or CLI, local stack. One controller per session                        |
+| [web-engineer](claude/web-engineer.md)                     | SvelteKit routes, load functions, form actions, hooks, web sessions and the web backend adapter | Svelte skills, `web-security-review`, `security-guidance`, `valkey`, `openfga` | Svelte analyzer, Bun and Vitest in `apps/web` |
 | [web-designer](claude/web-designer.md)                     | Page and flow design, UX and WCAG 2.2 AA review; read-only, hands brand gaps to design-system-engineer | `shadcn-svelte`, `ui-sdk`; design stack `frontend-design`, `impeccable`, `ui-ux-pro-max`, `writing-guidelines`, `web-design-guidelines` | Playwright or Chrome DevTools to observe; Figma MCP and the design skills where the client has them |
 | [documentation-engineer](claude/documentation-engineer.md)| READMEs, guides, `docs/`, docs-site pages, the Starlight site and its deployment, and the DeepWiki generator            | `.claude/skills/org-documentation`, `writing-guidelines`, `writing-for-agents`                                            | Format and link checks, Serena; self-hosted DeepWiki only, through the tunnel with `DEEPWIKI_PROXY_PASSWORD` including its local-model Ask (the hosted `deepwiki` MCP is disallowed). No external generation without Alex's approval; `deepwiki-generation` MCP to prepare, start within an approved budget, monitor and read runs |
 
 
 API owns the operation; authorization owns permission semantics; data owns persistence mechanics.
 Each changed API route still follows OpenFGA guidance. Design-system engineering owns shared contracts;
-the existing Svelte editor handles assigned component implementation and framework validation. The architect
+the web engineer owns SvelteKit server code; the Svelte editor handles assigned component implementation and
+framework validation. The implementer writes the tests for its own change; the test engineer fills gaps. The architect
 reviews consequential decisions; the main agent retains coordination. Documentation engineering owns
 page plans, selected documentation/source inputs and their improvement from output reviews; agent tooling
 owns the MCP implementation.
 
 ## Existing upstream roles
 
-Vendor files stay unchanged. `svelte-file-editor` allow-lists Read, Grep, Glob, Edit, Write, the `svelte`
-MCP tools, and Bash only for `python3 .agents/tools/run.py svelte`; the other upstream bodies stay unchanged.
+The vendor files stay unchanged. The definitions here keep each upstream body and add a fit check and a
+repository-context paragraph. `svelte-file-editor` allow-lists Read, Grep, Glob, Edit, Write and the `svelte`
+MCP tools, with no Bash.
 
 | Specialist                                                     | Trigger                                                             | Skills                                                                                  | Tools when needed                                                             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -117,9 +119,15 @@ that second part. Several roles on one task is normal: name a lead and the helpe
 | --- | --- | --- |
 | Review changed code for security | `code-security-reviewer` | `api-security-reviewer` for routes, authentication or exposure; `ai-security-assessor` for agent, MCP or LLM code; `security-team-lead` only for a broad assessment that needs several reviewers consolidated |
 | Dependencies | `dependency-auditor` for advisories and supply chain | `platform-engineer` when the change is an image or CI pin |
+| SvelteKit route, load function, hook or session | `web-engineer` | `svelte-file-editor` for a component it needs; `api-engineer` when the API contract changes |
 | Svelte or UI work | `svelte-file-editor` for the component code | `design-system-engineer` when a token, theme or shared component contract changes; `browser-qa` to verify the result in a browser |
 | Permission change | `authorization-engineer` | `api-engineer` for the route that enforces it; `api-security-reviewer` for an independent review |
 | Schema or query change | `data-engineer` | `api-engineer` when the response contract changes |
+| Review of an API, data or authorization change | `code-reviewer` | `architecture-reviewer` as well, since those changes are written on Opus |
+| Browser checks | `browser-qa` for a one-off check | `e2e-engineer` to make it a repeatable test; `web-designer` for a UX or accessibility review |
+| Commit, pull request, merge | `git-engineer` for the commit and pull request | `pr-shepherd` to keep it current and enqueue it; only `pr-shepherd` merges |
+| Tests | The implementer, for its own change | `test-engineer` for gaps, failure paths and flaky tests |
+| `AGENTS.md` or other agent-facing text | `agent-tooling-engineer` for rules and structure | `documentation-engineer` for the human-facing wording |
 
 ## Overlapping roles: defaults
 
@@ -138,10 +146,12 @@ that second part. Several roles on one task is normal: name a lead and the helpe
 
 Canonical definitions live in `claude/` and `codex/`. Native `.claude/agents/*.md` and
 `.codex/agents/*.toml` are byte-identical real-file exports; update both central/client copies and
-[manifest hashes](../installed-skills.json) together. The ten original roles have matching prompt bodies
-in both formats and read skills conditionally through explicit file paths.
-They do not preload the entire skill catalog. `git-engineer` is limited to Read, Grep, Glob and Bash;
-`architecture-reviewer` disallows Edit, Write and NotebookEdit. The other roles inherit the parent's tools.
+[manifest hashes](../installed-skills.json) together. Every role has the same prompt body in both formats and
+reads skills conditionally through explicit file paths; they do not preload the entire skill catalog.
+`git-engineer` is limited to Read, Grep, Glob and Bash, and `pr-shepherd` to those plus the GitHub MCP tools.
+`architecture-reviewer`, `code-reviewer` and `web-designer` disallow Edit, Write and NotebookEdit;
+`documentation-engineer` disallows the hosted DeepWiki MCP. The upstream roles list their own tools above.
+The other roles inherit the parent's tools.
 
 Static verification covers formats, exports, source/skill paths and routing walkthroughs. It does not
 prove automatic delegation, model behavior or client-enforced tool restrictions. Confirm the definitions
