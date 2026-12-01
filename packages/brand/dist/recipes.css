@@ -206,3 +206,20 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* The floating save bar: an alert lifted off the page (data-elevated), with the menus' shadow. Its position is the consumer's. */
 [data-recipes="true"] [data-slot="alert"][data-elevated] {box-shadow:0 10px 30px color-mix(in oklab,var(--foreground) 18%,transparent)}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] [data-board-cell][data-dragging] > [data-slot="card"] {transform:none}}
+
+/* Avatars are squares with softened corners, never circles (Alex, 2026-12-01, the avatar design handoff, 4e). The
+   shadcn avatar's sizes (24 to 40px) take the 5px corner. */
+.style-vega :is(.cn-avatar,.cn-avatar::after,.cn-avatar-fallback,.cn-avatar-image,.cn-avatar-group-count) {border-radius:5px}
+/* The generated avatar (ascii-framed-v1): an inline SVG marked data-generated-avatar, its glyphs <text> elements. The
+   consumer picks the ink (data-ink 1 to 5, the chart colours) and the corner by drawn size (data-corner small below
+   24px, medium to 63px, large from 64px); frame glyphs and dots are data-part="frame", accent glyphs data-part="accent". */
+[data-generated-avatar] {display:block;flex-shrink:0;background:var(--avatar-ground);fill:var(--chart-1);font-family:var(--font-mono);font-weight:600;border-radius:5px}
+[data-generated-avatar][data-ink="2"] {fill:var(--chart-2)}
+[data-generated-avatar][data-ink="3"] {fill:var(--chart-3)}
+[data-generated-avatar][data-ink="4"] {fill:var(--chart-4)}
+[data-generated-avatar][data-ink="5"] {fill:var(--chart-5)}
+[data-generated-avatar] [data-part="frame"] {fill:var(--line)}
+[data-generated-avatar] [data-part="accent"] {fill:var(--link)}
+[data-generated-avatar][data-corner="small"] {border-radius:3px}
+[data-generated-avatar][data-corner="large"] {border-radius:10px}
+@media(forced-colors:active){[data-generated-avatar] {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}

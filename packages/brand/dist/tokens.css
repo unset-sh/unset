@@ -62,6 +62,7 @@
   --chart-3: #a6ba8a;
   --chart-4: #d29b8e;
   --chart-5: #bfb29e;
+  --avatar-ground: #161616;
   --info: var(--ink);
   --info-surface: var(--surface-raised);
   --info-border: var(--line-strong);
@@ -200,6 +201,7 @@
   --chart-3: #536742;
   --chart-4: #91584f;
   --chart-5: #6c6558;
+  --avatar-ground: #fff;
   --info: var(--ink);
   --info-surface: var(--surface-raised);
   --info-border: var(--line-strong);
@@ -339,6 +341,7 @@
   --chart-3: #536742;
   --chart-4: #91584f;
   --chart-5: #6c6558;
+  --avatar-ground: #fff;
   --info: var(--ink);
   --info-surface: var(--surface-raised);
   --info-border: var(--line-strong);
