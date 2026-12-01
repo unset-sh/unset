@@ -70,12 +70,15 @@ export function testDeps(
     loadPage: unused("cards.loadPage"),
     loadCard: unused("cards.loadCard"),
     allocateRkey: unused("cards.allocateRkey"),
+    uploadPicture: unused("cards.uploadPicture"),
+    recordCid: unused("cards.recordCid"),
     applyWrites: unused("cards.applyWrites"),
     ...overrides.cards,
   };
   const images: ImageUploads = {
     open: false,
     upload: unused("images.upload"),
+    draft: unused("images.draft"),
     ...overrides.images,
   };
   const passkeys: PasskeysPort = {

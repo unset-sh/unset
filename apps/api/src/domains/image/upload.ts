@@ -60,6 +60,18 @@ export function createImageUploads(deps: {
   return {
     /** Whether this process takes uploads at all: checked before the body is read. */
     open,
+    /**
+     * The member's draft for a save to publish: undefined when it expired, is someone else's, or uploads are off here;
+     * `unavailable` when the draft store did not answer.
+     */
+    async draft(did: Did, id: DraftId): Promise<ConvertedImage | undefined | "unavailable"> {
+      if (!open || drafts === undefined) return undefined;
+      try {
+        return await drafts.take(did, id);
+      } catch {
+        return "unavailable";
+      }
+    },
     async upload(
       did: Did,
       bytes: Uint8Array,

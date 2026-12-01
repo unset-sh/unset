@@ -1348,6 +1348,16 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                             width: number;
                                             height: number;
                                         };
+                                    } | {
+                                        draft: string;
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
                                     };
                                 }[];
                                 kind: "projects";
@@ -1368,11 +1378,21 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                         width: number;
                                         height: number;
                                     };
+                                } | {
+                                    draft: string;
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
                                 };
                                 publishedAt?: string;
                                 kind: "article";
                             } | {
-                                images: {
+                                images: ({
                                     image: {
                                         uri: string;
                                         cid: string;
@@ -1385,7 +1405,17 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                                         width: number;
                                         height: number;
                                     };
-                                }[];
+                                } | {
+                                    draft: string;
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                })[];
                                 show?: "carousel" | "mosaic" | "one";
                                 kind: "pictures";
                             };
@@ -1439,7 +1469,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             }[];
                             refused: {
                                 rkey: string;
-                                code: "card_repeated" | "content_invalid" | "document_empty" | "document_invalid" | "email_invalid" | "image_address" | "image_new" | "image_repeat" | "kind_mismatch" | "layout_invalid" | "list_too_long" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid" | "text_too_long" | "uri_scheme";
+                                code: "card_repeated" | "content_invalid" | "document_empty" | "document_invalid" | "email_invalid" | "image_address" | "image_draft_missing" | "image_new" | "image_repeat" | "kind_mismatch" | "layout_invalid" | "list_too_long" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid" | "text_too_long" | "uri_scheme";
                                 index: number;
                                 field?: string;
                             }[];
