@@ -1,11 +1,14 @@
 import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+import { stepsFor } from "#lib/card-board/drag.ts";
 import {
   arrange,
   type CardLayout,
+  type Corner,
   inDisplayOrder,
   type Move,
   moved,
   placeAfter,
+  resized,
   sameLayout,
 } from "#lib/card-board/layout.ts";
 import type { Surface } from "#lib/card-surface.ts";
@@ -186,6 +189,30 @@ export function toSend(drafts: readonly Draft[], cards: readonly SavedCard[]): S
  */
 export function draftsAfterMove(drafts: readonly Draft[], id: string, move: Move): Draft[] | null {
   return relaid(drafts, id, (places, at) => moved(places, at, move, TEXT));
+}
+
+/**
+ * The drafts once the card `id` is resized from its `corner`, `wider` columns and `taller` rows larger (card-board/
+ * layout.ts `resized`), or null when that changes nothing. The cards it covers move down, as after a move.
+ */
+export function draftsAfterResize(
+  drafts: readonly Draft[],
+  id: string,
+  corner: Corner,
+  wider: number,
+  taller: number,
+): Draft[] | null {
+  return relaid(drafts, id, (places, at) => resized(places, at, corner, wider, taller, TEXT));
+}
+
+/**
+ * The drafts once the card `id` is dragged `across` columns and `down` rows: the moves Alt and the arrows make, one
+ * cell at a time, so a drag lands where the same keys would. Null when no step changes anything.
+ */
+export function draftsAfterDrag(drafts: readonly Draft[], id: string, across: number, down: number): Draft[] | null {
+  let next: Draft[] | null = null;
+  for (const step of stepsFor(across, down)) next = draftsAfterMove(next ?? drafts, id, step) ?? next;
+  return next;
 }
 
 /**
