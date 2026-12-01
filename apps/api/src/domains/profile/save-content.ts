@@ -296,17 +296,21 @@ export function saveContent(
   const early = readerRefusal(content, imagesOf(read));
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
-  const next = { ...kept, $type, ...fields };
-  const parsed = card.$safeParse(fromJson({ ...record, $type: CARD_COLLECTION, content: next }));
-  if (!parsed.success) {
-    const issue = parsed.reason.issues[0];
-    if (issue === undefined) return refusal("content_invalid");
-    const field = fieldOf(issue.path);
-    if (issue.code !== "too_big") return refusal("content_invalid", field);
-    if (Array.isArray(issue.input)) return refusal("list_too_long", field);
-    return refusal(typeof issue.input === "string" ? "text_too_long" : "content_invalid", field);
-  }
-  return { ok: true, record: { ...record, content: next }, changed: true };
+  const next = { ...record, content: { ...kept, $type, ...fields } };
+  const invalid = lexiconRefusal(next);
+  return invalid ?? { ok: true, record: next, changed: true };
+}
+
+/** The lexicon's first issue with the whole record, as a refusal naming its field, or undefined when it is valid. */
+function lexiconRefusal(record: Readonly<Record<string, unknown>>): ContentRefusal | undefined {
+  const parsed = card.$safeParse(fromJson({ ...record, $type: CARD_COLLECTION }));
+  if (parsed.success) return undefined;
+  const issue = parsed.reason.issues[0];
+  if (issue === undefined) return refusal("content_invalid");
+  const field = fieldOf(issue.path);
+  if (issue.code !== "too_big") return refusal("content_invalid", field);
+  if (Array.isArray(issue.input)) return refusal("list_too_long", field);
+  return refusal(typeof issue.input === "string" ? "text_too_long" : "content_invalid", field);
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
