@@ -146,6 +146,30 @@ describe("notification store", () => {
     expect(await store.sweep()).toBe(0);
   });
 
+  test("the sweep deletes browsers' seen marks older than the retention and keeps newer ones", async () => {
+    const store = createNotificationStore(backend);
+    const now = Date.now();
+    const oldBrowser = member(new Date(0));
+    const newBrowser = member(new Date(0), oldBrowser.userId);
+    await store.insert(oldBrowser.userId, { reason: "sign_in" }, new Date(now - 31 * 86_400_000));
+    await store.insert(oldBrowser.userId, { reason: "sign_in" }, new Date(now - 86_400_000));
+    const ids = await admin(
+      `SELECT id FROM app.notification WHERE user_id = '${oldBrowser.userId}' ORDER BY created_at`,
+    );
+    const [stale, fresh] = ids.split("\n") as NotificationId[];
+    if (stale === undefined || fresh === undefined) throw new Error("entries were not stored");
+    await store.markSeen(oldBrowser, stale);
+    await store.markSeen(newBrowser, fresh);
+    const marks = () =>
+      admin(
+        `SELECT session_id FROM app.notification_session_seen
+          WHERE session_id IN ('${oldBrowser.sessionId}', '${newBrowser.sessionId}') ORDER BY session_id`,
+      );
+    expect(await marks()).toBe([oldBrowser.sessionId, newBrowser.sessionId].sort().join("\n"));
+    await store.sweep();
+    expect(await marks()).toBe(newBrowser.sessionId);
+  });
+
   test("an entry past the retention is not listed before the sweep runs", async () => {
     const store = createNotificationStore(backend);
     const alice = member(new Date(0));
