@@ -128,6 +128,7 @@ function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
     },
     {
       heading: "Turn into",
+      submenu: true,
       actions: BLOCKS.map(({ kind, label }) => ({ label, onSelect: () => live.block(kind) })),
     },
   ];
@@ -135,7 +136,7 @@ function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
 
 /**
  * What a right-click on the card, or Shift+F10 or the menu key on its cell, offers the shell. Inside the words the menu
- * opens with the words' own rows first: cut, copy, paste, select all, and the block types. A page cannot offer
+ * opens with the words' own rows first: cut, copy, paste, select all, and a "Turn into" submenu of block types. A page cannot offer
  * spelling suggestions, so the menu's hint says Shift + right-click keeps the browser's own. An item inside a card that
  * registers its own provider (`contextActions`) puts its rows ahead of the card's, as the shell reads the innermost
  * provider first; no card has items yet.
