@@ -130,7 +130,8 @@ function placed(entry: unknown, place: CardPlace): unknown {
   return { ...rest, layout: { ...place.layout } };
 }
 
-function sameLayout(stored: unknown, layout: CardLayout): boolean {
+/** Whether a stored layout, of any shape, is `layout`. */
+export function sameLayout(stored: unknown, layout: CardLayout): boolean {
   if (typeof stored !== "object" || stored === null) return false;
   const { x, y, w, h } = stored as Partial<Record<keyof CardLayout, unknown>>;
   return x === layout.x && y === layout.y && w === layout.w && h === layout.h;

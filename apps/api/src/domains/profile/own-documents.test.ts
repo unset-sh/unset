@@ -832,4 +832,18 @@ describe("saveOwnedDocuments", () => {
     );
     expect(moved.refused).toEqual([{ rkey: "3jzfcijpj2z2a", code: "layout_invalid", index: 0 }]);
   });
+
+  test("a card changed elsewhere or not on the page is refused for that before its layout", async () => {
+    const result = await saveOwnedDocuments(
+      repo(pageOf([{ uri: NOTE }])),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: "bafystale", place: true, layout: { x: 4, y: 0, w: 2, h: 2 } },
+        { rkey: "3jzfcijpj2z2z", cid: CID, place: true, layout: { x: 4, y: 0, w: 2, h: 2 } },
+      ],
+      NOW,
+    );
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
+    expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2z", code: "not_listed", index: 1 }]);
+  });
 });
