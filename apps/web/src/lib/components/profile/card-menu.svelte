@@ -143,7 +143,7 @@
 </script>
 
 <!-- The More button sits over the card's top end corner, so the card's content keeps clear of it. -->
-<div {@attach contextActions(provide)} class="relative flex min-w-0 flex-1 flex-col [&_[data-slot=card-content]]:pe-12">
+<div data-board-content {@attach contextActions(provide)} class="relative [&_[data-slot=card-content]]:pe-12">
   {@render children()}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
