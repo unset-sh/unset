@@ -94,17 +94,16 @@
 <input bind:this={input} type="file" accept=".md,.markdown,text/markdown,text/plain" hidden onchange={pick} />
 
 <Dialog.Root bind:open>
-  <!-- Brand's dialog is narrow (sm:max-w-md, in its base layer); source text wants the width of a page. -->
+  <!-- The dialog is narrow by default (sm:max-w-md); source text wants the width of a page. -->
   <Dialog.Content
-    class="w-[min(48rem,calc(100vw-2rem))] max-w-none"
+    class="sm:max-w-3xl"
     showCloseButton={false}
     onOpenAutoFocus={openFocus}
     onCloseAutoFocus={closeFocus}
   >
     <Dialog.Header class="flex-row flex-wrap items-center gap-2">
       <Dialog.Title id="{id}-title">Edit as Markdown</Dialog.Title>
-      <span class="grow"></span>
-      <Button type="button" variant="outline" size="sm" onclick={() => input?.click()}>
+      <Button type="button" variant="outline" size="sm" class="ms-auto" onclick={() => input?.click()}>
         <Icon name="upload" size={16} />
         Import .md file
       </Button>
@@ -130,14 +129,13 @@
       {#if refused !== null}<Field.Error id="{id}-limit">{refused}</Field.Error>{/if}
       <Field.Description role="status">{picked !== null && "loaded" in picked ? picked.loaded : ""}</Field.Description>
     </Field.Field>
-    <Dialog.Footer class="sm:items-center">
-      <Field.Description id="{id}-count">
+    <Dialog.Footer class="flex-row flex-wrap items-center">
+      <Field.Description id="{id}-count" class="basis-full sm:basis-auto">
         <span data-count>{count.toLocaleString("en")}</span> of {maxCharacters.toLocaleString("en")} characters
       </Field.Description>
-      <span class="grow"></span>
       <Dialog.Close>
         {#snippet child({ props })}
-          <Button {...props} type="button" variant="outline">Cancel</Button>
+          <Button {...props} type="button" variant="outline" class="ms-auto">Cancel</Button>
         {/snippet}
       </Dialog.Close>
       <Button type="button" disabled={refused !== null} onclick={apply}>Apply to card</Button>
