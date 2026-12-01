@@ -1,11 +1,11 @@
-// What the editor may change inside a card of a kind with items (links, contact buttons, skills, projects) or a code
-// card's file, and the checks it makes before a save sends it. A save sends a card's content whole, in the shape the
+// What the editor may change inside a card of a kind with items (links, contact buttons, skills, projects), a code
+// card's file or an article's words, and the checks it makes before a save sends it. A save sends a card's content whole, in the shape the
 // owner's read gives it without `surface` (apps/api src/domains/profile/save-content.ts `CardContent`), a project's
-// picture included as it was read. The API answers a show or icon value it does not know, or a string longer than its
+// picture and an article's cover included as they were read. The API answers a show or icon value it does not know, or a string longer than its
 // schema allows, by refusing the whole save (422, apps/api src/modules/page/model.ts and src/modules/profile/model.ts
-// `linksFields`, `contactFields`, `skillsFields`, `projectsFields`, `codeFields`), so the editor offers only known
+// `linksFields`, `contactFields`, `skillsFields`, `projectsFields`, `codeFields`, `articleFields`), so the editor offers only known
 // values and holds each field within the lexicon's limits (packages/lexicons/lexicons/sh/unset/card/links.json,
-// contact.json, skills.json, projects.json, code.json): graphemes, which a member counts, and UTF-8 bytes, which the
+// contact.json, skills.json, projects.json, code.json, article.json): graphemes, which a member counts, and UTF-8 bytes, which the
 // lexicon's maxLength counts and which are never fewer than the UTF-16 code units the API's schema counts.
 
 import { graphemeCount } from "#lib/profile-limits.ts";
@@ -26,8 +26,12 @@ export type ProjectsContent = Omit<CardOf<"projects">, "surface" | "layout">;
 /** A code card's content: what a save sends for it. */
 export type CodeContent = Omit<CardOf<"code">, "surface" | "layout">;
 
-/** The content of a card the editor changes in place: its items, or a code card's file. */
-export type ItemContent = LinksContent | ContactContent | SkillsContent | ProjectsContent | CodeContent;
+/** An article card's content: what a save sends for it. */
+export type ArticleContent = Omit<CardOf<"article">, "surface" | "layout">;
+
+/** The content of a card the editor changes in place: its items, a code card's file, or an article's words. */
+export type ItemContent =
+  LinksContent | ContactContent | SkillsContent | ProjectsContent | CodeContent | ArticleContent;
 
 /** A limit on a text field: at most `bytes` UTF-8 bytes and, when given, `graphemes` user-perceived characters. */
 export type TextLimit = { readonly bytes: number; readonly graphemes?: number };
@@ -74,6 +78,14 @@ export const CODE_LIMITS = {
   text: { graphemes: 10_000, bytes: 40_000 },
 } as const satisfies Record<string, TextLimit>;
 
+/** The lexicon's limits for an article card (article.json), and the API schema's for its date. */
+export const ARTICLE_LIMITS = {
+  uri: { bytes: 2000 },
+  title: { graphemes: 200, bytes: 2000 },
+  description: { graphemes: 300, bytes: 3000 },
+  publishedAt: { bytes: 64 },
+} as const satisfies Record<string, TextLimit>;
+
 /** How a projects card can show its projects (projects.json `show`): with their descriptions, or titles only. */
 export const PROJECTS_SHOWS = ["full", "titles"] as const;
 
@@ -111,7 +123,8 @@ export function contentOf(body: OwnedBody): ItemContent | null {
     case "contact":
     case "skills":
     case "projects":
-    case "code": {
+    case "code":
+    case "article": {
       const { surface: _surface, ...content } = body;
       return content;
     }
@@ -124,7 +137,8 @@ export function contentOf(body: OwnedBody): ItemContent | null {
  * Whether two contents hold the same. Content keeps the key order the owner's read gives it (apps/api src/domains/
  * profile/card-kinds.ts: a card's kind, title or heading and text, show, then its list; a link's uri, label,
  * description, icon; a button's type, address or uri, preset, label; a project's title, tag, description, uri, image;
- * a code card's kind, fileName, language, text), which contentOf keeps and every builder here follows, so their JSON
+ * a code card's kind, fileName, language, text; an article's kind, uri, title, description, cover, publishedAt), which
+ * contentOf keeps and every builder here follows, so their JSON
  * compares them.
  */
 export const sameContent = (a: ItemContent | null, b: ItemContent | null): boolean =>
@@ -372,6 +386,69 @@ export function codeOf(fields: CodeFields, was: CodeContent): CodeContent {
   };
 }
 
+/**
+ * What an article's form holds while the member edits it. `published` is the day it came out (YYYY-MM-DD, as a date
+ * field gives it), or "" for none.
+ */
+export type ArticleFields = { uri: string; title: string; description: string; published: string };
+
+/** The day, in UTC, that a stored `publishedAt` names, or "" when it names none. */
+const dayOf = (publishedAt: string | undefined): string => {
+  const date = publishedAt === undefined ? Number.NaN : Date.parse(publishedAt);
+  return Number.isNaN(date) ? "" : new Date(date).toISOString().slice(0, 10);
+};
+
+export const articleFields = (content: ArticleContent): ArticleFields => ({
+  uri: content.uri,
+  title: content.title,
+  description: content.description ?? "",
+  published: dayOf(content.publishedAt),
+});
+
+/** What is wrong with each field of an article's form, by field; empty when it can be saved. */
+export function articleErrors(fields: ArticleFields): Partial<Record<keyof ArticleFields, string>> {
+  const errors: Partial<Record<keyof ArticleFields, string>> = {};
+  const uri = fields.uri.trim();
+  const title = fields.title.trim();
+  if (uri === "") errors.uri = "Enter the article's address.";
+  else if (!isWebAddress(uri)) errors.uri = "Use an address that starts with https:// or http://.";
+  else if (!withinLimit(uri, ARTICLE_LIMITS.uri)) errors.uri = "That address is too long.";
+  if (title === "") errors.title = "Enter the article's title.";
+  else if (!withinLimit(title, ARTICLE_LIMITS.title)) {
+    errors.title = `Use at most ${ARTICLE_LIMITS.title.graphemes} characters.`;
+  }
+  if (!withinLimit(fields.description.trim(), ARTICLE_LIMITS.description)) {
+    errors.description = `Use at most ${ARTICLE_LIMITS.description.graphemes} characters.`;
+  }
+  if (fields.published !== "" && dayOf(`${fields.published}T00:00:00Z`) !== fields.published) {
+    errors.published = "Enter the day it came out, or leave it empty.";
+  }
+  return errors;
+}
+
+/**
+ * The article the form makes, keeping its cover (which the form does not change), in the read's key order: kind, uri,
+ * title, description, cover, publishedAt. A date the member left on its day keeps the time it was stored with; a new
+ * day is that day's start in UTC. An empty description or day is none.
+ */
+export function articleOf(fields: ArticleFields, was: ArticleContent): ArticleContent {
+  const description = fields.description.trim();
+  const publishedAt =
+    fields.published === ""
+      ? undefined
+      : fields.published === dayOf(was.publishedAt)
+        ? was.publishedAt
+        : `${fields.published}T00:00:00.000Z`;
+  return {
+    kind: "article",
+    uri: fields.uri.trim(),
+    title: fields.title.trim(),
+    ...(description === "" ? {} : { description }),
+    ...(was.cover === undefined ? {} : { cover: was.cover }),
+    ...(publishedAt === undefined ? {} : { publishedAt }),
+  };
+}
+
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json =>
@@ -479,6 +556,16 @@ function codeOfJson(value: Json): CodeContent | null {
   return typeof text === "string" && optionalString(text, CODE_LIMITS.text.bytes) ? (value as CodeContent) : null;
 }
 
+function articleOfJson(value: Json): ArticleContent | null {
+  if (!onlyKeys(value, ["kind", "uri", "title", "description", "cover", "publishedAt"])) return null;
+  const { uri, title, description, cover, publishedAt } = value;
+  if (typeof uri !== "string" || !optionalString(uri, ARTICLE_LIMITS.uri.bytes, 1) || !isWebAddress(uri)) return null;
+  if (typeof title !== "string" || !optionalString(title, ARTICLE_LIMITS.title.bytes)) return null;
+  if (!optionalString(description, ARTICLE_LIMITS.description.bytes)) return null;
+  if (!optionalString(publishedAt, ARTICLE_LIMITS.publishedAt.bytes, 1)) return null;
+  return cover === undefined || imageUseOf(cover) !== null ? (value as ArticleContent) : null;
+}
+
 function linksOfJson(value: Json): LinksContent | null {
   if (!onlyKeys(value, ["kind", "title", "show", "items"])) return null;
   const { title, show, items } = value;
@@ -513,6 +600,8 @@ export function parseContent(json: string): ItemContent | null {
       return projectsOfJson(value);
     case "code":
       return codeOfJson(value);
+    case "article":
+      return articleOfJson(value);
     default:
       return null;
   }
