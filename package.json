@@ -23,6 +23,9 @@
     "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",
     "lint": "bun --bun eslint . --max-warnings 0"
   },
+  "overrides": {
+    "cross-spawn": "7.1.2"
+  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/bun": "catalog:",
