@@ -1,8 +1,8 @@
 <!--
   A projects card: its title, then its projects side by side, each with its tag and, unless `show` is titles, its
   description. A project with an http(s) address is a link that opens in a new tab, outside SvelteKit's router
-  (rel="external") and says so (NEW_TAB_NOTE). Projects past the card's width scroll sideways in a region that takes
-  focus, so the keyboard scrolls it too.
+  (rel="external") and says so (NEW_TAB_NOTE). Brand's projects recipe scrolls the list sideways itself, so the list
+  takes focus and the keyboard scrolls it too.
 -->
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
@@ -20,8 +20,16 @@
     <Card.Title id={titleId}>{card.title}</Card.Title>
   </Card.Header>
 {/if}
-<Card.Content tabindex={0} role="region" aria-label={label} class="min-h-0 flex-1 overflow-x-auto">
-  <ul data-projects aria-labelledby={card.title === undefined ? undefined : titleId}>
+<Card.Content class="min-h-0 flex-1">
+  <!-- The list is the element that scrolls (brand's recipe), and a scrolling element takes focus so the keyboard can
+       scroll it (WCAG 2.1.1), like code-block-content's <pre>. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <ul
+    data-projects
+    tabindex={0}
+    aria-labelledby={card.title === undefined ? undefined : titleId}
+    aria-label={card.title === undefined ? label : undefined}
+  >
     {#each card.items as item, index (index)}
       {@const href = item.uri === undefined ? undefined : httpHref(item.uri)}
       <li data-project>

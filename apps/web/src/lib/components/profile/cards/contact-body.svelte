@@ -27,7 +27,8 @@
     </Card.Header>
   {/if}
   {#if buttons.length > 0}
-    <div data-contact-actions>
+    <!-- A footer, so the buttons get the card's inline padding. -->
+    <Card.Footer data-contact-actions>
       {#each buttons as button, index (index)}
         {@const { label: words, icon } = contactButton(button)}
         {@const href = button.type === "email" ? mailtoHref(button.address) : httpHref(button.uri)}
@@ -42,6 +43,6 @@
           >
         {/if}
       {/each}
-    </div>
+    </Card.Footer>
   {/if}
 </div>
