@@ -255,6 +255,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-board-scroll] {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent)}
 @supports (animation-timeline:scroll()) {[data-recipes="true"] [data-board-scroll] {animation:unset-board-fade linear both;animation-timeline:scroll(self);animation-range:calc(100% - 3rem) 100%}}
 [data-recipes="true"] [data-board-scroll]:focus-visible {-webkit-mask-image:none;mask-image:none}
+/* While the board is edited, an unselected card is one tab stop and its items leave the tab order, so a region
+   that scrolls there could not be reached from the keyboard: it clips instead (the fade still shows there is more),
+   and scrolls once the card is selected. */
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:not([data-selected]) :is([data-board-scroll],[data-projects],[data-pictures][data-layout="edit"]) {overflow:hidden}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
 
 /* The generated avatar (ascii-framed-v1, Alex, 2026-12-01, the avatar design handoff): an inline SVG marked

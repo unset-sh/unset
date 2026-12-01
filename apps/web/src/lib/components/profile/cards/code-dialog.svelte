@@ -5,7 +5,8 @@
   member picks one: none is saved, and the card is highlighted as its file name's extension says (highlighter.ts
   languageOfFile), which the choice names. A language the card holds that this list does not know stays offered as it
   is, so opening the dialog never changes it. Nothing reaches the card until Done, which hands back the content the
-  fields make (content.ts codeOf), or says what is wrong next to each field and puts focus on the first; Cancel and
+  fields make (content.ts codeOf) when they differ from what it held (nothing, when the member changed nothing, so
+  nothing is announced), or says what is wrong next to each field and puts focus on the first; Cancel and
   Escape leave the card as it was. A field the last save refused shows why under it while it holds the value that was
   refused. Bits UI owns the dialog's focus trap, Escape and ARIA (bits-ui 2.20.6 Dialog); the page decides where focus
   goes after.
@@ -19,6 +20,7 @@
     codeErrors,
     codeFields,
     codeOf,
+    sameContent,
   } from "#lib/card-board/content.ts";
   import { LANGUAGES, type Language, languageOfFile } from "#lib/highlight/highlighter.js";
   import { graphemeCount } from "#lib/profile-limits.ts";
@@ -113,7 +115,9 @@
       return;
     }
     applied = true;
-    onapply(codeOf(fields, held));
+    const next = codeOf(fields, held);
+    // Compared through codeOf on both sides, so the keys are in the same order whatever order the read gave them.
+    if (!sameContent(next, codeOf(opened, held))) onapply(next);
     open = false;
   }
 

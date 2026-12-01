@@ -29,6 +29,8 @@ export type ItemEditor<C extends ItemContent = ItemContent> = {
   onchange: (content: C, change: { message: string; undo?: string; focus?: string }) => void;
   /** Where focus goes when an item's right-click menu closes (#lib/shell/context-menu.ts `closeFocus`). */
   closeFocus: () => string | null;
+  /** Where focus goes when the card's form closes: its cell when a menu row opened the form, else null (its item). */
+  formFocus: () => string | null;
   /** Why the last save did not write the card, and the field it named, while the card holds what that save sent. */
   problem: { reason: string; field?: string } | undefined;
   /** The room the window's sticky header and floating save bar take, in pixels, which an item's form keeps clear of. */
