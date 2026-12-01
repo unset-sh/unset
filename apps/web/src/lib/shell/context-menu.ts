@@ -12,7 +12,12 @@ import type { Attachment } from "svelte/attachments";
 import type { IconName } from "#lib/components/icon/index.js";
 
 export type ContextAction = {
+  /** What the row shows, and its accessible name unless `ariaLabel` gives another. */
   label: string;
+  /** The row's accessible name when the label alone says too little ("2×1" is "2 wide, 1 tall"). */
+  ariaLabel?: string;
+  /** The keys that do the same outside the menu ("Alt ←"), shown at the row's end and not read out. */
+  shortcut?: string;
   icon?: IconName;
   disabled?: boolean;
   destructive?: boolean;
@@ -22,7 +27,12 @@ export type ContextAction = {
   onSelect: () => void | Promise<void>;
 };
 
-export type ContextGroup = { heading?: string; actions: ContextAction[] };
+export type ContextGroup = {
+  heading?: string;
+  actions: ContextAction[];
+  /** Lays a radio group out as brand's menu grid of this many columns (data-menu-grid, data-columns 1 to 5). */
+  columns?: number;
+};
 
 /** What a provider adds for one right-click, read when the menu opens. */
 export type Contribution = {
@@ -31,6 +41,8 @@ export type Contribution = {
   closeFocus?: (() => string | null) | undefined;
   /** Replaces the closing line that says how to reach the browser's menu. */
   hint?: string | undefined;
+  /** False when links inside never leave the page (an editor), so the menu offers no link rows for them. */
+  links?: boolean;
 };
 
 export type ContextProvider = (target: Element) => Contribution;
@@ -91,9 +103,7 @@ export function collect(
   let closeFocus: Contribution["closeFocus"];
   let hint: string | undefined;
   let claimed = false;
-
-  const link = target.closest("a[href]");
-  if (link instanceof HTMLAnchorElement) groups.push(...linkGroup(link, openInNewTab));
+  let links = true;
 
   for (let at: Element | null = target; at !== null; at = at.parentElement) {
     const provider = providers.get(at);
@@ -103,6 +113,13 @@ export function collect(
     groups.push(...contribution.groups);
     closeFocus ??= contribution.closeFocus;
     hint ??= contribution.hint;
+    if (contribution.links === false) links = false;
+  }
+
+  // An SVG link's href is not a string, and is left to the browser.
+  const link = links ? target.closest("a[href]") : null;
+  if (link !== null && "href" in link && typeof link.href === "string") {
+    groups.unshift(...linkGroup({ href: link.href }, openInNewTab));
   }
 
   const editable = target.closest(EDITABLE) !== null;
