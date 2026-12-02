@@ -28,7 +28,12 @@ const API_KID = "api";
 /** A Matrix device id the door draws: 16 upper-case letters and digits. */
 export const DEVICE_ID = /^[A-Z0-9]{16}$/;
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-/** The form door.browser.session_id keeps (a ULID's): this sign-in's own id, drawn here, which renew compares. */
+/**
+ * door.browser.session_id is now only renew's compare-and-set token: a sign-in moves the row only from the sign-in it
+ * read. The column held MAS session ids, and its CHECK still wants their form (26 of Crockford's base 32), so the
+ * token is drawn in it: 130 random bits, enough for a token that only has to differ. Dropping the form would be a
+ * migration that changes nothing the door does.
+ */
 const SIGN_IN_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /** One member signed in on one browser. `lockKey` is the 32 raw bytes; the store seals it. */
@@ -88,7 +93,7 @@ export function newDeviceId(random: (bytes: number) => Uint8Array): string {
   return out;
 }
 
-/** A fresh sign-in id of door.browser.session_id's form: 26 of Crockford's base 32, a ULID's form, from randomness. */
+/** A fresh sign-in token in door.browser.session_id's form: 26 random characters of Crockford's base 32. */
 export const newSignInId = (random: (bytes: number) => Uint8Array): string =>
   Array.from(random(26), (byte) => SIGN_IN_ALPHABET[byte % 32]).join("");
 

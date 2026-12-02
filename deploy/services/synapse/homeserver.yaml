@@ -38,10 +38,12 @@ password_config:
   enabled: false
 
 # Every chat session ends 24 hours after its sign-in, whatever its client does (the chat door's sign-in then runs
-# again on the same device). A non-refreshable token lives exactly that long (synapse/handlers/register.py:845-850);
-# refresh tokens stay on, and a refreshed session still ends there (handlers/register.py:892-907,
-# handlers/auth.py:837-858). An expired token is refused with soft_logout, and its device and keys stay
-# (synapse/api/auth/internal.py:221-227).
+# again on the same device). The door and the API ask for no refresh token, so their tokens are non-refreshable and
+# live exactly that long (synapse/handlers/register.py:845-850). Refresh tokens cannot be turned off beside
+# session_lifetime: null makes 1.165.0 fail at start (config/registration.py:186-195) and leaving the key out means
+# its default, 5m. A client that asks for one anyway still ends at session_lifetime (handlers/register.py:892-907,
+# handlers/auth.py:837-858; test/expiry.test.ts). An expired token is refused with soft_logout, and its device and
+# keys stay (synapse/api/auth/internal.py:221-227).
 session_lifetime: 24h
 refreshable_access_token_lifetime: 5m
 
