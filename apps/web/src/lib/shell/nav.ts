@@ -12,7 +12,8 @@
 //   server route with its policy and honest results, then the palette lists them.
 // - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.
-// - Messages: a real list with a count, loading and error states; until then it says it is coming.
+// - Messages: with chat configured (CHAT_ORIGIN), the chat page on unset.cc: a link on a phone, the chat box
+//   (components/shell/chat-dock.svelte) on a wider screen, with its count. Without it, it says it is coming.
 // - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
 // - Community and Explore (tabs): a page each with its route and policy; then the entry gets its `route`.
 import type { IconName } from "#lib/components/icon/index.js";
@@ -32,8 +33,10 @@ export type Shell = Readonly<{
   menu: readonly Destination[];
   /** The Create panel; empty for a visitor, who gets no Create button. */
   create: readonly Destination[];
-  /** Messages and Notifications; empty for a visitor. */
+  /** Messages and Notifications; empty for a visitor. Messages is left out when `chat` replaces it. */
   panels: readonly Panel[];
+  /** The chat page's origin for a member when chat is on, else null. */
+  chat: string | null;
 }>;
 
 export const SHELL_TEXT = {
@@ -63,6 +66,9 @@ export const SHELL_TEXT = {
   close: "Close",
   comingSoon: "coming soon",
   soon: "Soon",
+  messages: "Messages",
+  messagesWaiting: (count: string) => `Messages, ${count} with new messages`,
+  messagesBox: "Messages, from unset.cc",
 } as const;
 
 const TABS: readonly Destination[] = [
@@ -101,9 +107,13 @@ const PANELS: readonly Panel[] = [
   },
 ];
 
-/** What the shell offers this caller: a member when the gate found a session, otherwise a visitor. */
-export function shellFor(signedIn: boolean): Shell {
-  return signedIn
-    ? { signedIn, tabs: TABS, menu: MEMBER_MENU, create: CREATE, panels: PANELS }
-    : { signedIn, tabs: TABS, menu: VISITOR_MENU, create: [], panels: [] };
+/**
+ * What the shell offers this caller: a member when the gate found a session, otherwise a visitor. With `chatOrigin`
+ * (web's CHAT_ORIGIN), a member's Messages is the chat on unset.cc rather than a panel saying it is coming.
+ */
+export function shellFor(signedIn: boolean, chatOrigin?: string): Shell {
+  if (!signedIn) return { signedIn, tabs: TABS, menu: VISITOR_MENU, create: [], panels: [], chat: null };
+  const chat = chatOrigin ?? null;
+  const panels = chat === null ? PANELS : PANELS.filter((panel) => panel.id !== "messages-menu");
+  return { signedIn, tabs: TABS, menu: MEMBER_MENU, create: CREATE, panels, chat };
 }

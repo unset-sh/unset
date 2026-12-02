@@ -104,3 +104,35 @@ describe("listen address", () => {
     },
   );
 });
+
+describe("chat origin", () => {
+  const env = {
+    UNSET_ENV: "prod",
+    UNSET_SERVICE: "web",
+    UNSET_COMMIT: "c".repeat(40),
+    LISTEN_PORT: "3000",
+    PUBLIC_ORIGIN: "https://unset.test",
+    HTTP_ALLOWED_HOSTS: "unset.test",
+    TRUSTED_PROXY_MODE: "socket",
+    BACKEND_URL: "http://127.0.0.1:9",
+  };
+  const test_env = { ...env, UNSET_ENV: "test" };
+
+  test("is_optional_and_an_origin", () => {
+    expect(loadConfig(schema, test_env).CHAT_ORIGIN).toBeUndefined();
+    expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.cc" }).CHAT_ORIGIN).toBe("https://unset.cc");
+    for (const value of ["https://unset.cc/", "https://unset.cc/dm", "unset.cc"]) {
+      expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: value }), value).toThrow(ConfigError);
+    }
+  });
+
+  test("plain_http_only_in_dev_and_test", () => {
+    expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "http://127.0.0.1:4000" }).CHAT_ORIGIN).toBe(
+      "http://127.0.0.1:4000",
+    );
+    // prod with this env breaks the backend rule too; only the chat key is asserted here.
+    expect(() => loadConfig(schema, { ...env, CHAT_ORIGIN: "http://127.0.0.1:4000" })).toThrow(
+      expect.objectContaining({ problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) }),
+    );
+  });
+});

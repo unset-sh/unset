@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import {
   type Config,
   defineEntrypointConfig,
+  type Field,
   int,
   oneOf,
   optionalSecretFile,
@@ -67,6 +68,22 @@ const sharedLimitConfig = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 2_000, default: 250 }),
 };
 
+/**
+ * Chat on unset.cc (apps/chat-door's PUBLIC_ORIGIN). Unset, Messages stays "coming soon" and no frame is allowed. Set,
+ * the shell links and frames it and /chat/sign-in sends the ticket there; https outside dev and test.
+ */
+const chatOrigin: Field<string | undefined> = { ...origin({ protocols: ["https:", "http:"] }), optional: true };
+const chatConfig = {
+  CHAT_ORIGIN: withRule(
+    chatOrigin,
+    (config) =>
+      config.CHAT_ORIGIN === undefined ||
+      String(config.CHAT_ORIGIN).startsWith("https:") ||
+      config.UNSET_ENV === "dev" ||
+      config.UNSET_ENV === "test",
+  ),
+};
+
 export const schema = defineEntrypointConfig("web", {
   // Host processes stay on loopback unless deployment explicitly chooses another interface. A literal address
   // avoids DNS changing the interface at boot; IPv6 zone identifiers are not deployment settings here.
@@ -78,6 +95,7 @@ export const schema = defineEntrypointConfig("web", {
   ...searchConfig,
   ...backendConfig,
   ...sharedLimitConfig,
+  ...chatConfig,
 });
 
 export type WebConfig = Config<(typeof schema)["fields"]>;

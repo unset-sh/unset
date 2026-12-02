@@ -1,9 +1,12 @@
 // GET and POST /settings/security: the member's passkeys and security keys. Backend does every
 // check through Better Auth's passkey plugin; this page only carries WebAuthn's JSON between the browser and backend.
 // Adding one runs the browser's `navigator.credentials.create`, so it needs script; renaming and removing are plain
-// forms that work without it. A session that has ended sends the member to sign in again.
+// forms that work without it. A session that has ended sends the member to sign in again. Adding a passkey beside
+// another and removing one first ask for one of them (`passkey_required`): with script the page runs that step and
+// sends the form again; the first passkey needs a recent sign-in instead (`sign_in_again`).
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { ERROR_CODES } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -30,6 +33,8 @@ const refused = (refusal: Refusal, cookies: Cookies) =>
   fail(ERROR_CODES[refusal.code].status, {
     error: shown(refusal, cookies),
     signInAgain: refusal.code === "security.sign_in_again",
+    // The page's script runs the passkey step (#lib/passkey/confirm.ts), then sends the same form again.
+    stepUp: refusal.code === "security.passkey_required",
   });
 
 /** A name as backend takes it: 1 to 64 characters, not only spaces. */
@@ -58,6 +63,10 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 };
 
 export const actions: Actions = {
+  // The passkey step adding a second passkey and removing any need first (lib/server/passkey-check.ts).
+  passkeyOptions,
+  passkeyCheck,
+
   /** Starts adding a passkey: the options go to the page's script, the ceremony into this browser's cookie only. */
   start: async ({ locals, cookies }) => {
     const member = memberOf(locals);

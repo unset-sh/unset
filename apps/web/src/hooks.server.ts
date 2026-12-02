@@ -12,7 +12,7 @@ import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks"
 import { building, dev } from "$app/env";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { services, startServices } from "#lib/server/compose.ts";
-import { narrowed, zeroScriptCsp } from "#lib/server/http/csp.ts";
+import { framedBySelf, narrowed, withChatFrames, zeroScriptCsp } from "#lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver } from "#lib/server/http/index.ts";
 import type { PolicyName } from "#lib/server/http/limits/policies.ts";
 import type { PageGroup, RoutePolicy } from "#lib/server/http/policy.ts";
@@ -255,7 +255,12 @@ export const handle: Handle = async (input) => {
     // group's fallback (default-src 'none') would block its stylesheet.
     if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
   }
-  return withGroupHeaders(response, group, personal, event.isDataRequest);
+  const out = withGroupHeaders(response, group, personal, event.isDataRequest);
+  if (policy?.framable === true) {
+    out.headers.set("content-security-policy", framedBySelf(out.headers.get("content-security-policy") ?? ""));
+    out.headers.set("x-frame-options", "SAMEORIGIN");
+  }
+  return out;
 };
 
 /**
@@ -291,7 +296,10 @@ function withGroupHeaders(
  * SvelteKit's own policy for a page that runs its client, narrowed to our paths. Under `vite dev` Vite serves files
  * from other paths, so 'self' stays.
  */
-const kitPolicy = (kit: string): string => (dev ? kit : narrowed(kit, config.PUBLIC_ORIGIN));
+const kitPolicy = (kit: string): string =>
+  dev
+    ? withChatFrames(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN)
+    : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN);
 
 /**
  * An error a route did not answer itself. SvelteKit's own (a 404, a bad request) is shown by its code with nothing

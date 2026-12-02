@@ -45,7 +45,10 @@ type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["post"]>
   | CodesOf<Api["me"]["passkey-registrations"]["post"]>
   | CodesOf<Api["me"]["passkeys"][":id"]["patch"]>
-  | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>;
+  | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>
+  | CodesOf<Api["me"]["passkey-assertions"]["options"]["post"]>
+  | CodesOf<Api["me"]["passkey-assertions"]["post"]>;
+type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
 type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
@@ -61,15 +64,30 @@ function documentBody(document: DocumentDraft) {
   const { content } = document;
   switch (content.kind) {
     case "links":
-      return { ...document, content: { ...content, items: [...content.items] } };
+      return {
+        ...document,
+        content: { ...content, items: [...content.items] },
+      };
     case "contact":
-      return { ...document, content: { ...content, buttons: [...content.buttons] } };
+      return {
+        ...document,
+        content: { ...content, buttons: [...content.buttons] },
+      };
     case "skills":
-      return { ...document, content: { ...content, items: [...content.items] } };
+      return {
+        ...document,
+        content: { ...content, items: [...content.items] },
+      };
     case "projects":
-      return { ...document, content: { ...content, items: [...content.items] } };
+      return {
+        ...document,
+        content: { ...content, items: [...content.items] },
+      };
     case "pictures":
-      return { ...document, content: { ...content, images: [...content.images] } };
+      return {
+        ...document,
+        content: { ...content, images: [...content.images] },
+      };
     case "code":
     case "article":
       return { ...document, content };
@@ -188,7 +206,19 @@ const PASSKEY = {
   invalid_request: "security.invalid",
   not_found: "security.not_found",
   failed: "security.unavailable",
+  passkey_required: "security.passkey_required",
+  passkey_missing: "security.passkey_missing",
 } as const satisfies Record<PasskeyCodes, ErrorCode>;
+const CHAT_TICKET = {
+  no_session: "login.session_ended",
+  passkey_required: "security.passkey_required",
+  passkey_missing: "security.passkey_missing",
+  chat_closed: "chat.closed",
+  chat_unavailable: "chat.unavailable",
+  // web checks the state's form before asking, so either is the API out of step: chat cannot open now.
+  invalid_request: "chat.unavailable",
+  failed: "chat.unavailable",
+} as const satisfies Record<ChatTicketCodes, ErrorCode>;
 const DEVICE = {
   no_session: "login.session_ended",
   forbidden: "devices.forbidden",
@@ -258,7 +288,11 @@ async function call<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** PEM text for mutual TLS with backend: web's client certificate and key, and the CA that signed backend's. */
-export type BackendTls = { readonly cert: string; readonly key: string; readonly ca: string };
+export type BackendTls = {
+  readonly cert: string;
+  readonly key: string;
+  readonly ca: string;
+};
 
 /**
  * `fetch` that shows web's certificate and trusts only `tls.ca` for backend's (Bun 1.4.5 `fetch` option `tls`,
@@ -291,6 +325,15 @@ export function createBackendAccounts(options: {
     // Eden turns any string that looks like a date into a Date, a display name included, unless told not to.
     parseDate: false,
   });
+  // shortcut: the API names this path segment `:actor` on the profile routes and `:did` on `/users/:did/chat-contact`,
+  // so Eden's type asks for both keys while its runtime takes exactly one (treaty2 `Object.keys(d).length !== 1`).
+  // One key is sent, typed as both; drop this once the API uses one name for the segment.
+  // The profile routes' half of the union its call answers; web does not call chat-contact.
+  const user = (actor: string) =>
+    api.users({ actor } as { actor: string; did: string }) as Exclude<
+      ReturnType<typeof api.users>,
+      { "chat-contact": unknown }
+    >;
   const as = (token: string, deadline: AbortSignal) => ({
     headers: { authorization: `Bearer ${token}` },
     fetch: { signal: deadline },
@@ -299,7 +342,9 @@ export function createBackendAccounts(options: {
   return {
     oauthClientMetadata: (deadline) =>
       call(async () => {
-        const result = await api.auth["oauth-client-metadata"].get({ fetch: { signal: deadline } });
+        const result = await api.auth["oauth-client-metadata"].get({
+          fetch: { signal: deadline },
+        });
         if (result.error) throw new AppError("service.unavailable");
         return JSON.stringify(result.data);
       }),
@@ -316,7 +361,10 @@ export function createBackendAccounts(options: {
         // The member's browser's User-Agent goes as this call's own, which backend keeps with the session.
         const result = await api.auth["sign-in"].atproto.callback.post(
           { query, nonce },
-          { fetch: { signal: deadline }, ...(userAgent ? { headers: { "user-agent": userAgent } } : {}) },
+          {
+            fetch: { signal: deadline },
+            ...(userAgent ? { headers: { "user-agent": userAgent } } : {}),
+          },
         );
         if (result.error) return mapped(result.error, COMPLETE);
         const { sessionToken, expiresAt } = result.data;
@@ -347,21 +395,25 @@ export function createBackendAccounts(options: {
 
     publicProfile: (actor, deadline, token) =>
       call(async () => {
-        const result = await api
-          .users({ actor })
-          .profile.get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
+        const result = await user(actor).profile.get(
+          token === undefined ? { fetch: { signal: deadline } } : as(token, deadline),
+        );
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
         const { cards, restricted, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
-        return { ok: true, profile, cards, ...(restricted === true ? { restricted } : {}) };
+        return {
+          ok: true,
+          profile,
+          cards,
+          ...(restricted === true ? { restricted } : {}),
+        };
       }),
 
     libraryImage: ({ did, rkey, cid }, deadline, token) =>
       call(async () => {
-        const result = await api
-          .users({ actor: did })
+        const result = await user(did)
           .images({ rkey })({ cid })
           .get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
         if (result.error) return mapped(result.error, LIBRARY_IMAGE);
@@ -372,9 +424,10 @@ export function createBackendAccounts(options: {
 
     avatarImage: (did, cid, deadline) =>
       call(async () => {
-        const result = await api
-          .users({ actor: did })
-          .avatar.get({ query: cid === undefined ? {} : { cid }, fetch: { signal: deadline } });
+        const result = await user(did).avatar.get({
+          query: cid === undefined ? {} : { cid },
+          fetch: { signal: deadline },
+        });
         if (result.error) return mapped(result.error, LIBRARY_IMAGE);
         // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
         if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
@@ -453,13 +506,19 @@ export function createBackendAccounts(options: {
       call(async () => {
         const response = await fetcher(`${options.url.replace(/\/$/, "")}/me/images`, {
           method: "POST",
-          headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" },
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/octet-stream",
+          },
           body: picture,
           signal: deadline,
         });
         const value: unknown = await response.json().catch(() => null);
         if (response.status === 201 && isDraft(value)) {
-          return { ok: true, draft: { id: value.id, width: value.width, height: value.height } };
+          return {
+            ok: true,
+            draft: { id: value.id, width: value.width, height: value.height },
+          };
         }
         if (response.ok) throw new AppError("service.unavailable");
         return mapped({ value }, IMAGES);
@@ -469,7 +528,10 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.passkeys.get(as(token, deadline));
         if (result.error) return mapped(result.error, PASSKEY);
-        return { ok: true, passkeys: result.data.data.map((p): Passkey => ({ ...p })) };
+        return {
+          ok: true,
+          passkeys: result.data.data.map((p): Passkey => ({ ...p })),
+        };
       }),
 
     startPasskey: (token, deadline) =>
@@ -500,11 +562,42 @@ export function createBackendAccounts(options: {
         return { ok: true };
       }),
 
+    startPasskeyCheck: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["passkey-assertions"].options.post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true, check: result.data };
+      }),
+
+    checkPasskey: (token, answer, deadline) =>
+      call(async () => {
+        const result = await api.me["passkey-assertions"].post(answer, as(token, deadline));
+        if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true };
+      }),
+
+    chatTicket: (token, state, deadline) =>
+      call(async () => {
+        const result = await api.me.chat.tickets.post({ state }, as(token, deadline));
+        if (result.error) return mapped(result.error, CHAT_TICKET);
+        return { ok: true, ticket: result.data.ticket };
+      }),
+
+    // The count never fails a page: any refusal, a malformed answer or a backend that is down is "not known".
+    chatCount: async (token, deadline) => {
+      const result = await api.me.chat.count.get(as(token, deadline)).catch(() => null);
+      const unread: unknown = result?.data?.unread;
+      return Number.isSafeInteger(unread) && (unread as number) >= 0 ? (unread as number) : null;
+    },
+
     devices: (token, deadline) =>
       call(async () => {
         const result = await api.me.sessions.get(as(token, deadline));
         if (result.error) return mapped(result.error, DEVICE);
-        return { ok: true, devices: result.data.data.map((d): Device => ({ ...d })) };
+        return {
+          ok: true,
+          devices: result.data.data.map((d): Device => ({ ...d })),
+        };
       }),
 
     endDevice: (token, id, deadline) =>
@@ -516,7 +609,10 @@ export function createBackendAccounts(options: {
 
     notifications: (token, deadline, limit) =>
       call(async () => {
-        const result = await api.me.notifications.get({ query: { limit }, ...as(token, deadline) });
+        const result = await api.me.notifications.get({
+          query: { limit },
+          ...as(token, deadline),
+        });
         if (result.error) return mapped(result.error, NOTIFICATIONS);
         const entries = result.data.data.map((entry) => ({
           id: entry.id,
@@ -558,9 +654,19 @@ export function createBackendAccounts(options: {
 
     searchWeb: (token, deadline, query) =>
       call(async () => {
-        const result = await api.search.web.get({ query: { q: query }, ...as(token, deadline) });
+        const result = await api.search.web.get({
+          query: { q: query },
+          ...as(token, deadline),
+        });
         if (result.error) return mapped(result.error, SEARCH);
-        return { ok: true, results: result.data.data.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet })) };
+        return {
+          ok: true,
+          results: result.data.data.map((r) => ({
+            title: r.title,
+            url: r.url,
+            snippet: r.snippet,
+          })),
+        };
       }),
   };
 }

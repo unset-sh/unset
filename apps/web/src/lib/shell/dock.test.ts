@@ -1,0 +1,82 @@
+// The shell's side of the chat box protocol: who it listens to, what it accepts, and where its links go.
+import { describe, expect, test } from "vitest";
+import { boxMessage, dmHref, dmTarget, dockSignIn, messageHref } from "./dock.ts";
+
+const CHAT = "https://unset.cc";
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const STATE = "a".repeat(43);
+const frame = {} as MessageEventSource;
+const from = (data: unknown, source: MessageEventSource | null = frame, origin = CHAT) => ({ source, origin, data });
+
+describe("boxMessage", () => {
+  test("takes_each_of_the_box's_messages_from_its_frame_and_origin", () => {
+    expect(boxMessage(from({ type: "unset.dock.sign_in", state: STATE }), frame, CHAT)).toEqual({
+      kind: "sign_in",
+      state: STATE,
+    });
+    expect(boxMessage(from({ type: "unset.dock.layout", kind: "minimised" }), frame, CHAT)).toEqual({
+      kind: "layout",
+      layout: "minimised",
+    });
+    expect(boxMessage(from({ type: "unset.dock.count", unread: 3 }), frame, CHAT)).toEqual({
+      kind: "count",
+      unread: 3,
+    });
+    expect(boxMessage(from({ type: "unset.dock.count", unread: null }), frame, CHAT)).toEqual({
+      kind: "count",
+      unread: null,
+    });
+    expect(boxMessage(from({ type: "unset.dock.close" }), frame, CHAT)).toEqual({ kind: "close" });
+    expect(boxMessage(from({ type: "unset.dock.logged_out", done: false }), frame, CHAT)).toEqual({
+      kind: "logged_out",
+      done: false,
+    });
+  });
+
+  test("ignores_another_origin_or_another_window", () => {
+    const data = { type: "unset.dock.close" };
+    expect(boxMessage(from(data, frame, "https://evil.example"), frame, CHAT)).toBeNull();
+    expect(boxMessage(from(data, frame, "https://unset.sh"), frame, CHAT)).toBeNull();
+    expect(boxMessage(from(data, {} as MessageEventSource), frame, CHAT)).toBeNull();
+    expect(boxMessage(from(data, null), frame, CHAT)).toBeNull();
+    expect(boxMessage(from(data), undefined, CHAT)).toBeNull();
+  });
+
+  test("ignores_shapes_outside_the_protocol", () => {
+    for (const data of [
+      null,
+      "unset.dock.close",
+      { type: "unset.dock.sign_in", state: "short" },
+      { type: "unset.dock.layout", kind: "full" },
+      { type: "unset.dock.count", unread: -1 },
+      { type: "unset.dock.count", unread: 1.5 },
+      { type: "unset.dock.count", unread: "2" },
+      { type: "unset.dock.logged_out" },
+      { type: "unset.dock.open", did: DID },
+    ]) {
+      expect(boxMessage(from(data), frame, CHAT), JSON.stringify(data)).toBeNull();
+    }
+  });
+});
+
+describe("links", () => {
+  test("the_frame_signs_in_through_web's_hop_in_dock_mode", () => {
+    expect(dockSignIn(STATE)).toBe(`/chat/sign-in?state=${STATE}&dock=`);
+  });
+
+  test("a_message_link_round_trips_and_nothing_else_is_one", () => {
+    expect(dmTarget(dmHref(CHAT, DID), CHAT)).toBe(DID);
+    expect(dmTarget(`https://unset.sh/dm/${DID}`, CHAT)).toBeNull();
+    expect(dmTarget(`${CHAT}/`, CHAT)).toBeNull();
+    expect(dmTarget(`${CHAT}/dm/not-a-did`, CHAT)).toBeNull();
+  });
+
+  test("the_message_link_shows_only_on_a_readable_profile_of_someone_else", () => {
+    const page = { chat: CHAT, viewer: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", did: DID, restricted: false };
+    expect(messageHref(page)).toBe(dmHref(CHAT, DID));
+    expect(messageHref({ ...page, restricted: true })).toBeNull();
+    expect(messageHref({ ...page, viewer: DID })).toBeNull();
+    expect(messageHref({ ...page, viewer: null })).toBeNull();
+    expect(messageHref({ ...page, chat: null })).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-// The browser's cookies for signing in, the session, the theme and adding a passkey.
+// The browser's cookies for signing in, the session, the theme, adding a passkey and the way back to chat.
 // Each is host-only by its `__Host-` prefix (Secure,
 // Path=/, no Domain; RFC 6265bis §4.1.3.2) and HttpOnly. They are written through SvelteKit's `cookies` API (kit 3.2.0
 // src/runtime/server/cookie.js) and read from the raw header, because `cookies.get` silently takes the first of two.
@@ -11,6 +11,9 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /** What binds a sign-in to this browser: 32 random bytes, base64url, as backend's sign-in routes take it. */
 export const NONCE = /^[A-Za-z0-9_-]{43}$/;
+
+/** The chat door's one-time value for its sign-in hop (apps/chat-door): 32 random bytes, base64url. */
+export const CHAT_STATE = /^[A-Za-z0-9_-]{43}$/;
 
 const COOKIES = {
   /**
@@ -36,6 +39,11 @@ const COOKIES = {
    * five minutes, the plugin's own limit for the challenge (@better-auth/passkey 1.7.25 `MAX_AGE_IN_SECONDS`).
    */
   passkey: { name: "__Host-passkey", sameSite: "strict", maxAge: 300, shape: /^[A-Za-z0-9._~%+/=-]{1,512}$/ },
+  /**
+   * The chat hop a visitor was on when sent to sign in (GET /chat/sign-in): the door's one-time value, so the callback
+   * goes back there. Lax, so the authorization server's redirect back has it; the door's own value lives 600 s too.
+   */
+  chat: { name: "__Host-chat_return", sameSite: "lax", maxAge: 600, shape: CHAT_STATE },
 } as const;
 
 export type BrowserCookie = keyof typeof COOKIES;

@@ -68,6 +68,12 @@ export const ERROR_CODES = {
   "security.not_found": { status: 404, public: true },
   "security.forbidden": { status: 403, public: true },
   "security.unavailable": { status: 503, public: true },
+  /** Adding, removing a passkey or opening chat needs a passkey assertion from the last five minutes. */
+  "security.passkey_required": { status: 403, public: true },
+  "security.passkey_missing": { status: 403, public: true },
+  // Chat on unset.cc, opened from unset.sh (POST /me/chat/tickets).
+  "chat.closed": { status: 403, public: true },
+  "chat.unavailable": { status: 503, public: true },
   // Signed-in browsers (Settings › Devices).
   "devices.sign_in_again": { status: 403, public: true },
   "devices.current": { status: 409, public: true },

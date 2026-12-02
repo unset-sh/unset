@@ -1,0 +1,53 @@
+// The browser's half of the passkey step (lib/server/passkey-check.ts): this page's `?/passkeyOptions` action gives
+// WebAuthn's request options, the browser's own JSON methods turn them into `navigator.credentials.get` and its answer
+// back into JSON (WebAuthn Level 3 `parseRequestOptionsFromJSON` and `toJSON`,
+// https://www.w3.org/TR/webauthn-3/#sctn-parseRequestOptionsFromJSON), so no WebAuthn package is needed, and
+// `?/passkeyCheck` gives it to the API. Actions are called as SvelteKit documents for a form posted by script
+// (`deserialize` from `$app/forms`, https://svelte.dev/docs/kit/form-actions#Progressive-enhancement-Custom-event-listener).
+import { deserialize } from "$app/forms";
+
+export const PASSKEY_TEXT = {
+  unsupported: "Confirming with a passkey needs JavaScript and a browser that supports passkeys.",
+  cancelled: "Your passkey was not used. Try again when you're ready, or use another passkey or security key.",
+  failed: "Your passkey could not be checked right now. Try again.",
+} as const;
+
+/** Whether this browser has WebAuthn's JSON methods. */
+export const passkeysSupported = (): boolean =>
+  typeof PublicKeyCredential === "function" && "parseRequestOptionsFromJSON" in PublicKeyCredential;
+
+async function post(action: string, fields: Record<string, string> = {}) {
+  const body = new FormData();
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  const response = await fetch(`?/${action}`, { method: "POST", body, headers: { "x-sveltekit-action": "true" } });
+  return deserialize(await response.text());
+}
+
+/** The text a failed action carries, or the generic failure. */
+const textOf = (result: Awaited<ReturnType<typeof post>>): string => {
+  const error = result.type === "failure" ? result.data?.["error"] : undefined;
+  return typeof error === "string" ? error : PASSKEY_TEXT.failed;
+};
+
+/** Asks for one of the member's passkeys. Null once this session is stepped up; otherwise the text to show. */
+export async function confirmPasskey(): Promise<string | null> {
+  if (!passkeysSupported()) return PASSKEY_TEXT.unsupported;
+  try {
+    const started = await post("passkeyOptions");
+    const options = started.type === "success" ? started.data?.["options"] : undefined;
+    if (options === undefined) return textOf(started);
+    let credential: Credential | null;
+    try {
+      credential = await navigator.credentials.get({
+        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options as PublicKeyCredentialRequestOptionsJSON),
+      });
+    } catch {
+      return PASSKEY_TEXT.cancelled;
+    }
+    if (!(credential instanceof PublicKeyCredential)) return PASSKEY_TEXT.cancelled;
+    const checked = await post("passkeyCheck", { response: JSON.stringify(credential.toJSON()) });
+    return checked.type === "success" ? null : textOf(checked);
+  } catch {
+    return PASSKEY_TEXT.failed;
+  }
+}

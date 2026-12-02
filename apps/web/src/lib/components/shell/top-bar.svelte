@@ -13,6 +13,7 @@
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
+  import ChatDock from "./chat-dock.svelte";
   import SearchDialog from "./search-dialog.svelte";
   import { enhance } from "$app/forms";
   import { badgeText, timeText } from "#lib/notifications/view.ts";
@@ -33,7 +34,19 @@
     | { readonly state: "unavailable" }
     | null;
 
-  let { shell, ownActor = null, bell }: { shell: Shell; ownActor?: string | null; bell: Bell } = $props();
+  let {
+    shell,
+    ownActor = null,
+    bell,
+    chatUnread = null,
+  }: { shell: Shell; ownActor?: string | null; bell: Bell; chatUnread?: number | null } = $props();
+
+  // Messages, with chat on: the box's count while it runs, else the server's; none when it is not known.
+  let dock = $state<ChatDock>();
+  const chatCount = $derived(dock?.unread() ?? chatUnread);
+  const chatLabel = $derived(
+    chatCount !== null && chatCount > 0 ? T.messagesWaiting(badgeText(chatCount)) : T.messages,
+  );
   const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
@@ -174,6 +187,25 @@
         >
           <Icon name="add" size={20} label={T.create} /><Icon name="open" size={16} />
         </Button>
+        {#if shell.chat !== null}
+          <!-- A link to the chat page; with script on a wider screen it opens the chat box instead (chat-dock.svelte). -->
+          <Button
+            variant="outline"
+            size="icon-sm"
+            href="{shell.chat}/"
+            onclick={(event: MouseEvent) => dock?.toggle(event)}
+            aria-expanded={dock?.isShown() ?? false}
+            class="{control} relative max-sm:hidden"
+          >
+            <Icon name="comment" size={20} label={chatLabel} />
+            {#if chatCount !== null && chatCount > 0}
+              <span
+                class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
+                aria-hidden="true">{badgeText(chatCount)}</span
+              >
+            {/if}
+          </Button>
+        {/if}
         {#each shell.panels as button (button.id)}
           <Button
             variant="outline"
@@ -251,6 +283,7 @@
   <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
 </section>
 <SearchDialog bind:open={searching} signedIn={shell.signedIn} />
+{#if shell.chat !== null}<ChatDock bind:this={dock} origin={shell.chat} serverCount={chatUnread} />{/if}
 {#if shell.signedIn}
   <section
     id={CREATE}
@@ -345,6 +378,13 @@
           <Icon name="add" size={20} /><span>{T.create}</span>
         </button>
       </li>
+      {#if shell.chat !== null}
+        <li>
+          <a class="{row} no-underline" href="{shell.chat}/" rel="external">
+            <Icon name="comment" size={20} /><span>{chatLabel}</span>
+          </a>
+        </li>
+      {/if}
       {#each shell.panels as button (button.id)}
         <li>
           <button type="button" popovertarget={button.id} popovertargetaction="show" class="{row} w-full">

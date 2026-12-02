@@ -67,3 +67,11 @@ test("on the member's own page the header links the public address and offers to
   expect(header).toMatch(/<a href="\/@ada\.example\.com"[^>]*>unset\.sh\/@ada\.example\.com<\/a>/);
   expect(header).toMatch(/<button[^>]*type="button"[^>]*aria-label="Copy your page's address"/);
 });
+
+test("a Message link shows only when the page passes one", () => {
+  const href = "https://unset.cc/dm/did%3Aplc%3Aaaaaaaaaaaaaaaaaaaaaaaaa";
+  expect(headerOf(render(ProfileHeader, { props: { name: "Ada", did: DID, message: href } }).body)).toContain(
+    `href="${href}"`,
+  );
+  expect(render(ProfileHeader, { props: { name: "Ada", did: DID } }).body).not.toContain("Message");
+});

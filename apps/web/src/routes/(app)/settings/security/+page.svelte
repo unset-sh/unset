@@ -4,7 +4,9 @@
   // the server to start, hands its options to the browser's own WebAuthn JSON methods
   // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3
   // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
-  // the answer back. Renaming and removing are plain forms that work with no script.
+  // the answer back. Renaming and removing are plain forms that work with no script. Adding a second passkey and
+  // removing one first need a passkey assertion: on `stepUp` the page runs it (#lib/passkey/confirm.ts) and sends the
+  // same form once more.
   import { Icon } from "#lib/components/icon/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
@@ -12,9 +14,10 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
+  import { confirmPasskey } from "#lib/passkey/confirm.ts";
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
-  import type { SubmitFunction } from "$app/forms";
+  import type { ActionResult, SubmitFunction } from "$app/forms";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -31,7 +34,30 @@
 
   let answer = $state<HTMLInputElement>();
   let addForm = $state<HTMLFormElement>();
+  let startForm = $state<HTMLFormElement>();
   let busy = $state(false);
+
+  /**
+   * A refusal that asks for the passkey step: run it, then send `form` again, once. True when it handled `result`;
+   * a second `stepUp` in a row is shown as the refusal it is.
+   */
+  let stepping = false;
+  async function steppedUp(result: ActionResult, form: HTMLFormElement | undefined): Promise<boolean> {
+    if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping || form === undefined) {
+      stepping = false;
+      return false;
+    }
+    stepping = true;
+    const problem = await confirmPasskey();
+    busy = false;
+    if (problem !== null) {
+      prompt = problem;
+      stepping = false;
+      return true;
+    }
+    form.requestSubmit();
+    return true;
+  }
 
   /**
    * The start's options go to the browser's passkey prompt; its answer is posted to `?/add`, bound by the cookie the
@@ -41,6 +67,7 @@
     prompt = null;
     busy = true;
     return async ({ result, update }) => {
+      if (await steppedUp(result, startForm)) return;
       const options = result.type === "success" ? result.data?.["options"] : undefined;
       if (options === undefined) {
         busy = false;
@@ -70,7 +97,16 @@
   // Removing a passkey asks first. The Remove button stays a submit button of its rename form, so with no script it
   // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself.
   let removing = $state<{ id: string; name: string } | null>(null);
+  // Kept after the dialog closes, so sending the form again after the passkey step names the same passkey.
+  let removeId = $state("");
   let removeForm = $state<HTMLFormElement>();
+  const removed: SubmitFunction = () => {
+    prompt = null;
+    return async ({ result, update }) => {
+      if (await steppedUp(result, removeForm)) return;
+      await update();
+    };
+  };
 
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
@@ -124,6 +160,7 @@
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
+                      removeId = passkey.id;
                     }}
                   >
                     <Icon name="delete" size={16} />Remove
@@ -155,11 +192,11 @@
     {/if}
   </Card.Content>
   <Card.Footer class="flex flex-col items-start gap-2">
-    <form method="POST" action="?/start" use:enhance={starting}>
+    <form method="POST" action="?/start" use:enhance={starting} bind:this={startForm}>
       <Button type="submit" disabled={busy}><Icon name="add" size={16} />Add a passkey or security key</Button>
     </form>
-    <form method="POST" action="?/remove" hidden bind:this={removeForm}>
-      <input type="hidden" name="id" value={removing?.id ?? ""} />
+    <form method="POST" action="?/remove" hidden bind:this={removeForm} use:enhance={removed}>
+      <input type="hidden" name="id" value={removeId} />
     </form>
     <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>
       <input type="hidden" name="response" bind:this={answer} />

@@ -26,9 +26,13 @@ const FILE_DIRECTIVES: Readonly<Record<string, string>> = {
   "font-src": "/_app/",
 };
 
-/** SvelteKit's header with 'self' in the file directives replaced by `${origin}<path>`; every other source kept. */
-export function narrowed(header: string, origin: string): string {
-  return header
+/**
+ * SvelteKit's header with 'self' in the file directives replaced by `${origin}<path>`; every other source kept. With
+ * `chatOrigin`, the shell's chat box may be framed: its page on unset.cc, and web's own sign-in hop that the box's frame
+ * is sent to (old ADR 0115). Kit's `default-src 'none'` frames nothing else.
+ */
+export function narrowed(header: string, origin: string, chatOrigin?: string): string {
+  const policy = header
     .split(";")
     .map((part) => part.trim())
     .filter((part) => part !== "")
@@ -39,4 +43,13 @@ export function narrowed(header: string, origin: string): string {
       return [name, ...sources.map((s) => (s === "'self'" ? `${origin}${path}` : s))].join(" ");
     })
     .join("; ");
+  return withChatFrames(policy, origin, chatOrigin);
 }
+
+/** `policy` plus the chat box's `frame-src` when chat is on; `vite dev` uses it on kit's unnarrowed header too. */
+export const withChatFrames = (policy: string, origin: string, chatOrigin?: string): string =>
+  chatOrigin === undefined ? policy : `${policy}; frame-src ${chatOrigin} ${origin}/chat/sign-in`;
+
+/** A page the chat box's frame may show (web's passkey step on the way to chat): framed by this origin only. */
+export const framedBySelf = (policy: string): string =>
+  policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'");

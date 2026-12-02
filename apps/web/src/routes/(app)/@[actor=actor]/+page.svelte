@@ -7,11 +7,16 @@
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { cardName } from "#lib/components/profile/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
+  import { messageHref } from "#lib/shell/dock.ts";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
   const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
   const placed = $derived(arrange(data.cards, (card) => card.layout ?? null, rulesOf));
+  // Only on a profile this member may read that is not their own; the API decides who may be messaged.
+  const message = $derived(
+    messageHref({ chat: data.shell.chat, viewer: data.ownActor, did: data.profile.did, restricted: data.restricted }),
+  );
 </script>
 
 <div class="flex flex-col gap-4">
@@ -21,6 +26,7 @@
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
+    message={message ?? undefined}
   />
   {#if data.restricted}
     <p>{data.name} keeps this page private. {data.signedIn ? "" : "Signing in may show more."}</p>

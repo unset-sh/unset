@@ -253,6 +253,18 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; passkey: Passkey } | Refusal>;
   removePasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Starts a passkey assertion for this session: `options` for `navigator.credentials.get`, `ceremony` kept here. */
+  startPasskeyCheck(token: string, deadline: AbortSignal): Promise<{ ok: true; check: PasskeyRegistration } | Refusal>;
+  /** Finishes it with WebAuthn's `AuthenticationResponseJSON`: this session may change passkeys or open chat for 5 min. */
+  checkPasskey(
+    token: string,
+    answer: { readonly ceremony: string; readonly response: Record<string, unknown> },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /** A 60-second chat sign-in ticket for the door, bound to `state`, the one-time value the door set in this browser. */
+  chatTicket(token: string, state: string, deadline: AbortSignal): Promise<{ ok: true; ticket: string } | Refusal>;
+  /** How many of the member's conversations have new messages; null when it is not known (chat down included). */
+  chatCount(token: string, deadline: AbortSignal): Promise<number | null>;
   /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */

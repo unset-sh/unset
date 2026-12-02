@@ -1,0 +1,74 @@
+// The shell's half of the chat box (old ADR 0115; the box's half is apps/chat src/core/dock.ts). On a wider screen the
+// chat icon and a profile's Message link open the chat page from unset.cc in a frame here (`CHAT_ORIGIN/?dock`); on a
+// phone they are plain links to the chat page. The shell takes a message only from that frame's window and only from
+// CHAT_ORIGIN, and posts only to CHAT_ORIGIN (HTML "Cross-document messaging": check origin and source). The ticket
+// never passes through here: on `sign_in` the shell only points the frame at web's GET /chat/sign-in.
+//
+//   box -> shell  unset.dock.sign_in { state }   | layout { kind } | count { unread } | close | logged_out { done }
+//   shell -> box  unset.dock.open { did }        | list | shown { shown } | theme { theme } | log_out
+
+export const DOCK = "unset.dock.";
+/** Wider than a phone: Tailwind's `sm`, where the header shows the chat icon. */
+export const WIDE = "(min-width: 40rem)";
+const STATE = /^[A-Za-z0-9_-]{43}$/;
+const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]{1,2048}$/;
+
+export type DockLayout = "list" | "chat" | "minimised";
+
+export type BoxMessage =
+  | { readonly kind: "sign_in"; readonly state: string }
+  | { readonly kind: "layout"; readonly layout: DockLayout }
+  | { readonly kind: "count"; readonly unread: number | null }
+  | { readonly kind: "close" }
+  | { readonly kind: "logged_out"; readonly done: boolean };
+
+/** What `event` says, or null when it is not from `frame` at `chatOrigin`, or not one of the box's shapes. */
+export function boxMessage(
+  event: Pick<MessageEvent, "source" | "origin" | "data">,
+  frame: MessageEventSource | null | undefined,
+  chatOrigin: string,
+): BoxMessage | null {
+  if (frame == null || event.source !== frame || event.origin !== chatOrigin) return null;
+  const data: unknown = event.data;
+  if (typeof data !== "object" || data === null) return null;
+  const { type, state, kind, unread, done } = data as Record<string, unknown>;
+  if (type === `${DOCK}sign_in` && typeof state === "string" && STATE.test(state)) return { kind: "sign_in", state };
+  if (type === `${DOCK}layout` && (kind === "list" || kind === "chat" || kind === "minimised")) {
+    return { kind: "layout", layout: kind };
+  }
+  if (type === `${DOCK}count` && (unread === null || (Number.isSafeInteger(unread) && (unread as number) >= 0))) {
+    return { kind: "count", unread: unread as number | null };
+  }
+  if (type === `${DOCK}close`) return { kind: "close" };
+  if (type === `${DOCK}logged_out` && typeof done === "boolean") return { kind: "logged_out", done };
+  return null;
+}
+
+/** Where the frame goes to sign the box in: web's hop, which comes back to `CHAT_ORIGIN/?dock#ticket=…`. */
+export const dockSignIn = (state: string): string => `/chat/sign-in?${new URLSearchParams({ state, dock: "" })}`;
+
+/** The chat page with `did` on unset.cc, a phone's Message link (the door serves `/dm/:did`). */
+export const dmHref = (chatOrigin: string, did: string): string => `${chatOrigin}/dm/${encodeURIComponent(did)}`;
+
+/** The DID a Message link (`dmHref`) names, or null for any other link. */
+export function dmTarget(href: string, chatOrigin: string): string | null {
+  if (!URL.canParse(href)) return null;
+  const url = new URL(href);
+  if (url.origin !== chatOrigin || !url.pathname.startsWith("/dm/")) return null;
+  const did = decodeURIComponent(url.pathname.slice("/dm/".length));
+  return DID.test(did) ? did : null;
+}
+
+/**
+ * A profile's Message link, or null: only for a signed-in member, with chat on, on a profile the viewer may read
+ * (not `restricted`) that is not their own. Hiding it is presentation; the API refuses a contact it may not read.
+ */
+export function messageHref(page: {
+  readonly chat: string | null;
+  readonly viewer: string | null;
+  readonly did: string;
+  readonly restricted: boolean;
+}): string | null {
+  if (page.chat === null || page.viewer === null || page.restricted || page.viewer === page.did) return null;
+  return dmHref(page.chat, page.did);
+}

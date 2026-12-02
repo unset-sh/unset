@@ -17,6 +17,7 @@
     ownPage,
     origin,
     avatar,
+    message,
   }: {
     name: string;
     handle?: string;
@@ -30,6 +31,8 @@
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
     avatar?: string;
+    /** The chat with this member (#lib/shell/dock.ts messageHref); the shell opens it in the chat box when it can. */
+    message?: string;
   } = $props();
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
@@ -77,6 +80,11 @@
         <p data-profile-handle>@{handle}</p>
       {/if}
     </div>
+    {#if message !== undefined}
+      <Button href={message} variant="outline" size="sm" class="shrink-0"
+        ><Icon name="comment" size={16} />Message</Button
+      >
+    {/if}
     {#if ownPage !== undefined}
       <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page. -->
       <nav aria-label="Page view" data-view-switch class="bg-muted flex shrink-0 gap-0.5 rounded-lg p-0.5">

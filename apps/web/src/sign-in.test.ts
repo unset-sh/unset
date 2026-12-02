@@ -13,8 +13,13 @@ const WEB = join(import.meta.dirname, "..");
 const HOST = "unset.test";
 const ORIGIN = `https://${HOST}`;
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+/** Another member, whose public page the fake backend also answers (with handle.invalid, so its address is the DID). */
+const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 /** The blob CID the fake backend names for any chosen avatar. */
 const CHOSEN = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
+const CHAT = "https://chat.unset.test";
+const STATE = "s".repeat(43);
+const TICKET = "eyJ0aWNrZXQiOnRydWV9.c2lnbmF0dXJl";
 const AUTHORIZE = "https://pds.example/oauth/authorize?request_uri=urn%3Aexample";
 const CLIENT_METADATA = {
   client_id: `${ORIGIN}/oauth-client-metadata.json`,
@@ -72,6 +77,12 @@ const state = {
   notifications: [] as { id: string; reason: string; topic: null; sentAt: string; seen: boolean }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
   notificationsMissing: false,
+  /** Whether `/users/:actor/profile` says the caller may not read the cards. */
+  restricted: false,
+  /** What `POST /me/chat/tickets` refuses with, as status and code; null signs a ticket. */
+  ticketRefusal: null as [number, string] | null,
+  /** What `GET /me/chat/count` answers: a count, null, or a failure. */
+  chatCount: 0 as number | null | "broken",
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -99,6 +110,14 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (typeof result.sessionToken === "string") state.tokens.add(result.sessionToken);
     return json(200, result);
   }
+  if (method === "GET" && decodeURIComponent(path) === `/users/${OTHER}/profile`) {
+    return json(200, {
+      did: OTHER,
+      handle: "handle.invalid",
+      cards: [],
+      ...(state.restricted ? { restricted: true } : {}),
+    });
+  }
   if (method === "GET" && decodeURIComponent(path) === `/users/${DID}/profile`) {
     if (state.publicPageBroken) return problem(503, "pds_unreachable");
     const shown = state.publicPage;
@@ -108,7 +127,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "alice.example.com",
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
-      cards: [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      ...(state.restricted ? { restricted: true } : {}),
     });
   }
   const live = token !== undefined && state.tokens.has(token);
@@ -140,6 +160,21 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (body.description !== undefined) state.description = body.description || undefined;
     if (body.avatar !== undefined) state.avatar = body.avatar === null ? undefined : CHOSEN;
     return json(200, profile());
+  }
+  if (method === "POST" && path === "/me/chat/tickets") {
+    if (state.ticketRefusal !== null) return problem(...state.ticketRefusal);
+    return body.state === STATE ? json(201, { ticket: TICKET }) : problem(422, "invalid_request");
+  }
+  if (method === "GET" && path === "/me/chat/count") {
+    return state.chatCount === "broken" ? problem(500, "failed") : json(200, { unread: state.chatCount });
+  }
+  if (method === "POST" && path === "/me/passkey-assertions/options") {
+    return json(201, { options: { challenge: "Y2hhbGxlbmdl" }, ceremony: "ceremony-1" });
+  }
+  if (method === "POST" && path === "/me/passkey-assertions") {
+    return (body as { ceremony?: string }).ceremony === "ceremony-1"
+      ? { status: 204, body: undefined, type: "" }
+      : problem(400, "ceremony_expired");
   }
   if (path.startsWith("/me/notifications") && state.notificationsMissing) return problem(404, "not_found");
   if (method === "GET" && path === "/me/notifications") {
@@ -198,10 +233,19 @@ class Browser {
 
   async call(
     path: string,
-    options: { method?: string; form?: Record<string, string> | URLSearchParams } = {},
+    options: {
+      method?: string;
+      form?: Record<string, string> | URLSearchParams;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<Answer> {
     const body = options.form === undefined ? undefined : new URLSearchParams(options.form).toString();
-    const headers: Record<string, string> = { host: HOST, "x-forwarded-for": clientAddress(), accept: "text/html" };
+    const headers: Record<string, string> = {
+      host: HOST,
+      "x-forwarded-for": clientAddress(),
+      accept: "text/html",
+      ...options.headers,
+    };
     if (this.jar.size > 0) headers.cookie = [...this.jar].map(([name, value]) => `${name}=${value}`).join("; ");
     if (body !== undefined) {
       headers.origin = ORIGIN;
@@ -294,6 +338,7 @@ beforeAll(async () => {
       TRUSTED_PROXY_HEADER: "x-forwarded-for",
       TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
       BACKEND_URL: `http://127.0.0.1:${backendPort}`,
+      CHAT_ORIGIN: CHAT,
     },
   });
   web.stdout?.on("data", (chunk: Buffer) => {
@@ -330,6 +375,9 @@ beforeEach(() => {
   state.notificationsMissing = false;
   state.publicPage = undefined;
   state.publicPageBroken = false;
+  state.restricted = false;
+  state.ticketRefusal = null;
+  state.chatCount = 0;
   state.avatar = undefined;
   state.calls.length = 0;
 });
@@ -1099,5 +1147,146 @@ describe("the owner's page", () => {
     for (const hidden of ["Ada Private", "Only I see this description.", state.documents[0]?.text ?? "?"]) {
       expect(preview.body).not.toContain(hidden);
     }
+  });
+});
+
+describe("chat", () => {
+  const hop = (dock = false) => `/chat/sign-in?state=${STATE}${dock ? "&dock" : ""}`;
+  const confirm = (code: string, dock = false) =>
+    `/chat/confirm?${new URLSearchParams({ state: STATE, ...(dock ? { dock: "" } : {}), error: code })}`;
+
+  test("the_hop_sends_the_ticket_to_the_door_in_the_fragment_only", async () => {
+    const browser = await signedIn();
+    for (const [dock, door] of [
+      [false, `${CHAT}/#ticket=${TICKET}`],
+      [true, `${CHAT}/?dock#ticket=${TICKET}`],
+    ] as const) {
+      const answer = await browser.call(hop(dock));
+      expect([answer.status, answer.headers.location]).toEqual([303, door]);
+      expect(answer.headers["cache-control"]).toContain("no-store");
+      expect(answer.body).not.toContain(TICKET);
+    }
+    expect(state.calls.filter((c) => c.path === "/me/chat/tickets").map((c) => c.body)).toEqual([
+      { state: STATE },
+      { state: STATE },
+    ]);
+  });
+
+  test("a_visitor_signs_in_and_comes_back_to_the_hop", async () => {
+    const browser = new Browser();
+    const answer = await browser.call(hop());
+    expect([answer.status, answer.headers.location]).toEqual([303, "/login"]);
+    expect(cookieLine(answer, "__Host-chat_return")).toMatch(/samesite=lax/);
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    const back = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
+    expect([back.status, back.headers.location]).toEqual([303, `/chat/sign-in?state=${STATE}`]);
+    expect(browser.jar.has("__Host-chat_return")).toBe(false);
+    // The box's frame cannot show the sign-in page, so it is told why instead.
+    const framed = await new Browser().call(hop(true));
+    expect(framed.headers.location).toBe(confirm("login.session_ended", true));
+  });
+
+  test("each_refusal_goes_to_the_page_that_says_what_to_do", async () => {
+    const browser = await signedIn();
+    for (const [refusal, code] of [
+      [[403, "passkey_required"], "security.passkey_required"],
+      [[403, "passkey_missing"], "security.passkey_missing"],
+      [[403, "chat_closed"], "chat.closed"],
+      [[503, "chat_unavailable"], "chat.unavailable"],
+      [[500, "failed"], "chat.unavailable"],
+    ] as const) {
+      state.ticketRefusal = [...refusal];
+      for (const dock of [false, true]) {
+        const answer = await browser.call(hop(dock));
+        expect([answer.status, answer.headers.location], refusal[1]).toEqual([303, confirm(code, dock)]);
+      }
+    }
+    state.ticketRefusal = [401, "no_session"];
+    const ended = await browser.call(hop(true));
+    expect(ended.headers.location).toBe(confirm("login.session_ended", true));
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("a_malformed_state_or_a_script's_fetch_gets_no_ticket", async () => {
+    const browser = await signedIn();
+    for (const path of ["/chat/sign-in", "/chat/sign-in?state=short", `${hop()}&state=${STATE}`]) {
+      expect((await browser.call(path)).status, path).toBe(400);
+    }
+    expect((await browser.call(hop(), { headers: { "sec-fetch-mode": "cors" } })).status).toBe(400);
+    expect(state.calls.filter((c) => c.path === "/me/chat/tickets")).toEqual([]);
+  });
+
+  test("the_confirm_page_may_be_framed_by_unset.sh_only_and_runs_the_passkey_step", async () => {
+    const browser = await signedIn();
+    const page = await browser.call(confirm("security.passkey_required", true));
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Confirm with a passkey");
+    expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
+    expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
+    // Every other page still refuses any frame.
+    expect(String((await browser.call("/home")).headers["content-security-policy"])).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
+    expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");
+    expect((await browser.call(`/chat/confirm?state=short&error=chat.closed`)).status).toBe(400);
+
+    // As #lib/passkey/confirm.ts posts them: SvelteKit's action answer, not the page.
+    const action = { "x-sveltekit-action": "true", accept: "application/json" };
+    const started = await browser.call("/chat/confirm?/passkeyOptions", { form: {}, headers: action });
+    expect(started.body).toContain("Y2hhbGxlbmdl");
+    expect(browser.jar.get("__Host-passkey")).toBe("ceremony-1");
+    const checked = await browser.call("/chat/confirm?/passkeyCheck", {
+      form: { response: '{"id":"x"}' },
+      headers: action,
+    });
+    expect(checked.status).toBe(200);
+    expect(JSON.parse(checked.body)).toMatchObject({ type: "success" });
+    expect(state.calls.find((c) => c.path === "/me/passkey-assertions")?.body).toEqual({
+      ceremony: "ceremony-1",
+      response: { id: "x" },
+    });
+    expect(browser.jar.has("__Host-passkey")).toBe(false);
+  });
+
+  test("the_shell_frames_only_the_door_and_the_hop_and_shows_the_count", async () => {
+    state.chatCount = 3;
+    const browser = await signedIn();
+    const home = await browser.call("/home");
+    expect(String(home.headers["content-security-policy"])).toContain(`frame-src ${CHAT} ${ORIGIN}/chat/sign-in`);
+    expect(home.body).toContain(`href="${CHAT}/"`);
+    expect(home.body).toContain("Messages, 3 with new messages");
+    expect(home.body).not.toContain("Messages are coming soon");
+  });
+
+  test("chat_down_leaves_the_page_drawn_without_a_count", async () => {
+    for (const count of ["broken", null] as const) {
+      state.chatCount = count;
+      const browser = await signedIn();
+      const home = await browser.call("/home");
+      expect(home.status).toBe(200);
+      expect(home.body).not.toContain("with new messages");
+      expect(home.body).toContain(`href="${CHAT}/"`);
+    }
+  });
+
+  test("the_message_link_shows_only_on_a_profile_the_member_may_read", async () => {
+    const browser = await signedIn();
+    const link = `href="${CHAT}/dm/${encodeURIComponent(OTHER)}"`;
+    expect((await browser.call(`/@${OTHER}`)).body).toContain(link);
+    // Their own page: nobody to message.
+    state.publicPage = { documents: [] };
+    expect((await browser.call(`/@${DID}`)).body).not.toContain("/dm/");
+    // A profile the member may not read.
+    state.restricted = true;
+    expect((await browser.call(`/@${OTHER}`)).body).not.toContain("/dm/");
+    // A visitor.
+    state.restricted = false;
+    expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
+  });
+
+  test("no_ticket_reaches_a_log_line", () => {
+    expect(output).not.toContain(TICKET);
+    expect(output).not.toContain(STATE);
   });
 });

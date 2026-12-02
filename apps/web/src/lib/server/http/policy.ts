@@ -27,6 +27,8 @@ export type RoutePolicy = Readonly<{
    * `optional`: anyone may see the page, and a member sees it as signed in. Absent: no session is read.
    */
   session?: "required" | "optional";
+  /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
+  framable?: true;
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;

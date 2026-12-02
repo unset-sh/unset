@@ -58,14 +58,18 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
   "security.sign_in_again":
-    "To add a passkey, you need to have signed in within the last day. Sign out, sign in again, then add it.",
-  "security.expired": "That took too long, or the page was used twice. Start adding the passkey again.",
+    "To add a passkey, you need to have signed in recently: within 10 minutes for your first one, within a day for another. Sign out, sign in again, then add it.",
+  "security.expired": "That took too long, or the page was used twice. Try again.",
   "security.refused":
     "Your passkey could not be checked. It must confirm it's you with a face, fingerprint or PIN. Try again or use another.",
   "security.invalid": "Give the passkey a name, up to 64 characters.",
   "security.not_found": "That passkey is not on your account any more. Reload to see your passkeys.",
   "security.forbidden": "Your account is not allowed to change its passkeys.",
   "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
+  "security.passkey_required": "Confirm it's you with one of your passkeys first.",
+  "security.passkey_missing": "You need a passkey for this. Add one in Settings, under Security, then try again.",
+  "chat.closed": "Chat is closed for your account.",
+  "chat.unavailable": "Chat isn't answering right now. Try again in a moment.",
   "devices.sign_in_again":
     "To see your devices, you need to have signed in within the last day. Sign out, sign in again, then come back.",
   "devices.current": "To sign out this browser, use Sign out.",

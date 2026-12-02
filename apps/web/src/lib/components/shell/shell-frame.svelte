@@ -9,7 +9,13 @@
   import TopBar from "#lib/components/shell/top-bar.svelte";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
 
-  let { shell, ownActor = null, bell, children }: ComponentProps<typeof TopBar> & { children: Snippet } = $props();
+  let {
+    shell,
+    ownActor = null,
+    bell,
+    chatUnread = null,
+    children,
+  }: ComponentProps<typeof TopBar> & { children: Snippet } = $props();
 </script>
 
 <a
@@ -20,7 +26,7 @@
 
 <ContextMenu>
   <div class="flex min-h-svh flex-col">
-    <TopBar {shell} {ownActor} {bell} />
+    <TopBar {shell} {ownActor} {bell} {chatUnread} />
     <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
       <TabRow tabs={shell.tabs} />
       <div class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</div>

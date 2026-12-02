@@ -161,7 +161,10 @@ describe("csp", () => {
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("require-trusted-types-for 'script'");
+    // No CHAT_ORIGIN here: nothing may be framed, and the chat hop does not exist.
+    expect(csp).not.toContain("frame-src");
     expect(answer.body).toContain("<script");
+    expect((await call(`/chat/sign-in?state=${"a".repeat(43)}`)).status).toBe(404);
   });
 
   test("a_shell_page_allows_only_the_two_known_style_attributes", async () => {
