@@ -163,7 +163,6 @@ const SEARCH_CHOICES = {
 } as const satisfies Record<SearchChoiceCodes, ErrorCode>;
 /** Every listing refusal leaves robots.txt and the sitemap unbuilt: the routes answer 503. */
 const LISTING = {
-  authorization_unavailable: "service.unavailable",
   invalid_request: "service.unavailable",
   failed: "service.unavailable",
 } as const satisfies Record<ListingCodes, ErrorCode>;

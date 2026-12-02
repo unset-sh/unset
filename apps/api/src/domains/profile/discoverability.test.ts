@@ -1,6 +1,6 @@
 // The Search and AI rules: parsing and limits, what the public page publishes, and the listing's caps and filters.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../identity/index.ts";
+import type { Did, Handle } from "../identity/index.ts";
 import {
   createDiscoverability,
   DISCOVERABILITY_OFF,
@@ -81,8 +81,7 @@ describe("listed", () => {
           return [];
         },
       },
-      recordPageLevel: async () => true,
-      readableBySignedOut: async () => "allow",
+      pageVisibility: async () => "public",
       handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
     });
     await operations.listed("search-engines");
@@ -100,18 +99,36 @@ describe("listed", () => {
     let most = 0;
     const operations = createDiscoverability({
       store: { get: async () => DISCOVERABILITY_OFF, save: async () => undefined, optedIn: async () => dids },
-      recordPageLevel: async () => true,
-      readableBySignedOut: async (did) => {
+      pageVisibility: async (did) => {
         inFlight += 1;
         most = Math.max(most, inFlight);
         await Promise.resolve();
         inFlight -= 1;
-        return dids.indexOf(did) % 2 === 0 ? "allow" : "deny";
+        return (["public", "signed-in", "public", "owner-only"] as const)[dids.indexOf(did) % 4];
       },
       handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
     });
     const result = await operations.listed("ai-search");
-    expect(result).toEqual({ ok: true, members: dids.filter((_, i) => i % 2 === 0).map((did) => ({ did })) });
+    expect(result).toEqual(dids.filter((_, i) => i % 2 === 0).map((did) => ({ did })));
     expect(most).toBeLessThanOrEqual(16);
+  });
+
+  test("a member whose repo or handle cannot be read now is left out, and the others stay", async () => {
+    const down = `did:plc:${"a".repeat(24)}` as Did;
+    const unchecked = `did:plc:${"b".repeat(24)}` as Did;
+    const verified = `did:plc:${"c".repeat(24)}` as Did;
+    const operations = createDiscoverability({
+      store: {
+        get: async () => DISCOVERABILITY_OFF,
+        save: async () => undefined,
+        optedIn: async () => [down, unchecked, verified],
+      },
+      pageVisibility: async (did) => (did === down ? undefined : "public"),
+      handleOf: async (did) =>
+        did === unchecked
+          ? { status: "unavailable" }
+          : { status: "verified", handle: "someone.example" as Handle, checkedAt: 0 },
+    });
+    expect(await operations.listed("search-engines")).toEqual([{ did: verified, handle: "someone.example" }]);
   });
 });

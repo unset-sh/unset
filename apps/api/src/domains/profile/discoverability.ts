@@ -5,7 +5,6 @@
 // choices are kept for when it is public again. They are app data (packages/db `discoverability`), not a PDS record:
 // they say how unset.sh serves the page to crawlers, not who may read it, and an override title written to the public
 // record would be public before the member opted in.
-import type { Decision } from "../authz/index.ts";
 import type { Did, HandleVerdict } from "../identity/index.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
 import type { Visibility } from "./visibility.ts";
@@ -110,20 +109,16 @@ export type DiscoverabilityStore = {
 export type DiscoverabilityOptions = {
   readonly store: DiscoverabilityStore;
   /**
-   * Records the level the member's page holds now with the authorizer (operations.ts `sync`); false when it could not.
-   * A member who never chose a level has no viewer tuples, so the listing would not see their page as public.
+   * The level the member's main page holds in their public repo, read there with no session as a signed-out visitor
+   * reads it (public-page.ts `publicPage`), or undefined when the repo could not be read now. The repo is the source
+   * of truth for who may read the page; the authorizer's projection of it is not asked.
    */
-  readonly recordPageLevel: (did: Did) => Promise<boolean>;
-  /**
-   * Whether anyone, signed out, may read the member's page: the authorizer's answer for an anonymous `read`, which
-   * holds only when the member's page is public (packages/authz model `public_viewer`).
-   */
-  readonly readableBySignedOut: (did: Did) => Promise<Decision>;
+  readonly pageVisibility: (did: Did) => Promise<Visibility | undefined>;
   /** The member's handle verdict (identity/verify-handle.ts), cached there. Never throws. */
   readonly handleOf: (did: Did) => Promise<HandleVerdict>;
 };
 
-/** How many members' checks the listing runs at once, so a long list neither waits in line nor floods OpenFGA. */
+/** How many members' checks the listing runs at once, so a long list neither waits in line nor floods their servers. */
 const CHECKS_AT_ONCE = 16;
 
 export function createDiscoverability(options: DiscoverabilityOptions) {
@@ -131,58 +126,43 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
   return {
     get: (did: Did): Promise<Discoverability> => store.get(did),
 
-    /**
-     * Saves the member's choices. Turning a listing on first records the page's level with the authorizer, so a
-     * failure there saves nothing and the member can try again.
-     */
+    /** Saves the member's choices, or names the field it refused. */
     async save(
       did: Did,
       raw: Parameters<typeof parseDiscoverability>[0],
     ): Promise<
       | { readonly ok: true; readonly value: Discoverability }
       | ({ readonly ok: false; readonly reason: "field_refused" } & DiscoverabilityRefusal)
-      | { readonly ok: false; readonly reason: "authorization_unavailable" }
     > {
       const parsed = parseDiscoverability(raw);
       if (!parsed.ok) return { ok: false, reason: "field_refused", field: parsed.field, code: parsed.code };
-      const { value } = parsed;
-      if ((value.searchEngines || value.aiSearch) && !(await options.recordPageLevel(did))) {
-        return { ok: false, reason: "authorization_unavailable" };
-      }
-      await store.save(did, value);
-      return { ok: true, value };
+      await store.save(did, parsed.value);
+      return { ok: true, value: parsed.value };
     },
 
     /**
-     * The members whose page is public and who turned `kind` on, capped (LISTING_CAPS), each with the handle their page
-     * is addressed by when it verifies. A member whose handle cannot be checked right now is left out until it can, so
-     * no listing names an address that may belong to someone else. A decision the authorizer cannot give fails the
-     * whole listing: web then answers robots.txt with 503, which RFC 9309 section 2.3.1.4 tells crawlers to read as
-     * disallow everything.
+     * The members whose page is public in their own repo and who turned `kind` on, capped (LISTING_CAPS), each with the
+     * handle their page is addressed by when it verifies. A member whose repo or handle cannot be checked right now is
+     * left out until it can: one member's server being down neither lists a page that may be private nor takes the
+     * others' pages out of the files.
      */
-    async listed(
-      kind: ListingKind,
-    ): Promise<
-      | { readonly ok: true; readonly members: readonly ListedMember[] }
-      | { readonly ok: false; readonly reason: "authorization_unavailable" }
-    > {
+    async listed(kind: ListingKind): Promise<readonly ListedMember[]> {
       const dids = await store.optedIn(kind, LISTING_CAPS[kind]);
       const members: ListedMember[] = [];
       for (let start = 0; start < dids.length; start += CHECKS_AT_ONCE) {
         const group = dids.slice(start, start + CHECKS_AT_ONCE);
         const checked = await Promise.all(
           group.map(async (did) => {
-            const [decision, verdict] = await Promise.all([options.readableBySignedOut(did), options.handleOf(did)]);
-            return { did, decision, verdict };
+            const [visibility, verdict] = await Promise.all([options.pageVisibility(did), options.handleOf(did)]);
+            return { did, visibility, verdict };
           }),
         );
-        for (const { did, decision, verdict } of checked) {
-          if (decision === "unavailable") return { ok: false, reason: "authorization_unavailable" };
-          if (decision === "deny" || verdict.status === "unavailable") continue;
+        for (const { did, visibility, verdict } of checked) {
+          if (visibility !== "public" || verdict.status === "unavailable") continue;
           members.push(verdict.status === "verified" ? { did, handle: verdict.handle } : { did });
         }
       }
-      return { ok: true, members };
+      return members;
     },
   };
 }

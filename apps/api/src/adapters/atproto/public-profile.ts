@@ -3,9 +3,10 @@
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
-import { extractPdsUrl } from "@atproto/did";
-import { type PublicCard, publicMember } from "../../domains/profile/public-page.ts";
+import { asDid, extractPdsUrl } from "@atproto/did";
+import { type PublicCard, publicMember, publicPage } from "../../domains/profile/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { Visibility } from "../../domains/profile/visibility.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
@@ -58,6 +59,26 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   const identity = new AtprotoIdentityResolver(dids, handles);
 
   return {
+    /**
+     * The level the DID's main page holds in its public repo, read as a signed-out visitor reads it, with none of its
+     * cards; undefined when the DID or the repo could not be read.
+     */
+    async pageVisibility(did: Did): Promise<Visibility | undefined> {
+      let service: URL;
+      try {
+        const document = await dids.resolve(asDid(did));
+        service = extractPdsUrl(document);
+      } catch {
+        return undefined;
+      }
+      const page = await publicPage(
+        did,
+        (collection, rkey) => readPublicRecord(fetch, service, did, collection, rkey),
+        () => false,
+      );
+      return page.ok ? page.visibility : undefined;
+    },
+
     async read(actor: string): Promise<PublicProfileResult> {
       let resolved: Awaited<ReturnType<AtprotoIdentityResolver["resolve"]>>;
       try {

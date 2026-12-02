@@ -42,4 +42,3 @@ export const ListingBody = closed({
     { maxItems: 50_000 },
   ),
 });
-export const ListingUnavailable = Problem(503, ["authorization_unavailable"]);

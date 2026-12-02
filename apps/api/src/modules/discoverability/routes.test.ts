@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, type Handle, type HandleVerdict, parseDid } from "../../domains/identity/index.ts";
+import type { Visibility } from "../../domains/profile/visibility.ts";
 import {
   createDiscoverability,
   type Discoverability,
@@ -34,9 +35,8 @@ const memoryStore = (rows: Map<Did, Discoverability>): DiscoverabilityStore => (
 
 type Setup = {
   rows?: Map<Did, Discoverability>;
-  recorded?: Did[];
-  recordOk?: boolean;
-  decisions?: Partial<Record<Did, Decision>>;
+  /** Each member's page level in their public repo; null when the repo cannot be read. Public when absent. */
+  pages?: Partial<Record<Did, Visibility | null>>;
   verdicts?: Partial<Record<Did, HandleVerdict>>;
   routeDecision?: Decision;
 };
@@ -45,11 +45,10 @@ function app(setup: Setup = {}) {
   const rows = setup.rows ?? new Map();
   const discoverability = createDiscoverability({
     store: memoryStore(rows),
-    recordPageLevel: async (did) => {
-      setup.recorded?.push(did);
-      return setup.recordOk ?? true;
+    pageVisibility: async (did) => {
+      const page = setup.pages?.[did];
+      return page === null ? undefined : (page ?? "public");
     },
-    readableBySignedOut: async (did) => setup.decisions?.[did] ?? "allow",
     handleOf: async (did) => setup.verdicts?.[did] ?? { status: "invalid", checkedAt: 0 },
   });
   return internalApi(
@@ -84,20 +83,6 @@ describe("GET and PUT /me/discoverability", () => {
     expect(await (await read(api)).json()).toEqual({ searchEngines: true, aiSearch: true, title: "Ada" });
     expect((await put(api, { searchEngines: false, aiSearch: false })).status).toBe(200);
     expect(rows.size).toBe(0);
-  });
-
-  test("turning a listing on records the page's level first; a failure there saves nothing", async () => {
-    const recorded: Did[] = [];
-    const rows = new Map<Did, Discoverability>();
-    expect((await put(app({ rows, recorded }), { searchEngines: false, aiSearch: false, title: "T" })).status).toBe(
-      200,
-    );
-    expect(recorded).toEqual([]);
-    const refused = await put(app({ rows, recorded, recordOk: false }), { searchEngines: true, aiSearch: false });
-    expect(refused.status).toBe(503);
-    expect(((await refused.json()) as { code: string }).code).toBe("authorization_unavailable");
-    expect(recorded).toEqual([ME]);
-    expect(rows.get(ME)?.searchEngines).toBe(false);
   });
 
   test("a text past its limit or with a control character is refused by field", async () => {
@@ -143,7 +128,7 @@ describe("GET /discoverable-profiles", () => {
     ]);
     const api = app({
       rows,
-      decisions: { [THIRD]: "deny" },
+      pages: { [THIRD]: "signed-in" },
       verdicts: { [ME]: { status: "verified", handle: "ada.example.com" as Handle, checkedAt: 0 } },
     });
     const engines = await listing(api, "search-engines");
@@ -159,24 +144,24 @@ describe("GET /discoverable-profiles", () => {
     expect(await (await listing(api, "ai-search")).json()).toEqual({ data: [] });
   });
 
-  test("a decision the authorizer cannot give fails the whole listing", async () => {
+  test("a member whose repo cannot be read now is left out, and the others stay listed", async () => {
     const api = app({
       rows: new Map([
         [ME, ON],
         [OTHER, ON],
       ]),
-      decisions: { [OTHER]: "unavailable" },
+      pages: { [OTHER]: null },
     });
     const response = await listing(api, "search-engines");
-    expect(response.status).toBe(503);
-    expect(((await response.json()) as { code: string }).code).toBe("authorization_unavailable");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [{ did: ME }] });
   });
 
   test("needs no session, and an unknown listing is refused", async () => {
     const anonymous = internalApi(
       testDeps({
         sessions: { current: async () => null },
-        discoverability: { listed: async () => ({ ok: true, members: [] }) },
+        discoverability: { listed: async () => [] },
       }),
     );
     expect((await listing(anonymous, "ai-search")).status).toBe(200);

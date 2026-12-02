@@ -239,12 +239,11 @@ const pages = createProfileVisibility({
   facts,
   now: () => new Date().toISOString(),
 });
-// Search and AI: the member's choices in Postgres; a page counts as public for the listing when the authorizer lets a
-// signed-out visitor read it, the projection PATCH /me/page keeps and a save that turns a listing on refreshes.
+// Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own repo
+// says so, read as a signed-out visitor reads it (the repo, not the authorizer, decides who may read a page).
 const discoverability = createDiscoverability({
   store: createDiscoverabilityStore(pool),
-  recordPageLevel: (did) => pages.sync(did),
-  readableBySignedOut: (did) => authorizer.may({ kind: "anonymous" }, "read", { kind: "profile", id: did }),
+  pageVisibility: (did) => publicProfiles.pageVisibility(did),
   handleOf: (did) => handles.verifyHandle(did),
 });
 
