@@ -144,6 +144,7 @@ export function testDeps(
     doorAsk: unused("chat.doorAsk"),
     owner: unused("chat.owner"),
     name: unused("chat.name"),
+    endDevice: unused("chat.endDevice"),
     ...overrides.chat,
   };
   const authorizer: Authorizer = {

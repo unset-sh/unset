@@ -158,12 +158,12 @@ beforeAll(async () => {
       }),
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
-      // The real step-up in front of a stand-in chat-admin and signer: only the passkey gate is under test here.
+      // The real step-up in front of a stand-in signer: only the passkey gate is under test here.
       chat: createChat({
         viewerOf: (headers) => sessions.viewer(headers),
         stepUp: (headers) => passkeys.stepUp(headers),
         accounts: createChatAccountStore(backend),
-        ticketing: { create: async () => true, sign: async () => "ticket" },
+        sign: async () => "ticket",
         count: async () => null,
       }),
     },

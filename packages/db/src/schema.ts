@@ -82,8 +82,8 @@ export const notificationAccountSeen = app.table("notification_account_seen", {
 /**
  * A member's chat account: the opaque Matrix localpart drawn for them, never derived from the DID or handle, so a
  * Synapse key query cannot confirm who has chat. Keyed by DID, as `oauth_session` is: the contact lookup arrives by DID
- * and the backend role cannot see `auth.user`. `pending` until chat-admin has created the account, then `ready`;
- * `locked` and `deleted` follow the unset.sh account.
+ * and the backend role cannot see `auth.user`. `pending` until the first chat ticket, then `ready` (the first
+ * sign-in with it makes the Matrix user); `locked` and `deleted` follow the unset.sh account.
  */
 export const chatAccount = app.table(
   "chat_account",
@@ -136,7 +136,8 @@ const door = pgSchema("door");
 /**
  * One member signed in on one browser (Undefined6799/unset ADRs 0093 and 0095): the browser as sha256 of the door
  * cookie's random bytes, so a row is not a cookie; the chat device the door drew for it, never given to another row;
- * the MAS session that device holds now, which Log out revokes; the unset.sh session reference that signed it in, so
+ * the id of the sign-in it holds now (`session_id`, drawn by the door, which a renew compares); the unset.sh session
+ * reference that signed it in, so
  * unset.sh's Log out can name it; and the storage lock key of the device's local key store, sealed to this row.
  */
 export const doorBrowser = door.table(

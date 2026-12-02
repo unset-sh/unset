@@ -1,7 +1,7 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
-import { ed25519KeyFile } from "./adapters/chat-admin/index.ts";
+import { ed25519KeyFile } from "./adapters/chat-server/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
@@ -91,36 +91,21 @@ const uploadFields = {
 };
 
 /**
- * Chat (apps/chat-admin and the door on unset.cc): chat-admin's origin and the CA that signed its certificate, the
- * Ed25519 key that signs its envelopes (its public half is chat-admin's CHAT_ADMIN_API_KEY), and the key that signs
- * the sign-in tickets the door verifies, and the door's public key for its lookups. All or none of the URL and keys; with none, a ticket answers
- * `chat_unavailable`. Outside dev and test chat-admin is https with its CA, and the API shows INTERNAL_TLS_CERT and
- * _KEY as its client certificate.
+ * Chat (the homeserver and the door on unset.cc): Synapse's client API on the internal network, the key that signs
+ * the sign-in tickets the door forwards and the API's own server tickets, and the door's public key for its lookups.
+ * All three or none; with none, a ticket answers `chat_unavailable`.
  */
 const chatHolds = (config: Readonly<Record<string, unknown>>): boolean => {
-  const set = [
-    config.CHAT_ADMIN_URL,
-    config.CHAT_ADMIN_SIGNING_KEY,
-    config.CHAT_TICKET_SIGNING_KEY,
-    config.CHAT_DOOR_PUBLIC_KEY,
-  ];
-  if (set.every((value) => value === undefined)) return config.CHAT_ADMIN_CA === undefined;
-  if (set.some((value) => value === undefined)) return false;
-  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
-  const tls =
-    String(config.CHAT_ADMIN_URL).startsWith("https:") &&
-    config.CHAT_ADMIN_CA !== undefined &&
-    config.INTERNAL_TLS_CERT !== undefined;
-  return tls || (dev && config.CHAT_ADMIN_CA === undefined);
+  const set = [config.CHAT_SERVER_URL, config.CHAT_TICKET_SIGNING_KEY, config.CHAT_DOOR_PUBLIC_KEY];
+  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
 };
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
 const chatFields = {
-  CHAT_ADMIN_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
-  CHAT_ADMIN_CA: withRule(optionalSecretFile({ minBytes: 64 }), chatHolds),
-  CHAT_ADMIN_SIGNING_KEY: withRule(ed25519KeyFile(), chatHolds),
+  /** Synapse's client listener, http://synapse:8008 on network `chat`. */
+  CHAT_SERVER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
   CHAT_TICKET_SIGNING_KEY: withRule(ed25519KeyFile(), chatHolds),
-  /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the contact and name lookups it asks. */
+  /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
   CHAT_DOOR_PUBLIC_KEY: withRule(doorPublicKey, chatHolds),
   /** The door's internal count port; unset, the count is null. */
   CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),

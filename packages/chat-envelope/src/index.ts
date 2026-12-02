@@ -101,7 +101,7 @@ export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, n
   return body;
 }
 
-/** The API's sign-in ticket (apps/api domains/chat/ticket.ts): kid `api`, for the door, which forwards it to chat-admin. */
+/** The API's sign-in ticket (apps/api domains/chat/ticket.ts): kid `api`, for the door, which forwards it to Synapse. */
 export const TICKET_AUDIENCE = "chat-door";
 const TICKET_KID = "api";
 const TICKET_FIELDS = "aud,did,exp,jti,kid,localpart,sessionRef,state";
@@ -125,7 +125,7 @@ export type Ticket = {
 /**
  * A ticket's claims once the API's signature, the audience and the 60 s life hold, and its fields are exactly a
  * ticket's, each in its form; otherwise null. So no other API envelope for the door (`end_sessions`, `count`) passes.
- * Single use is each receiver's: the door and chat-admin each burn its jti.
+ * Single use is each receiver's: the door and Synapse's ticket login (apps/chat-server-policy) each burn its jti.
  */
 export async function readTicket(apiKeys: KeyMap, token: string, now: Date): Promise<Ticket | null> {
   let body;

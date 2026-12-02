@@ -1,10 +1,12 @@
 // The chat door's lookups (Undefined6799/unset ADRs 0101 decision 3 and 0107): the door on unset.cc has no unset.sh
-// session, so it asks the API with an envelope signed by its own key (kid `door`, audience `api`, adapters/chat-admin)
+// session, so it asks the API with an envelope signed by its own key (kid `door`, audience `api`, adapters/chat-server)
 // that names the viewer, the member its browser signed in as, the reference of the unset.sh session that signed it in
 // (the ticket's `sessionRef`), and what it asks about. Once the envelope verifies, its jti is accepted once and that
 // reference is one of the viewer's live unset.sh sessions, the API answers as it would answer that viewer: the same
 // profile read and the same 404. So a door that is not trusted can ask only as members signed in through it, and only
-// while that unset.sh session lasts; it cannot name any other viewer.
+// while that unset.sh session lasts; it cannot name any other viewer. `end_device` asks the API to end one chat device
+// of the member when their browser logs out; it is signed the same way, and the module answers it without the
+// live-session check (modules/chat/service.ts).
 import { type Did, parseDid } from "../identity/index.ts";
 import { LOCALPART, type Localpart } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
@@ -15,7 +17,8 @@ export const DOOR_KID = "door";
 type Viewer = { readonly viewer: Did; readonly sessionRef: string };
 export type DoorAsk =
   | (Viewer & { readonly cmd: "contact"; readonly did: Did })
-  | (Viewer & { readonly cmd: "name"; readonly localpart: Localpart });
+  | (Viewer & { readonly cmd: "name"; readonly localpart: Localpart })
+  | (Viewer & { readonly cmd: "end_device"; readonly deviceId: string });
 
 /** Records `jti` until `exp` (epoch seconds); false when it was already recorded. */
 export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
@@ -23,8 +26,10 @@ export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
 /** Verifies a door envelope for `cmd` and burns its jti: the question, or null for any refusal. */
 export type ReadDoorAsk = (cmd: DoorAsk["cmd"], token: string) => Promise<DoorAsk | null>;
 
-const FIELDS = { contact: "did", name: "localpart" } as const;
+const FIELDS = { contact: "did", name: "localpart", end_device: "deviceId" } as const;
 const SESSION_REF = /^[A-Za-z0-9_-]{43}$/;
+/** A device id as the door draws one (apps/chat-door domain/browser.ts). */
+const DEVICE_ID = /^[A-Z0-9]{16}$/;
 
 /** A verified body's question, if its signer is the door and its fields are exactly `cmd`'s; otherwise null. */
 export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cmd: DoorAsk["cmd"]): DoorAsk | null {
@@ -37,6 +42,10 @@ export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cm
   if (cmd === "contact") {
     const did = parseDid(String(body.did));
     return did === null ? null : { cmd, viewer, sessionRef: ref, did };
+  }
+  if (cmd === "end_device") {
+    const deviceId = String(body.deviceId);
+    return DEVICE_ID.test(deviceId) ? { cmd, viewer, sessionRef: ref, deviceId } : null;
   }
   const localpart = String(body.localpart);
   return LOCALPART.test(localpart) ? { cmd, viewer, sessionRef: ref, localpart: localpart as Localpart } : null;

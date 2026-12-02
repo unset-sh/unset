@@ -1,11 +1,6 @@
 // What the chat routes call. No Elysia here: the controller turns each outcome into an HTTP answer. The session id
 // stays inside the API; the ticket carries only its one-way reference.
-import {
-  type ChatAccountStore,
-  type CreateChatAccount,
-  ensureAccount,
-  type Localpart,
-} from "../../domains/chat/account.ts";
+import { type ChatAccountStore, type ChatServer, ensureAccount, type Localpart } from "../../domains/chat/account.ts";
 import { askedAsSignedIn, type DoorAsk, type LiveSessions, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import { type DoorState, sessionRef, type TicketSigner, ticketBody } from "../../domains/chat/ticket.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -35,6 +30,11 @@ export type ChatPort = {
   doorAsk(cmd: DoorAsk["cmd"], token: string): Promise<DoorAsk | null | "unavailable">;
   /** The member whose ready chat account has this localpart, or null. */
   owner(localpart: Localpart): Promise<Did | null>;
+  /**
+   * The door's Log out of one of its browsers: that device of the member it names ends. True once the homeserver
+   * confirmed it, or when the member has no chat account left; null when the envelope is refused.
+   */
+  endDevice(token: string): Promise<boolean | null | "unavailable">;
   /** The member's public name for a chat partner (ADR 0107): their display name, else their handle; null when neither. */
   name(did: Did): Promise<string | null>;
 };
@@ -44,8 +44,10 @@ export function createChat(deps: {
   /** Whether this session asserted a passkey in the last five minutes (Fix 4): no ticket, so no key import, without. */
   readonly stepUp: (headers: Headers) => Promise<StepUp>;
   readonly accounts: ChatAccountStore;
-  /** chat-admin and the ticket key; absent where chat is not configured, and then every ticket is unavailable. */
-  readonly ticketing?: { readonly create: CreateChatAccount; readonly sign: TicketSigner };
+  /** The ticket key; absent where chat is not configured, and then every ticket is unavailable. */
+  readonly sign?: TicketSigner;
+  /** The homeserver's client API; absent where chat is not configured. */
+  readonly server?: Pick<ChatServer, "endDevice">;
   readonly count: ChatCountPort;
   /** The door's lookups and the viewers' live sessions they are checked against; absent where chat is not configured. */
   readonly doorAsk?: { readonly read: ReadDoorAsk; readonly liveSessions: LiveSessions };
@@ -58,17 +60,17 @@ export function createChat(deps: {
     async ticket(headers, state) {
       const viewer = await deps.viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
-      if (deps.ticketing === undefined) return { ok: false, reason: "unavailable" };
+      if (deps.sign === undefined) return { ok: false, reason: "unavailable" };
       // Before the chat account is made, so a session without a step-up changes nothing.
       const stepUp = await deps.stepUp(headers);
       if (stepUp !== "fresh") return { ok: false, reason: stepUp };
-      const account = await ensureAccount({ store: deps.accounts, create: deps.ticketing.create }, viewer.did);
+      const account = await ensureAccount(deps.accounts, viewer.did);
       if (!account.ok) return account;
       const body = ticketBody(
         { did: viewer.did, localpart: account.localpart, sessionRef: await sessionRef(viewer.sessionId), state },
         now(),
       );
-      return { ok: true, ticket: await deps.ticketing.sign(body) };
+      return { ok: true, ticket: await deps.sign(body) };
     },
     contact: (did) => deps.accounts.readyLocalpart(did),
     count: (did) => deps.count(did),
@@ -78,6 +80,16 @@ export function createChat(deps: {
       return ask !== null && (await askedAsSignedIn(deps.doorAsk.liveSessions, ask)) ? ask : null;
     },
     owner: (localpart) => deps.accounts.readyOwner(localpart),
+    // No live-session check, unlike the lookups: the door also logs a browser out after its unset.sh session ended.
+    // A door that is not trusted can end devices of members signed in through it, which reads nothing.
+    async endDevice(token) {
+      if (deps.doorAsk === undefined || deps.server === undefined) return "unavailable";
+      const ask = await deps.doorAsk.read("end_device", token);
+      if (ask?.cmd !== "end_device") return null;
+      const account = await deps.accounts.find(ask.viewer);
+      if (account === null || account.state === "deleted") return true;
+      return deps.server.endDevice(account.localpart, ask.deviceId);
+    },
     name: async (did) => (deps.name === undefined ? null : deps.name(did)),
   };
 }

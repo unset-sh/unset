@@ -57,6 +57,22 @@ describe("chat account store", () => {
     expect(await store.readyOwner((await store.find(did))?.localpart as Localpart)).toBeNull();
   });
 
+  test("lock and unlock move a ready account and back; a deleted one stays deleted", async () => {
+    const store = createChatAccountStore(backend);
+    const did = newDid();
+    const localpart = newLocalpart();
+    await store.draw(did, localpart);
+    await store.markReady(did);
+    await store.close(did, "locked");
+    expect(await store.find(did)).toEqual({ localpart, state: "locked" });
+    await store.reopen(did);
+    expect(await store.find(did)).toEqual({ localpart, state: "ready" });
+    await store.close(did, "deleted");
+    await store.close(did, "locked");
+    await store.reopen(did);
+    expect(await store.find(did)).toEqual({ localpart, state: "deleted" });
+  });
+
   test("the table refuses a malformed localpart, a taken one, an unknown state and a bad DID", async () => {
     const store = createChatAccountStore(backend);
     const taken = newLocalpart();

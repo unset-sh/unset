@@ -3,7 +3,8 @@
 // read the member's profile, and answers one 404 for every way it can fail (Undefined6799/unset ADR 0003), so it never
 // tells a private member from a stranger or from a member without chat. The door on unset.cc asks the same two
 // questions (a contact, and a partner's public name) with an envelope it signs, naming the member its browser signed
-// in as; those get the same read and the same 404 as that member would.
+// in as; those get the same read and the same 404 as that member would. The door also has the API end one chat device
+// of that member when its browser logs out: only the API's ticket can sign in on the homeserver to end it.
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, type Principal, principalOf } from "../../domains/authz/index.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
@@ -13,9 +14,11 @@ import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   ActorDidParam,
+  ChatServerUnavailable,
   ChatUnavailable,
   Contact,
   Count,
+  DeviceEnded,
   DoorEnvelope,
   DoorRefused,
   DoorUnavailable,
@@ -65,8 +68,8 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
             "Signs, for the caller, an Ed25519 envelope (packages/chat-envelope) for audience `chat-door` that lives " +
             "60 seconds and is single use by its `jti`, naming their DID, their chat localpart, a one-way reference " +
             "to this session and `state`, the one-time value the door set in this browser. The first ticket creates " +
-            "the caller's chat account; while chat-admin cannot be reached that is `chat_unavailable`, and the next " +
-            "ticket tries again. A locked or deleted chat account is `chat_closed`. The session must have asserted a " +
+            "the caller's chat account, which the first sign-in with it makes on the homeserver; where chat is not " +
+            "configured that is `chat_unavailable`. A locked or deleted chat account is `chat_closed`. The session must have asserted a " +
             "passkey in the last five minutes (`POST /me/passkey-assertions`), else `passkey_required`; a member " +
             "with no passkey gets `passkey_missing` and adds one first.",
           tags: ["chat"],
@@ -170,6 +173,30 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
           owner === null ? null : await readable(principalOf({ did: ask.viewer }), owner, () => chat.name(owner));
         if (name === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         return name === null ? status(404, problem(404, "not_found")) : { name };
+      },
+    )
+    .post(
+      "/chat-door/devices/end",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: DeviceEnded, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Ends one chat device of a member, asked by the chat door when that browser logs out",
+          description:
+            "The envelope is signed as for contacts; its fields are exactly `cmd: end_device`, `viewer`, " +
+            "`sessionRef` and `deviceId`, and the unset.sh session need not still be live. The API signs in on that " +
+            "device of `viewer`'s chat account with its own ticket and logs it out, which ends every token on it. A " +
+            "member without a chat account, or a deleted one, has nothing to end. A refused envelope is " +
+            "`door_refused`; the homeserver not answering, or chat not configured, is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const ended = await chat.endDevice(body.envelope);
+        if (ended === null) return status(401, problem(401, "door_refused"));
+        return ended === true ? { ended: true as const } : status(503, problem(503, "chat_unavailable"));
       },
     )
     .get(

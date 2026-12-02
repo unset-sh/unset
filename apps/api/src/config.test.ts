@@ -102,36 +102,25 @@ describe("internal hosts", () => {
 });
 
 describe("chat settings", () => {
-  const KEYS: string[] = [
-    "CHAT_ADMIN_URL",
-    "CHAT_ADMIN_CA",
-    "CHAT_ADMIN_SIGNING_KEY",
-    "CHAT_TICKET_SIGNING_KEY",
-    "CHAT_DOOR_PUBLIC_KEY",
-  ];
+  const KEYS: string[] = ["CHAT_SERVER_URL", "CHAT_TICKET_SIGNING_KEY", "CHAT_DOOR_PUBLIC_KEY"];
   const refusedChat = (config: Record<string, unknown>) =>
     backendConfig.rules
       .filter((rule) => KEYS.includes(rule.key))
       .filter((rule) => !rule.holds(config as never))
       .map((rule): string => rule.key);
   const pem = { reveal: () => "pem" };
-  const keys = { CHAT_ADMIN_SIGNING_KEY: pem, CHAT_TICKET_SIGNING_KEY: pem, CHAT_DOOR_PUBLIC_KEY: "d".repeat(43) };
+  const keys = { CHAT_TICKET_SIGNING_KEY: pem, CHAT_DOOR_PUBLIC_KEY: "d".repeat(43) };
 
   test("none at all is chat off, anywhere", () => {
     expect(refusedChat({ UNSET_ENV: "prod" })).toEqual([]);
   });
 
   test("a partial set is refused", () => {
-    expect(refusedChat({ UNSET_ENV: "dev", CHAT_ADMIN_URL: "http://chat-admin:8090/" })).toEqual(KEYS);
+    expect(refusedChat({ UNSET_ENV: "dev", CHAT_SERVER_URL: "http://synapse:8008/" })).toEqual(KEYS);
     expect(refusedChat({ UNSET_ENV: "dev", ...keys })).toEqual(KEYS);
   });
 
-  test("prod reaches chat-admin over https with its CA and a client certificate; dev may use plain http", () => {
-    const plain = { CHAT_ADMIN_URL: "http://chat-admin:8090/", ...keys };
-    expect(refusedChat({ UNSET_ENV: "dev", ...plain })).toEqual([]);
-    expect(refusedChat({ UNSET_ENV: "prod", ...plain })).toEqual(KEYS);
-    const tls = { CHAT_ADMIN_URL: "https://chat-admin:8090/", CHAT_ADMIN_CA: pem, ...keys };
-    expect(refusedChat({ UNSET_ENV: "prod", ...tls })).toEqual(KEYS);
-    expect(refusedChat({ UNSET_ENV: "prod", ...tls, INTERNAL_TLS_CERT: pem })).toEqual([]);
+  test("the homeserver on the internal network with both keys is chat on", () => {
+    expect(refusedChat({ UNSET_ENV: "prod", CHAT_SERVER_URL: "http://synapse:8008/", ...keys })).toEqual([]);
   });
 });

@@ -1427,6 +1427,7 @@ describe("route access", () => {
     "POST /me/chat/tickets": { state: "S".repeat(43) },
     "POST /chat-door/contacts": { envelope: "a.b" },
     "POST /chat-door/names": { envelope: "a.b" },
+    "POST /chat-door/devices/end": { envelope: "a.b" },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];

@@ -22,12 +22,12 @@ import {
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import {
-  createChatAdmin,
+  createChatServer,
   createDoorAskReader,
   createTicketSigner,
   doorKeys,
   importSigningKey,
-} from "./adapters/chat-admin/index.ts";
+} from "./adapters/chat-server/index.ts";
 import { createChatCount, createEndDoorSessions } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
@@ -263,27 +263,14 @@ const searchWeb: WebSearchPort =
           accept: ["application/json"],
         }),
       });
-// Chat: chat-admin and both keys are configured together or not at all (config.ts); the count is the door's, signed
-// with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
-const {
-  CHAT_ADMIN_URL: chatAdmin,
-  CHAT_ADMIN_SIGNING_KEY: envelopeKey,
-  CHAT_TICKET_SIGNING_KEY: ticketKey,
-  CHAT_DOOR_PUBLIC_KEY: doorKey,
-} = config;
+// Chat: the homeserver and both keys are configured together or not at all (config.ts); the count is the door's,
+// signed with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
+const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
 const publicProfiles = createPublicProfiles({
   fetch: libraryFetch(guard),
   plcUrl,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
 });
-const chatAdminTls =
-  config.CHAT_ADMIN_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
-    ? {
-        cert: config.INTERNAL_TLS_CERT.reveal(),
-        key: config.INTERNAL_TLS_KEY.reveal(),
-        ca: config.CHAT_ADMIN_CA.reveal(),
-      }
-    : undefined;
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined
@@ -294,6 +281,22 @@ const doorFetch =
         accept: ["application/json"],
       });
 const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(ticketKey)) : undefined;
+const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatServerUrl).origin;
+// The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server).
+// shortcut: nothing calls its lifecycle (erase, lock, unlock in domains/chat/lifecycle.ts) yet; account deletion wires
+// createChatAccountLifecycle(chatAccounts, chatServer) when it lands on this branch.
+const chatServer =
+  chatServerOrigin && ticketSigner
+    ? createChatServer({
+        origin: chatServerOrigin,
+        fetch: guardedFetch(guard, internalPolicy("chat-server", [chatServerOrigin]), {
+          timeoutMs: 5_000,
+          maxBytes: 64 * 1024,
+          accept: ["application/json"],
+        }),
+        sign: ticketSigner,
+      })
+    : undefined;
 // shortcut: without the door's URL and the ticket key, ended sessions stay queued (nothing to end them on); they are
 // sent once chat is configured.
 const sessionEnds =
@@ -307,18 +310,7 @@ const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
   stepUp: (headers) => passkeys.stepUp(headers),
   accounts: createChatAccountStore(pool),
-  ...(chatAdmin && envelopeKey && ticketSigner
-    ? {
-        ticketing: {
-          create: createChatAdmin({
-            origin: new URL(chatAdmin).origin,
-            key: await importSigningKey(envelopeKey),
-            ...(chatAdminTls ? { tls: chatAdminTls } : {}),
-          }),
-          sign: ticketSigner,
-        },
-      }
-    : {}),
+  ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
   ...(doorKey
     ? {
         doorAsk: {

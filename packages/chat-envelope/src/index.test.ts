@@ -6,7 +6,7 @@ const other = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verif
 const keys = new Map([["api", pair.publicKey]]);
 const now = new Date("2026-12-02T12:00:00Z");
 const at = Math.floor(now.getTime() / 1000);
-const body = { aud: "chat-admin", jti: crypto.randomUUID(), exp: at + 60, cmd: "create_account", user: "a".repeat(24) };
+const body = { aud: "chat-server", jti: crypto.randomUUID(), exp: at + 60, cmd: "end_device", user: "a".repeat(24) };
 
 const refusal = (promise: Promise<unknown>) =>
   promise.then(
@@ -17,7 +17,7 @@ const refusal = (promise: Promise<unknown>) =>
 describe("envelopes", () => {
   test("a signed envelope verifies and carries its signed kid", async () => {
     const token = await signEnvelope(pair.privateKey, "api", body);
-    expect(await verifyEnvelope(keys, token, "chat-admin", now)).toEqual({ ...body, kid: "api" });
+    expect(await verifyEnvelope(keys, token, "chat-server", now)).toEqual({ ...body, kid: "api" });
   });
 
   test("the token is a JWS compact token whose protected header is exactly alg and kid", async () => {
@@ -28,28 +28,30 @@ describe("envelopes", () => {
 
   test("an unknown key, another key's signature or a changed body is refused", async () => {
     expect(
-      await refusal(verifyEnvelope(keys, await signEnvelope(pair.privateKey, "door", body), "chat-admin", now)),
+      await refusal(verifyEnvelope(keys, await signEnvelope(pair.privateKey, "door", body), "chat-server", now)),
     ).toBe("unknown_key");
     expect(
-      await refusal(verifyEnvelope(keys, await signEnvelope(other.privateKey, "api", body), "chat-admin", now)),
+      await refusal(verifyEnvelope(keys, await signEnvelope(other.privateKey, "api", body), "chat-server", now)),
     ).toBe("signature");
     const [header, , signature] = (await signEnvelope(pair.privateKey, "api", body)).split(".");
     const forged = Buffer.from(JSON.stringify({ ...body, user: "b".repeat(24) })).toString("base64url");
-    expect(await refusal(verifyEnvelope(keys, `${header}.${forged}.${signature}`, "chat-admin", now))).toBe(
+    expect(await refusal(verifyEnvelope(keys, `${header}.${forged}.${signature}`, "chat-server", now))).toBe(
       "signature",
     );
     // A kid swapped in the header changes the signed bytes too.
     const door = Buffer.from(JSON.stringify({ alg: "Ed25519", kid: "door" })).toString("base64url");
     const both = new Map([...keys, ["door", other.publicKey]]);
     const [, payload] = (await signEnvelope(pair.privateKey, "api", body)).split(".");
-    expect(await refusal(verifyEnvelope(both, `${door}.${payload}.${signature}`, "chat-admin", now))).toBe("signature");
+    expect(await refusal(verifyEnvelope(both, `${door}.${payload}.${signature}`, "chat-server", now))).toBe(
+      "signature",
+    );
   });
 
   test("another audience, an expired envelope or one living past 60 s is refused", async () => {
     const sign = (fields: object) => signEnvelope(pair.privateKey, "api", { ...body, ...fields });
     expect(await refusal(verifyEnvelope(keys, await sign({}), "chat-door", now))).toBe("audience");
-    expect(await refusal(verifyEnvelope(keys, await sign({ exp: at - 1 }), "chat-admin", now))).toBe("time");
-    expect(await refusal(verifyEnvelope(keys, await sign({ exp: at + 3600 }), "chat-admin", now))).toBe("time");
+    expect(await refusal(verifyEnvelope(keys, await sign({ exp: at - 1 }), "chat-server", now))).toBe("time");
+    expect(await refusal(verifyEnvelope(keys, await sign({ exp: at + 3600 }), "chat-server", now))).toBe("time");
   });
 
   test("anything but a compact JWS of a flat object, under exactly {alg, kid}, is malformed", async () => {
@@ -77,10 +79,10 @@ describe("envelopes", () => {
       await signed({ alg: "EdDSA", kid: "api" }, body),
       await signed({ alg: "none", kid: "api" }, body),
     ]) {
-      expect(await refusal(verifyEnvelope(keys, token, "chat-admin", now))).toBe("malformed");
+      expect(await refusal(verifyEnvelope(keys, token, "chat-server", now))).toBe("malformed");
     }
     expect(
-      await refusal(verifyEnvelope(keys, await signed({ alg: "Ed25519", kid: "api" }, body), "chat-admin", now)),
+      await refusal(verifyEnvelope(keys, await signed({ alg: "Ed25519", kid: "api" }, body), "chat-server", now)),
     ).toBe("accepted");
   });
 
@@ -118,7 +120,7 @@ describe("tickets", () => {
     expect(await read({}, "door")).toBeNull();
     expect(await read({ cmd: "end_sessions" })).toBeNull();
     expect(await read({ localpart: "A".repeat(24) })).toBeNull();
-    expect(await read({ aud: "chat-admin" })).toBeNull();
+    expect(await read({ aud: "chat-server" })).toBeNull();
     const endSessions = {
       aud: "chat-door",
       jti: crypto.randomUUID(),

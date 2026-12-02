@@ -3,11 +3,13 @@ import type { Did } from "../identity/index.ts";
 import {
   type ChatAccount,
   type ChatAccountStore,
+  type ChatServer,
   ensureAccount,
   LOCALPART,
   type Localpart,
   newLocalpart,
 } from "./account.ts";
+import { createChatAccountLifecycle } from "./lifecycle.ts";
 import { parseDoorState, sessionRef, TICKET_LIFETIME_S, ticketBody } from "./ticket.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -42,6 +44,14 @@ function store(initial: ChatAccount | null) {
       calls.push("markReady");
       if (row?.state === "pending") row = { ...row, state: "ready" };
     },
+    close: async (_did, state) => {
+      calls.push(`close ${state}`);
+      if (row !== null && row.state !== "deleted") row = { ...row, state };
+    },
+    reopen: async () => {
+      calls.push("reopen");
+      if (row?.state === "locked") row = { ...row, state: "ready" };
+    },
     readyLocalpart: async () => (row?.state === "ready" ? row.localpart : null),
     readyOwner: async () => null,
   };
@@ -51,45 +61,89 @@ function store(initial: ChatAccount | null) {
 describe("ensureAccount", () => {
   const LOCAL = "b".repeat(24) as Localpart;
 
-  test("the first ticket draws a localpart, creates it at chat-admin and marks it ready", async () => {
+  test("the first ticket draws a localpart and marks it ready; its first sign-in makes the Matrix user", async () => {
     const rows = store(null);
-    const created: string[] = [];
-    const result = await ensureAccount(
-      { store: rows.port, create: async (localpart) => (created.push(localpart), true) },
-      DID,
-    );
-    expect(result.ok).toBe(true);
-    expect(created).toEqual([rows.row()?.localpart as string]);
+    const result = await ensureAccount(rows.port, DID);
+    expect(result).toEqual({ ok: true, localpart: rows.row()?.localpart as Localpart });
     expect(rows.row()?.state).toBe("ready");
+    expect(rows.calls).toEqual(["draw", "markReady"]);
   });
 
-  test("a ready account is not created again", async () => {
+  test("a ready account is answered as it stands", async () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
-    const result = await ensureAccount({ store: rows.port, create: async () => expect.unreachable() }, DID);
-    expect(result).toEqual({ ok: true, localpart: LOCAL });
+    expect(await ensureAccount(rows.port, DID)).toEqual({ ok: true, localpart: LOCAL });
     expect(rows.calls).toEqual([]);
   });
 
-  test("chat-admin down leaves it pending, and the next ticket tries the same localpart again", async () => {
-    const rows = store(null);
-    expect(await ensureAccount({ store: rows.port, create: async () => false }, DID)).toEqual({
-      ok: false,
-      reason: "unavailable",
-    });
-    const first = rows.row();
-    expect(first?.state).toBe("pending");
-    const again: string[] = [];
-    const result = await ensureAccount({ store: rows.port, create: async (l) => (again.push(l), true) }, DID);
-    expect(result).toEqual({ ok: true, localpart: first?.localpart as Localpart });
-    expect(again).toEqual([first?.localpart as string]);
-  });
-
-  test("a locked or deleted account is closed, and chat-admin is not asked", async () => {
+  test("a locked or deleted account is closed", async () => {
     for (const state of ["locked", "deleted"] as const) {
       const rows = store({ localpart: LOCAL, state });
-      const result = await ensureAccount({ store: rows.port, create: async () => expect.unreachable() }, DID);
-      expect(result).toEqual({ ok: false, reason: "closed" });
+      expect(await ensureAccount(rows.port, DID)).toEqual({ ok: false, reason: "closed" });
+      expect(rows.calls).toEqual([]);
     }
+  });
+});
+
+describe("the account lifecycle", () => {
+  const LOCAL = "b".repeat(24) as Localpart;
+  function server(answer = true) {
+    const asked: string[] = [];
+    const port: ChatServer = {
+      endDevice: async () => expect.unreachable(),
+      endDevices: async (localpart) => (asked.push(`endDevices ${localpart}`), answer),
+      deactivate: async (localpart) => (asked.push(`deactivate ${localpart}`), answer),
+    };
+    return { port, asked };
+  }
+  const noWait = async () => undefined;
+
+  test("lock refuses tickets, then ends every device, and again once a ticket signed before it has expired", async () => {
+    const rows = store({ localpart: LOCAL, state: "ready" });
+    const synapse = server();
+    const waited: number[] = [];
+    const life = createChatAccountLifecycle(rows.port, synapse.port, async (ms) => void waited.push(ms));
+    expect(await life.lock(DID)).toBe(true);
+    expect(rows.row()?.state).toBe("locked");
+    expect(await ensureAccount(rows.port, DID)).toEqual({ ok: false, reason: "closed" });
+    expect(synapse.asked).toEqual([`endDevices ${LOCAL}`, `endDevices ${LOCAL}`]);
+    expect(waited).toEqual([(TICKET_LIFETIME_S + 5) * 1000]);
+  });
+
+  test("unlock lets tickets through again; the account and its keys were never touched", async () => {
+    const rows = store({ localpart: LOCAL, state: "ready" });
+    const life = createChatAccountLifecycle(rows.port, server().port, noWait);
+    await life.lock(DID);
+    await life.unlock(DID);
+    expect(await ensureAccount(rows.port, DID)).toEqual({ ok: true, localpart: LOCAL });
+  });
+
+  test("erase closes the account for good and deactivates the Matrix user; unlock does not reopen it", async () => {
+    const rows = store({ localpart: LOCAL, state: "locked" });
+    const synapse = server();
+    const life = createChatAccountLifecycle(rows.port, synapse.port, noWait);
+    expect(await life.erase(DID)).toBe(true);
+    expect(rows.row()?.state).toBe("deleted");
+    expect(synapse.asked).toEqual([`deactivate ${LOCAL}`]);
+    await life.unlock(DID);
+    expect(await life.lock(DID)).toBe(true);
+    expect(rows.row()?.state).toBe("deleted");
+  });
+
+  test("the homeserver down is false, with tickets already refused, so the caller can repeat it", async () => {
+    const rows = store({ localpart: LOCAL, state: "ready" });
+    const life = createChatAccountLifecycle(rows.port, server(false).port, noWait);
+    expect(await life.erase(DID)).toBe(false);
+    expect(rows.row()?.state).toBe("deleted");
+    const locked = store({ localpart: LOCAL, state: "ready" });
+    expect(await createChatAccountLifecycle(locked.port, server(false).port, noWait).lock(DID)).toBe(false);
+    expect(locked.row()?.state).toBe("locked");
+  });
+
+  test("a member without a chat account has nothing to erase or lock", async () => {
+    const rows = store(null);
+    const life = createChatAccountLifecycle(rows.port, server().port, noWait);
+    expect([await life.erase(DID), await life.lock(DID)]).toEqual([true, true]);
+    expect(rows.calls).toEqual([]);
   });
 });
 

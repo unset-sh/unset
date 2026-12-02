@@ -27,3 +27,5 @@ export const PartnerName = closed({ name: t.String({ minLength: 1, maxLength: 64
 /** A door envelope that does not verify, names other fields, or was used before. */
 export const DoorRefused = Problem(401, ["door_refused"]);
 export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_unavailable"]);
+export const DeviceEnded = closed({ ended: t.Literal(true) });
+export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);

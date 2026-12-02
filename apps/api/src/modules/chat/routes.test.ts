@@ -25,6 +25,8 @@ const memoryStore = (rows: Map<string, ChatAccount>): ChatAccountStore => ({
     const row = rows.get(did);
     if (row?.state === "pending") rows.set(did, { ...row, state: "ready" });
   },
+  close: async () => expect.unreachable(),
+  reopen: async () => expect.unreachable(),
   readyLocalpart: async (did) => (rows.get(did)?.state === "ready" ? (rows.get(did)?.localpart ?? null) : null),
   readyOwner: async (localpart) =>
     ([...rows].find(([, row]) => row.localpart === localpart && row.state === "ready")?.[0] as Did | undefined) ?? null,
@@ -38,7 +40,7 @@ const ticketRequest = (state = STATE) =>
   });
 
 describe("POST /me/chat/tickets", () => {
-  test("signs a ticket the door's public key verifies, creating the account first", async () => {
+  test("signs a ticket the door's public key verifies, drawing the account first", async () => {
     const { privateKey, publicKey } = (await crypto.subtle.generateKey("Ed25519", true, [
       "sign",
       "verify",
@@ -48,7 +50,7 @@ describe("POST /me/chat/tickets", () => {
       viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
       stepUp: async () => "fresh",
       accounts: memoryStore(rows),
-      ticketing: { create: async () => true, sign: (body) => signEnvelope(privateKey, "api", body) },
+      sign: (body) => signEnvelope(privateKey, "api", body),
       count: async () => null,
     });
     const response = await internalApi(testDeps({ sessions: signedIn, chat })).handle(ticketRequest());
@@ -75,25 +77,6 @@ describe("POST /me/chat/tickets", () => {
     expect((await app.handle(ticketRequest("short"))).status).toBe(422);
   });
 
-  test("chat-admin down is 503 chat_unavailable, with no detail", async () => {
-    const chat = createChat({
-      viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
-      stepUp: async () => "fresh",
-      accounts: memoryStore(new Map()),
-      ticketing: { create: async () => false, sign: async () => expect.unreachable() },
-      count: async () => null,
-    });
-    const response = await internalApi(testDeps({ sessions: signedIn, chat })).handle(ticketRequest());
-    expect(response.status).toBe(503);
-    expect(response.headers.get("content-type")).toBe("application/problem+json");
-    expect(await response.json()).toEqual({
-      type: "about:blank",
-      title: "Service Unavailable",
-      status: 503,
-      code: "chat_unavailable",
-    });
-  });
-
   test("chat not configured is chat_unavailable, and a locked account chat_closed", async () => {
     const unconfigured = createChat({
       viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
@@ -103,11 +86,18 @@ describe("POST /me/chat/tickets", () => {
     });
     const off = await internalApi(testDeps({ sessions: signedIn, chat: unconfigured })).handle(ticketRequest());
     expect(off.status).toBe(503);
+    expect(off.headers.get("content-type")).toBe("application/problem+json");
+    expect(await off.json()).toEqual({
+      type: "about:blank",
+      title: "Service Unavailable",
+      status: 503,
+      code: "chat_unavailable",
+    });
     const locked = createChat({
       viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
       stepUp: async () => "fresh",
       accounts: memoryStore(new Map([[ME, { localpart: LOCAL, state: "locked" }]])),
-      ticketing: { create: async () => expect.unreachable(), sign: async () => expect.unreachable() },
+      sign: async () => expect.unreachable(),
       count: async () => null,
     });
     const closed = await internalApi(testDeps({ sessions: signedIn, chat: locked })).handle(ticketRequest());
@@ -122,7 +112,7 @@ describe("POST /me/chat/tickets", () => {
         viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
         stepUp: async () => stepUp,
         accounts: memoryStore(rows),
-        ticketing: { create: async () => expect.unreachable(), sign: async () => expect.unreachable() },
+        sign: async () => expect.unreachable(),
         count: async () => null,
       });
       const response = await internalApi(testDeps({ sessions: signedIn, chat })).handle(ticketRequest());
@@ -141,7 +131,7 @@ describe("POST /me/chat/tickets", () => {
         throw new Error("db down");
       },
       accounts: memoryStore(new Map()),
-      ticketing: { create: async () => expect.unreachable(), sign: async () => expect.unreachable() },
+      sign: async () => expect.unreachable(),
       count: async () => null,
     });
     const response = await internalApi(testDeps({ sessions: signedIn, chat })).handle(ticketRequest());

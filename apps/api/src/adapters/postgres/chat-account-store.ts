@@ -27,6 +27,12 @@ export function createChatAccountStore(pool: Pool): ChatAccountStore {
     async markReady(did) {
       await pool`UPDATE app.chat_account SET state = 'ready' WHERE did = ${did} AND state = 'pending'`;
     },
+    async close(did, state) {
+      await pool`UPDATE app.chat_account SET state = ${state} WHERE did = ${did} AND state <> 'deleted'`;
+    },
+    async reopen(did) {
+      await pool`UPDATE app.chat_account SET state = 'ready' WHERE did = ${did} AND state = 'locked'`;
+    },
     async readyLocalpart(did) {
       const [row] = (await pool`
         SELECT localpart FROM app.chat_account WHERE did = ${did} AND state = 'ready'

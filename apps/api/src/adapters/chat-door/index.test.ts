@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
-import { createTicketSigner } from "../chat-admin/index.ts";
+import { createTicketSigner } from "../chat-server/index.ts";
 import { COUNT_BUDGET_MS, createChatCount, createEndDoorSessions } from "./index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

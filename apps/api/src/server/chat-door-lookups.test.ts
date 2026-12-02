@@ -1,10 +1,10 @@
-// The door's lookups through the internal API (modules/chat, adapters/chat-admin createDoorAskReader): a signed,
+// The door's lookups through the internal API (modules/chat, adapters/chat-server createDoorAskReader): a signed,
 // single-use envelope from the door's key, naming a viewer and the reference of one of their live unset.sh sessions,
 // gets what that viewer would get from GET /users/:actor/chat-contact, the same 404 bytes included, and anything else
-// is door_refused.
+// is door_refused. Its Log out of a browser ends that device of the member it names, with no live session needed.
 import { describe, expect, test } from "bun:test";
 import { signEnvelope } from "@unset-sh/chat-envelope";
-import { createDoorAskReader } from "../adapters/chat-admin/index.ts";
+import { createDoorAskReader } from "../adapters/chat-server/index.ts";
 import type { ChatAccount, ChatAccountStore, Localpart } from "../domains/chat/account.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { sessionRef } from "../domains/chat/ticket.ts";
@@ -22,23 +22,34 @@ const memoryStore = (rows: Map<string, ChatAccount>): ChatAccountStore => ({
   find: async (did) => rows.get(did) ?? null,
   draw: async () => expect.unreachable(),
   markReady: async () => expect.unreachable(),
+  close: async () => expect.unreachable(),
+  reopen: async () => expect.unreachable(),
   readyLocalpart: async (did) => (rows.get(did)?.state === "ready" ? (rows.get(did)?.localpart ?? null) : null),
   readyOwner: async (localpart) =>
     ([...rows].find(([, row]) => row.localpart === localpart && row.state === "ready")?.[0] as Did | undefined) ?? null,
 });
 
+const VIEWER = "did:plc:cccccccccccccccccccccccc";
+const DELETED = "did:plc:dddddddddddddddddddddddd" as Did;
+
 describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", () => {
-  const VIEWER = "did:plc:cccccccccccccccccccccccc";
-  const setup = async (may: "allow" | "deny" = "allow") => {
+  const setup = async (may: "allow" | "deny" = "allow", serverAnswers = true) => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const stranger = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const burnt = new Set<string>();
     const asked: string[] = [];
+    const ended: string[] = [];
     const chat = createChat({
       viewerOf: async () => null,
       stepUp: async () => "no_session",
-      accounts: memoryStore(new Map([[OTHER, { localpart: LOCAL, state: "ready" }]])),
+      accounts: memoryStore(
+        new Map([
+          [OTHER, { localpart: LOCAL, state: "ready" }],
+          [DELETED, { localpart: "g".repeat(24) as Localpart, state: "deleted" }],
+        ]),
+      ),
       count: async () => null,
+      server: { endDevice: async (localpart, deviceId) => (ended.push(`${localpart} ${deviceId}`), serverAnswers) },
       doorAsk: {
         read: createDoorAskReader({
           keys: new Map([["door", door.publicKey]]),
@@ -77,7 +88,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       );
       return { status: response.status, body: await response.text() };
     };
-    return { asked, envelope, post, stranger };
+    return { asked, ended, envelope, post, stranger };
   };
 
   test("a contact is answered for the viewer the envelope names, once", async () => {
@@ -128,7 +139,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }, stranger.privateKey),
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, did: OTHER }),
       await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER, localpart: LOCAL }),
-      await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER, aud: "chat-admin" }),
+      await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER, aud: "chat-server" }),
     ]) {
       const answer = await post("contacts", token);
       expect(answer.status).toBe(401);
@@ -149,6 +160,41 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: "f".repeat(24) }),
     );
     expect(unknown.status).toBe(404);
+  });
+
+  test("a Log out ends that device of the member the door names, once, even after their unset.sh session ended", async () => {
+    const { ended, envelope, post } = await setup();
+    const DEVICE = "ABCDEFGHIJ012345";
+    const token = await envelope({ cmd: "end_device", viewer: OTHER, sessionRef: REF, deviceId: DEVICE });
+    expect(await post("devices/end", token)).toEqual({ status: 200, body: JSON.stringify({ ended: true }) });
+    expect(ended).toEqual([`${LOCAL} ${DEVICE}`]);
+    expect((await post("devices/end", token)).status).toBe(401);
+    // A lookup's envelope does not end a device, nor a device id of another form.
+    for (const refused of [
+      await envelope({ cmd: "contact", viewer: OTHER, sessionRef: REF, did: OTHER }),
+      await envelope({ cmd: "end_device", viewer: OTHER, sessionRef: REF, deviceId: "abc" }),
+    ]) {
+      expect((await post("devices/end", refused)).status).toBe(401);
+    }
+    expect(ended).toHaveLength(1);
+  });
+
+  test("a member without a chat account or with a deleted one has nothing to end; the homeserver down is 503", async () => {
+    const { ended, envelope, post } = await setup();
+    for (const viewer of [VIEWER, DELETED]) {
+      const token = await envelope({ cmd: "end_device", viewer, sessionRef: REF, deviceId: "ABCDEFGHIJ012345" });
+      expect((await post("devices/end", token)).status).toBe(200);
+    }
+    expect(ended).toEqual([]);
+    const down = await setup("allow", false);
+    const token = await down.envelope({
+      cmd: "end_device",
+      viewer: OTHER,
+      sessionRef: REF,
+      deviceId: "ABCDEFGHIJ012345",
+    });
+    const answer = await down.post("devices/end", token);
+    expect([answer.status, JSON.parse(answer.body).code]).toEqual([503, "chat_unavailable"]);
   });
 
   test("chat not configured is chat_unavailable", async () => {
