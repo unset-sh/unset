@@ -34,6 +34,12 @@ services:
   searxng:
     ports: ["127.0.0.1:8888:8080"]
   # The PDS and PLC directory over HTTPS for the testers' browser, which maps their names to 127.0.0.1:8444.
+  # Ozone is the PDS's moderation service once OZONE_SERVER_DID is set (deploy/services/ozone/README.md); both stay
+  # empty until then, because the PDS refuses a moderation URL without its DID.
+  pds:
+    environment:
+      PDS_MOD_SERVICE_DID: ${OZONE_SERVER_DID:-}
+      PDS_MOD_SERVICE_URL: ${OZONE_SERVER_DID:+http://ozone:3000}
   pds-tls:
     ports: ["127.0.0.1:8444:443"]
 

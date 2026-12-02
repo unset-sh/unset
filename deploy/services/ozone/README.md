@@ -9,7 +9,11 @@ only. Community moderators work in unset itself; Ozone is for unset's own modera
 2. Create the moderation account on the local PDS (`moderation.pds.local.unset.sh`, with an invite code from the
    PDS admin password) and put its DID in the environment's `.env` as `OZONE_SERVER_DID`. That account is also
    Ozone's only admin for now.
-3. `docker compose --profile ozone up -d ozone` from the environment folder.
+3. Publish Ozone as a labeler in that account's DID document: add `#atproto_label` (the public key of
+   `secrets/ozone-signing-key`) and an `#atproto_labeler` service, in a PLC operation signed with the PDS's rotation
+   key. The PDS checks Ozone's requests against that key.
+4. `docker compose --profile ozone up -d ozone` from the environment folder, then restart `pds` so it picks up
+   `PDS_MOD_SERVICE_DID` and `PDS_MOD_SERVICE_URL` (set from `OZONE_SERVER_DID` in `compose.yaml`).
 
 Clients call it directly at `http://ozone:3000` on the `pds` network, with service auth from their PDS
 (`com.atproto.server.getServiceAuth`, `aud` the moderation DID).
@@ -19,5 +23,6 @@ Clients call it directly at `http://ozone:3000` on the `pds` network, with servi
 - Reports about an account, the moderator's queue, labels on an account.
 - Not space records: Ozone's lexicons predate spaces and refuse an `at:space/...` URI as a subject ("Invalid
   at-uri"). Report a community post's author or community account instead, until Ozone supports spaces.
-- Takedowns do not reach the PDS yet: the PDS answers "Untrusted issuer" because it has no moderation service
-  configured (`PDS_MOD_SERVICE_DID` and `PDS_MOD_SERVICE_URL`). Setting them restarts the PDS.
+- Account takedowns and their reversal reach the PDS: a taken-down account cannot sign in and its repo answers
+  `RepoTakendown`. The first request after the labeler key is added can fail with "missing or bad key in did doc"
+  while the PDS's DID cache still holds the old document; it refreshes on that failure.

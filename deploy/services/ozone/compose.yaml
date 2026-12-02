@@ -6,8 +6,8 @@
 #
 # It starts only with `--profile ozone`, because it needs a moderation account on the local PDS first (README.md):
 # that account's DID is OZONE_SERVER_DID and, for now, its only admin.
-# shortcut: no labeler service or #atproto_label key in that DID document and no route through pds-tls, so the PDS
-# cannot proxy reports to Ozone; clients call it directly with service auth. Add both when a client must reach Ozone
+# shortcut: no route through pds-tls, so the PDS
+# cannot proxy reports to Ozone; clients call it directly with service auth. Add one when a client must reach Ozone
 # through the PDS.
 # shortcut: no Bluesky app view exists here, so the PDS stands in for it and Ozone's record and profile views fail;
 # reports, events and labels work. Replace when unset has an index Ozone can read.
