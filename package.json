@@ -9,6 +9,7 @@
       "packages/*"
     ],
     "catalog": {
+      "@axe-core/playwright": "4.14.1",
       "@elysia/eden": "2.0.0-rc.1",
       "@openfga/sdk": "0.9.8",
       "@playwright/test": "1.64.1",

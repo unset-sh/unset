@@ -27,6 +27,7 @@
     "check": "bun run typecheck && bun run boundaries && bun run build"
   },
   "devDependencies": {
+    "@axe-core/playwright": "catalog:",
     "@codemirror/view": "6.44.0",
     "@elysia/eden": "catalog:",
     "@floating-ui/dom": "1.8.0",
