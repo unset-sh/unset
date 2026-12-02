@@ -1,13 +1,17 @@
 <!--
-  Change the member's avatar: pick a picture, which goes up as a picture draft (POST /me/images, without its
-  metadata) and then becomes the avatar (POST /me/avatar), shown in every frame; or go back to the generated avatar.
+  Change the member's avatar: pick a picture, choose its square (avatar-crop.svelte), which is cut from it in the
+  browser and goes up as a picture draft (POST /me/images, without its metadata) and then becomes the avatar
+  (POST /me/avatar), shown in every frame, round or square; or go back to the generated avatar.
   Used in the profile editor's About panel and in Settings › Profile. It needs the page's script.
 -->
 <script lang="ts">
   import { invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import type { Crop } from "#lib/card-board/cards.ts";
+  import { cropFile } from "#lib/image-library/crop.ts";
   import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
+  import AvatarCrop from "./avatar-crop.svelte";
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 
   /** `chosen`: whether the member has a picture of their own now, so going back is offered. */
@@ -32,16 +36,32 @@
     status = messageOf(isErrorCode(code) ? code : "picture.unavailable");
   }
 
-  async function picked() {
+  /** The picture whose square is being chosen. */
+  let cropping = $state<File | null>(null);
+
+  /** Opens the square for a picked file of a format backend takes; the canvas would flatten any other. */
+  function picked() {
     const file = input?.files?.[0];
+    if (input !== undefined) input.value = "";
     if (file === undefined) return;
+    if (PICTURE_TYPES.split(",").includes(file.type)) cropping = file;
+    else status = messageOf("picture.unsupported");
+  }
+
+  async function use(file: File, crop: Crop) {
+    cropping = null;
     busy = true;
     status = "Adding your picture…";
-    const uploaded = await uploadPicture(file, resolve("/(app)/me/images"));
+    const square = await cropFile(file, crop).catch(() => null);
+    if (square === null) {
+      status = messageOf("picture.unreadable");
+      busy = false;
+      return;
+    }
+    const uploaded = await uploadPicture(square, resolve("/(app)/me/images"));
     if (uploaded.ok) await choose(uploaded.draft);
     else status = uploaded.message;
     busy = false;
-    if (input !== undefined) input.value = "";
   }
 
   async function reset() {
@@ -69,3 +89,8 @@
   {/if}
   <p class="text-muted-foreground w-full text-sm" role="status">{status}</p>
 </div>
+
+{#if cropping !== null}
+  {@const file = cropping}
+  <AvatarCrop {file} onuse={(crop) => use(file, crop)} oncancel={() => (cropping = null)} />
+{/if}

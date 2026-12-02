@@ -1,7 +1,6 @@
 // A crop window on a library image (sh.unset.embed.defs#crop): parts of 10000 of the stored file's width and height,
 // whose pixel proportion must be its aspect exactly, or readers show the whole picture (apps/api domains/image/image.ts
 // acceptedCrop, which `acceptedCrop` here repeats so the page draws what the API keeps).
-import type { Attachment } from "svelte/attachments";
 import type { Crop } from "#lib/card-board/cards.ts";
 
 export type Aspect = Crop["aspect"];
@@ -53,35 +52,23 @@ export function cropAt(aspect: Aspect, pixels: Pixels, cx = BASIS / 2, cy = BASI
   return { aspect, x: place(cx, width), y: place(cy, height), width, height };
 }
 
+/** The widest side worth sending: the image worker fits every picture inside 2560 px (apps/image-worker). */
+const MAX_SIDE = 2560;
+
 /**
- * Draws only the crop window of the <img> it is on, covering its tile as the whole picture would (brand's data-picture
- * `object-fit: cover`), once the file loads and the window holds for its pixel size. Set through the CSSOM: the page's
- * CSP refuses style attributes, so a page drawn on the server shows the whole picture until it is hydrated.
+ * A new PNG of just `crop`'s window of `file`, turned upright and fitted inside 2560 px, for a use that stores the
+ * cut picture itself (the avatar, a blob with no crop field). The canvas writes no metadata.
  */
-export const showCrop =
-  (crop: Crop | undefined): Attachment<HTMLImageElement> =>
-  (img) => {
-    if (crop === undefined) return;
-    const apply = () => {
-      const held = acceptedCrop({ width: img.naturalWidth, height: img.naturalHeight }, crop);
-      const tile = img.parentElement;
-      if (held === undefined || tile === null) return;
-      const [across, down] = ASPECTS[held.aspect];
-      // The window covers the tile: as wide as the tile, or as tall, whichever is larger.
-      const wide = `max(100cqw, 100cqh * ${across / down})`;
-      const high = `(${wide}) * ${down / across}`;
-      tile.style.containerType = "size";
-      Object.assign(img.style, {
-        objectFit: "fill",
-        maxWidth: "none",
-        inset: "auto",
-        width: `calc(${wide} * ${BASIS / held.width})`,
-        height: `calc(${high} * ${BASIS / held.height})`,
-        left: `calc((100cqw - ${wide}) / 2 - ${wide} * ${held.x / held.width})`,
-        top: `calc((100cqh - ${high}) / 2 - ${high} * ${held.y / held.height})`,
-      });
-    };
-    if (img.complete && img.naturalWidth > 0) apply();
-    else img.addEventListener("load", apply, { once: true });
-    return () => img.removeEventListener("load", apply);
-  };
+export async function cropFile(file: Blob, crop: Crop): Promise<File> {
+  const whole = await createImageBitmap(file);
+  const { width, height } = whole;
+  const sx = Math.round((crop.x * width) / BASIS);
+  const sy = Math.round((crop.y * height) / BASIS);
+  const sw = Math.max(1, Math.round((crop.width * width) / BASIS));
+  const sh = Math.max(1, Math.round((crop.height * height) / BASIS));
+  const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(sw * scale)), Math.max(1, Math.round(sh * scale)));
+  canvas.getContext("2d")?.drawImage(whole, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  whole.close();
+  return new File([await canvas.convertToBlob({ type: "image/png" })], "picture.png", { type: "image/png" });
+}
