@@ -202,7 +202,7 @@ beforeAll(async () => {
   [alice, bob] = await Promise.all([newMember(), newMember()]);
 });
 
-afterAll(async () => {
+afterAll(() => {
   for (const device of devices) device.chat.stop();
   globalThis.fetch = realFetch;
 });
