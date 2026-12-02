@@ -2,11 +2,13 @@
   A projects card: its title, then its projects side by side, each with its tag and, unless `show` is titles, its
   description. A project with an http(s) address is a link that opens in a new tab, outside SvelteKit's router
   (rel="external") and says so (NEW_TAB_NOTE). Brand's projects recipe scrolls the list sideways itself, so the list
-  takes focus and the keyboard scrolls it too.
+  takes focus and the keyboard scrolls it too. A project whose picture is a library image shows it first, above its
+  title, as brand's picture tile (picture-placeholder.svelte, drawn from library-image.ts drawingOf); a project with no
+  picture, or a draft one, has no tile, as brand's recipe expects.
 
   In the editor (`editor`) a project goes nowhere: its title is a button (brand's data-editable-item, inside the
   recipe's <strong>, since a button holds no paragraph) that opens its form (project-form.svelte) from a click, Enter
-  or Space, or its right-click menu, which also moves or removes it. Its picture stays as it is. Its projects join the
+  or Space, or its right-click menu, which also moves or removes it. Its picture shows as it does to readers. Its projects join the
   tab order only while the card is selected, after the card's cell, so Tab crosses an unselected card in one stop, and
   the list scrolls to the one that takes focus. An add row (brand's data-role="add-item") ends the list while the card
   is selected and has room. Why the last save refused the card shows under it while no form is open.
@@ -28,11 +30,13 @@
   import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
+  import { drawingOf } from "#lib/card-board/library-image.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { NEW_TAB_NOTE } from "./bodies.ts";
   import { type ItemEditor, itemId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
+  import PicturePlaceholder from "./picture-placeholder.svelte";
   import ProjectForm from "./project-form.svelte";
 
   let {
@@ -107,6 +111,14 @@
   }
 </script>
 
+<!-- A project's picture, first in its item, only when it has one to draw. -->
+{#snippet picture(item: ProjectWrite)}
+  {#if item.image !== undefined}
+    {@const src = drawingOf(item.image, owner)}
+    {#if src !== undefined}<PicturePlaceholder alt={item.image.alt} {src} />{/if}
+  {/if}
+{/snippet}
+
 {#if card.title !== undefined}
   <Card.Header>
     <Card.Title id={titleId}>{card.title}</Card.Title>
@@ -126,6 +138,7 @@
       {#each card.items as item, index (index)}
         {@const href = item.uri === undefined ? undefined : httpHref(item.uri)}
         <li data-project>
+          {@render picture(item)}
           {#if href === undefined}
             <strong>{item.title}</strong>
           {:else}
@@ -156,6 +169,7 @@
     >
       {#each card.items as item, index (index)}
         <li data-project>
+          {@render picture(item)}
           <strong>
             <ItemPopover
               id={itemId(edit, index)}
