@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -254,11 +255,88 @@ describe("every refusal is an RFC 9457 problem document", () => {
       testDeps({
         sessions: {
           current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+          email: async () => ({ status: "unknown", asked: null }),
         },
       }),
     );
     const response = await app.handle(new Request("http://backend/me/session"));
     expect(response.headers.get("content-type")).toStartWith("application/json");
+  });
+});
+
+describe("the caller's email confirmation", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const EXPIRES = new Date("2026-12-09T12:00:00.000Z");
+  /** A signed-in caller whose email check answers `check`, recording whether each read was asked to be fresh. */
+  function withEmail(check: EmailCheck | null) {
+    const fresh: boolean[] = [];
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: {
+          current: async () => ({ did: ME, expiresAt: EXPIRES }),
+          email: async (_headers, isFresh) => {
+            fresh.push(isFresh);
+            return check;
+          },
+        },
+        authorizer: {
+          may: async (...args) => {
+            asked.push(args);
+            return "deny";
+          },
+        },
+      }),
+    );
+    return { app, fresh, asked };
+  }
+  const read = (app: ReturnType<typeof internalApi>) => app.handle(new Request("http://backend/me/session"));
+  const recheck = (app: ReturnType<typeof internalApi>) =>
+    app.handle(new Request("http://backend/me/email/check", { method: "POST" }));
+
+  test("the session read answers the cached or rechecked status, never forcing a PDS read", async () => {
+    for (const status of ["confirmed", "unconfirmed", "unknown"] as const) {
+      const { app, fresh, asked } = withEmail({ status, asked: null });
+      const response = await read(app);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ did: ME, expiresAt: EXPIRES.toISOString(), email: status });
+      expect(fresh).toEqual([false]);
+      expect(asked).toEqual([]);
+    }
+  });
+
+  test("a grant found revoked, or a session gone between the reads, is no session", async () => {
+    for (const check of [{ status: "ended", asked: "ended" } as const, null]) {
+      const response = await read(withEmail(check).app);
+      expect(response.status).toBe(401);
+      expect(((await problemOf(response)) as { code: string }).code).toBe("no_session");
+    }
+  });
+
+  test("a check asks the PDS now and answers the status; the caller's own, so the authorizer is not asked", async () => {
+    const { app, fresh, asked } = withEmail({ status: "confirmed", asked: "confirmed" });
+    const response = await recheck(app);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ email: "confirmed" });
+    expect(fresh).toEqual([true]);
+    expect(asked).toEqual([]);
+    // A grant without account:email cannot say: unknown, which web lets through.
+    expect(await (await recheck(withEmail({ status: "unknown", asked: "unknown_scope" }).app)).json()).toEqual({
+      email: "unknown",
+    });
+  });
+
+  test("a PDS that does not answer is 503 pds_unreachable, even with a cached answer", async () => {
+    const response = await recheck(withEmail({ status: "unconfirmed", asked: "unavailable" }).app);
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("pds_unreachable");
+  });
+
+  test("a check without a session, or on a revoked grant, is 401", async () => {
+    expect((await recheck(withEmail({ status: "ended", asked: "ended" }).app)).status).toBe(401);
+    expect((await recheck(withEmail(null).app)).status).toBe(401);
+    const anonymous = internalApi(testDeps({ sessions: { current: async () => null } }));
+    expect((await recheck(anonymous)).status).toBe(401);
   });
 });
 

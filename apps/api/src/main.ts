@@ -6,6 +6,7 @@ import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-cl
 import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
+import { createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import { createPrivateImages, createPrivatePages, createSpaceCardRepo } from "./adapters/atproto/pds/space-repo.ts";
@@ -244,7 +245,9 @@ const stateCleanup = startCleanup({
   events: { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" },
 });
 const notificationStore = createNotificationStore(pool);
-const sessions = createSessions(auth);
+// The session read also answers whether the member's email is confirmed, asking their PDS when the cached answer is
+// stale (domains/identity/email.ts).
+const sessions = createSessions(auth, { askEmail: createEmailCheck(pdsCall), log });
 const passkeys = createPasskeys(auth);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.

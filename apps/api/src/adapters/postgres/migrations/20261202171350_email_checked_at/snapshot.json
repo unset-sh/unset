@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "850e5226-69db-48e6-974a-6a88b8f7f948",
+  "prevIds": [
+    "ffaa10ba-cf5a-4a60-a340-10b6c39f2ac6"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "user",
+        "emailCheckedAt"
+      ],
+      "writes": [
+        "s|col|auth.user.emailCheckedAt",
+        "n|col|auth.user.emailCheckedAt",
+        "e|col|auth.user.emailCheckedAt"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "user",
+        "name": "emailCheckedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

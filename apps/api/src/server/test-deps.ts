@@ -58,6 +58,7 @@ export function testDeps(
     start: unused("sessions.start"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
+    email: unused("sessions.email"),
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),

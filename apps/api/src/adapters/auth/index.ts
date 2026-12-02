@@ -2,8 +2,15 @@
 // the member's passkeys are in passkeys.ts.
 // No Better Auth type leaves this folder.
 import { APIError } from "better-auth/api";
+import {
+  createEmailConfirmation,
+  type EmailAnswer,
+  type EmailCheck,
+  type EmailMember,
+} from "../../domains/identity/email.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/service.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
 import type { Auth } from "./better-auth.ts";
@@ -32,6 +39,11 @@ export type Sessions = {
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The same session, with the ids the inbox stores against. Null when there is none or it ended. */
   viewer(headers: Headers): Promise<SessionViewer | null>;
+  /**
+   * Whether the caller's email is confirmed: the cached answer, or their PDS's when it is stale or `fresh` is set
+   * (domains/identity/email.ts). Null when there is no session.
+   */
+  email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
   signOut(headers: Headers): Promise<SignOutOutcome>;
   list(
     headers: Headers,
@@ -58,18 +70,75 @@ function viewerOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"
   return { userId, sessionId, sessionCreatedAt, did };
 }
 
-export function createSessions(auth: Auth): Sessions {
-  const get = (headers: Headers) => auth.api.getSession({ headers, query: { disableCookieCache: true } });
+/** The member and their cached email answer from a session read; null when the ids do not hold their shape. */
+function emailMemberOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>): EmailMember | null {
+  const viewer = viewerOf(found);
+  if (viewer === null) return null;
+  const { emailVerified, emailCheckedAt } = found.user;
+  const checkedAt = emailCheckedAt === null || emailCheckedAt === undefined ? null : new Date(emailCheckedAt);
+  if (checkedAt !== null && Number.isNaN(checkedAt.getTime())) return null;
+  return { userId: viewer.userId, did: viewer.did, cache: { confirmed: emailVerified === true, checkedAt } };
+}
+
+export type SessionsOptions = {
+  /** Asks the member's PDS whether their email is confirmed (adapters/atproto/pds/email-check.ts). */
+  readonly askEmail: (did: Did) => Promise<EmailAnswer>;
+  readonly log: Logger;
+};
+
+export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
+  // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
+  // request's Headers object (the same object for the whole request in Bun and Elysia 2.0.0-rc.6). `disableCookieCache`
+  // keeps every read on the database, so a session ended elsewhere is seen on the next request.
+  const reads = new WeakMap<Headers, ReturnType<Auth["api"]["getSession"]>>();
+  const get = (headers: Headers) => {
+    const known = reads.get(headers);
+    if (known !== undefined) return known;
+    const read = auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    reads.set(headers, read);
+    return read;
+  };
+  const confirmation = createEmailConfirmation({
+    ask: options.askEmail,
+    // Better Auth's own user write (better-auth 1.7.25 dist/db/internal-adapter.mjs `updateUser`), on the row it
+    // already holds; `emailCheckedAt` is its additional field (better-auth.ts).
+    save: async (userId, answer) => {
+      const context = await auth.$context;
+      await context.internalAdapter.updateUser(
+        userId,
+        answer === null
+          ? { emailVerified: false, emailCheckedAt: null }
+          : { emailVerified: answer.confirmed, emailCheckedAt: answer.checkedAt },
+      );
+    },
+    saveFailed: () => options.log.warn("email.save_failed", {}),
+  });
+  async function email(headers: Headers, fresh: boolean): Promise<EmailCheck | null> {
+    const found = await get(headers);
+    if (found === null) return null;
+    const member = emailMemberOf(found);
+    return member === null ? null : confirmation.check(member, fresh);
+  }
   return {
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
     // Better Auth keeps the request's User-Agent with the session it creates (better-auth 1.7.25
     // dist/db/internal-adapter.mjs `createSession`), so the browser's, as web passes it on, goes in as that header.
     // No other header goes with it: the call stays a server call with no origin to check.
-    complete: (query, nonce, userAgent) =>
-      auth.api.atprotoCallback({
+    async complete(query, nonce, userAgent) {
+      const result = await auth.api.atprotoCallback({
         body: { query, nonce },
         ...(userAgent ? { headers: new Headers({ "user-agent": userAgent.slice(0, USER_AGENT_MAX) }) } : {}),
-      }),
+      });
+      if (!result.ok) return result;
+      // A new grant may hold `account:email` where the last did not, so a sign-in always asks afresh. The sign-in has
+      // already succeeded: a failure here leaves the answer to the next session read.
+      try {
+        await email(new Headers({ authorization: `Bearer ${result.sessionToken}` }), true);
+      } catch {
+        options.log.warn("email.check_failed", { reason: "sign_in" });
+      }
+      return result;
+    },
     async current(headers) {
       const found = await get(headers);
       const did = found === null ? null : parseDid(found.session.did);
@@ -79,6 +148,7 @@ export function createSessions(auth: Auth): Sessions {
       const found = await get(headers);
       return found === null ? null : viewerOf(found);
     },
+    email,
     async signOut(headers) {
       try {
         const result = await auth.api.atprotoSignOut({ headers });
