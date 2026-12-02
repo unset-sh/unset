@@ -26,9 +26,10 @@ router in `router/` runs as a UserPromptSubmit hook and sends each prompt's task
   The task text is the only thing a method sees, never the changed paths.
 - **The baseline table was written after reading the cases**, so it is tuned to them and optimistic. If Jev does
   not clearly beat it, the table wins.
-- **The specialist list is the 17 roles on `staging`.** The roles added after the list was last updated
-  (for example `pr-shepherd` and `documentation-engineer`) are not in it yet. Add them to the list and the
-  cases before a real decision.
+- **The router knows all 24 roles.** The evaluations below were run on the first 17. On 2026-12-01 `web-engineer`,
+  `pr-shepherd`, `code-reviewer`, `test-engineer`, `e2e-engineer`, `documentation-engineer` and `web-designer` were added
+  to `questions/roles.json`, the head's role list and five new feature questions, using the pooled head weights without a
+  refit. Their confidence is untested: low-confidence picks fall back to Sonnet. Label cases for them before the next refit.
 - **Thresholds are starting values** from TypeSafe's docs and the plan, pinned in `eval/score.ts`:
   suggest a specialist at 0.6 or more, flag `sensitive` or `review` at 0.7 or more. Haiku below difficulty 1.5,
   Opus from 2.5 or when `sensitive` is flagged.
