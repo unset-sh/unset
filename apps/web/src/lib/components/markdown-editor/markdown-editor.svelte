@@ -123,11 +123,12 @@
       const [
         { Crepe },
         { editorViewCtx, editorViewOptionsCtx },
-        { replaceAll, callCommand },
+        { replaceAll, callCommand, $prose: milkdownPlugin },
         { indentPlugin },
         commonmark,
         { selectAll },
         { EditorView },
+        { addLine, blockPlugins },
       ] = await Promise.all([
         import("@milkdown/crepe"),
         import("@milkdown/kit/core"),
@@ -136,6 +137,7 @@
         import("@milkdown/kit/preset/commonmark"),
         import("@milkdown/kit/prose/commands"),
         import("@codemirror/view"),
+        import("./blocks.ts"),
       ]);
       if (destroyed) return;
 
@@ -190,6 +192,8 @@
           attributes: {
             role: "textbox",
             "aria-multiline": "true",
+            // blocks.ts moves the block under the caret with these.
+            "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
             ...(labelledby === undefined ? {} : { "aria-labelledby": labelledby }),
             ...(label === undefined ? {} : { "aria-label": label }),
           },
@@ -215,6 +219,10 @@
       await crepe.editor.remove(indentPlugin);
       if (destroyed) return;
 
+      // A press on a block's box selects it and can drag it; Alt+Up and Alt+Down move it (blocks.ts). Milkdown's
+      // $prose wraps a ProseMirror plugin (@milkdown/kit 7.23.0 utils); Crepe adds its own the same way.
+      crepe.editor.use(blockPlugins().map((plugin) => milkdownPlugin(() => plugin)));
+
       if (readonly) crepe.setReadonly(true);
 
       await crepe.create();
@@ -228,7 +236,7 @@
       instance = crepe;
       naming = repairAccessibility(root);
       live = { crepe, replaceAll };
-      actions = createWordsActions(crepe, { editorViewCtx, callCommand, commonmark, selectAll });
+      actions = createWordsActions(crepe, { editorViewCtx, callCommand, commonmark, selectAll, addLine });
     })();
 
     return () => {

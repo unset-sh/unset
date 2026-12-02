@@ -5,6 +5,7 @@ import type { editorViewCtx as EditorViewCtx } from "@milkdown/kit/core";
 import type { selectAll as SelectAll } from "@milkdown/kit/prose/commands";
 import type * as Commonmark from "@milkdown/kit/preset/commonmark";
 import type { callCommand as CallCommand } from "@milkdown/kit/utils";
+import type { addLine as AddLine } from "./blocks.ts";
 
 export type BlockKind =
   "text" | "heading-1" | "heading-2" | "heading-3" | "bullet-list" | "ordered-list" | "quote" | "code" | "divider";
@@ -32,6 +33,8 @@ export type WordsActions = {
   copy(): Promise<boolean>;
   paste(): Promise<boolean>;
   selectAll(): void;
+  /** Adds an empty line above or below the block under the caret, and puts the caret in it. */
+  addLine(side: "above" | "below"): void;
   /** Puts the caret back in the words, as a closed menu leaves it. */
   focus(): void;
 };
@@ -42,6 +45,7 @@ export type Kit = {
   callCommand: typeof CallCommand;
   commonmark: typeof Commonmark;
   selectAll: typeof SelectAll;
+  addLine: typeof AddLine;
 };
 
 export function createWordsActions(crepe: Crepe, kit: Kit): WordsActions {
@@ -121,6 +125,11 @@ export function createWordsActions(crepe: Crepe, kit: Kit): WordsActions {
     selectAll() {
       const editor = view();
       kit.selectAll(editor.state, editor.dispatch);
+    },
+    addLine(side) {
+      const editor = view();
+      kit.addLine(side)(editor.state, editor.dispatch);
+      editor.focus();
     },
     focus: () => view().focus(),
   };

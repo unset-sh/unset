@@ -200,6 +200,7 @@ A save can fail in these ways; in each, your changes stay on the page.
 | `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
 | `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
 | `src/lib/components/profile/`                                    | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
+| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.          |
 
 ### Drawing pictures
 
