@@ -30,7 +30,7 @@ version or copied-source revision.
 
 **Tailwind 4** is the Vite plugin plus `@import "tailwindcss"` in `apps/web/src/app.css`. Colours and fonts come from `@unset-sh/brand` stylesheets imported beside it. UI components are shadcn-svelte copies pinned in `apps/web/src/lib/components/ui/source.json`.
 
-**Elysia** routes live one feature to a folder: `index.ts` is the controller (`new Elysia({ name })`), `model.ts` is the schema, and `service.ts` is the port the controller calls and does not import Elysia. `src/server/internal-api.ts` mounts those groups and turns every refusal into a problem document. Each group is a function that receives its ports and returns one chain, so the Eden type web reads stays specific to those routes.
+**Elysia** routes live one feature to a folder: `index.ts` is the controller (`new Elysia({ name })`), `model.ts` is the schema, and `service.ts`, when the feature has one, is the port the controller calls and does not import Elysia. A feature whose controller calls a domain port directly (`images`) or needs none (`health`) has no `service.ts`, as Elysia's project structure guide suggests: add a layer only when it has a separate responsibility. `src/server/internal-api.ts` mounts those groups and turns every refusal into a problem document. Each group is a function that receives its ports and returns one chain, so the Eden type web reads stays specific to those routes.
 
 Elysia v2 is an explicitly approved release-candidate migration. The matching OpenAPI plugin is
 `@elysia/openapi@2.0.0-rc.1`. Three-argument routes put options before the handler; error mapping and hook

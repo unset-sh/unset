@@ -37,7 +37,7 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
 
 - Elysia v2 is explicitly approved. Use the exact Elysia/Eden/OpenAPI versions in the manifests. Route options precede the handler in three-argument calls; verify hook scope, class-based error mapping and schema composition against the installed release. Further upgrades remain deliberate changes.
 - Features live in `src/modules/<feature>/`: `index.ts` the controller, `model.ts` validation schemas and
-  `service.ts` the framework-free port. Product rules belong in `src/domains/`; SDKs in `src/adapters/`.
+  `service.ts` the framework-free port, only when the feature needs one. Product rules belong in `src/domains/`; SDKs in `src/adapters/`.
   `src/main.ts` wires dependencies.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
   factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks; register new groups in
