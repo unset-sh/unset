@@ -103,6 +103,9 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   by hand only when none does, and say in the PR which feature you checked and why it falls short. Prefer official
   integrations and generators over replacements. Leave no dead code: delete what your change makes unused, and use
   `bun run lint` (unused variables and imports) before searching by hand. Use kebab-case paths except framework, protocol and upstream names.
+- Code two workspaces need lives once, in a package under `packages/` that each depends on with `workspace:*`. Never
+  copy a file between apps; move it to an existing package that owns that concern, or add one (CI job, Dockerfiles,
+  knip and the scope table above), as `packages/server-kit` does for the config loader and logger.
 - API domains own product rules; modules validate requests and call ports; adapters own framework,
   database and vendor integrations; the composition root wires known dependencies. Add abstractions for
   present responsibilities. Keep vendor types/errors inside their owning adapter and maintain the
