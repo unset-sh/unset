@@ -2925,7 +2925,7 @@
     "versioning": "Exact versions. Breaking role/ID/type/export changes require a major release; intentional visual value/default changes and additive roles a minor; documentation or fixes without changed meaning a patch. Use Changesets. Owner-approved initial exception: 0.1.1 introduces the contract and guide with an incompatible migration from 0.1.0; see docs/decisions/0002-initial-contract-version.md and docs/migration.md.",
     "query": "Import contract.json for metadata, resolved.json for theme-specific resolved values, or run bun run query <id-or-prefix> [light|dark] from packages/brand.",
     "generation": "From the repository root, bun run --filter @unset-sh/brand build validates and generates packages/brand/dist; bun run --filter @unset-sh/brand check rejects generated drift. No consumer runs this repository build tooling.",
-    "publication": "Static npm package on GitHub Packages; Hugo guide and Svelte gallery on GitHub Pages. Publication still runs in unset-sh/brand until its release moves into the monorepo. External consumers adopt, rebuild and deploy each published version.",
+    "publication": "Static npm package on GitHub Packages; Hugo guide and Svelte gallery on GitHub Pages. Published from unset-sh/unset by .github/workflows/release-brand.yml as brand-v<version> releases. External consumers adopt, rebuild and deploy each published version.",
     "architecture": "Primitive values \u2192 semantic roles \u2192 component bindings. Optional Tailwind/shadcn CSS adapters. UI behaviour and business rules remain outside the package.",
     "paths": {
       "contract": "src/contract.json",

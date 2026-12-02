@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "version": "0.1.1",
   "authority": "src/contract.json",
-  "contractSha256": "3e5b3db3b91a67ed0fa15ffddd9d06f20f9ac68689f217af2a680926aa2cdd5b",
+  "contractSha256": "85eae7eef49cd6dbd743d0f69cbc0d6608b9a894920f0947a19a7e02c8fd69cc",
   "historical": "provenance/design-sheet-0.1.0.json",
   "files": [
     {
@@ -152,7 +152,7 @@
     },
     {
       "path": "dist/contract.json",
-      "sha256": "a9271c6487fbee608c92c47d759a1e4a0e330806bb89d44535051570e6e79206",
+      "sha256": "5f2f9a6b48c0049dea0935d27d195db2568c6cafb6d8ac1c4a925db4271df5b9",
       "origin": "repository-build"
     },
     {

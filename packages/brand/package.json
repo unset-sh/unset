@@ -5,7 +5,8 @@
   "license": "(AGPL-3.0-only AND OFL-1.1 AND LicenseRef-unset-sh-brand-assets)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/unset-sh/brand.git"
+    "url": "git+https://github.com/unset-sh/unset.git",
+    "directory": "packages/brand"
   },
   "type": "module",
   "files": [
