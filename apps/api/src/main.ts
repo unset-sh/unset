@@ -12,9 +12,17 @@ import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import {
   createPrivateImages,
   createPrivatePages,
+  createForeignSpaceWrites,
+  createMemberLists,
   createPrivateRecord,
+  createPrivateRecords,
   createSpaceCardRepo,
 } from "./adapters/atproto/pds/space-repo.ts";
+import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
+import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
+import { createGraph } from "./domains/graph/graph.ts";
+import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts";
+import { TID } from "@atproto/common-web";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
@@ -325,6 +333,23 @@ const publicProfiles = createPublicProfiles({
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: createAppviewIndex(pool),
 });
+// Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
+const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
+const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
+  new Date().toISOString(),
+);
+const graph = createGraph({
+  own: createPrivateRecords(pdsCall),
+  foreign: createForeignSpaceWrites(pdsCall),
+  members: createMemberLists(pdsCall),
+  reader: spaceReader,
+  followsOpen: async (did) => {
+    const read = await memberPreferences.get(did);
+    return read.ok && read.preferences.follows === "anyone";
+  },
+  newKey: () => TID.nextStr(),
+  now: () => new Date().toISOString(),
+});
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined
@@ -456,9 +481,25 @@ serve(
     profiles,
     publicProfiles,
     members: createMembers(pool),
-    preferences: createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
-      new Date().toISOString(),
-    ),
+    graph,
+    audiencePages: createAudiencePages(spaceReader),
+    audiences: {
+      publish: async (did) => {
+        const level = await pages.get(did);
+        if (!level.ok) return false;
+        const published = await publishAudience(did, level.visibility, {
+          private: createSpaceCardRepo(pdsCall),
+          audiences: {
+            followers: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers),
+            friends: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends),
+            chosen: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen),
+          },
+        });
+        if (!published) log.warn("page.audience_unpublished");
+        return published;
+      },
+    },
+    preferences: memberPreferences,
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages,

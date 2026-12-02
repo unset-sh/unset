@@ -50,24 +50,39 @@ async function xrpc(agent: Agent, nsid: string, input: { readonly query: Json } 
   });
 }
 
+/** The member's spaces: the private one is personal; the others are member lists the member keeps. */
+export const SPACE_POLICIES = {
+  [PRIVATE_SPACE]: { $type: "com.atproto.personalspace.policy" },
+  // Anyone signed in may leave a request or a notice; only the member reads them.
+  "sh.unset.space.inbox": { $type: "com.atproto.memberspace.policy", publicWrite: true },
+  "sh.unset.space.followers": { $type: "com.atproto.memberspace.policy" },
+  "sh.unset.space.friends": { $type: "com.atproto.memberspace.policy" },
+  "sh.unset.space.chosen": { $type: "com.atproto.memberspace.policy" },
+} as const;
+export type SpaceType = keyof typeof SPACE_POLICIES;
+
 /**
- * The member's private space, or undefined when they have none yet. An OAuth grant lists only the spaces it names, so
+ * The member's space of `type`, or undefined when they have none yet. An OAuth grant lists only the spaces it names, so
  * the query names the type and the authority (@atproto/pds 0.6.0 listSpaces: an unfiltered listing needs a wildcard).
  */
-async function findSpace(agent: Agent, did: Did): Promise<string | undefined> {
+async function findSpace(agent: Agent, did: Did, type: SpaceType = PRIVATE_SPACE): Promise<string | undefined> {
   const listed = await xrpc(agent, "com.atproto.space.listSpaces", {
-    query: { spaceType: PRIVATE_SPACE, spaceDid: did },
+    query: { spaceType: type, spaceDid: did },
   });
   const spaces = Array.isArray(listed.spaces) ? (listed.spaces as { space?: unknown }[]) : [];
   const found = spaces.map((entry) => entry.space).find((space) => typeof space === "string");
   return typeof found === "string" ? found : undefined;
 }
 
-async function ensureSpace(agent: Agent, did: Did): Promise<string> {
-  const found = await findSpace(agent, did);
+async function ensureSpace(agent: Agent, did: Did, type: SpaceType = PRIVATE_SPACE): Promise<string> {
+  const found = await findSpace(agent, did, type);
   if (found !== undefined) return found;
   const created = await xrpc(agent, "com.atproto.space.createSpace", {
-    body: { spaceType: PRIVATE_SPACE, policy: { $type: "com.atproto.personalspace.policy" } },
+    body: {
+      spaceType: type,
+      ...(type === PRIVATE_SPACE ? {} : { skey: "self" }),
+      policy: SPACE_POLICIES[type],
+    },
   });
   if (typeof created.space !== "string") throw new Error("createSpace answered no space");
   return created.space;
@@ -96,8 +111,8 @@ const isNotFound = (error: unknown) =>
   ["RecordNotFound", "RepoNotFound"].includes(String((error as Json).error));
 
 /** One record of the member's own repo in their space, or null when it, or the space, is not there. */
-async function getRecord(agent: Agent, did: Did, collection: string, rkey: string) {
-  const space = await findSpace(agent, did);
+async function getRecord(agent: Agent, did: Did, collection: string, rkey: string, type: SpaceType = PRIVATE_SPACE) {
+  const space = await findSpace(agent, did, type);
   if (space === undefined) return null;
   try {
     const data = await xrpc(agent, "com.atproto.space.getRecord", { query: { space, repo: did, collection, rkey } });
@@ -108,7 +123,7 @@ async function getRecord(agent: Agent, did: Did, collection: string, rkey: strin
   }
 }
 
-export function createSpaceCardRepo(pdsCall: PdsCall): CardRepo {
+export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_SPACE): CardRepo {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, op, { idempotent });
   return {
@@ -119,7 +134,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall): CardRepo {
       const result = await call(
         did,
         async (agent) => {
-          const space = await findSpace(agent, did);
+          const space = await findSpace(agent, did, type);
           if (space === undefined) return "none";
           try {
             const data = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
@@ -135,12 +150,12 @@ export function createSpaceCardRepo(pdsCall: PdsCall): CardRepo {
       return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
     },
     async loadPage(did) {
-      const result = await call(did, (agent) => getRecord(agent, did, PAGE_COLLECTION, MAIN_PAGE), true);
+      const result = await call(did, (agent) => getRecord(agent, did, PAGE_COLLECTION, MAIN_PAGE, type), true);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
     async loadCard(did, rkey): Promise<CardLoad> {
-      const result = await call(did, (agent) => getRecord(agent, did, CARD_COLLECTION, rkey), true);
+      const result = await call(did, (agent) => getRecord(agent, did, CARD_COLLECTION, rkey, type), true);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
@@ -153,7 +168,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall): CardRepo {
       const result = await call(
         did,
         async (agent) => {
-          const space = await ensureSpace(agent, did);
+          const space = await ensureSpace(agent, did, type);
           let rev = "none";
           try {
             const head = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
@@ -306,5 +321,168 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
       );
       return result.kind === "ok" ? { ok: true } : { ok: false, failure: failureOf(result) };
     },
+  };
+}
+
+/**
+ * Who may read one of the member's audience spaces (followers, friends, the people chosen), as the member keeps it,
+ * with their own grant: the space host enforces the list (com.atproto.memberspace.*), so a reader is admitted by the
+ * protocol, not by this app. Members read only; the space is made on the first change.
+ */
+export function createMemberLists(pdsCall: PdsCall) {
+  const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
+    pdsCall(context(), did, op, { idempotent }).then((result) =>
+      result.kind === "ok"
+        ? { ok: true as const, value: result.value }
+        : { ok: false as const, failure: failureOf(result) },
+    );
+  return {
+    /** Makes the space (or finds it), so others can write to it or be admitted; answers its address. */
+    ensure: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
+      call(did, (agent) => ensureSpace(agent, did, type), true),
+    add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
+      call(
+        did,
+        async (agent) => {
+          const space = await ensureSpace(agent, did, type);
+          if (members.length === 0) return;
+          await xrpc(agent, "com.atproto.memberspace.putMembers", {
+            body: { space, members: members.map((member) => ({ did: member, read: true, write: false })) },
+          });
+        },
+        true,
+      ),
+    remove: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
+      call(
+        did,
+        async (agent) => {
+          const space = await findSpace(agent, did, type);
+          if (space === undefined || members.length === 0) return;
+          await xrpc(agent, "com.atproto.memberspace.removeMembers", { body: { space, dids: members } });
+        },
+        true,
+      ),
+    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
+      call(
+        did,
+        async (agent) => {
+          const space = await findSpace(agent, did, type);
+          if (space === undefined) return [];
+          const found: string[] = [];
+          let cursor: string | undefined;
+          // shortcut: at most 10 pages of 100; page past that when a list grows longer.
+          for (let page = 0; page < 10; page += 1) {
+            const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
+              query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+            });
+            const members = Array.isArray(listed.members)
+              ? (listed.members as { did?: unknown; read?: unknown }[])
+              : [];
+            for (const member of members)
+              if (typeof member.did === "string" && member.read === true) found.push(member.did);
+            cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
+            if (cursor === undefined) break;
+          }
+          return found;
+        },
+        true,
+      ),
+  };
+}
+
+/**
+ * Records the member writes into someone else's member list space (a request or a notice into their inbox), with the
+ * member's own grant (`include:sh.unset.authSpaces`, any authority's inbox). The record stays in the member's repo;
+ * the other account's host decides whether it counts.
+ */
+export function createForeignSpaceWrites(pdsCall: PdsCall) {
+  return {
+    put: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
+      pdsCall(
+        context(),
+        did,
+        (agent) => xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } }),
+        { idempotent: true },
+      ).then((result) =>
+        result.kind === "ok"
+          ? { ok: true as const, value: undefined }
+          : { ok: false as const, failure: failureOf(result) },
+      ),
+    remove: (did: Did, space: string, collection: string, rkey: string) =>
+      pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          try {
+            await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
+          } catch (error) {
+            if (!isNotFound(error)) throw error;
+          }
+        },
+        { idempotent: true },
+      ).then((result) =>
+        result.kind === "ok"
+          ? { ok: true as const, value: undefined }
+          : { ok: false as const, failure: failureOf(result) },
+      ),
+  };
+}
+
+/** Any record of the member's own in their private space (their follows, friendships, answers), with their own grant. */
+export function createPrivateRecords(pdsCall: PdsCall) {
+  const done = <T>(result: PdsResult<T>) =>
+    result.kind === "ok"
+      ? { ok: true as const, value: result.value }
+      : { ok: false as const, failure: failureOf(result) };
+  return {
+    get: (did: Did, collection: string, rkey: string) =>
+      pdsCall(context(), did, (agent) => getRecord(agent, did, collection, rkey), { idempotent: true }).then((result) =>
+        done(result),
+      ),
+    list: (did: Did, collection: string) =>
+      pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const space = await findSpace(agent, did);
+          if (space === undefined) return [];
+          // shortcut: the first 100; page with the cursor once someone follows more.
+          const listed = await xrpc(agent, "com.atproto.space.listRecords", {
+            query: { space, repo: did, collection, limit: 100 },
+          });
+          const records = Array.isArray(listed.records)
+            ? (listed.records as { rkey?: unknown; value?: unknown }[])
+            : [];
+          return records.flatMap((record) =>
+            typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
+          );
+        },
+        { idempotent: true },
+      ).then((result) => done(result)),
+    put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
+      pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const space = await ensureSpace(agent, did);
+          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } });
+        },
+        { idempotent: true },
+      ).then((result) => done(result)),
+    remove: (did: Did, collection: string, rkey: string) =>
+      pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const space = await findSpace(agent, did);
+          if (space === undefined) return;
+          try {
+            await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
+          } catch (error) {
+            if (!isNotFound(error)) throw error;
+          }
+        },
+        { idempotent: true },
+      ).then((result) => done(result)),
   };
 }

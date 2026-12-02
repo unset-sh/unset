@@ -24,6 +24,7 @@ type Main = {
    */
   kind:
     | 'follow-accepted'
+    | 'follow-ended'
     | 'friend-accepted'
     | 'friend-ended'
     | 'follower-removed'
@@ -47,6 +48,7 @@ const main = /*#__PURE__*/ l.record<'tid', Main>(
       maxLength: 64
       knownValues: [
         'follow-accepted',
+        'follow-ended',
         'friend-accepted',
         'friend-ended',
         'follower-removed',

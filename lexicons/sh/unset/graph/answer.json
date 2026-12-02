@@ -1,0 +1,39 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.answer",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The writer's answer to a follow or friend request someone left in its inbox, kept in the writer's private space so a request already answered is not shown again. The record key is `<kind>:<the requester's DID>`, so there is one answer per requester and kind; a request written after the answer is a new request.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "kind", "answer", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The account that asked."
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["follow", "friend"],
+            "description": "What it asked for."
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["approved", "denied"],
+            "description": "The writer's answer. An unknown value is treated as denied."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the writer answered."
+          }
+        }
+      }
+    }
+  }
+}

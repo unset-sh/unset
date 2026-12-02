@@ -9,6 +9,7 @@ import type { Authorizer } from "../domains/authz/index.ts";
 import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
 import { type ChatDeps, chatRoutes } from "../modules/chat/index.ts";
 import { type DiscoverabilityDeps, discoverabilityRoutes } from "../modules/discoverability/index.ts";
+import { type GraphDeps, graphRoutes } from "../modules/graph/index.ts";
 import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
 import { type HealthDeps, healthRoutes } from "../modules/health/index.ts";
 import { type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
@@ -28,6 +29,7 @@ export type InternalApiDeps = HealthDeps &
   ProfileDeps &
   PageDeps &
   PreferencesDeps &
+  GraphDeps &
   DiscoverabilityDeps &
   ImageDeps &
   PasskeyDeps &
@@ -112,6 +114,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(profileRoutes(given))
     .use(pageRoutes(given))
     .use(preferencesRoutes(given))
+    .use(graphRoutes(given))
     .use(discoverabilityRoutes(given))
     .use(imageRoutes(given))
     .use(passkeyRoutes(given))

@@ -7,10 +7,11 @@
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { cardName } from "#lib/components/profile/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
+  import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import { messageHref } from "#lib/shell/dock.ts";
   import type { PageProps } from "./$types";
 
-  let { data }: PageProps = $props();
+  let { data, form }: PageProps = $props();
   const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
   const placed = $derived(arrange(data.cards, (card) => card.layout ?? null, rulesOf));
   // Only on a profile this member may read that is not their own; the API decides who may be messaged.
@@ -28,8 +29,21 @@
     avatar={data.profile.avatar}
     message={message ?? undefined}
   />
+  {#if data.relations !== null}
+    <RelationActions
+      did={data.profile.did}
+      name={data.name}
+      follow={data.relations.follow}
+      friend={data.relations.friend}
+      error={form && "error" in form ? form.error : undefined}
+    />
+  {/if}
   {#if data.restricted}
-    <p>{data.name} keeps this page private. {data.signedIn ? "" : "Signing in may show more."}</p>
+    <p>
+      {data.name} keeps this page for some people only. {data.signedIn
+        ? "Ask to follow to see it once they approve."
+        : "Signing in may show more."}
+    </p>
   {/if}
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
     {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}

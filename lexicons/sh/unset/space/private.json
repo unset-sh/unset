@@ -14,6 +14,7 @@
         "sh.unset.graph.follow",
         "sh.unset.graph.friend",
         "sh.unset.graph.block",
+        "sh.unset.graph.answer",
         "sh.unset.graph.mute"
       ],
       "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, and the account's own side of its relationships."

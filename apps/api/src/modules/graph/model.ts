@@ -1,0 +1,39 @@
+// The graph routes' request and response schemas.
+import { t } from "elysia";
+import { Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
+
+const Did = t.String({ minLength: 8, maxLength: 2048, pattern: "^did:[a-z]+:[A-Za-z0-9._:%-]+$" });
+const State = t.UnionEnum(["none", "pending", "accepted"]);
+const Kind = t.UnionEnum(["follow", "friend"]);
+
+export const ActorParams = t.Object({ actor: Did });
+export const KindParams = t.Object({ actor: Did, kind: Kind });
+export const DidParams = t.Object({ did: Did });
+
+/** The caller's side of each relationship with an account: none, asked and waiting, or accepted. */
+export const RelationshipBody = closed({ follow: State, friend: State });
+export const StateBody = closed({ state: State });
+
+const Person = { did: Did, handle: t.Optional(t.String()), displayName: t.Optional(t.String()) };
+export const InboxBody = closed({
+  requests: t.Array(closed({ ...Person, kind: Kind, createdAt: t.String() })),
+  notices: t.Array(
+    closed({
+      ...Person,
+      kind: t.UnionEnum(["follow-accepted", "follow-ended", "friend-accepted", "friend-ended", "follower-removed"]),
+      createdAt: t.String(),
+    }),
+  ),
+});
+export const AnswerBody = closed({ did: Did, kind: Kind, answer: t.UnionEnum(["approved", "denied"]) });
+export const ChosenBody = closed({ members: t.Array(Did, { maxItems: 1000 }) });
+
+export const GraphRefused = {
+  400: Problem(400, ["invalid_request", "self"]),
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  409: Problem(409, ["inbox_missing"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+} as const;

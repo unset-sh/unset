@@ -87,43 +87,118 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     return { ok: true as const, ...fresh };
   }
 
-  return {
-    /** Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`. */
-    async read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<SpaceRead> {
-      const authority = spaceAuthority(space);
-      if (authority === undefined) return { ok: false, reason: "not_found" };
-      let host: URL;
-      let repoHost: URL;
-      let kem: string | undefined;
-      try {
-        host = extractPdsUrl(await doc(authority));
+  /** Signed headers for a request to `audience` with the viewer's credential for `space`, and the hosts involved. */
+  async function signed(viewer: Did, space: string, audience: string, repo: Did | undefined) {
+    const authority = spaceAuthority(space);
+    if (authority === undefined) return { ok: false as const, reason: "not_found" as const };
+    let host: URL;
+    let repoHost: URL | undefined;
+    let kem: string | undefined;
+    try {
+      host = extractPdsUrl(await doc(authority));
+      if (repo !== undefined) {
         const writer = await doc(repo);
         repoHost = extractPdsUrl(writer);
         kem = writer.verificationMethod?.find((method) => method.id.endsWith("#atproto_kem"))?.publicKeyMultibase;
-      } catch {
-        return { ok: false, reason: "unavailable" };
       }
-      if (kem === undefined) return { ok: false, reason: "unavailable" };
-      const held = await credential(viewer, space, host);
-      if (!held.ok) return held;
-      const { headers } = await createSpaceSigHeaders({
-        authorization: `Atproto-Space-Credential ${held.token}`,
-        audience: repo as `did:${string}:${string}`,
-        keypair: held.key,
-      });
+    } catch {
+      return { ok: false as const, reason: "unavailable" as const };
+    }
+    if (repo !== undefined && kem === undefined) return { ok: false as const, reason: "unavailable" as const };
+    const held = await credential(viewer, space, host);
+    if (!held.ok) return held;
+    const { headers } = await createSpaceSigHeaders({
+      authorization: `Atproto-Space-Credential ${held.token}`,
+      audience: audience as `did:${string}:${string}`,
+      keypair: held.key,
+    });
+    if (kem !== undefined) {
       const { keyShare } = await encapsulate(`did:key:${kem}`);
       headers["accept-signature"] = formatMacRequest(RECORD_MAC_PROFILE, keyShare);
+    }
+    return { ok: true as const, headers, host, repoHost };
+  }
+
+  const failed = (response: Response, body: Json) =>
+    body.error === "RecordNotFound" || body.error === "RepoNotFound"
+      ? { ok: false as const, reason: "not_found" as const }
+      : { ok: false as const, reason: response.status >= 500 ? ("unavailable" as const) : ("forbidden" as const) };
+
+  return {
+    /** Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`. */
+    async read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<SpaceRead> {
+      const auth = await signed(viewer, space, repo, repo);
+      if (!auth.ok) return auth;
       const response = await guarded(
         new URL(
           `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
-          repoHost,
+          auth.repoHost,
         ),
-        { headers },
+        { headers: auth.headers },
       );
       const body = (await response.json().catch(() => ({}))) as Json;
       if (response.ok) return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
-      if (body.error === "RecordNotFound" || body.error === "RepoNotFound") return { ok: false, reason: "not_found" };
-      return { ok: false, reason: response.status >= 500 ? "unavailable" : "forbidden" };
+      return failed(response, body);
+    },
+
+    /** Up to 100 records of `collection` that `repo` wrote in `space`, newest first, read as `viewer`. */
+    async list(
+      viewer: Did,
+      space: string,
+      repo: Did,
+      collection: string,
+    ): Promise<
+      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+    > {
+      const auth = await signed(viewer, space, repo, repo);
+      if (!auth.ok) return auth;
+      const response = await guarded(
+        new URL(
+          `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100" })}`,
+          auth.repoHost,
+        ),
+        { headers: auth.headers },
+      );
+      const body = (await response.json().catch(() => ({}))) as Json;
+      if (!response.ok) return failed(response, body);
+      const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
+      return {
+        ok: true,
+        records: records.flatMap((record) =>
+          typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
+        ),
+      };
+    },
+
+    /** The repos that have written to `space` and still count there (not removed), read as `viewer`. */
+    async writers(
+      viewer: Did,
+      space: string,
+    ): Promise<
+      | { readonly ok: true; readonly repos: readonly Did[] }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+    > {
+      const authority = spaceAuthority(space);
+      if (authority === undefined) return { ok: false, reason: "not_found" };
+      const auth = await signed(viewer, space, authority, undefined);
+      if (!auth.ok) return auth;
+      const response = await guarded(
+        new URL(`/xrpc/com.atproto.space.listWriters?${new URLSearchParams({ space, limit: "100" })}`, auth.host),
+        { headers: auth.headers },
+      );
+      const body = (await response.json().catch(() => ({}))) as Json;
+      if (!response.ok) return failed(response, body);
+      const repos = Array.isArray(body.repos) ? (body.repos as { $type?: unknown; repo?: unknown }[]) : [];
+      // shortcut: the first 100 writers; page with the cursor when an inbox has more.
+      return {
+        ok: true,
+        repos: repos.flatMap((entry) =>
+          typeof entry.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved"
+            ? [entry.repo as Did]
+            : [],
+        ),
+      };
     },
   };
 }

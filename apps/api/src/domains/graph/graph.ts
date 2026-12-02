@@ -1,0 +1,332 @@
+// Follows, friendships and the requests between them, kept where atproto keeps them (lexicons/sh/unset/graph/*):
+// - each account's own side in its private space: `follow` and `friend` records with a state, and its `answer` to
+//   each request it received;
+// - a request or notice in the other account's inbox (sh.unset.space.inbox, anyone writes, only the owner reads),
+//   written by the asker into its own repo there;
+// - who may read a page for followers, friends or the people chosen: the member list of that space, which the space
+//   host enforces.
+// Nothing here is stored by unset: the inbox is read when the member opens it, and the notices in it bring the
+// member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
+import type { Did } from "../identity/index.ts";
+import type { StoreFailure } from "../profile/store.ts";
+
+export const FOLLOW = "sh.unset.graph.follow";
+export const FRIEND = "sh.unset.graph.friend";
+export const FOLLOW_REQUEST = "sh.unset.graph.followRequest";
+export const FRIEND_REQUEST = "sh.unset.graph.friendRequest";
+export const NOTICE = "sh.unset.graph.notice";
+export const ANSWER = "sh.unset.graph.answer";
+
+export const INBOX = "sh.unset.space.inbox";
+export type ListSpace = typeof INBOX | "sh.unset.space.followers" | "sh.unset.space.friends" | "sh.unset.space.chosen";
+/** A member's list space, which anyone can address: every one is made under the key `self`. */
+export const spaceOf = (did: string, type: ListSpace) => `at:space/${did}/${type}/self`;
+
+export type Kind = "follow" | "friend";
+export type State = "none" | "pending" | "accepted";
+export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
+
+type Done<T> = Promise<
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
+>;
+type Read =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" };
+
+export type GraphPorts = {
+  /** The member's own records in their private space. */
+  readonly own: {
+    get(did: Did, collection: string, rkey: string): Done<{ readonly value: unknown } | null>;
+    list(did: Did, collection: string): Done<readonly { readonly rkey: string; readonly value: unknown }[]>;
+    put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
+    remove(did: Did, collection: string, rkey: string): Done<unknown>;
+  };
+  /** Records the member writes into another account's space. */
+  readonly foreign: {
+    put(
+      did: Did,
+      space: string,
+      collection: string,
+      rkey: string,
+      record: Readonly<Record<string, unknown>>,
+    ): Done<unknown>;
+    remove(did: Did, space: string, collection: string, rkey: string): Done<unknown>;
+  };
+  /** The member's list spaces, with their own grant. */
+  readonly members: {
+    ensure(did: Did, type: ListSpace): Done<string>;
+    add(did: Did, type: Exclude<ListSpace, typeof INBOX>, dids: readonly string[]): Done<unknown>;
+    remove(did: Did, type: Exclude<ListSpace, typeof INBOX>, dids: readonly string[]): Done<unknown>;
+    list(did: Did, type: Exclude<ListSpace, typeof INBOX>): Done<readonly string[]>;
+  };
+  /** Reading a space as the member, through its host. */
+  readonly reader: {
+    read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<Read>;
+    list(
+      viewer: Did,
+      space: string,
+      repo: Did,
+      collection: string,
+    ): Promise<
+      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+    >;
+    writers(
+      viewer: Did,
+      space: string,
+    ): Promise<
+      | { readonly ok: true; readonly repos: readonly Did[] }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+    >;
+  };
+  /** Whether the member takes followers at once. */
+  readonly followsOpen: (did: Did) => Promise<boolean>;
+  readonly newKey: () => string;
+  readonly now: () => string;
+};
+
+export type Failure = StoreFailure | "inbox_missing" | "self";
+export type Outcome<T = undefined> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
+
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+const stateOf = (value: unknown): State =>
+  field(value, "state") === "accepted" || field(value, "state") === undefined ? "accepted" : "pending";
+const fail = (failure: Failure) => ({ ok: false as const, failure });
+const OK = { ok: true as const, value: undefined };
+
+export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
+export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };
+
+export function createGraph(ports: GraphPorts) {
+  const { own, foreign, members, reader, now } = ports;
+  const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
+  const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
+
+  const notify = (from: Did, to: Did, kind: NoticeKind) =>
+    foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
+      $type: NOTICE,
+      subject: to,
+      kind,
+      createdAt: now(),
+    });
+
+  /** The member's side of a relationship with `other`. */
+  async function side(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
+    const held = await own.get(me, SIDE[kind], other);
+    if (!held.ok) return fail(held.failure);
+    if (held.value === null) return { ok: true, value: "none" };
+    return {
+      ok: true,
+      value:
+        kind === "follow"
+          ? stateOf(held.value.value)
+          : field(held.value.value, "state") === "accepted"
+            ? "accepted"
+            : "pending",
+    };
+  }
+
+  return {
+    side,
+
+    /** Asks `other` to accept a follow or a friendship; writes the member's own side as pending. */
+    async ask(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
+      if (me === other) return fail("self");
+      const current = await side(me, other, kind);
+      if (!current.ok) return current;
+      if (current.value === "accepted") return current;
+      const createdAt = now();
+      const asked = await foreign.put(me, spaceOf(other, INBOX), REQUEST[kind], "self", {
+        $type: REQUEST[kind],
+        subject: other,
+        createdAt,
+      });
+      // The other account has no inbox yet: it has not used unset since requests came in.
+      if (!asked.ok) return fail(asked.failure === "failed" ? "inbox_missing" : asked.failure);
+      const kept = await own.put(me, SIDE[kind], other, {
+        $type: SIDE[kind],
+        subject: other,
+        state: "pending",
+        createdAt,
+      });
+      return kept.ok ? { ok: true, value: "pending" } : fail(kept.failure);
+    },
+
+    /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
+    async end(me: Did, other: Did, kind: Kind): Promise<Outcome> {
+      const current = await side(me, other, kind);
+      if (!current.ok) return current;
+      const withdrawn = await foreign.remove(me, spaceOf(other, INBOX), REQUEST[kind], "self");
+      if (!withdrawn.ok && withdrawn.failure !== "failed") return fail(withdrawn.failure);
+      if (current.value === "accepted") {
+        const told = await notify(me, other, kind === "follow" ? "follow-ended" : "friend-ended");
+        if (!told.ok) return fail(told.failure);
+        if (kind === "friend") {
+          const dropped = await members.remove(me, "sh.unset.space.friends", [other]);
+          if (!dropped.ok) return fail(dropped.failure);
+        }
+      }
+      const removed = await own.remove(me, SIDE[kind], other);
+      return removed.ok ? OK : fail(removed.failure);
+    },
+
+    /** Answers a request the member received: approving admits the asker to the matching space and tells them. */
+    async answer(me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> {
+      const answered = await own.put(me, ANSWER, `${kind}:${other}`, {
+        $type: ANSWER,
+        subject: other,
+        kind,
+        answer: approved ? "approved" : "denied",
+        createdAt: now(),
+      });
+      if (!answered.ok) return fail(answered.failure);
+      if (!approved) return OK;
+      if (kind === "friend") {
+        const mine = await own.put(me, FRIEND, other, {
+          $type: FRIEND,
+          subject: other,
+          state: "accepted",
+          createdAt: now(),
+        });
+        if (!mine.ok) return fail(mine.failure);
+      }
+      const admitted = await members.add(
+        me,
+        kind === "follow" ? "sh.unset.space.followers" : "sh.unset.space.friends",
+        [other],
+      );
+      if (!admitted.ok) return fail(admitted.failure);
+      const told = await notify(me, other, kind === "follow" ? "follow-accepted" : "friend-accepted");
+      return told.ok ? OK : fail(told.failure);
+    },
+
+    /** Stops `other` following the member, and tells them. */
+    async removeFollower(me: Did, other: Did): Promise<Outcome> {
+      const dropped = await members.remove(me, "sh.unset.space.followers", [other]);
+      if (!dropped.ok) return fail(dropped.failure);
+      const told = await notify(me, other, "follower-removed");
+      return told.ok ? OK : fail(told.failure);
+    },
+
+    /**
+     * The member's inbox, read now: requests not yet answered (an open account's follow requests are approved on
+     * the way), and the notices others left, which bring the member's own records up to date.
+     */
+    async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+      const made = await members.ensure(me, INBOX);
+      if (!made.ok) return fail(made.failure);
+      const space = spaceOf(me, INBOX);
+      const writers = await reader.writers(me, space);
+      if (!writers.ok) return fail(writers.reason === "unavailable" ? "pds_unreachable" : "failed");
+      const open = await ports.followsOpen(me);
+      const requests: Request[] = [];
+      const notices: Notice[] = [];
+      // shortcut: one writer at a time; read them in parallel once inboxes hold more than a few dozen.
+      for (const writer of writers.repos) {
+        if (writer === me) continue;
+        for (const kind of ["follow", "friend"] as const) {
+          const asked = await reader.read(me, space, writer, REQUEST[kind], "self");
+          const createdAt = asked.ok ? field(asked.value, "createdAt") : undefined;
+          if (!asked.ok || typeof createdAt !== "string" || field(asked.value, "subject") !== me) continue;
+          const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
+          const at = answered.ok && answered.value !== null ? field(answered.value.value, "createdAt") : undefined;
+          if (typeof at === "string" && at >= createdAt) continue;
+          if (kind === "follow" && open) {
+            await this.answer(me, writer, "follow", true);
+            continue;
+          }
+          requests.push({ did: writer, kind, createdAt });
+        }
+        const left = await reader.list(me, space, writer, NOTICE);
+        if (!left.ok) continue;
+        for (const record of left.records) {
+          const kind = field(record.value, "kind");
+          const createdAt = field(record.value, "createdAt");
+          if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
+          if (!(await apply(me, writer, kind, createdAt))) continue;
+          notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
+        }
+      }
+      requests.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+      notices.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+      return { ok: true, value: { requests, notices } };
+    },
+
+    /** The people the member picked for their "People I choose" pages. */
+    chosen: (me: Did) => members.list(me, "sh.unset.space.chosen"),
+
+    /** Replaces the people the member picked: adds the new ones, removes the others. */
+    async choose(me: Did, dids: readonly Did[]): Promise<Outcome<readonly string[]>> {
+      const held = await members.list(me, "sh.unset.space.chosen");
+      if (!held.ok) return fail(held.failure);
+      const wanted = new Set<string>(dids.filter((did) => did !== me));
+      const added = await members.add(
+        me,
+        "sh.unset.space.chosen",
+        [...wanted].filter((did) => !held.value.includes(did)),
+      );
+      if (!added.ok) return fail(added.failure);
+      const removed = await members.remove(
+        me,
+        "sh.unset.space.chosen",
+        held.value.filter((did) => !wanted.has(did)),
+      );
+      return removed.ok ? { ok: true, value: [...wanted] } : fail(removed.failure);
+    },
+  };
+
+  /**
+   * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
+   * this version knows and that matches something the member did; any other is ignored, as the lexicon says. A
+   * notice older than the record it would change is history (a friendship ended, then made again) and changes nothing,
+   * so reading the inbox again is safe.
+   */
+  async function apply(me: Did, from: Did, kind: unknown, at: string): Promise<boolean> {
+    const since = async (collection: string, rkey: string) => {
+      const held = await own.get(me, collection, rkey);
+      if (!held.ok || held.value === null) return undefined;
+      const created = field(held.value.value, "createdAt");
+      return typeof created === "string" && created <= at ? held.value.value : undefined;
+    };
+    switch (kind) {
+      case "follow-accepted": {
+        const held = { value: await since(FOLLOW, from) };
+        if (held.value === undefined) return false;
+        if (stateOf(held.value) !== "accepted") {
+          await own.put(me, FOLLOW, from, { $type: FOLLOW, subject: from, state: "accepted", createdAt: now() });
+        }
+        return true;
+      }
+      case "friend-accepted": {
+        const held = await since(FRIEND, from);
+        if (held === undefined) return false;
+        if (field(held, "state") !== "accepted") {
+          await own.put(me, FRIEND, from, { $type: FRIEND, subject: from, state: "accepted", createdAt: now() });
+        }
+        await members.add(me, "sh.unset.space.friends", [from]);
+        return true;
+      }
+      case "friend-ended":
+        if ((await since(FRIEND, from)) === undefined) return false;
+        await own.remove(me, FRIEND, from);
+        await members.remove(me, "sh.unset.space.friends", [from]);
+        return true;
+      case "follower-removed":
+        if ((await since(FOLLOW, from)) === undefined) return false;
+        await own.remove(me, FOLLOW, from);
+        return true;
+      case "follow-ended":
+        // The member's approval is their side of the follow.
+        if ((await since(ANSWER, `follow:${from}`)) === undefined) return false;
+        await members.remove(me, "sh.unset.space.followers", [from]);
+        await own.remove(me, ANSWER, `follow:${from}`);
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
+export type Graph = ReturnType<typeof createGraph>;

@@ -61,6 +61,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
   "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
+  "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
+  "graph.unavailable": "That could not be done right now. Try again.",
   "security.sign_in_again":
     "To add a passkey, you need to have signed in recently: within 10 minutes for your first one, within a day for another. Sign out, sign in again, then add it.",
   "security.expired": "That took too long, or the page was used twice. Try again.",

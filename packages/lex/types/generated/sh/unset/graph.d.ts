@@ -1,3 +1,4 @@
+export * as answer from './graph/answer.ts';
 export * as block from './graph/block.ts';
 export * as follow from './graph/follow.ts';
 export * as followRequest from './graph/followRequest.ts';
