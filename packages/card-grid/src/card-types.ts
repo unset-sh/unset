@@ -23,7 +23,7 @@ export type CardSize = { readonly w: number; readonly h: number };
  * One kind of card's limits: the smallest and largest size it takes, the size a new one starts at, whether it may
  * grow into empty cells beside or below it when the board packs for a tablet or a phone (its content reflows), and
  * the surfaces its menu offers. A card that fills its frame (pictures, code) has nothing to fill behind, so it offers
- * only outlined and plain, and draws a stored `filled` as outlined (the record-format review, #312).
+ * only outlined and plain, and draws a stored `filled` as outlined.
  */
 export type CardRules = {
   readonly min: CardSize;

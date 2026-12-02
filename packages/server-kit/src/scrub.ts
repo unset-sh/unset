@@ -42,7 +42,7 @@ const replaceControls = (text: string): string =>
 
 /**
  * Replaces control characters with `?`, redacts every sensitive shape, then truncates to `max` code points.
- * Deviation from the step book's order (truncate first): truncating first left partial addresses (`192.16`) behind.
+ * Truncating first would leave partial addresses (`192.16`) behind.
  */
 export function scrub(value: string, max = MAX_LENGTH): string {
   const redacted = SENSITIVE.reduce(

@@ -138,7 +138,7 @@ describe("identity network on net-guard", () => {
   });
 
   test("plc_url_must_be_the_plc_policy_host", () => {
-    // A configuration mistake, refused as one: the server exits 78 with `config.invalid PLC_URL` (review on #928).
+    // A configuration mistake, refused as one: the server exits 78 with `config.invalid PLC_URL`.
     const { guard } = guardAnswering(async () => ({ status: 200, body: new Uint8Array() }));
     for (const plcUrl of ["https://plc.example.com", "http://plc.directory"]) {
       let thrown: unknown;

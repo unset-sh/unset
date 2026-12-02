@@ -39,7 +39,7 @@ describe("ClientIp", () => {
   );
 
   test("node_net_imports_exact", () => {
-    // Architecture ruling 2026-10-05: the kit takes only these names from node:net, all of which open no socket, so
+    // The kit takes only these names from node:net, all of which open no socket, so
     // a later createConnection or Socket fails here. Named imports only: no namespace, default or require.
     const allowed = new Set(["BlockList", "isIPv4", "isIPv6"]);
     const dir = new URL(".", import.meta.url);

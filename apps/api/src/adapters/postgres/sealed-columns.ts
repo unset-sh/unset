@@ -1,7 +1,7 @@
 // The sealed column registry. A seal context is never a free string: it comes only from a column
 // listed in sealed-columns.json and that row's key, so two call sites can never share or drift on one. Every column of
 // type `types.sealed` (migration 0004) has a row; a row with a `form` registers a text or bytea column that names a
-// stream-sealed object or holds a public-key record (step book P1.14 "Registering contexts"). The catalog query is
+// stream-sealed object or holds a public-key record. The catalog query is
 // what the registry test compares against.
 import { type SealContext, sealContext } from "../seal/index.ts";
 import type { Pool } from "./pool.ts";
