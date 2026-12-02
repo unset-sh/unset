@@ -1,4 +1,4 @@
-// The web server's HTTP kit, from the old app's shared/http: the config fragment, the security headers, health, the
+// The web server's HTTP kit: the config fragment, the security headers, health, the
 // rate-limit primitive, the client address behind a trusted proxy and the drain.
 
 export type { ClientIp } from "./client-ip.ts";

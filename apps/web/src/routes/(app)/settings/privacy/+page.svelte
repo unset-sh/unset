@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Who sees the member's profile, with no script: three choices and a save button. The choice is advisory for now
-  // (Alex, 2026-11-30): it is saved but not enforced, and everything on the profile is public until AT Protocol
+  // Who sees the member's profile, with no script: three choices and a save button. The choice is advisory for now:
+  // it is saved but not enforced, and everything on the profile is public until AT Protocol
   // private spaces arrive. The page says so plainly instead of promising a restriction it does not apply.
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -13,7 +13,7 @@
   const current = $derived(form?.saved ?? data.visibility);
 
   // `live` is whether the choice changes anything today. The others stay selectable, because the preference is saved
-  // for when private spaces arrive (Alex, 2026-11-30), but say plainly that they do nothing yet.
+  // for when private spaces arrive, but say plainly that they do nothing yet.
   const CHOICES = [
     {
       value: "public",

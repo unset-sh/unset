@@ -1,4 +1,4 @@
-// GET and POST /login: the sign-in form, adapted from the old app's routes/login (Undefined6799/unset at 60228f5). A
+// GET and POST /login: the sign-in form. A
 // handle names the account; its server is where the member types their password. lib/server/sign-in does the work.
 import { redirect } from "@sveltejs/kit";
 import { messageOf, readErrorParam } from "#lib/errors/index.ts";

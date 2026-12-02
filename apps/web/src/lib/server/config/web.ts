@@ -1,4 +1,4 @@
-// The web process's settings (old app ADR 0054 decision 3): the shared config loader, so the cross-field rules and
+// The web process's settings: the shared config loader, so the cross-field rules and
 // exit 78 hold here too. server.ts loads them with bootOrExit before it imports SvelteKit's handler and shares them
 // through the process note (note.ts). A step adds the fields its routes need.
 import { isIP } from "node:net";
@@ -16,7 +16,7 @@ import {
 import { httpKitConfig } from "../http/index.ts";
 
 /**
- * Search and AI listing for the whole site (old app P1.21b). Off, the default, so a stack that leaves it unset is never
+ * Search and AI listing for the whole site. Off, the default, so a stack that leaves it unset is never
  * listed: every response says noindex.
  */
 const searchConfig = {
@@ -24,8 +24,8 @@ const searchConfig = {
 };
 
 /**
- * Backend's internal API (org-0017): web's server calls it, the browser never does. Outside dev and test it is
- * https with mutual TLS (Alex, 2026-11-24, staging included): web shows its configured client certificate and trusts
+ * Backend's internal API: web's server calls it, the browser never does. Outside dev and test it is
+ * https with mutual TLS (staging included): web shows its configured client certificate and trusts
  * only the configured CA. Deployment ownership and the external legacy TLS helper are documented in
  * apps/web/docs/site/running.md. Each certificate/key is a PEM file named by `<KEY>_FILE`. An https origin takes
  * all three; plain http takes none, and only in dev and test.
@@ -44,8 +44,8 @@ const backendConfig = {
 };
 
 /**
- * The store every copy of web shares its per-address and per-member rate limits through (http/limits/shared-limit.ts;
- * Alex, 2026-11-26). Unset, each process limits from its own memory, which is right for one copy. Set, it needs the
+ * The store every copy of web shares its per-address and per-member rate limits through (http/limits/shared-limit.ts).
+ * Unset, each process limits from its own memory, which is right for one copy. Set, it needs the
  * server's password and the key every copy derives its bucket names from (32 random bytes or more, the same file
  * for every copy), and outside dev and test it is `rediss:`: TLS, verified against VALKEY_TLS_CA when given.
  */

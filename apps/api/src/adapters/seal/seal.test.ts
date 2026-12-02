@@ -1,4 +1,4 @@
-// P1.14: the `s1` envelope, the keyring, contexts, rotation and the per-kid count. The known answer was computed
+// The `s1` envelope, the keyring, contexts, rotation and the per-kid count. The known answer was computed
 // independently with Python's `cryptography` 49.0.0 AESGCM (scratch script, not committed), so the format is pinned
 // against a second implementation, not against this one.
 

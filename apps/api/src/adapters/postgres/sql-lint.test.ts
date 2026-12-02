@@ -1,4 +1,4 @@
-// P1.11: what an expand migration may not do, and the index comment rule, read from SQL text.
+// What an expand migration may not do, and the index comment rule, read from SQL text.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -103,7 +103,7 @@ describe("expand lint", () => {
     expect(expand("DROP INDEX CONCURRENTLY IF EXISTS x_idx;").map((p) => p.rule)).toEqual(["concurrently", "drop"]);
   });
 
-  // P1.15x (architecture ruling 2026-10-06 23:10Z): TRUNCATE as a trigger event is protective, not a statement.
+  // TRUNCATE as a trigger event is protective, not a statement.
   test("trigger_event_list_allowed", () => {
     const trigger =
       "CREATE TRIGGER chain_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON audit.chain " +
@@ -163,7 +163,7 @@ describe("index comment rule", () => {
   });
 
   test("image_mode_checks_the_comments_but_not_the_query_file", () => {
-    // P1.36h: the migrate image holds no source beyond infrastructure/postgres, so its CLI lints without the file
+    // The migrate image holds no source beyond infrastructure/postgres, so its CLI lints without the file
     // lookup, which the repository callers keep (the record's last section, architecture 02:55Z).
     const image = { root, checkQueryFiles: false } as const;
     const lint = (sql: string) => lintMigration(`-- phase: contract\n${sql}`, "contract", image);

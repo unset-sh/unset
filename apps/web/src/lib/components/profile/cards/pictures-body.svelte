@@ -4,7 +4,7 @@
   (picture-placeholder.svelte), drawn from web's image route once it is a library image (library-image.ts drawingOf). Brand's pictures recipe (data-pictures, data-layout) lays
   the tiles out and floats the carousel's count and arrows over its picture.
 
-  In the editor (`editor`) the card draws the display readers see (Alex's mockup, 2026-12-01): the same layout, with each
+  In the editor (`editor`) the card draws the display readers see: the same layout, with each
   picture it shows a button (brand's button[data-picture]) that opens its form (picture-form.svelte) for its
   description from a click, Enter or Space, or its right-click menu, which also moves or removes it. Pictures the
   display leaves out stay in reach: a carousel, or one picture of several, keeps its count and arrows (brand's carousel

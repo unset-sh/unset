@@ -1,4 +1,4 @@
-// The internal API's published type (internal/app.d.ts, org-0017), used the way web will use it: Eden Treaty over
+// The internal API's published type (internal/app.d.ts), used the way web will use it: Eden Treaty over
 // the committed declaration, never the source. The calls run against the real routes with test ports, so a type that
 // stopped matching what the routes answer fails here, in types (`bun run typecheck`) or in values (`bun test`).
 import { describe, expect, test } from "bun:test";

@@ -1,6 +1,5 @@
 <script lang="ts">
-  // Settings › Appearance: dark or light, as a plain form, so it works with no script (the old app's theme form,
-  // Undefined6799/unset@0bb11e9 interfaces/web/src/routes/+layout.svelte `themeForm`). The page the save reloads is
+  // Settings › Appearance: dark or light, as a plain form, so it works with no script. The page the save reloads is
   // drawn in the new theme by the server. "System" follows the device's light or dark preference (brand's system theme).
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";

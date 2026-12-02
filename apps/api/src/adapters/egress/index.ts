@@ -1,4 +1,4 @@
-// The egress guard (plan §2 rule 13): the single egress classifier. Every caller-influenced outbound connection
+// The egress guard: the single egress classifier. Every caller-influenced outbound connection
 // resolves and vets its host here and connects only to a vetted address (dependency-cruiser keeps raw network access
 // inside this folder).
 export { type Classification, classifyAddress, isInternalName } from "./classify.ts";

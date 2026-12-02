@@ -10,7 +10,7 @@ type visitor
 
 # A profile belongs to one member, who chooses who sees it (sh.unset.actor.page `visibility` on their main page):
 # public gives public_viewer to member:* and visitor:*, signed-in gives signed_in_viewer to member:*, owner-only
-# gives neither. Advisory for now (Alex, 2026-11-30): the profile read does not enforce it and the tuples are not
+# gives neither. Advisory for now: the profile read does not enforce it and the tuples are not
 # reconciled with the PDS records. Exactly one level is recorded at a time (src/openfga/index.ts `visibilityTuples`).
 type profile
   relations

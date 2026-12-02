@@ -1,6 +1,6 @@
 // The member's generated avatar (ascii-framed-v1, drawn from their DID; packages/avatar) kept in their own profile
 // record: four PNG pictures in `generatedAvatar`, and the dark circle in `avatar` when the member has no picture
-// (Alex, 2026-12-01; packages/lexicons sh.unset.actor.profile#generatedAvatar). Drawing and uploading are ports
+// (packages/lexicons sh.unset.actor.profile#generatedAvatar). Drawing and uploading are ports
 // (src/adapters/avatar, src/adapters/atproto/pds/blob-upload.ts). The pictures are uploaded before the profile's
 // compare-and-swap save, which only names them; any failure leaves the save without them and says why in one word.
 import { fromJson, sh } from "@unset-sh/lexicons";

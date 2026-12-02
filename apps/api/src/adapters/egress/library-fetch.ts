@@ -1,4 +1,4 @@
-// The fetch shape for libraries that take a custom fetch (P1.18a): @atproto/oauth-client, identity resolvers. Built
+// The fetch shape for libraries that take a custom fetch: @atproto/oauth-client, identity resolvers. Built
 // on the guarded request, so policy, pinning, the no-redirect rule and the decompression cap all apply; a plain fetch
 // would follow redirects and decompress by itself.
 import { atproto, atprotoBlobUpload, type Policy } from "./policies.ts";
@@ -46,11 +46,11 @@ export function guardedFetch(guard: NetGuard, policy: Policy, defaults: FetchDef
   };
 }
 
-/** The one call that sends a member's picture to their PDS (https://atproto.com/specs/xrpc; ADR 0070 point 8). */
+/** The one call that sends a member's picture to their PDS (https://atproto.com/specs/xrpc). */
 const BLOB_UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
 
 /**
- * The one fetch handed to atproto libraries (P2.04); our own PDS is reached through the guard's internal hosts. A POST
+ * The one fetch handed to atproto libraries; our own PDS is reached through the guard's internal hosts. A POST
  * to uploadBlob goes under atprotoBlobUpload, whose body may reach 5 MiB; every other request keeps atproto's 1 MiB.
  */
 export function libraryFetch(guard: NetGuard): Fetch {

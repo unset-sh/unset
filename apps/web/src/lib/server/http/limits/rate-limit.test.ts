@@ -1,4 +1,4 @@
-// The rate-limit primitive (P1.06) against a fake clock and the book's test table.
+// The rate-limit primitive against a fake clock.
 import { describe, expect, test } from "vitest";
 import { ClientIp } from "../client-ip.ts";
 import { definePolicies, type PolicyTable } from "./policy.ts";

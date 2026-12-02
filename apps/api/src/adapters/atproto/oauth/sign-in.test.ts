@@ -219,7 +219,7 @@ describe("authorize", () => {
     expect([...states.values()].map((state) => state.appState)).toEqual([APP_STATE]);
     expect((await run(PDS)).ok).toBe(true);
     expect(pars[1]?.has("prompt")).toBe(false);
-    // P2.05s: the silent attempt asks for no page at all.
+    // The silent attempt asks for no page at all.
     expect((await run(PDS, "none")).ok).toBe(true);
     expect(pars[2]?.get("prompt")).toBe("none");
   });
@@ -271,7 +271,7 @@ describe("authorize", () => {
   });
 
   test("authorize_server_unreachable", async () => {
-    // P2.05: net-guard `timeout | connect | dns | tls` is an unreachable server; every DNS failure counts.
+    // Net-guard `timeout | connect | dns | tls` is an unreachable server; every DNS failure counts.
     const codes = ["egress.timeout", "egress.connect", "egress.tls"] as const;
     for (const code of [...codes, "egress.dns_failed", "egress.dns_no_record", "egress.dns_timeout"] as const) {
       const refused = await setup({ server: () => Promise.reject(new NetGuardError(code)) });
@@ -355,7 +355,7 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_silent_refusal_hands_back_the_app_state", async () => {
-    // P2.05s: a prompt=none request the server cannot answer without a page comes back as one of these errors
+    // A prompt=none request the server cannot answer without a page comes back as one of these errors
     // (@atproto/oauth-provider 0.23.1, oauth-provider.js:291-305), with the state, so the route can ask again.
     for (const error of ["login_required", "consent_required", "interaction_required", "account_selection_required"]) {
       const { started, complete, posts, logged } = await setup();

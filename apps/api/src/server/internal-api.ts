@@ -1,4 +1,4 @@
-// The internal API: the operations only web's server calls, over the private network (agent-kit org-0015, proposed).
+// The internal API: the operations only web's server calls, over the private network (proposed).
 // Each feature's routes and schemas live in src/modules/<feature>/ (Elysia's feature layout,
 // https://elysiajs.com/essential/best-practice.html); this file adds what every route shares, the problem documents
 // and the origin gate, and mounts them. Its route schemas are the contract; serve.ts adds the official OpenAPI
@@ -26,12 +26,12 @@ export type InternalApiDeps = HealthDeps &
   PasskeyDeps &
   NotificationDeps &
   SearchDeps & {
-    /** Web's origin: a request that carries a cookie must come from it (org-0015). */
+    /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
 
 /**
- * What each route needs before it runs (agent-kit org-0018): `public`, no session; `caller`, a session and nothing
+ * What each route needs before it runs: `public`, no session; `caller`, a session and nothing
  * more, for a route that only says who the caller is; or the resource and action the authorizer is asked about.
  * Each module lists its own; internal-api.test.ts fails a route missing here, so no route can skip the question.
  */
@@ -107,7 +107,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
       if (typeof answered === "number" && answered >= 400) set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
     })
     // A cookie is a credential a browser attaches by itself, so a request carrying one must come from web's origin;
-    // a bearer token is not, and web's server sends it with no Origin (org-0015; spike (c)). Better Auth makes the
+    // a bearer token is not, and web's server sends it with no Origin (spike (c)). Better Auth makes the
     // same check on its own routes; this one covers every route mounted below it (internal-api.test.ts asks each).
     .onBeforeHandle(({ request, status }) => {
       if (request.headers.has("cookie") && request.headers.get("origin") !== given.webOrigin) {

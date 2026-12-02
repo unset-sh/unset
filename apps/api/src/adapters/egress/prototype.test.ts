@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { isIP } from "node:net";
 import { normaliseHost } from "./classify.ts";
 import { classifyAddress, isInternalName, NetGuardError } from "./index.ts";
-// The seamed entry: these cases stub the resolver, which the package entry no longer accepts (P2.01m).
+// The seamed entry: these cases stub the resolver, which the package entry no longer accepts.
 import { resolveVettedWith as resolveVetted } from "./resolve.ts";
 
 const notPublic = (value: string): boolean =>

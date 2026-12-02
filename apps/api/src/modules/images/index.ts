@@ -1,6 +1,6 @@
 // A member's new picture: `POST /me/images` turns it into a draft the next save can publish to their PDS
 // (domains/image/upload.ts). Adding a picture to one's own page is changing one's profile, so the route asks the
-// authorizer about the profile, as the page routes do (agent-kit org-0018, org-0022). `GET /users/:actor/images/...`
+// authorizer about the profile, as the page routes do. `GET /users/:actor/images/...`
 // answers anyone the file of a library image, read from its owner's PDS, for web to show on a page.
 import { Elysia, t } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";

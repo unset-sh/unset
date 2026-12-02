@@ -1,10 +1,10 @@
-// The one atproto OAuth client (P2.04; plan §2 rules 3, 6, §3, §5.3 "OAuth client"), on the runtime-neutral
-// @atproto/oauth-client 0.9.3 (org-0015: not NodeOAuthClient). DPoP-bound tokens; state and token sets live in the
+// The one atproto OAuth client (6), on the runtime-neutral
+// @atproto/oauth-client 0.9.3. DPoP-bound tokens; state and token sets live in the
 // sealed Postgres stores (src/adapters/postgres/oauth-stores.ts); a refresh is serialised across replicas by the
 // advisory lock; every request goes through the egress guard; identities resolve through the identity domain
 // (identity-resolvers.ts). Constructor options: dist/oauth-client.d.ts `OAuthClientOptions` at 0.9.3.
 //
-// Localhost uses atproto's loopback exception; HTTPS uses private_key_jwt with an API-only keyset Alex places.
+// Localhost uses atproto's loopback exception; HTTPS uses private_key_jwt with an API-only keyset the operator places.
 import { JoseKey } from "@atproto/jwk-jose";
 import {
   type InternalStateData,
@@ -215,7 +215,7 @@ const NO_CACHE = {
 /**
  * Builds the client. The library fires `onSessionDeleted` on every callback (it revokes the previous set first, even
  * when there was none) and on sign-out, so the hook writes nothing and ends no app session: that would sign a member
- * out of every other browser at each login (P2.04 step 7). It logs the reason word only.
+ * out of every other browser at each login. It logs the reason word only.
  */
 export async function createOAuthClient(options: OAuthClientOptions) {
   const onSessionDeleted = (_sub: string, cause: unknown): void => {
@@ -238,7 +238,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
     handleResolver: handleResolverForOAuth(options.network),
     didResolver: didResolverForOAuth(options.resolveDid),
     // No library cache in front of ours: by default it keeps DID documents an hour and handles ten minutes, longer
-    // than atproto.com/specs/oauth allows for auth and past our own "fresh" lookup (ADR 0021 §3).
+    // than atproto.com/specs/oauth allows for auth and past our own "fresh" lookup.
     didCache: NO_CACHE,
     handleCache: NO_CACHE,
     allowHttp: false,

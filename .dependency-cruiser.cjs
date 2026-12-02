@@ -1,7 +1,7 @@
 // Which folder may import what (dependency-cruiser 18.7.2, doc/rules-reference.md). Bun's isolated install already
 // refuses an import of a package the workspace does not list; these rules say so in the check and cover what stays
-// inside one workspace. Each vendor SDK is imported from one folder only, so replacing it touches that folder
-// (Alex, 2026-11-24). Each app keeps its own rules in apps/<app>/.dependency-cruiser.cjs, run by its own check and
+// inside one workspace. Each vendor SDK is imported from one folder only, so replacing it touches that folder.
+// Each app keeps its own rules in apps/<app>/.dependency-cruiser.cjs, run by its own check and
 // proved by its scripts/boundaries.test.ts; this file covers packages/.
 const only = (name, pkg, home) => ({
   name,

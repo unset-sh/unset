@@ -1,4 +1,4 @@
-// Where and how the worker listens. Every service hop is mutual TLS (Alex's standing rule), so the worker answers only
+// Where and how the worker listens. Every service hop is mutual TLS, so the worker answers only
 // a caller whose certificate verifies against INTERNAL_TLS_CLIENT_CA, as the API's own server does (apps/api
 // src/server/serve.ts `serverTls`; Bun 1.4.5 bun-types TLSOptions: `requestCert` asks for the certificate and
 // `rejectUnauthorized`, true by default, refuses one that does not verify against `ca`). The three files come from

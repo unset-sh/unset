@@ -3,8 +3,8 @@
 // locally, point the same variables at a disposable server you run. No variable set fails the tests instead of
 // skipping them, so a missing database can never pass for a green run.
 //
-// Each test file makes its own databases, owned by `migrator`, and drops them at the end. `migrator` is created as the
-// old app's bootstrap made it (Undefined6799/unset@60228f5 deployment/postgres/init/00-bootstrap.sh): CREATEROLE and
+// Each test file makes its own databases, owned by `migrator`, and drops them at the end. `migrator` is created with
+// CREATEROLE and
 // nothing else, with a password only this run knows.
 import { randomBytes } from "node:crypto";
 import { SQL } from "bun";

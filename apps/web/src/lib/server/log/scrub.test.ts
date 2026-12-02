@@ -1,4 +1,4 @@
-// Value scrubbing (P1.03; rule SE-7), split from logger.test.ts (P1.37o N2) with no test changed.
+// Value scrubbing, split from logger.test.ts (P1.37o N2) with no test changed.
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { scrub } from "./index.ts";
@@ -16,7 +16,7 @@ describe("logger", () => {
     ["base64url run", "Ab-_".repeat(10)],
     ["did:key", `did:key:z${"6Mk".repeat(15)}`],
   ])("logger_scrubs_values %s", (_kind, value) => {
-    // scrub guards stack frame paths and free string fields; the word fields refuse these values whole (P1.03w).
+    // scrub guards stack frame paths and free string fields; the word fields refuse these values whole.
     const out = scrub(value);
     expect(out).toContain("[redacted]");
     const secretPart = value.replace(/^(from|peer|mail|Bearer) /, "").replace(/ (today|now)$/, "");

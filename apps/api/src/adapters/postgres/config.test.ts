@@ -1,4 +1,4 @@
-// P1.11: the Postgres connection settings, read through the migrate CLI schema, and the sslmode mapping. P1.11p: the
+// The Postgres connection settings, read through the migrate CLI schema, and the sslmode mapping. P1.11p: the
 // pool fields and the private CA file.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -85,7 +85,7 @@ describe("pool config", () => {
   });
 
   test("sslrootcert_passed_as_ca", () => {
-    // The folder is removed whatever the test does; it used to stay behind on every run (N8, P1.11f).
+    // The folder is removed whatever the test does; it used to stay behind on every run (N8).
     const dir = mkdtempSync(join(tmpdir(), "unset-pg-ca-"));
     try {
       const caFile = join(dir, "ca.pem");

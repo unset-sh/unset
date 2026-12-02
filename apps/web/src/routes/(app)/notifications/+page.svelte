@@ -1,8 +1,7 @@
 <!--
   The notifications page. A row is a link to its detail. Dismissing is a plain form, so it works with no script.
   On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back.
-  Adapted from Undefined6799/unset@8139537 apps/web/lib/components/notifications/inbox.svelte, without the
-  drag handle: the split is a fixed two-fifths / three-fifths grid.
+  There is no drag handle: the split is a fixed two-fifths / three-fifths grid.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";

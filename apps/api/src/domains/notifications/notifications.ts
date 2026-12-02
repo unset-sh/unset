@@ -1,7 +1,5 @@
-// The notification inbox (Undefined6799/unset@8139537 domains/notifications/notifications.ts; P2.27, ADR 0079 and
-// 0081). A source sends with `notify`, and that is the only way in. The list, the badge and dismissing know nothing
-// about any source. This port keeps the sign-in alert. The privacy-notice source stays in the old app until this
-// app has that notice; devices and the sign-in history tab are not part of this inbox.
+// The notification inbox. A source sends with `notify`, and that is the only way in. The list, the badge and dismissing know nothing
+// about any source. The sign-in alert is its one source; devices and the sign-in history tab are not part of this inbox.
 // The shape follows Bluesky's app.bsky.notification: a list per account, newest first, a reason per item, and no
 // PDS record. The rows are private server state.
 

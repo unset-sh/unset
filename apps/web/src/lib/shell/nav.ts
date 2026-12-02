@@ -1,15 +1,14 @@
 // What the app shell (routes/(app)/+layout.svelte) offers, decided on the server by its layout load: the component only
-// draws the lists it is given. Ported from the old app's core shell ("Clean tabs", Alex 2026-11-18;
-// Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte and src/lib/shell.ts).
+// draws the lists it is given.
 //
 // A visitor gets the menu, the wordmark, search and Sign in; a member also gets Create, Messages, Notifications and
-// their account menu (Alex, 2026-11-26). Hiding an entry is only presentation: every route still checks its own
+// their account menu. Hiding an entry is only presentation: every route still checks its own
 // policy. When a real feature lands, its entry says what it needs and the layout load asks `may()` for it.
 //
-// Coming soon (Alex, 2026-11-18: show them inactive, and keep a note so they are not forgotten). Each is drawn
+// Coming soon (show them inactive, and keep a note so they are not forgotten). Each is drawn
 // disabled: not a link, not focusable, its name read with "coming soon". What each needs when its feature lands:
-// - Search: the palette opens (Alex, 2026-11-26: shadcn's Command on Bits UI) with pages and commands
-//   (#lib/shell/commands.ts), and for a member the web through SearXNG (Alex, 2026-12-02); searching people and posts needs a
+// - Search: the palette opens (shadcn's Command on Bits UI) with pages and commands
+//   (#lib/shell/commands.ts), and for a member the web through SearXNG; searching people and posts needs a
 //   server route with its policy and honest results, then the palette lists them.
 // - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.

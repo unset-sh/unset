@@ -4,8 +4,7 @@
 // orientation tag, fits it inside 2560 px without enlarging it, converts it to sRGB and writes WebP, which carries no
 // metadata unless asked to (`keepMetadata`, never called here). Only JPEG, PNG, WebP and AVIF are read: every other
 // libvips loader is blocked (sharp.block, since 0.32.4), so GIF, TIFF, SVG, PDF, RAW and HEIC never reach a decoder.
-// Old ADR 0070 point 3 (Undefined6799/unset, accepted by Alex 2026-11-20) set these limits; the output follows our
-// lexicon instead of its JPEG main version.
+// The output follows our lexicon, not a JPEG main version.
 import sharp, { type Metadata, type OutputInfo } from "sharp";
 
 /** The most bytes an upload may have: a 30 MB camera photo. */

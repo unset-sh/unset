@@ -82,7 +82,7 @@
 	// direct dependency on CodeMirror to import them from.
 	// Two things Crepe draws that axe reports as serious, and that its config does not reach. A code block's editable
 	// area is a CodeMirror `.cm-content` with no accessible name (`aria-input-field-name`); CodeMirror names it through
-	// `EditorView.contentAttributes`, which needs `@codemirror/view` as a direct dependency of this app, Alex's choice,
+	// `EditorView.contentAttributes`, which needs `@codemirror/view` as a direct dependency of this app, which it is not,
 	// so until then each one that appears is named here. A list is drawn as `ol > div > li`, which is not a list
 	// (`list`, `listitem`); the wrapper takes the item's role and the `li` gives it up, which axe accepts.
 	function repairAccessibility(root: HTMLElement): MutationObserver {

@@ -1,7 +1,6 @@
 <!--
-  The app shell's tab row: the main destinations, at the top of the content area, so it scrolls away with the page
-  (Alex, 2026-11-26). A destination that runs today is a link; the rest are drawn as coming soon. Ported from the old
-  app's core shell ("Clean tabs", Alex 2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte).
+  The app shell's tab row: the main destinations, at the top of the content area, so it scrolls away with the page.
+  A destination that runs today is a link; the rest are drawn as coming soon.
 -->
 <script lang="ts">
   import { Badge } from "#lib/components/ui/badge/index.js";

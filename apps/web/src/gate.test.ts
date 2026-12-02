@@ -1,6 +1,5 @@
 // The request gate on the built server, started as production starts it (`bun server.ts` over adapter-node's build),
-// never under `vite dev`. Cases drawn from the old app's tests/integration/web/gate.test.ts for the parts this step
-// moves: the host check, the headers, the per-group CSP, the method and body checks, the address limit, the log line
+// never under `vite dev`. Cases cover the host check, the headers, the per-group CSP, the method and body checks, the address limit, the log line
 // and the drain. `bun run check` builds before it tests; with no build this file fails, it never skips.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";

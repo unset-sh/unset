@@ -1,5 +1,4 @@
-// The profile's fields and the record they are written to. Adapted from Undefined6799/unset@60228f5
-// domains/profile/profile.test.ts to the fields sh.unset.actor.profile has, against the generated lexicon code.
+// The profile's fields and the record they are written to: the fields sh.unset.actor.profile has, against the generated lexicon code.
 import { describe, expect, test } from "bun:test";
 import { parseEdit, parseField, readField, withEdit } from "./profile.ts";
 

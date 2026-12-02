@@ -1,5 +1,5 @@
 // The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers
-// (their Devices settings, Alex 2026-11-26). Each wraps Better Auth server
+// (their Devices settings). Each wraps Better Auth server
 // call (src/adapters/auth), so web codes against this contract and this error shape, never Better Auth's own routes,
 // which are not mounted (docs/api-conventions.md).
 import { Elysia, t } from "elysia";

@@ -1,10 +1,10 @@
 // The profile: what a member writes about themselves on their page, kept as their own sh.unset.actor.profile record.
 // The member edits its display name and description; the API adds their generated avatar (./generated-avatar.ts) and
-// never replaces a picture they set. Adapted from Undefined6799/unset@60228f5 domains/profile/profile.ts. The record's
+// never replaces a picture they set. The record's
 // shape and limits are the lexicon's, through the code @unset-sh/lexicons generates from it (packages/lexicons);
 // the generated validator counts graphemes and UTF-8 bytes as https://atproto.com/specs/lexicon "string" defines
 // maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
-// handle"), so unlike the old app an emptied name removes the field rather than being refused.
+// handle"), so an emptied name removes the field rather than being refused.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { GeneratedAvatar } from "./generated-avatar.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";

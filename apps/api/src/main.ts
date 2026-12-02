@@ -118,7 +118,7 @@ const grant = createGrant({
   },
   log,
 });
-// Every decision on who may do what goes to OpenFGA (agent-kit org-0022), and sign-in records what it decides from.
+// Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
 const { authorizer, facts } = createOpenFgaAccess({
   url: config.OPENFGA_URL,
   storeId: config.OPENFGA_STORE_ID,

@@ -1,10 +1,10 @@
 // A member's new picture becomes a draft: the image worker turns it into the WebP a library image holds
 // (apps/image-worker), and the draft keeps that file for a day, owned by the member, until a save publishes it to
 // their PDS (sh.unset.embed.image) or it expires. Nothing reaches the PDS here: a blob no record uses is never removed
-// by the PDS (old ADR 0070, "Upload to the PDS at upload time"), so an abandoned upload must stay on our side.
+// by the PDS, so an abandoned upload must stay on our side.
 //
-// Uploads run with no inspection (moderation, fingerprints) mounted, which Alex allows only where every account is a
-// test account (old ADR 0070 point 7): the closed list of web origins below. Any other origin refuses before the
+// Uploads run with no inspection (moderation, fingerprints) mounted, which is allowed only where every account is a
+// test account: the closed list of web origins below. Any other origin refuses before the
 // picture is read, fails closed when unsure, and the list never grows by configuration.
 import type { Did } from "../identity/index.ts";
 

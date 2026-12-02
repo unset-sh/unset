@@ -1,5 +1,5 @@
 // The repository's migrations against a real Postgres: who may use which schema, and that Bun.sql passes a uuid
-// parameter through an explicit cast (org-0015: Bun.sql sends parameters as text, so backend's own queries cast).
+// parameter through an explicit cast (so backend's own queries cast).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { createLogger } from "../../shared/log/index.ts";

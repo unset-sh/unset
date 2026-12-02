@@ -1,4 +1,4 @@
-// Review-found leaks and crashes (P1.03): each case here was a real input that got through or took the logger down.
+// Review-found leaks and crashes: each case here was a real input that got through or took the logger down.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

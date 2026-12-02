@@ -1,8 +1,8 @@
-// Starting a sign-in at the account's authorization server (P2.05; plan §3, §5.3 "Login and signup"). The library's
+// Starting a sign-in at the account's authorization server. The library's
 // `authorize` (@atproto/oauth-client 0.9.3, dist/oauth-client.js `authorize`) resolves the handle, stores its state with
 // our appState in the sealed state store, pushes the request (PAR) and returns the URL the browser goes to. Its errors
 // become the few outcomes the sign-in page tells apart; the tests pin each one to the error the library really throws.
-// P2.06: completing it. The library's `callback` spends its stored state (single use), checks `iss` against that
+// Completing it. The library's `callback` spends its stored state (single use), checks `iss` against that
 // state's issuer, exchanges the code, checks that the token's `sub` is a DID whose PDS this issuer serves
 // (dist/oauth-server-agent.js `verifyIssuer`), and stores the token set; this returns what the callback route checks.
 import { OAuthCallbackError, OAuthResolverError, OAuthResponseError } from "@atproto/oauth-client";
@@ -128,7 +128,7 @@ export type CompletedSignIn = {
   readonly revoke: () => Promise<void>;
 };
 /**
- * P2.05s: the server could not answer a prompt=none request without a page. It names a reason (login_required,
+ * The server could not answer a prompt=none request without a page. It names a reason (login_required,
  * consent_required, interaction_required, account_selection_required; @atproto/oauth-provider 0.23.1,
  * oauth-provider.js:291-305) and gives the state back, so the route can ask once more, with a page.
  */
@@ -187,7 +187,7 @@ export async function completeAuthorization(
     await revoke();
     return { ok: false, reason: "failed" };
   }
-  // P1.36x: every refusal after the library stored the set revokes it, so no grant outlives a failed sign-in.
+  // Every refusal after the library stored the set revokes it, so no grant outlives a failed sign-in.
   if (state === null || did === null) {
     log.warn("oauth.callback_failed", { kind: state === null ? "no_app_state" : "bad_sub" });
     await revoke();

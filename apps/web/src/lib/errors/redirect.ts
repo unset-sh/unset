@@ -1,4 +1,4 @@
-// Error codes in URLs (plan §2 rule 15): only a public catalog code is ever written or read back.
+// Error codes in URLs: only a public catalog code is ever written or read back.
 import { ERROR_CODES, type ErrorCode, isErrorCode } from "./catalog.ts";
 
 /**

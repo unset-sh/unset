@@ -1,6 +1,5 @@
-// The member's sh.unset.actor.profile record (Alex 2026-10-23: the profile page), read from and written to their own repo.
-// The record key is the lexicon's literal "self" (packages/lexicons/lexicons/sh/unset/profile.json). Copied from
-// Undefined6799/unset@60228f5 infrastructure/pds/profile-record.ts.
+// The member's sh.unset.actor.profile record (the profile page), read from and written to their own repo.
+// The record key is the lexicon's literal "self" (packages/lexicons/lexicons/sh/unset/profile.json).
 import type { Did } from "../../../domains/identity/index.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 import {

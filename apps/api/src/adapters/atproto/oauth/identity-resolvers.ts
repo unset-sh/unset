@@ -1,9 +1,9 @@
-// The OAuth library's identity resolvers over the identity domain (P2.04; P2.01 step C), so a login resolves handles and
+// The OAuth library's identity resolvers over the identity domain, so a login resolves handles and
 // DIDs exactly as the rest of the app does: the domain's checks, its cache, its fail-closed outcomes and the egress
 // guard under it. @atproto/oauth-client 0.9.3 takes a `handleResolver` (`resolve(handle) -> did | null`) and a
 // `didResolver` (`resolve(did) -> DID document`) through CreateIdentityResolverOptions
 // (@atproto-labs/identity-resolver dist/create-identity-resolver.d.ts). "Could not tell" throws, so an outage never
-// reads as "no such handle". Accounts on any PDS sign in (Alex, 2026-11-23: "any pds is fine").
+// reads as "no such handle". Accounts on any PDS sign in ("any pds is fine").
 import {
   type AtprotoDid,
   type AtprotoIdentityDidMethods,

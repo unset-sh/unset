@@ -1,4 +1,4 @@
-// P2.07 (pds-errors.ts): the pure classifiers, including the book’s case tables.
+// The pure classifiers.
 
 import { describe, expect, test } from "bun:test";
 import { OAuthResponseError, TokenRefreshError } from "@atproto/oauth-client";

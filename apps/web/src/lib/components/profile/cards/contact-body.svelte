@@ -1,6 +1,6 @@
 <!--
   A contact card: its heading, its words and its buttons, the first one filled. A card one cell wide shows its first
-  button alone, as the mockup does. A link is http(s) (the API drops any other, and the page checks again) and opens
+  button alone. A link is http(s) (the API drops any other, and the page checks again) and opens
   in a new tab, which it says (NEW_TAB_NOTE); an email address becomes a mailto link only when it is one address and
   nothing else (bodies.ts mailtoHref), else its words. The card is a group named by its label, laid out by brand's
   contact recipe (data-contact, its buttons in data-contact-actions).

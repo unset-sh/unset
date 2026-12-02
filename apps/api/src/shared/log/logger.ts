@@ -1,9 +1,9 @@
-// The structured logger (P1.03; rule SE-7): one JSON line per call, only allowlisted fields, every string scrubbed.
+// The structured logger: one JSON line per call, only allowlisted fields, every string scrubbed.
 // It cannot write an IP address, a user agent, a raw path, a secret or free text.
 import { AppError, type ErrorCode } from "../errors/index.ts";
 import { scrub } from "./scrub.ts";
 
-/** Known events. A later step adds the events it logs here; anything else is logged as `log.unknown_event`. */
+/** Known events; anything else is logged as `log.unknown_event`. */
 const EVENTS = [
   "config.invalid",
   "config.unknown_keys",
@@ -89,11 +89,11 @@ export type LogFields = Partial<{
   kind: string;
   job: string;
   attempt: number;
-  /** A migration's version number (P1.11). */
+  /** A migration's version number. */
   version: number;
-  /** A Postgres SQLSTATE such as `42P01`: five characters, no message text (P1.11). */
+  /** A Postgres SQLSTATE such as `42P01`: five characters, no message text. */
   sqlstate: string;
-  /** An island name: the file stem of a `*.island.tsx`, such as `header-menu` (P1.23). */
+  /** An island name: the file stem of a `*.island.tsx`, such as `header-menu`. */
   island: string;
 }>;
 
@@ -129,7 +129,7 @@ const REQUEST_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const MAX_FRAMES = 10;
 /**
- * Fields that hold one fixed word (SE-7 ruling 2026-10-06, P1.03w). Callers type them as literal unions where they
+ * Fields that hold one fixed word (SE-7 ruling 2026-10-06). Callers type them as literal unions where they
  * can (`CsrfReason`); this is the runtime backstop, so a handle, DID, email, IP or URL never passes. A string of up to
  * 32 lowercase letters and digits can still pass the word shape; tokens never reach these fields by type.
  */
@@ -146,7 +146,7 @@ const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
 };
 
 /**
- * Until the route table exists (P1.04k) a template is judged by its segments: every one must be a parameter, `*` or a
+ * Until the route table exists a template is judged by its segments: every one must be a parameter, `*` or a
  * lowercase literal, so a raw path such as `/@alice.example` or `/u/10.0.0.1` fails.
  */
 const isRouteTemplate = (value: string): boolean =>
@@ -279,7 +279,7 @@ export function createLogger(options: LoggerOptions): Logger {
       commit: options.commit,
       event: known ? event : "log.unknown_event",
       ...clean,
-      // An unknown event's text could be anything a caller built, so only a placeholder is kept (P1.03w).
+      // An unknown event's text could be anything a caller built, so only a placeholder is kept.
       ...(known ? {} : { kind: "[event]" }),
       ...extra,
       ...(dropped > 0 ? { dropped } : {}),

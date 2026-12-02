@@ -1,5 +1,5 @@
-// The caller's own passkeys and security keys: list, add, rename and remove them (Alex, 2026-11-26). Each route asks
-// the authorizer before it acts (agent-kit org-0018, org-0022); Better Auth's passkey plugin then does the WebAuthn and
+// The caller's own passkeys and security keys: list, add, rename and remove them. Each route asks
+// the authorizer before it acts; Better Auth's passkey plugin then does the WebAuthn and
 // keeps the rows (src/adapters/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
 import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";

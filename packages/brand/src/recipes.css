@@ -130,7 +130,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="card"][data-surface="plain"] {background:transparent;box-shadow:none}
 /* Words selected in the markdown editor (Milkdown Crepe 7.23.0) and in a source textarea (data-source) are drawn on a
    slightly stronger shade of the surface they sit on, a neutral mix of the text colour, never the blue selection role or
-   the system highlight; the words keep their own colour (Alex, 2026-12-01: "just a slightly darker shade of background"). */
+   the system highlight; the words keep their own colour. */
 [data-recipes="true"] :is(.milkdown .ProseMirror *, [data-slot="textarea"][data-source])::selection {background:color-mix(in oklab,var(--foreground) 22%,transparent);color:inherit}
 /* Prose: the words of a page or card in markdown, one scale for the editor (Milkdown Crepe 7.23.0) and the page that shows them
    (a container marked data-prose, whose headings carry data-level: the markdown depth, since the page sets its headings one
@@ -157,7 +157,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 
 [data-recipes="true"] [data-slot="alert"][data-tone="info"] {color:var(--component-alert-info-foreground);background:var(--component-alert-info-background)}
 
-/* Card board: the profile page's grid of cards (Alex, 2026-12-01, the interactive mockup in the design review). Mark the
+/* Card board: the profile page's grid of cards. Mark the
    page's container data-card-board and the grid inside it data-board-cells; each card's cell is data-board-cell and the
    consumer places it with grid-column/grid-row. Five columns at 930px and wider, three from 590px, two below, read back
    from --board-columns by the consumer's packing. Rows are square: a cell is as tall as it is wide. */
@@ -242,7 +242,6 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="alert"][data-elevated][data-tone] {background:var(--card);color:var(--foreground)}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {transform:none}}
 
-/* Card board, second pass (the build thread's brief, 2026-12-01). */
 /* The actions button (data-board-actions, the ⋯ that opens the card's menu) shows on the selected cell for touch, and
    on any cell whose actions button has keyboard focus. It sits inside the top-end corner. On a touch screen only the
    bottom-end resize corner stays, so the 44px button and 44px corners never overlap (WCAG 2.5.8); the menu's size
@@ -290,9 +289,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:not([data-selected]) :is([data-board-scroll],[data-projects],[data-pictures][data-layout="edit"]) {overflow:hidden}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
 
-/* The generated avatar (ascii-framed-v1, Alex, 2026-12-01, the avatar design handoff): an inline SVG marked
+/* The generated avatar (ascii-framed-v1): an inline SVG marked
    data-generated-avatar, its glyphs <text> elements. It carries both drawings of one build, data-variant="square" and
-   data-variant="circle", and takes the shape of the element it sits in (Alex, 2026-12-01): the circle inside a round
+   data-variant="circle", and takes the shape of the element it sits in: the circle inside a round
    container (.rounded-full), otherwise the square, whose corner follows the drawn size (data-corner small below 24px,
    medium to 63px, large from 64px). The consumer picks the ink (data-ink 1 to 5, the chart colours); frame glyphs,
    the ring and dots are data-part="frame", accent glyphs data-part="accent". */
@@ -316,14 +315,14 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="textarea"][data-source] {font-family:var(--font-mono);font-size:.875rem;line-height:1.6;background:var(--surface-sunken);border-color:var(--line-strong);padding:.75rem;min-height:12rem;flex:1;resize:vertical;tab-size:2}
 [data-recipes="true"] [data-count] {font-variant-numeric:tabular-nums}
 /* Focused, a source textarea darkens its own fill a shade and its border turns from the strong line to a 2px line in the
-   text colour (at least 3:1 against the resting border in both themes), instead of brand's blue focus outline or ring
-   (Alex, 2026-12-01). An invalid one keeps its danger ring; forced colours keep a system outline. */
+   text colour (at least 3:1 against the resting border in both themes), instead of brand's blue focus outline or ring.
+   An invalid one keeps its danger ring; forced colours keep a system outline. */
 [data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible:not([aria-invalid="true"]) {outline:none;border-color:var(--foreground);box-shadow:inset 0 0 0 1px var(--foreground);background:color-mix(in oklab,var(--surface-sunken),var(--foreground) 7%)}
 /* The card editor's words likewise draw no focus ring of their own: the selected cell's ring already marks the card. */
 [data-recipes="true"] .milkdown .ProseMirror:focus-visible {outline:none}
 @media(forced-colors:active){[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible {outline:2px solid Highlight;outline-offset:1px}}
 
-/* Card kinds on the profile board (the card board mockup, step 4). Each kind's root fills its card's content.
+/* Card kinds on the profile board. Each kind's root fills its card's content.
    Pictures: data-pictures with data-layout="one|mosaic|carousel"; each tile is data-picture (an <img>, or a
    placeholder <div> holding an icon until images are served); data-more is the last mosaic tile's "+N".
    A carousel's controls row is data-carousel-controls (its arrows grouped in data-carousel-arrows), its counter
@@ -343,7 +342,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    through. On an error the consumer drops the <img>, leaving the placeholder. */
 [data-recipes="true"] [data-picture] > img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 [data-recipes="true"] [data-pictures] button[data-picture]:focus-visible {outline-offset:-2px}
-/* Picture upload (the build thread's brief, 2026-12-01). A picture with no drawing yet names its file in a caption
+/* Picture upload. A picture with no drawing yet names its file in a caption
    (data-caption, holding the name and the size as two spans) along the tile's bottom edge, each line cut with an
    ellipsis; the icon moves up to clear it. In the editing layout the missing-alt tag is the compact one, so tag, icon
    and caption share a 5.5rem tile. The add tile stacks its icon over its words. */
@@ -441,7 +440,6 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="card-title"] > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-article-meta] {margin-top:auto;font-size:.875rem;color:var(--muted-foreground)}
 
-/* Final review against the mockup (2026-12-02). */
 /* Menus are opaque on the popover surface: the translucent shadcn style let a menu's rows show through its submenu. */
 [data-recipes="true"] .cn-menu-translucent {background:var(--popover)}
 [data-recipes="true"] .cn-menu-translucent::before {content:none}

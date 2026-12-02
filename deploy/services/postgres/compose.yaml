@@ -1,5 +1,5 @@
 # Postgres 18, the one server every Unset service with a database uses. Each service gets its own database and its
-# own role (Alex, 2026-11-25); init/ creates them on the first start of an empty volume only.
+# own role; init/ creates them on the first start of an empty volume only.
 # Image: postgres:18 index digest, the one CI and the root compose.yaml pin.
 #
 # This digest's image config has no User. Its entrypoint starts as root, chowns PGDATA

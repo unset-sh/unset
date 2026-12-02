@@ -1,4 +1,4 @@
-// Who is asking: the gate's session read, adapted from the old app's session.ts (Undefined6799/unset at 60228f5). The
+// Who is asking: the gate's session read. The
 // session cookie holds backend's token, and backend says whose it is on every read; a token it no longer knows is
 // cleared here.
 import type { Cookies } from "@sveltejs/kit";
@@ -18,7 +18,7 @@ export async function memberOf(request: Request, cookies: Cookies, deadline: Abo
     return undefined;
   }
   // The cookie ends when the session does. Backend moves its end forward while it is used, so setting the cookie
-  // only at sign-in would sign an active member out (Alex, 2026-11-24: no absolute cap). Each read follows the API's
+  // only at sign-in would sign an active member out (no absolute cap). Each read follows the API's
   // current expiry; backend's answer still decides.
   putSessionCookie(cookies, token, new Date(found.expiresAt));
   return { did: found.did, token };

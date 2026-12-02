@@ -1,4 +1,4 @@
-// Key rotation without downtime (P1.14): a value or a stream header sealed under an old KEK gets its DEK re-wrapped by
+// Key rotation without downtime: a value or a stream header sealed under an old KEK gets its DEK re-wrapped by
 // the active one. The data part is untouched, so no plaintext is ever produced and the value stays bound to its context.
 import { SealError } from "./error.ts";
 import { type Keys, unwrapDek, wrapDek } from "./seal.ts";

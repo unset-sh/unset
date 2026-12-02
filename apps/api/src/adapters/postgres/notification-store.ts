@@ -1,8 +1,7 @@
 // The notification inbox's rows. Every statement names the member's user id, and every read or delete a browser
 // makes also names when that browser's session began, so an id a form sends never reaches another member's row and
 // an entry marked older-sessions-only stays out of reach of any browser signed in after it was sent.
-// Adapted from Undefined6799/unset@8139537 infrastructure/postgres/notificationStore.ts. The old `app.inbox` view
-// joined `app.session`; this app's sessions live in `auth`, which the backend role cannot read, so the session id
+// This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
 import { AppError } from "../../shared/errors/index.ts";
 import {

@@ -1,4 +1,4 @@
-// Typed configuration for every entrypoint (P1.02). Read once at boot with `bootOrExit`; secrets print as
+// Typed configuration for every entrypoint. Read once at boot with `bootOrExit`; secrets print as
 // `[secret]` and leave only through `Secret.reveal()`.
 export type { LoadOptions, Problem, Reason } from "./load.ts";
 export { bootOrExit, ConfigError, describeConfig, exitOnConfigError, loadConfig } from "./load.ts";

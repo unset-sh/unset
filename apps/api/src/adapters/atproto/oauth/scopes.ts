@@ -1,4 +1,4 @@
-// The scope the OAuth client asks for and the grant a sign-in needs (P2.04; plan §3): `atproto`, and write access to
+// The scope the OAuth client asks for and the grant a sign-in needs: `atproto`, and write access to
 // the records a member's page is made of, each written out (`repo:sh.unset.actor.profile` and the rest): a permission
 // set (`include:` sh.unset.actor.authProfile) must resolve on the network, and our lexicons are not published yet.
 // Only collections the code writes today are asked for (least privilege): the profile, the page and the cards

@@ -1,4 +1,4 @@
-// The global `fetch` reaches any address, so only the egress guard calls it (plan §2 rule 13); everything else is
+// The global `fetch` reaches any address, so only the egress guard calls it; everything else is
 // handed the guard's fetch (libraryFetch, guardedFetch). dependency-cruiser keeps the network built-ins here too.
 import { describe, expect, test } from "bun:test";
 

@@ -1,6 +1,5 @@
-// Classifying a PDS failure (P2.07; plan §2 rule 3). Pure: no I/O. The mappings are the error classes of
-// @atproto/oauth-client 0.9.3 and our own lock and egress errors. Copied from Undefined6799/unset@60228f5
-// infrastructure/pds/pds-errors.ts.
+// Classifying a PDS failure. Pure: no I/O. The mappings are the error classes of
+// @atproto/oauth-client 0.9.3 and our own lock and egress errors.
 // A message is never logged: TokenRefreshError's text contains the DID (session-getter.js, "The session was deleted").
 
 import { OAuthResponseError, TokenInvalidError, TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
@@ -32,7 +31,7 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** `WWW-Authenticate` from a Headers object or a plain map (the two shapes the book names). */
+/** `WWW-Authenticate` from a Headers object or a plain map (the two shapes a caller passes). */
 function authenticate(error: unknown): string | undefined {
   const headers = record(error)?.headers;
   if (headers instanceof Headers) return headers.get("www-authenticate") ?? undefined;
@@ -118,7 +117,7 @@ export function opFailure(error: unknown): OpFailure {
   const status = statusOf(error);
   if (status === 401) return { kind: "unauthorized" };
   if (status === 429) return { kind: "rate_limited" };
-  // A body the PDS will not take (ADR 0088). uploadBlob defines no error of its own, so @atproto/xrpc 0.8.18 throws a
+  // A body the PDS will not take. uploadBlob defines no error of its own, so @atproto/xrpc 0.8.18 throws a
   // plain XRPCError (dist/types.js: no `name` of its own, `error` from the body, else "PayloadTooLarge" from the code),
   // which the rule below would read as unexpected. A proxy's bare 413 reads the same.
   if (status === 413) return { kind: "rejected", xrpcError: errorCode(error) ?? "PayloadTooLarge", status };

@@ -1,4 +1,4 @@
-// P2.04 (oauth-client.ts): the loopback client's metadata, and construction of the library client over our stores,
+// The loopback client's metadata, and construction of the library client over our stores,
 // lock, fetch and identity resolvers.
 import { describe, expect, test } from "bun:test";
 import { JoseKey } from "@atproto/jwk-jose";

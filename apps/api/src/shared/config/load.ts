@@ -1,4 +1,4 @@
-// The typed config loader (P1.02): each process reads its configuration once at boot, refuses to start on any
+// The typed config loader: each process reads its configuration once at boot, refuses to start on any
 // missing or invalid key, and never prints a value; problems name keys and reasons only.
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { type Config, type Field, type Fields, type Kind, type Schema, SECRET_KINDS } from "./schema.ts";

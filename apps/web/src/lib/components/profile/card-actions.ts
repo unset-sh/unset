@@ -173,7 +173,7 @@ export const itemGroups = ({ name, index, count, onedit, onmove, onremove }: Ite
 ];
 
 /**
- * The card's own rows, Move, Size and Style each folded into a submenu so the menu stays short (Alex, 2026-12-01):
+ * The card's own rows, Move, Size and Style each folded into a submenu so the menu stays short:
  * moving it on the page's grid (left and right only on the desktop), its size as brand's grid of
  * the sizes its type allows, its surface among those its type offers (none for a card of a kind this version does not
  * know), how a links card shows its links, and Delete. A move that cannot work from here stays, disabled. A stored surface the type does not offer is drawn as its first offer, and checked as that.

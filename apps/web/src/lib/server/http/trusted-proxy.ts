@@ -1,4 +1,4 @@
-// Trusted proxy (P1.05; plan §2 rule 16, §5.2, §5.7): the client address comes from the one header the edge sets,
+// Trusted proxy: the client address comes from the one header the edge sets,
 // only when the request came from the edge, or from the socket where there is no edge (admin, behind Tailscale).
 // Every doubt is null, never a guess: P1.06 limits an unknown client in the strictest shared bucket.
 import { BlockList, isIPv4, isIPv6 } from "node:net";

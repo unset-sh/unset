@@ -1,4 +1,4 @@
-// P2.07 (pds-call.ts): restore, classify, retry. The OAuth client and the session end are fakes; the XRPC client is
+// Restore, classify, retry. The OAuth client and the session end are fakes; the XRPC client is
 // the real @atproto/api 0.24.2 Agent over a fake fetchHandler, except where the test throws before any XRPC.
 
 import { describe, expect, test } from "bun:test";
@@ -73,7 +73,7 @@ describe("pdsCall", () => {
   });
 
   test("pdsCall.retries_inside_the_request_deadline", async () => {
-    // P2.07a: a 30 s request (REQUEST_DEADLINE_MS's default) leaves room for the wait and one more 10 s call.
+    // A 30 s request (REQUEST_DEADLINE_MS's default) leaves room for the wait and one more 10 s call.
     let calls = 0;
     const { pdsCall, ctx } = harness();
     const result = await pdsCall(

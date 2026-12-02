@@ -1,4 +1,4 @@
-// The migration lint (P1.11; plan §5.2 expand-then-contract, §6.1 index rule PF-1). It reads SQL as text, so a
+// The migration lint: expand-then-contract, and every index names the query it serves. It reads SQL as text, so a
 // keyword inside a string or a function body also counts: the lint fails closed rather than parse SQL.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ export type LintProblem = { readonly line: number; readonly rule: string };
 
 /**
  * Where an index's `-- query:` file is looked up. Repository callers check it against the checkout; the migrate
- * image's CLI passes `checkQueryFiles: false`, since the image holds only infrastructure/postgres (P1.36h).
+ * image's CLI passes `checkQueryFiles: false`, since the image holds only infrastructure/postgres.
  */
 export type QueryFiles = { readonly root: string; readonly checkQueryFiles: boolean };
 
@@ -71,8 +71,8 @@ const EVENT = "(?:INSERT|UPDATE|DELETE|TRUNCATE)";
 /**
  * A `CREATE TRIGGER` clause from `CREATE` through `ON`, events joined by `OR` with no `UPDATE OF` column list
  * (PostgreSQL 18 CREATE TRIGGER, https://www.postgresql.org/docs/18/sql-createtrigger.html). TRUNCATE here names a
- * trigger event, which guards a table rather than emptying it, so the expand rule skips it there and nowhere else
- * (architecture ruling 2026-10-06 23:10Z, P1.15x). A clause that does not match keeps its TRUNCATE reported.
+ * trigger event, which guards a table rather than emptying it, so the expand rule skips it there and nowhere else.
+ * A clause that does not match keeps its TRUNCATE reported.
  */
 const TRIGGER_EVENTS = new RegExp(
   `\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:CONSTRAINT\\s+)?TRIGGER\\s+(?:\\w+|"[^"]+")\\s+` +

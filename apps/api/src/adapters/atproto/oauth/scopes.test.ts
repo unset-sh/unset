@@ -1,4 +1,4 @@
-// P2.04 (scopes.ts): what the client asks for and what a sign-in must have been granted.
+// What the client asks for and what a sign-in must have been granted.
 import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
 import { AVATAR_BLOB_SCOPE, grantCovers, PICTURE_SCOPES, SCOPE } from "./scopes.ts";

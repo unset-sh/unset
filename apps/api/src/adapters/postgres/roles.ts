@@ -1,5 +1,4 @@
-// The runtime roles' passwords, copied from the old app (Undefined6799/unset@60228f5,
-// infrastructure/postgres/roles.ts, P1.12p) and moved to Bun.sql. For each runtime role (migration 0002) `migrator`
+// The runtime roles' passwords, on Bun.sql. For each runtime role (migration 0002) `migrator`
 // sends `ALTER ROLE <role> PASSWORD '<SCRAM verifier>'`. The verifier is computed here, so the cleartext never reaches
 // the server, its log or pg_stat_activity: PostgreSQL stores a password string already in SCRAM format as it is
 // (https://www.postgresql.org/docs/18/sql-createrole.html, PASSWORD), in the form

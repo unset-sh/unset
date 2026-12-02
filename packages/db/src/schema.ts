@@ -24,7 +24,7 @@ export const oauthSession = app.table("oauth_session", {
 });
 
 /**
- * One inbox row (Undefined6799/unset@8139537 domains/notifications, ADR 0079 and 0081). Keyed by Better Auth's user
+ * One inbox row. Keyed by Better Auth's user
  * id, which never leaves the API. There is no foreign key to `auth.user`: the `backend` role cannot see the `auth`
  * schema. A later member-erasure path has to delete these rows itself. No text a person typed is stored.
  */

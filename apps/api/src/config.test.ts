@@ -1,5 +1,5 @@
-// config.ts: the internal API's TLS is all three files or none, and none only in dev and test (Alex, 2026-11-24:
-// mutual TLS between web and backend, staging included; staging runs as prod).
+// config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
+// mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "bun:test";
 import { backendConfig } from "./config.ts";
 

@@ -1,6 +1,5 @@
 // The avatar is a spec: these fixed DIDs pin it, so any change to the seed, the generator or the order of draws fails
-// here. The draws were checked against the design handoff's reference/ascii-framed-v1.ts (20,000 random DIDs, no
-// difference while the reference's 8 symbols were in use). An accent symbol is shown in brackets, a dot as ·.
+// here. An accent symbol is shown in brackets, a dot as ·.
 import { describe, expect, test } from "bun:test";
 import { type Avatar, avatarFor, glyphsOf } from "./ascii-framed.ts";
 
@@ -88,7 +87,7 @@ describe("ascii-framed-v1", () => {
     );
   });
 
-  // The handoff's collision check: 200,000 DIDs, no two full avatars alike. The small field (six free cells) may
+  // Collision check: 200,000 DIDs, no two full avatars alike. The small field (six free cells) may
   // repeat; it is drawn only below 24px.
   test("200,000 DIDs draw 200,000 different avatars", () => {
     const seen = new Set<string>();

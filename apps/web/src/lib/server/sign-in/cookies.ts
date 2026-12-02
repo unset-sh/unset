@@ -1,5 +1,5 @@
-// The browser's cookies for signing in, the session, the theme and adding a passkey, adapted from the old app (Undefined6799/unset at 60228f5,
-// interfaces/web/src/lib/server/session.ts and sign-in-state.ts). Each is host-only by its `__Host-` prefix (Secure,
+// The browser's cookies for signing in, the session, the theme and adding a passkey.
+// Each is host-only by its `__Host-` prefix (Secure,
 // Path=/, no Domain; RFC 6265bis §4.1.3.2) and HttpOnly. They are written through SvelteKit's `cookies` API (kit 3.2.0
 // src/runtime/server/cookie.js) and read from the raw header, because `cookies.get` silently takes the first of two.
 import { randomBytes } from "node:crypto";

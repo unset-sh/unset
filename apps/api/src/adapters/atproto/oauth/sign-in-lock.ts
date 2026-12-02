@@ -1,5 +1,4 @@
-// Copied from Undefined6799/unset@60228f5 interfaces/web/src/lib/server/sign-in-lock.ts (P1.36y).
-// One sign-in at a time per account, against the last browser's sign-out (P1.36y; security review 2026-10-28).
+// One sign-in at a time per account, against the last browser's sign-out.
 //
 // @atproto/oauth-client 0.9.3 `callback` revokes the account's stored token set and deletes it before it stores the
 // new one (dist/oauth-client.js:187-200). Here every session rides on its DID's token set and is deleted with it
@@ -10,7 +9,7 @@
 // So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
 // library takes around every token read (`requestLock`, session-getter.js `get`), from its first use until the scope
 // ends. Inside a scope the library's lock calls for that account reuse what the scope holds, so a scope uses one lock
-// and one lock-pool client however often the library asks (Codex review on #1441: a second client from the same
+// and one lock-pool client however often the library asks (a second client from the same
 // bounded pool could wait on itself). A delete inside a sign-in waits for the end and is dropped when a store follows
 // it, so the old set is replaced in place.
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -38,7 +37,7 @@ export function createSignInLock<V>(options: { readonly store: TokenSetStore<V>;
 } {
   const { store, lock } = options;
   const scopes = new AsyncLocalStorage<Scope>();
-  // Work the scope started can outlive it (a revoke the logout deadline gave up on, Codex review on #1441); once the
+  // Work the scope started can outlive it (a revoke the logout deadline gave up on); once the
   // scope has ended, that work reaches the store and the lock directly, as outside any scope.
   const live = (): Scope | undefined => {
     const scope = scopes.getStore();

@@ -1,4 +1,4 @@
-// GET and POST /settings/security: the member's passkeys and security keys (Alex, 2026-11-26). Backend does every
+// GET and POST /settings/security: the member's passkeys and security keys. Backend does every
 // check through Better Auth's passkey plugin; this page only carries WebAuthn's JSON between the browser and backend.
 // Adding one runs the browser's `navigator.credentials.create`, so it needs script; renaming and removing are plain
 // forms that work without it. A session that has ended sends the member to sign in again.

@@ -1,4 +1,4 @@
-// Secret never prints its value (P1.02).
+// Secret never prints its value.
 import { inspect } from "node:util";
 import { describe, expect, test } from "vitest";
 import { defineConfig, loadConfig, Secret, secret } from "./index.ts";

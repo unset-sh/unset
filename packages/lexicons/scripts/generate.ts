@@ -4,9 +4,7 @@
 //    dependency (same README, "Installation").
 // 2. types/: declarations for src/, which package.json gives TypeScript instead of the sources. The generated sources
 //    assume exactOptionalPropertyTypes is off (lex-builder 0.1.20 and 0.1.22 both fail under it), which every
-//    workspace here turns on; declarations carry the same types without the failing call. The old app solved the
-//    same problem the same way (Undefined6799/unset shared/lexicons/scripts/build.ts, a declaration build with the
-//    option off).
+//    workspace here turns on; declarations carry the same types without the failing call.
 // `--check` writes both into a temporary folder and fails when a file differs from the committed one, so a schema
 // change cannot land without its code.
 import { LexBuilder, LexiconDirectoryIndexer } from "@atproto/lex-builder";

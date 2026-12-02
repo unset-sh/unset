@@ -1,5 +1,5 @@
-// The client's address as a value that cannot leak (P1.05; plan §2 rule 16, invariant 3). It prints, serialises and
-// inspects as `[ip]`; the only way out is `rateKey()`, the bucket key rate limits use (P1.06).
+// The client's address as a value that cannot leak (invariant 3). It prints, serialises and
+// inspects as `[ip]`; the only way out is `rateKey()`, the bucket key rate limits use.
 import { isIPv4, isIPv6 } from "node:net";
 
 const HIDDEN = "[ip]";

@@ -1,4 +1,4 @@
-// The rate-limit primitive (P1.06; plan §5.2, §6): token buckets held only in process memory, under keys that are a
+// The rate-limit primitive: token buckets held only in process memory, under keys that are a
 // salted HMAC of the client's IP rate key, server-checked client key or DID, so the map is never a record of who
 // visited. The salt is 32 random bytes, replaced every 24 h; it is never written, logged or exported.
 import { createHmac, randomBytes } from "node:crypto";

@@ -1,4 +1,4 @@
-// P2.04 (identity-resolvers.ts; P2.01 step C): the OAuth library resolves identities only through the identity domain.
+// The OAuth library resolves identities only through the identity domain.
 // The domain runs as itself; only the network under it is a stand-in (DNS, PLC and handle hosts are unmanaged, TE-1).
 import { describe, expect, test } from "bun:test";
 import {
@@ -91,7 +91,7 @@ describe("didResolverForOAuth", () => {
   });
 
   test("oauthAdapter_accepts_an_account_on_any_pds", async () => {
-    // Alex, 2026-11-23: "any pds is fine". The library still checks the token's issuer against this PDS.
+    // Any PDS may sign in. The library still checks the token's issuer against this PDS.
     const elsewhere = {
       ...document,
       service: [{ ...document.service[0], serviceEndpoint: "https://pds.example.org" }],

@@ -1,5 +1,4 @@
-// Signing in, adapted from the old app (Undefined6799/unset at 60228f5, interfaces/web/src/lib/server/sign-in.ts and
-// oauth-callback.ts). POST /login makes a nonce, keeps it in this browser's cookie and asks backend to start the
+// Signing in. POST /login makes a nonce, keeps it in this browser's cookie and asks backend to start the
 // authorization with it; the authorization URL waits for /login/continue in a Strict cookie, never in the query, so
 // that page only sends a browser where its own POST pointed it. The callback sends the cookie's nonce back with the
 // query, and backend refuses a callback another browser started. Nothing here holds a grant: backend does.

@@ -1,4 +1,4 @@
-// Field kinds and schema definition (P1.02).
+// Field kinds and schema definition.
 import { describe, expect, test } from "vitest";
 import {
   bool,

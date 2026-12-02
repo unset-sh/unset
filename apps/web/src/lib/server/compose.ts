@@ -1,6 +1,6 @@
-// The web process's composition root, cut down from the old app's compose.ts to what this step serves: the logger, the
-// rate limiter, health and the member's account over backend. A later step adds its own service here, with its
-// readiness check and its shutdown step. Built once by the `init` hook (hooks.server.ts), before server.ts listens.
+// The web process's composition root: the logger, the
+// rate limiter, health and the member's account over backend.
+// Built once by the `init` hook (hooks.server.ts), before server.ts listens.
 import type { Accounts } from "./accounts/index.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
 import { createHealth, createRateLimiter } from "./http/index.ts";

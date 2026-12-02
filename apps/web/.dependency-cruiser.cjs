@@ -1,13 +1,13 @@
-// Module boundaries for web (CLAUDE.md "Rules"; agent-kit rules/principles.md "Design"), dependency-cruiser 18.7.2
+// Module boundaries for web (CLAUDE.md "Rules"), dependency-cruiser 18.7.2
 // (doc/rules-reference.md). Browser code never reaches the server: only the backend client under
 // src/lib/server/backend/ holds Eden, the server's App type and the Elysia copy that type resolves against. SvelteKit
 // itself refuses a `$lib/server` import from browser code at build time (`bun run build` is part of check); these rules
-// keep each vendor SDK in one home (Alex, 2026-11-24, "keep it easy to replace"), so browser code cannot reach Eden or
+// keep each vendor SDK in one home ("keep it easy to replace"), so browser code cannot reach Eden or
 // the server's types either.
 
 /** Each package and the one folder allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
-  // Eden and the server's published App type, which names Elysia's own types (org-0017, unset#12).
+  // Eden and the server's published App type, which names Elysia's own types (unset#12).
   { sdk: "@elysia/[^/]+", home: "^src/lib/server/backend/" },
   { sdk: "elysia", home: "^src/lib/server/backend/" },
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },

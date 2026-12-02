@@ -318,7 +318,7 @@ describe("verifyHandle", () => {
 });
 
 /**
- * A verifier whose TXT answers wait until the test releases them, so checks overlap (P1.33r). PLC answers with a
+ * A verifier whose TXT answers wait until the test releases them, so checks overlap. PLC answers with a
  * document for whichever DID was asked, claiming alice.example.com: at once, or when released if `holdPlc` is set. The
  * resolver keeps no cache, so only the verifier's sharing is counted.
  */

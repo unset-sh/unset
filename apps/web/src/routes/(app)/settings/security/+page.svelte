@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Security: the member's passkeys and security keys (Alex, 2026-11-26). Both are WebAuthn credentials, and
+  // Settings › Security: the member's passkeys and security keys. Both are WebAuthn credentials, and
   // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
   // the server to start, hands its options to the browser's own WebAuthn JSON methods
   // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3

@@ -1,7 +1,5 @@
 // The time limit on revoking an OAuth grant at sign-out (src/adapters/auth/). Its own file so it can be tested alone.
-// Copied from Undefined6799/unset@60228f5 interfaces/web/src/lib/server/revoke-timeout.ts.
 
-/** Book P2.08: the revocation call gets 10 seconds. */
 const REVOKE_MS = 10_000;
 
 /**

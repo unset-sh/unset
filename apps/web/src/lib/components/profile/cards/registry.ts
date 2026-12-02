@@ -1,5 +1,4 @@
-// Every kind of card the board draws: its name, its icon and what it is for (the add dialog lists them, with the names
-// and descriptions of the design review's mockup, RULES), and the component that draws its body. Sizes and surfaces
+// Every kind of card the board draws: its name, its icon and what it is for (the add dialog lists them), and the component that draws its body. Sizes and surfaces
 // are the board's rules (@unset-sh/card-grid CARD_TYPES). One entry per kind: a kind the rules know and this does not
 // fails the type check.
 

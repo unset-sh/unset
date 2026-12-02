@@ -1,6 +1,6 @@
-// Better Auth in backend (org-0015; first slice §3): the Unset session, on Better Auth 1.7.25 with the bearer plugin,
+// Better Auth in backend: the Unset session, on Better Auth 1.7.25 with the bearer plugin,
 // the `atproto` plugin and the passkey plugin (@better-auth/passkey 1.7.25). Its HTTP handler is not mounted: the internal API calls `auth.api.*` from its own routes, which
-// carry the contract (documented at /openapi/json), so no Better Auth route is reachable in this slice. Web keeps the
+// carry the contract (documented at /openapi/json), so no Better Auth route is reachable. Web keeps the
 // session token in its own cookie and sends it as `Authorization: Bearer`; Better Auth's cookies never leave backend.
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
@@ -24,7 +24,7 @@ export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
 /**
  * A sensitive action (adding, renaming or removing a passkey now; deleting the account later) needs a session signed
  * in this recently: one day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
- * dist/api/routes/session.mjs `freshSessionMiddleware`). Alex, 2026-11-26: this once-a-day check, and no idle check.
+ * dist/api/routes/session.mjs `freshSessionMiddleware`): this once-a-day check, and no idle check.
  */
 export const SESSION_FRESH_AGE_S = 24 * 60 * 60;
 
@@ -40,7 +40,7 @@ export const telemetryVariablesSet = (env: Record<string, string | undefined>): 
 
 export type AuthOptions = {
   readonly database: AuthDatabase;
-  /** Signs the session token the bearer plugin accepts; Alex places it (BETTER_AUTH_SECRET_FILE). */
+  /** Signs the session token the bearer plugin accepts; the operator places it (BETTER_AUTH_SECRET_FILE). */
   readonly secret: Secret;
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
@@ -63,7 +63,7 @@ export function createAuth(options: AuthOptions) {
     // The DID whose token set the session rides on; migration 0006 deletes the session with that token set.
     session: {
       additionalFields: { did: { type: "string", required: true, input: false } },
-      // Better Auth's sliding expiry (Alex, 2026-11-24), written out so an upgrade cannot change it unseen: a session
+      // Better Auth's sliding expiry, written out so an upgrade cannot change it unseen: a session
       // ends after SESSION_EXPIRES_IN_S without use, and a use at least SESSION_UPDATE_AGE_S after the last renewal
       // moves its end forward (better-auth 1.7.25 dist/api/routes/session.mjs, `shouldBeUpdated`).
       expiresIn: SESSION_EXPIRES_IN_S,

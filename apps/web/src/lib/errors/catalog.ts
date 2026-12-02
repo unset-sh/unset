@@ -1,4 +1,4 @@
-// The one error-code catalog (from the old app's shared/errors). Only these codes ever reach a URL, a response or a log.
+// The one error-code catalog. Only these codes ever reach a URL, a response or a log.
 
 type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 422 | 429 | 500 | 503;
 
@@ -20,7 +20,7 @@ export const ERROR_CODES = {
   "internal.error": { status: 500, public: true },
   "service.unavailable": { status: 503, public: true },
   "config.invalid": { status: 500, public: false },
-  // Sign-in, sign-out and the profile (the old app's codes, shared/errors/catalog.ts at 60228f5).
+  // Sign-in, sign-out and the profile.
   "login.handle_invalid": { status: 400, public: true },
   "login.handle_not_found": { status: 404, public: true },
   "login.handle_unverified": { status: 400, public: true },

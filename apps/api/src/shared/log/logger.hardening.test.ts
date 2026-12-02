@@ -1,4 +1,4 @@
-// Review-found leaks and crashes (P1.03): each case here was a real input that got through or took the logger down.
+// Review-found leaks and crashes: each case here was a real input that got through or took the logger down.
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";

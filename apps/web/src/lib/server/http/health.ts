@@ -1,4 +1,4 @@
-// `/health` (P1.04k): 200 with the service and commit when ready, 503 otherwise. Container and `docker-rollout`
+// `/health`: 200 with the service and commit when ready, 503 otherwise. Container and `docker-rollout`
 // probes read it, so it reveals nothing else.
 
 /** A readiness check. A throw, a rejection or a check slower than 1 s counts as not ready (fail closed). */
@@ -39,7 +39,7 @@ export function createHealth(options: {
     return cached.ready;
   };
 
-  /** One run of the checks at a time: probes that arrive while it is pending share its answer (P1.04y). */
+  /** One run of the checks at a time: probes that arrive while it is pending share its answer. */
   const ready = (): Promise<boolean> => {
     const now = options.now();
     if (cached && now - cached.at < CACHE_MS) return Promise.resolve(cached.ready);

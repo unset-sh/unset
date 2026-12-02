@@ -1,8 +1,7 @@
-// P1.17 (lock.ts): the advisory lock against real Postgres, connected as `backend`, the role that refreshes OAuth
+// The advisory lock against real Postgres, connected as `backend`, the role that refreshes OAuth
 // tokens, so its sessions run with that role's timeouts (migration 0002: statement_timeout 2 s,
-// idle_in_transaction_session_timeout 10 s). Two pools stand in for two backend replicas. Adapted from
-// Undefined6799/unset@60228f5 infrastructure/postgres/lock.integration.test.ts; the old pool_exhausted
-// case is gone with node-postgres (Bun.sql has no acquire timeout).
+// idle_in_transaction_session_timeout 10 s). Two pools stand in for two backend replicas. There is
+// no pool_exhausted case: Bun.sql has no acquire timeout.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createRequestLock, LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./lock.ts";

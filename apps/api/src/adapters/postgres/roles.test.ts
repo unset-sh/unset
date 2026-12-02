@@ -1,5 +1,4 @@
-// roles.ts, adapted from the old app's tests (Undefined6799/unset@60228f5, infrastructure/postgres/roles.test.ts and
-// tests/integration/postgres/role-passwords.test.ts): the SCRAM verifier, the one statement sent, the checks that refuse
+// roles.ts: the SCRAM verifier, the one statement sent, the checks that refuse
 // before any connection, and the sync against real Postgres, checked against the verifier each role then holds. Every password is made at run
 // time, so no credential-shaped literal sits in the repository.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

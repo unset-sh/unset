@@ -7,7 +7,7 @@ import { classifyAddress } from "../egress/index.ts";
 
 /** A lowercase hostname or a Compose service name; no scheme, port or trailing dot. */
 const HOSTNAME = /[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*/;
-/** A Compose service name: one label, no dot, colon or bracket (architecture ruling 2026-10-06, P1.11p). */
+/** A Compose service name: one label, no dot, colon or bracket. */
 const SERVICE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
 /** An unquoted Postgres identifier. */
 const IDENTIFIER = /[a-z_][a-z0-9_]{0,62}/;
@@ -40,7 +40,7 @@ export const postgresFields = {
   ),
 };
 
-/** Pool sizing (P1.11p), for processes that hold a pool; the migrate CLI has none. */
+/** Pool sizing, for processes that hold a pool; the migrate CLI has none. */
 export const poolFields = {
   PG_POOL_MAX: int({ min: 1, max: 50 }),
   /** The longest wait for a new connection, in seconds. Bun.sql reads 0 as "wait forever", so it is outside the range. */

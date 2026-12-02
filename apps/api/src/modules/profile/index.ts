@@ -1,5 +1,5 @@
-// The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts
-// (agent-kit org-0018, org-0022). Anyone's public profile record, which needs no session and no decision.
+// The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
+// Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
@@ -31,8 +31,8 @@ export type ProfileDeps = {
 export const PROFILE_ACCESS = {
   "GET /me/profile": { resource: "profile", action: "read" },
   "PATCH /me/profile": { resource: "profile", action: "update" },
-  // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now
-  // (Alex, 2026-11-30), so this route intentionally does not check it.
+  // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now,
+  // so this route intentionally does not check it.
   "GET /users/:actor/profile": "public",
 } as const;
 

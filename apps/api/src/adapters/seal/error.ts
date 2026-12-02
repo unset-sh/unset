@@ -1,4 +1,4 @@
-// The one seal failure type (P1.14), on its own so context.ts and seal.ts can both throw it without importing each
+// The one seal failure type, on its own so context.ts and seal.ts can both throw it without importing each
 // other.
 
 export type SealCode = "seal.format" | "seal.unknown_kid" | "seal.auth_failed" | "seal.too_large";

@@ -1,4 +1,4 @@
-// The Content-Security-Policy of each page group (ADR 0054 decision 4). The `app` group's header is SvelteKit's own
+// The Content-Security-Policy of each page group. The `app` group's header is SvelteKit's own
 // (kit.csp in vite.config.ts), which adds the hash of its startup script at each build; kit's config is fixed at build
 // time and names 'self', so `narrowed` replaces 'self' in script-src, style-src and font-src with the path the files
 // are served from: `/_app/`, brand's fonts included, since Vite emits them there. The groups that run no script get fixed

@@ -1,5 +1,5 @@
 // The cards an unsigned visitor sees on an account's main page, every kind this version knows (card-kinds.ts).
-// Name and description stay on the profile record and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
+// Name and description stay on the profile record and are not chosen here. The visibility setting does not hide them: it is advisory for now, and
 // a signed-out visitor may see the full public profile page. This may change when AT Protocol spaces arrive.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";

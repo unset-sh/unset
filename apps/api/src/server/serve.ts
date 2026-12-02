@@ -1,5 +1,5 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
-// template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log, rule SE-7).
+// template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
 import { Elysia } from "elysia";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
 import type { Logger } from "../shared/log/index.ts";

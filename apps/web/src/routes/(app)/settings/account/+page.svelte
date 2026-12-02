@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Settings › Account (ported from the old app's account-settings.svelte, Undefined6799/unset@0bb11e9): who the
+  // Settings › Account: who the
   // member is, where their password lives, signing out, and (coming soon) deleting their unset.sh account; deleting
-  // the AT Protocol account itself is the sign-in server's (Alex, 2026-11-26). The old app's "sign out everywhere" is
-  // dropped (Alex, 2026-11-26). Sign out is a plain form that posts with no script.
+  // the AT Protocol account itself is the sign-in server's. There is no "sign out everywhere".
+  // Sign out is a plain form that posts with no script.
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";

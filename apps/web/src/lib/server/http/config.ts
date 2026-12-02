@@ -1,4 +1,4 @@
-// The server kit's config fragment (old app P1.04k). The web schema spreads `httpKitConfig`, so a kit key never
+// The server kit's config fragment. The web schema spreads `httpKitConfig`, so a kit key never
 // arrives without its cross-field rule.
 import { int, list, oneOf, origin, str, withRule } from "../config/index.ts";
 import { parseCidr } from "./trusted-proxy.ts";
@@ -30,9 +30,9 @@ export const httpKitConfig = {
     hostAllowed(new URL(String(config.PUBLIC_ORIGIN)).hostname, config.HTTP_ALLOWED_HOSTS as readonly string[]),
   ),
   SHUTDOWN_GRACE_MS: int({ min: 1000, max: 30000, default: 10000 }),
-  /** At least 5 s (P2.08j), so a route's last step, such as logout's token drop, keeps its reserve. */
+  /** At least 5 s, so a route's last step, such as logout's token drop, keeps its reserve. */
   REQUEST_DEADLINE_MS: int({ min: 5000, max: 60000, default: 30000 }),
-  /** Where the client address comes from (P1.05): the edge's header, or the socket where there is no edge (admin). */
+  /** Where the client address comes from: the edge's header, or the socket where there is no edge (admin). */
   TRUSTED_PROXY_MODE: oneOf(["header", "socket"]),
   /** The one header the edge sets, lowercase (`x-forwarded-for`). Required in header mode. */
   TRUSTED_PROXY_HEADER: withRule(
@@ -48,11 +48,11 @@ export const httpKitConfig = {
   }),
   /** How many trusted proxies append to the header; the hop count is explicit, never inferred from the CIDRs. */
   TRUSTED_PROXY_HOPS: int({ min: 1, max: 3, default: 1 }),
-  /** Rate-limit buckets held at once (P1.06): about 12 MB at the default; past it, new keys share a strict bucket. */
+  /** Rate-limit buckets held at once: about 12 MB at the default; past it, new keys share a strict bucket. */
   RATE_LIMIT_MAX_KEYS: int({ min: 1, max: 1_000_000, default: 100_000 }),
 };
 
-/** What the kit reads from an entrypoint's loaded config: the common keys (P1.02) and its own fragment. */
+/** What the kit reads from an entrypoint's loaded config: the common keys and its own fragment. */
 export type HttpKitConfig = Readonly<{
   UNSET_ENV: "dev" | "test" | "prod";
   UNSET_SERVICE: string;

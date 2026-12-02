@@ -1,4 +1,4 @@
-// Secret never prints its value (P1.02).
+// Secret never prints its value.
 
 import { describe, expect, test } from "bun:test";
 import { inspect } from "node:util";

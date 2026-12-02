@@ -1,4 +1,4 @@
-// The request gate of the web process, adapted from the old app's hooks.server.ts (its ADR 0054 and ADR 0056).
+// The request gate of the web process.
 // SvelteKit keeps its own Origin check on form posts (it runs before this hook; kit 3.2.0 src/runtime/server/respond.js)
 // and the body cap (adapter-node BODY_SIZE_LIMIT, set by server.ts). server.ts does what every response needs, files
 // and SvelteKit's early refusals included: the host check, the base headers, the log line and the drain. This hook
@@ -125,7 +125,7 @@ const gate: Handle = async ({ event, resolve }) => {
 
 /**
  * Fills app.html's `%unset.theme%` (the html element's data-theme) and `%unset.scheme%` (the color-scheme meta) with the member's theme
- * (Settings › Appearance), as the old app's lib/server/theme.ts did with SvelteKit's `transformPageChunk` (kit 3.2.0,
+ * (Settings › Appearance), with SvelteKit's `transformPageChunk` (kit 3.2.0,
  * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
  * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
  * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
@@ -152,7 +152,7 @@ function themed(policy: RoutePolicy, { request, cookies, route }: RequestEvent):
 }
 
 /**
- * The session part of the gate (the old app's `sessionProblem`): who is asking, where a visitor goes, and the
+ * The session part of the gate: who is asking, where a visitor goes, and the
  * member's own limit, so one member cannot spend a page's budget from many addresses. A route whose policy reads no
  * session never calls backend, and its bytes never depend on the cookie.
  */
@@ -289,7 +289,7 @@ function withGroupHeaders(
 
 /**
  * SvelteKit's own policy for a page that runs its client, narrowed to our paths. Under `vite dev` Vite serves files
- * from other paths, so 'self' stays (old app ADR 0054 decision 5).
+ * from other paths, so 'self' stays.
  */
 const kitPolicy = (kit: string): string => (dev ? kit : narrowed(kit, config.PUBLIC_ORIGIN));
 

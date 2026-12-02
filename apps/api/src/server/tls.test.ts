@@ -1,7 +1,7 @@
 // serve.ts `serverTls`: over the internal API's mutual TLS, only a client with a certificate from the client CA gets an
 // answer; no certificate, another CA's, or plain HTTP is refused at the handshake. The certificates are throwaway ones
 // made here with OpenSSL in a temp folder and deleted after; real ones come from unset-sh/deployment's
-// scripts/internal-tls.sh, run by Alex.
+// scripts/internal-tls.sh, run by the operator.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

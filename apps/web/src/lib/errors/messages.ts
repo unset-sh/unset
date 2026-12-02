@@ -1,4 +1,4 @@
-// English text for each public error code, until the i18n slice turns this into the EN/FR catalogs (P1.19).
+// English text for each public error code, until the i18n slice turns this into the EN/FR catalogs.
 import { ERROR_CODES, type ErrorCode, isErrorCode } from "./catalog.ts";
 
 type PublicCode = {
@@ -19,7 +19,6 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.attempt_missing": "Open the sign-in page again, with cookies allowed, and try once more.",
   "internal.error": "Something went wrong on our side.",
   "service.unavailable": "This is unavailable right now. Try again soon.",
-  // The old app's texts (shared/errors/messages.ts at 60228f5).
   "login.handle_invalid": "That is not a handle. A handle looks like a domain name.",
   "login.handle_not_found": "No account uses that handle.",
   "login.handle_unverified": "That handle is not confirmed by its account.",

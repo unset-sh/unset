@@ -45,7 +45,7 @@ describe("httpKitConfig", () => {
   });
 
   test("request_deadline_floor", () => {
-    // P2.08j: at least 5 s, so a route's last step (logout's token drop) keeps its reserve inside the deadline.
+    // At least 5 s, so a route's last step (logout's token drop) keeps its reserve inside the deadline.
     expect(problems({ ...ENV, REQUEST_DEADLINE_MS: "4000" }, load)).toEqual([
       { key: "REQUEST_DEADLINE_MS", reason: "invalid" },
     ]);

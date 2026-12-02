@@ -1,6 +1,6 @@
-// Handle → DID (P2.01), by the two methods of https://atproto.com/specs/handle ("Handle Resolution"), read from
+// Handle → DID, by the two methods of https://atproto.com/specs/handle ("Handle Resolution"), read from
 // github.com/bluesky-social/atproto-website at 7937e9c: a `_atproto` TXT record, preferred, then the HTTPS
-// well-known path. The result is not trusted on its own: verifyHandle (P2.02) checks that the DID claims the handle.
+// well-known path. The result is not trusted on its own: verifyHandle checks that the DID claims the handle.
 // Fail closed: when either method could not tell, the answer is `unavailable`, never "no such handle".
 import type { HttpOutcome, IdentityNetwork, TxtOutcome } from "./contract.ts";
 import { type Did, type Handle, parseDid } from "./syntax.ts";

@@ -1,4 +1,4 @@
-// The sealer a process builds once in its composition root from its keyring (P1.14). Every seal operation goes through
+// The sealer a process builds once in its composition root from its keyring. Every seal operation goes through
 // it, so the per-kid wrap count (`seal.count_by_kid`) covers them all.
 import { randomBytes } from "node:crypto";
 import { checkContext, type SealContext } from "./context.ts";

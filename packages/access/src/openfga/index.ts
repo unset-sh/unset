@@ -18,7 +18,7 @@ export type OpenFgaSettings = {
   readonly timeoutMs: number;
 };
 
-/** A DID becomes an OpenFGA object id by percent-encoding `%` and `:` (agent-kit notes/openfga-authorization). */
+/** A DID becomes an OpenFGA object id by percent-encoding `%` and `:`. */
 export const encodeDid = (did: string): string => did.replaceAll("%", "%25").replaceAll(":", "%3A");
 
 /**

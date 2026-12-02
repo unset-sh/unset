@@ -1,6 +1,6 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
-// only from `<KEY>_FILE` files, which Alex places (agent-kit rules/org.md "Keys, tokens and secrets").
+// only from `<KEY>_FILE` files, which the operator places.
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
 import { sealFields } from "./adapters/seal/index.ts";
@@ -31,7 +31,7 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 
 /**
- * The internal API's TLS (Alex, 2026-11-24: mutual TLS between web and backend, staging included): backend's server
+ * The internal API's TLS (mutual TLS between web and backend, staging included): backend's server
  * certificate and key, and the CA that signs web's client certificate, the only one accepted. Each is a PEM file named
  * by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none only where
  * UNSET_ENV is dev or test, which serve plain HTTP.
@@ -95,15 +95,14 @@ export const backendConfig = defineEntrypointConfig({
   /** Signs the session token the bearer plugin accepts (Better Auth `secret`). */
   BETTER_AUTH_SECRET: secretFile({ minBytes: 32 }),
   WEB_ORIGIN: withRule(origin({ protocols: ["http:", "https:"] }), oauthHolds),
-  /** Private ES256 JWKS, placed by Alex; only API reads it. The adapter validates every key before serving. */
+  /** Private ES256 JWKS, placed by the operator; only API reads it. The adapter validates every key before serving. */
   ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),
   PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),
   DID_DOC_CACHE_TTL_S: int({ min: 1, max: 3_600, default: 300 }),
   DID_DOC_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
-  // The handle shown with a profile is cached once checked both ways (domains/identity/verify-handle.ts); the
-  // defaults are the old app's (Undefined6799/unset@60228f5 interfaces/web/src/lib/server/config.ts).
+  // The handle shown with a profile is cached once checked both ways (domains/identity/verify-handle.ts).
   HANDLE_VERIFY_TTL_S: int({ min: 1, max: 3_600, default: 600 }),
   HANDLE_INVALID_TTL_S: int({ min: 1, max: 3_600, default: 60 }),
   HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),

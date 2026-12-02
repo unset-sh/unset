@@ -1,4 +1,4 @@
-// Request body caps (ADR 0070 point 8): every policy sends at most 1 MiB unless it names more, and only three do, each
+// Request body caps: every policy sends at most 1 MiB unless it names more, and only three do, each
 // for one call or one internal origin. Each cap is tested with what normal use sends (it fits) and one byte past it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { libraryFetch } from "./library-fetch.ts";
@@ -84,7 +84,7 @@ describe("request body caps", () => {
     );
   });
 
-  test("caps.review: a 60,000,000-byte upload reaches review; past 66 MiB is refused (ADR 0076)", async () => {
+  test("caps.review: a 60,000,000-byte upload reaches review; past 66 MiB is refused", async () => {
     const policy = internalPolicy("review", ["http://review:8080"], REQUEST_BODY_CEILING);
     expect(policy).toEqual({
       name: "review",
@@ -97,14 +97,14 @@ describe("request body caps", () => {
     expect(await send(policy, "http://review:8080/v1/process", 66 * MiB + 1)).toBe("egress.too_large");
   });
 
-  test("caps.object_store: a 5,000,000-byte main version is stored; past 5 MiB is refused (ADR 0088)", async () => {
+  test("caps.object_store: a 5,000,000-byte main version is stored; past 5 MiB is refused", async () => {
     const policy = internalPolicy("object-store", ["http://objects:8333"], PICTURE_HOP_BYTES);
     expect(policy.requestBytes).toBe(5 * MiB);
     expect(await send(policy, "http://objects:8333/unset-private/drafts/k", 5_000_000)).toBe("sent");
     expect(await send(policy, "http://objects:8333/unset-private/drafts/k", 5 * MiB + 1)).toBe("egress.too_large");
   });
 
-  test("caps.blob_upload: uploadBlob alone carries 5 MiB; any other atproto call keeps 1 MiB (ADR 0088)", async () => {
+  test("caps.blob_upload: uploadBlob alone carries 5 MiB; any other atproto call keeps 1 MiB", async () => {
     expect(atprotoBlobUpload).toEqual({ name: "atproto-upload", kind: "public", requestBytes: 5 * MiB });
     const fetch = libraryFetch(guardOn(https.port));
     const post = async (path: string, bytes: number, method = "POST") => {

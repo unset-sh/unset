@@ -1,9 +1,9 @@
-// The Unset-owned Better Auth plugin `atproto` (org-0015; first slice §3 "Sign-in flow"). Better Auth owns the Unset
+// The Unset-owned Better Auth plugin `atproto`. Better Auth owns the Unset
 // session; AT Protocol OAuth stays in the OAuth client (src/adapters/atproto/oauth/), which this plugin reaches only
 // through the `Grant` port. Every endpoint is server-only (better-auth 1.7.25 `createAuthEndpoint.serverOnly`,
 // @better-auth/core dist/api/index.mjs): it is called through `auth.api.*` by the internal API and has no URL.
 //
-// Two-factor authentication is not on in this slice. When it is, this plugin must start Better Auth's pending
+// Two-factor authentication is not on. When it is, this plugin must start Better Auth's pending
 // second-factor step itself, because the two-factor plugin gates only the email, username and phone-number sign-in
 // paths (better-auth 1.7.27 `plugins/two-factor`), not a session created here.
 import { createHash } from "node:crypto";
@@ -28,7 +28,7 @@ const QUERY_MAX = 4096;
 /**
  * Better Auth's `user.email` is required and unique, so it holds a fixed address derived from the DID under the
  * reserved `.invalid` domain (RFC 2606): it never receives mail and is never used to match or contact anyone. A hash,
- * so the value is not the DID in disguise (Alex, 2026-11-23). Migration 0007 refuses any other shape.
+ * so the value is not the DID in disguise. Migration 0007 refuses any other shape.
  */
 export const placeholderEmail = (did: Did): string => `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
 
@@ -111,8 +111,8 @@ export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwn
                   if (userId === undefined) throw cause;
                 }
               }
-              // The member owns their profile and account in the authorization engine before any session exists
-              // (org-0022), so a session never meets either one it cannot reach. Not recorded: no session; the next
+              // The member owns their profile and account in the authorization engine before any session exists,
+              // so a session never meets either one it cannot reach. Not recorded: no session; the next
               // sign-in records them.
               try {
                 await facts.recordProfileOwner(did);

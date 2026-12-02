@@ -1,8 +1,7 @@
 <!--
   The app shell's top bar (routes/(app)/+layout.svelte): the menu button, the wordmark, search, and at the right edge
   Create, Messages, Notifications and the account menu for a member, or Sign in for a visitor, with the panels they
-  open. It stays at the top while the page scrolls. Ported from the old app's core shell ("Clean tabs", Alex
-  2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte). Every menu is a native popover:
+  open. It stays at the top while the page scrolls. Every menu is a native popover:
   it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
   (https://html.spec.whatwg.org/multipage/popover.html). Search opens the Command palette (search-dialog.svelte),
   which needs SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the search
@@ -87,7 +86,7 @@
   /** The route a link points to is the page's own. */
   const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
 
-  // The header's icon controls: 34px on a mouse, a 44px target on touch (Clean tabs handoff).
+  // The header's icon controls: 34px on a mouse, a 44px target on touch.
   const control = "pointer-coarse:size-11";
   // Every header panel: a native popover under the top bar, the popover surface, a title row, then rows.
   const panel =
@@ -151,7 +150,7 @@
       class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
     >
       <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
-      <!-- The shortcut, as GitHub's search shows it (Alex, 2026-11-26), now Ctrl K (Alex, 2026-11-30: a bare / no longer opens search); aria-keyshortcuts names it to assistive tech. -->
+      <!-- The shortcut, as GitHub's search shows it, now Ctrl K (a bare / no longer opens search); aria-keyshortcuts names it to assistive tech. -->
       <Kbd class="ml-auto" aria-hidden="true">Ctrl K</Kbd>
     </button>
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">

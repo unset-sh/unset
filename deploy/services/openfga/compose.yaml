@@ -1,4 +1,4 @@
-# OpenFGA v1.23.0, Unset's authorization engine (agent-kit org-0022), on Postgres in its own database.
+# OpenFGA v1.23.0, Unset's authorization engine, on Postgres in its own database.
 # Image by digest (docker.io/openfga/openfga:v1.23.0, pulled 2026-11-27).
 #
 # Secrets: OpenFGA has no *_FILE settings, but every command reads /etc/openfga/config.yaml

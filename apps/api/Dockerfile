@@ -52,7 +52,7 @@ COPY apps/api/tsconfig.json ./
 # The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
 # packages/access, which the server imports through the workspace link: its sources, without their tests, and the
-# model they were tested with (agent-kit org-0022).
+# model they were tested with.
 COPY packages/access/src /app/packages/access/src
 COPY packages/access/model /app/packages/access/model
 # The card board's size limits the page save checks (@unset-sh/card-grid).

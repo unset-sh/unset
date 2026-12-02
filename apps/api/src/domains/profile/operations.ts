@@ -127,7 +127,7 @@ const narrower = (left: Visibility, right: Visibility): Visibility => (narrows(l
  * fails, the page is read again and the level it holds is recorded; a lost answer or another save can leave the
  * page narrower than this call first saw. When that reread fails, the narrower of the level first read and the
  * level asked for is recorded.
- * The level is advisory for now (Alex, 2026-11-30): nothing enforces it on the public profile, so the authorizer's
+ * The level is advisory for now: nothing enforces it on the public profile, so the authorizer's
  * tuples are not reconciled with the PDS records. The page is public on the network, so another app may still show
  * it: the lexicon calls the choice a request to apps.
  */

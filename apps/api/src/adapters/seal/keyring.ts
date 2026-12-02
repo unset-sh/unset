@@ -1,4 +1,4 @@
-// The seal keyring (P1.14; plan §5.3): the key-encryption keys, by key id, and which one seals. Read once at boot from
+// The seal keyring: the key-encryption keys, by key id, and which one seals. Read once at boot from
 // the secret file SEAL_KEYRING_FILE, never from plain env; a malformed keyring refuses boot (ConfigError).
 import { inspect } from "node:util";
 import type { Field } from "../../shared/config/index.ts";

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test, vi } from "bun:test";
 import { Resolver } from "node:dns/promises";
 import { NetGuardError, resolveVetted as resolvePublicEntry } from "./index.ts";
-// The seamed entry: most cases stub the resolver, which the package entry does not accept (P2.01m).
+// The seamed entry: most cases stub the resolver, which the package entry does not accept.
 import { type AddressResolver, resolveVettedWith as resolveVetted } from "./resolve.ts";
 
 /** Vitest's advanceTimersByTimeAsync: let pending promises run, move the fake clock, then let them run again. */

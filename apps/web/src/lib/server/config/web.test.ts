@@ -1,5 +1,5 @@
-// web.ts: backend over https takes web's three TLS files; plain http takes none, and only in dev and test (Alex,
-// 2026-11-24: mutual TLS between web and backend, staging included; staging runs as prod).
+// web.ts: backend over https takes web's three TLS files; plain http takes none, and only in dev and test:
+// mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "vitest";
 import { schema } from "./web.ts";
 import { ConfigError, loadConfig } from "./index.ts";
@@ -32,7 +32,7 @@ describe("backend settings", () => {
   });
 });
 
-// The shared rate-limit store (Alex, 2026-11-26): unset, nothing else is set; set, it needs the password and the
+// The shared rate-limit store: unset, nothing else is set; set, it needs the password and the
 // bucket key, and outside dev and test it is TLS.
 const VALKEY = ["VALKEY_URL", "VALKEY_PASSWORD", "VALKEY_TLS_CA", "RATE_LIMIT_KEY"];
 const secretValue = { reveal: () => "x".repeat(64) };

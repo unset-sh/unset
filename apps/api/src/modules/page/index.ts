@@ -1,5 +1,4 @@
-// The caller's main page: who sees their profile. Each route asks the authorizer before it acts (agent-kit org-0018,
-// org-0022); choosing who sees the profile is changing it, so the routes ask about the profile.
+// The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";

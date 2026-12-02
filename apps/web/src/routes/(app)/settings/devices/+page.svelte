@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Devices: the browsers the member is signed in on, newest first, and signing one out (Alex, 2026-11-26).
+  // Settings › Devices: the browsers the member is signed in on, newest first, and signing one out.
   // This browser signs out with the usual Sign out, which also ends the AT Protocol grant with the last session. Plain
   // forms, so the page works with no script.
   import { Icon } from "#lib/components/icon/index.js";

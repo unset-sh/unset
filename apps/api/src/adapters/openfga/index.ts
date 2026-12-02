@@ -1,5 +1,5 @@
-// The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/access (agent-kit
-// org-0022). The only folder here that imports @unset-sh/access/openfga; @openfga/sdk itself stays inside that package.
+// The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/access.
+// The only folder here that imports @unset-sh/access/openfga; @openfga/sdk itself stays inside that package.
 // Every failure is `unavailable` there (packages/access src/openfga/index.ts `openFgaAuthorizer`); this adds the log
 // line, readiness, the owner facts recorded at sign-in and the visibility the member chooses.
 import type * as Engine from "@unset-sh/access";

@@ -1,4 +1,4 @@
-// Who may do what (agent-kit org-0018, org-0022): the port every operation asks before it acts. The application names
+// Who may do what: the port every operation asks before it acts. The application names
 // the principal, the action and the resource; the decision is made outside this process by OpenFGA, on the model in
 // packages/access and the relationships backend recorded from its own data. Nothing here knows which engine decides.
 // packages/access/src/index.ts spells the same resources and decisions for the engine's side; a domain imports no

@@ -621,7 +621,7 @@ describe("the app shell", () => {
     for (const href of ["../settings/profile", "../settings/privacy", "../settings/account"])
       expect(page.body, href).toContain(`href="${href}"`);
     expect(page.body).toMatch(/<a href="\.\.\/settings\/privacy" aria-current="page"/);
-    // The member's own page is parked until the public profile page (Alex, 2026-11-26).
+    // The member's own page is parked until the public profile page.
     expect((await browser.call("/profile")).status).toBe(404);
   });
 

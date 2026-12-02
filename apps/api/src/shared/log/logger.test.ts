@@ -65,7 +65,7 @@ describe("logger", () => {
   });
 
   test("logger_route_template_names_a_file", () => {
-    // P2.04c: the kit's literal may name a .json or .txt file (P2.04k), and logs as itself; nothing wider does.
+    // The kit's literal may name a .json or .txt file, and logs as itself; nothing wider does.
     const { log, records } = capture();
     for (const route of ["/oauth-client-metadata.json", "/oauth/jwks.json", "/alice.example", "/:file.json"]) {
       log.info("config.unknown_keys", { route });
@@ -202,7 +202,7 @@ describe("logger", () => {
   });
 
   test("word_fields_keep_words", () => {
-    // Every value logged in these fields on main, plus the migrate runner's reasons (P1.11, #80).
+    // Every value logged in these fields on main, plus the migrate runner's reasons (#80).
     const words: Record<"reason" | "phase" | "job" | "kind" | "key", string[]> = {
       reason: [
         ...["sfs_cross_site", "sfs_same_site", "origin_mismatch", "origin_null", "referer_mismatch", "no_signal"],

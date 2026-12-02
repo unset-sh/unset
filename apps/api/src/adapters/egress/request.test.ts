@@ -202,7 +202,7 @@ describe("guardedRequest", () => {
   });
 
   test("object_store_policy_exact_origin", async () => {
-    // P2.18k: the object store by the one origin the composition root passes in (OBJECT_STORE_URL), nothing wider.
+    // The object store by the one origin the composition root passes in (OBJECT_STORE_URL), nothing wider.
     handler = (_req, res) => res.end("ok");
     const policy = internalPolicy("object-store", ["http://objects:8333"], PICTURE_HOP_BYTES);
     expect(policy).toMatchObject({ name: "object-store", kind: "internal", origins: ["http://objects:8333"] });
@@ -228,7 +228,7 @@ describe("guardedRequest", () => {
   });
 
   test("pds_admin_policy_exact_origin", async () => {
-    // P2.09k: web reaches pds-admin by the one origin its composition root passes in (PDS_ADMIN_URL), nothing wider.
+    // Web reaches pds-admin by the one origin its composition root passes in (PDS_ADMIN_URL), nothing wider.
     handler = (_req, res) => res.end("ok");
     const policy = internalPolicy("pds-admin", ["http://pds-admin:8080"]);
     expect(policy).toEqual({ name: "pds-admin", kind: "internal", origins: ["http://pds-admin:8080"] });
@@ -254,7 +254,7 @@ describe("guardedRequest", () => {
   });
 
   test("put_only_on_internal_policy", async () => {
-    // P2.18k: the object store takes PUT (objects and tags); every other policy keeps GET and POST alone.
+    // The object store takes PUT (objects and tags); every other policy keeps GET and POST alone.
     let seen = "";
     handler = (req, res) => {
       const chunks: Buffer[] = [];
@@ -280,7 +280,7 @@ describe("guardedRequest", () => {
   });
 
   test("local_plc_is_one_exact_private_origin", async () => {
-    // P1.34y (record 2026-10-13-local-plc, Amendment 4): the local stack's PLC by its one internal origin, never a
+    // The local stack's PLC by its one internal origin, never a
     // private range; the public `plc` policy keeps plc.directory alone.
     handler = (_req, res) => res.end("ok");
     expect(localPlc).toEqual({ name: "plc", kind: "internal", origins: ["http://plc:2582"] });

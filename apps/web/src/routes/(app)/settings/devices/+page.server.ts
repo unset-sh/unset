@@ -1,4 +1,4 @@
-// GET and POST /settings/devices: the browsers the member is signed in on, and signing one out (Alex, 2026-11-26).
+// GET and POST /settings/devices: the browsers the member is signed in on, and signing one out.
 // Backend lists and ends them through Better Auth; this browser signs out at /logout instead, so the AT Protocol grant
 // ends with the account's last session. There is no "sign out everywhere". A plain form, so it works with no script.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";

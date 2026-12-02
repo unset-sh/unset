@@ -1,6 +1,5 @@
 <!--
-  The settings frame ("Side list", Alex 2026-10-23; ported from the old app's settings-layout.svelte,
-  Undefined6799/unset@0bb11e9 apps/web/lib/components/settings/settings-layout.svelte): the settings pages in a list on
+  The settings frame: the settings pages in a list on
   the left, the page beside it; on a phone the list is a row of tabs above the page. The current page is marked
   aria-current.
 -->

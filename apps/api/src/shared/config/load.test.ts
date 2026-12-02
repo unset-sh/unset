@@ -93,7 +93,7 @@ describe("loadConfig", () => {
   });
 
   test("secret_in_env_forbidden_in_dev", () => {
-    // Staging runs dev, so dev never relaxes the plain-env refusal (P1.37l).
+    // Staging runs dev, so dev never relaxes the plain-env refusal.
     const schema = defineConfig({ S: secret({ minBytes: 32 }) });
     expect(problems(() => loadConfig(schema, { UNSET_ENV: "dev", S: SECRET_32 }, quiet))).toEqual([
       { key: "S", reason: "forbidden_in_env" },
@@ -280,7 +280,7 @@ describe("bootOrExit", () => {
 });
 
 describe("exitOnConfigError", () => {
-  // A boot check that runs after the config loaded (the web server's connection budget, P2.04c) throws ConfigError
+  // A boot check that runs after the config loaded (the web server's connection budget) throws ConfigError
   // asynchronously; it must leave the process the way bootOrExit does, not as an unhandled rejection.
   const run = (thrown: string) => {
     const dir = mkdtempSync(join(tmpdir(), "config-boot-check-"));

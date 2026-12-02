@@ -248,7 +248,7 @@ describe("resolveDid", () => {
   });
 });
 
-/** A resolver whose PLC answers wait until the test releases them, so lookups overlap (P1.33r). */
+/** A resolver whose PLC answers wait until the test releases them, so lookups overlap. */
 function heldResolver(cacheMax = 10) {
   const held: { url: string; release: (outcome: HttpOutcome) => void }[] = [];
   const network: IdentityNetwork = {

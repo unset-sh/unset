@@ -1,4 +1,4 @@
-// Value scrubbing for log fields (P1.03; rule SE-7). The field allowlist is the main control; this catches an
+// Value scrubbing for log fields. The field allowlist is the main control; this catches an
 // address, credential, DID or key that slipped into an allowed string field anyway.
 
 const MAX_LENGTH = 200;
@@ -9,7 +9,7 @@ const REDACTED = "[redacted]";
 /**
  * An email address. The lookbehind starts a match only where a run of non-space, non-@ characters starts, which is
  * where the leftmost match already starts, so the output is unchanged; it stops the retry at every later position of
- * a run with no @, which made the scrub quadratic (P1.37o).
+ * a run with no @, which made the scrub quadratic.
  */
 export const EMAIL = /(?<![^\s@])[^\s@]+@[^\s@]+\.[^\s@]+/g;
 
@@ -20,7 +20,7 @@ const SENSITIVE: readonly RegExp[] = [
   EMAIL,
   // Any DID (before IPv6, whose pattern would eat its colons). Each separator may come as `:`, or percent-encoded once
   // or twice in either hex case (`%3A`, `%253a`; RFC 3986 2.1), as a client may send it in a path. The method may hold
-  // digits (W3C did-core method-char). No word boundary, so `%22did:…` and `user_did:…` match too (P1.37h).
+  // digits (W3C did-core method-char). No word boundary, so `%22did:…` and `user_did:…` match too.
   /did(?::|%3a|%253a)[a-z0-9]+(?::|%3a|%253a)[a-z0-9._:%-]+/gi,
   /z[1-9A-HJ-NP-Za-km-z]{40,}/g, // multibase key
   /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)/g, // IPv4, also next to letters (`client_10.0.0.1`)

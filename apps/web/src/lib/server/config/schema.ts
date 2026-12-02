@@ -1,4 +1,4 @@
-// Field kinds for the typed config loader (P1.02). A field turns one raw environment string into a typed value,
+// Field kinds for the typed config loader. A field turns one raw environment string into a typed value,
 // or reports it invalid; it never sees, keeps or prints any other key.
 import { Secret } from "./secret.ts";
 
@@ -144,7 +144,7 @@ export const secret = (options: SecretOptions): Field<Secret> => secretField("se
 export const secretFile = (options: SecretOptions): Field<Secret> => secretField("secretFile", options);
 
 /**
- * A `secretFile` that may be left unset, for a feature a switch turns on (ADR 0080's invite requests): unset, it loads
+ * A `secretFile` that may be left unset, for a feature a switch turns on (such as invite requests): unset, it loads
  * as `undefined`; set, it is read and checked like any secret file. The switch's rule must require it when on.
  */
 export const optionalSecretFile = (options: SecretOptions): Field<Secret | undefined> => ({
@@ -172,7 +172,7 @@ export const SERVICES = ["web"] as const;
 
 const PLACEHOLDER_COMMIT = "0".repeat(40);
 
-/** Keys every entrypoint has (P1.02). `UNSET_COMMIT` is stamped at image build; the all-zero value is dev-only. */
+/** Keys every entrypoint has. `UNSET_COMMIT` is stamped at image build; the all-zero value is dev-only. */
 const COMMON_FIELDS = {
   UNSET_ENV: oneOf(["dev", "test", "prod"]),
   UNSET_SERVICE: oneOf(SERVICES),

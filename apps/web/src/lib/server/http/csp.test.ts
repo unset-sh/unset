@@ -1,5 +1,5 @@
-// The web's page CSPs (ADR 0054 decision 4), pinned by value: a change to any policy shows here as a changed string.
-// P1.21c: these are byte for byte what web sent before the Hono-era copy in shared/http/csp was deleted.
+// The web's page CSPs, pinned by value: a change to any policy shows here as a changed string.
+// These are byte for byte what web sent before the Hono-era copy in shared/http/csp was deleted.
 import { describe, expect, test } from "vitest";
 import { narrowed, STATIC_CSP, zeroScriptCsp } from "./csp.ts";
 
