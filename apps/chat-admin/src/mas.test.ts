@@ -73,3 +73,15 @@ test("an unreachable MAS is MasUnavailable", async () => {
   });
   expect(await mas.createUser("a".repeat(24)).catch((error: unknown) => error)).toBeInstanceOf(MasUnavailable);
 });
+
+test("a session's actor is MAS's actor_user_id, and an unknown session is null", async () => {
+  const { mas } = fakeMas({
+    [`GET /api/admin/v1/personal-sessions/${USER_ID}`]: [200, { data: { attributes: { actor_user_id: USER_ID } } }],
+    "GET /api/admin/v1/personal-sessions/01JDXQ7Y3Z8K4M2N6P9R0S1T3W": [404, {}],
+  });
+  expect(await mas.sessionActor(USER_ID)).toBe(USER_ID);
+  expect(await mas.sessionActor("01JDXQ7Y3Z8K4M2N6P9R0S1T3W")).toBeNull();
+  expect(await mas.sessionActor("01JDXQ7Y3Z8K4M2N6P9R0S1T4X").catch((error: unknown) => error)).toBeInstanceOf(
+    MasUnavailable,
+  );
+});

@@ -1,11 +1,12 @@
 // chat-admin's one route, POST /commands {envelope}. Its checks, in order: the envelope verifies (401), its signer may
-// send its command (403), its fields are exactly the command's (400), its jti is new (409), the quota has room (429);
+// send its command (403), its fields are exactly the command's (400), its jti is new (409), a mint's ticket verifies
+// (401 `ticket`) and its jti is new too (409), the quota has room (429);
 // then the command runs in MAS (503 when MAS fails). Each outcome is one log line naming the command, status and
 // reason; never a localpart, device, session, token or jti.
-import { EnvelopeError, type KeyMap, verifyEnvelope } from "@unset-sh/chat-envelope";
+import { EnvelopeError, type KeyMap, readTicket, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, ParseError, t, ValidationError } from "elysia";
-import { commandOf, type Quotas, run } from "./commands.ts";
+import { type Command, commandOf, type Quotas, run } from "./commands.ts";
 import type { JtiStore } from "./jti.ts";
 import type { Mas } from "./mas.ts";
 
@@ -18,6 +19,8 @@ type Logger = ReturnType<typeof createLogger>;
 
 export type ServerDeps = {
   readonly keys: KeyMap;
+  /** The API's ticket key as kid `api` (the door's CHAT_TICKET_PUBLIC_KEY), which a mint's ticket must verify with. */
+  readonly ticketKeys: KeyMap;
   readonly mas: Mas;
   readonly jti: JtiStore;
   readonly quotas: Quotas;
@@ -28,7 +31,7 @@ export type ServerDeps = {
 
 const Code = t.Object({ code: t.String() });
 
-export function createServer({ keys, mas, jti, quotas, ttlSeconds, now, log }: ServerDeps) {
+export function createServer({ keys, ticketKeys, mas, jti, quotas, ttlSeconds, now, log }: ServerDeps) {
   return new Elysia({ name: "chat-admin" })
     .onError("global", ValidationError, ({ status }) => status(400, { code: "malformed" }))
     .onError("global", ParseError, ({ status }) => status(400, { code: "malformed" }))
@@ -62,10 +65,17 @@ export function createServer({ keys, mas, jti, quotas, ttlSeconds, now, log }: S
           if (error instanceof EnvelopeError) return refuse(401, error.reason);
           throw error;
         }
-        const command = commandOf(verified);
-        if (command === "signer") return refuse(403, "signer", String(verified.cmd));
-        if (command === "fields") return refuse(400, "fields");
-        if (jti.burn(verified.jti, verified.exp)) return refuse(409, "replay", command.cmd);
+        const asked = commandOf(verified);
+        if (asked === "signer") return refuse(403, "signer", String(verified.cmd));
+        if (asked === "fields") return refuse(400, "fields");
+        if (jti.burn(verified.jti, verified.exp)) return refuse(409, "replay", asked.cmd);
+        let command: Command;
+        if (asked.cmd === "mint_session") {
+          const ticket = await readTicket(ticketKeys, asked.ticket, new Date(now()));
+          if (ticket === null) return refuse(401, "ticket", asked.cmd);
+          if (jti.burn(ticket.jti, ticket.exp)) return refuse(409, "replay", asked.cmd);
+          command = { cmd: "mint_session", user: ticket.localpart, deviceId: asked.deviceId };
+        } else command = asked;
         if (!quotas.spend(command, now())) return refuse(429, "quota", command.cmd);
         const outcome = await run(mas, command, ttlSeconds, now);
         if (outcome.kind === "unavailable") {

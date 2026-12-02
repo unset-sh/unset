@@ -27,6 +27,8 @@ export const configSchema = defineEntrypointConfig("chat-admin", {
    * what). shortcut: one key per signer, so rotating one redeploys both sides; take a key list when keys rotate live. */
   CHAT_ADMIN_API_KEY: publicKey(),
   CHAT_ADMIN_DOOR_KEY: publicKey(),
+  /** The API's ticket key (the door's CHAT_TICKET_PUBLIC_KEY): a mint carries the ticket, checked again here. */
+  CHAT_TICKET_PUBLIC_KEY: publicKey(),
   /** How long a minted chat session lives; always sent to MAS. */
   CHAT_SESSION_TTL_SECONDS: int({ min: 300, max: 30 * 86_400, default: 86_400 }),
   /** The replay guard's file (jti.ts), on a volume only chat-admin mounts. */

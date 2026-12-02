@@ -100,3 +100,51 @@ export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, n
   }
   return body;
 }
+
+/** The API's sign-in ticket (apps/api domains/chat/ticket.ts): kid `api`, for the door, which forwards it to chat-admin. */
+export const TICKET_AUDIENCE = "chat-door";
+const TICKET_KID = "api";
+const TICKET_FIELDS = "aud,did,exp,jti,kid,localpart,sessionRef,state";
+const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
+/** A chat localpart as the API draws it: 24 random lower-case letters and digits. */
+export const LOCALPART = /^[a-z0-9]{24}$/;
+/** The door's one-time value and the API's session reference: 32 bytes, base64url. */
+export const VALUE_43 = /^[A-Za-z0-9_-]{43}$/;
+
+/** The claims of a sign-in ticket. */
+export type Ticket = {
+  readonly jti: string;
+  readonly exp: number;
+  readonly did: string;
+  readonly localpart: string;
+  readonly sessionRef: string;
+  readonly state: string;
+};
+
+/**
+ * A ticket's claims once the API's signature, the audience and the 60 s life hold, and its fields are exactly a
+ * ticket's, each in its form; otherwise null. So no other API envelope for the door (`end_sessions`, `count`) passes.
+ * Single use is each receiver's: the door and chat-admin each burn its jti.
+ */
+export async function readTicket(apiKeys: KeyMap, token: string, now: Date): Promise<Ticket | null> {
+  let body;
+  try {
+    body = await verifyEnvelope(apiKeys, token, TICKET_AUDIENCE, now);
+  } catch (error) {
+    if (error instanceof EnvelopeError) return null;
+    throw error;
+  }
+  const { kid, jti, exp, did, localpart, sessionRef, state } = body;
+  const formed =
+    kid === TICKET_KID &&
+    Object.keys(body).sort().join() === TICKET_FIELDS &&
+    typeof did === "string" &&
+    DID.test(did) &&
+    typeof localpart === "string" &&
+    LOCALPART.test(localpart) &&
+    typeof sessionRef === "string" &&
+    VALUE_43.test(sessionRef) &&
+    typeof state === "string" &&
+    VALUE_43.test(state);
+  return formed ? { jti, exp, did, localpart, sessionRef, state } : null;
+}

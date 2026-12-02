@@ -13,8 +13,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
 ## Local rules
 
 - A ticket is the API's (kid `api`, audience `chat-door`): the door checks it, compares its `state` with the one-time
-  value cookie, and records its jti before anything acts. The door signs only `mint_session` and `revoke_session` for
-  chat-admin, and the `contact` and `name` lookups for the API, with its own key (kid `door`).
+  value cookie, and records its jti before anything acts. The door signs only `mint_session` (carrying that same
+  ticket, which chat-admin checks again and takes the member from) and `revoke_session` for chat-admin, and the `contact` and `name` lookups for the API, with its own key (kid `door`).
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row. Log out revokes the session before the
   row and its lock key go.
 - The page is served at `/` and at `/dm/<did>` (a Message link), with `WEB_ORIGIN` written into its

@@ -16,12 +16,14 @@ const mas = createMas({
   clientId: env("MAS_CLIENT_ID"),
   clientSecret: env("MAS_CLIENT_SECRET"),
 });
-const user = Array.from(
-  crypto.getRandomValues(new Uint8Array(24)),
-  (byte) => "abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36],
-).join("");
+const newUser = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) => "abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36]).join(
+    "",
+  );
+const user = newUser();
+const other = newUser();
 
-test("create, create again, mint on a device, then revoke twice", async () => {
+test("create, create again, mint on a device, refuse another member's revoke, then revoke twice", async () => {
   expect(await run(mas, { cmd: "create_account", user }, 300, Date.now)).toEqual({
     kind: "ok",
     body: { created: true },
@@ -34,6 +36,11 @@ test("create, create again, mint on a device, then revoke twice", async () => {
   if (minted.kind !== "ok") throw new Error(`mint: ${minted.kind}`);
   const sessionId = String(minted.body.sessionId);
   expect(typeof minted.body.token).toBe("string");
+  expect(await run(mas, { cmd: "create_account", user: other }, 300, Date.now)).toMatchObject({ kind: "ok" });
+  expect(await run(mas, { cmd: "revoke_session", user: other, sessionId }, 300, Date.now)).toEqual({
+    kind: "conflict",
+    code: "not_owner",
+  });
   for (let i = 0; i < 2; i++) {
     expect(await run(mas, { cmd: "revoke_session", user, sessionId }, 300, Date.now)).toEqual({ kind: "ok", body: {} });
   }

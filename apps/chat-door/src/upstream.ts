@@ -65,12 +65,13 @@ const json = async (response: Response): Promise<Record<string, unknown> | null>
 export function createChatAdmin(options: Caller): ChatAdmin {
   const post = caller(options, "chat-admin");
   return {
-    async mint(user, deviceId) {
-      const response = await post("/commands", { cmd: "mint_session", user, deviceId });
+    async mint(ticket, deviceId) {
+      const response = await post("/commands", { cmd: "mint_session", deviceId, ticket });
       if (response === null) return "unavailable";
-      if (response.status === 409) return "refused";
-      const body = response.status === 200 ? await json(response) : null;
-      const { token, sessionId, expiresAt } = body ?? {};
+      const body = await json(response);
+      // chat-admin refused the ticket (401 `ticket`), saw it before or found no usable account (409).
+      if (response.status === 409 || (response.status === 401 && body?.code === "ticket")) return "refused";
+      const { token, sessionId, expiresAt } = response.status === 200 ? (body ?? {}) : {};
       if (typeof token !== "string" || typeof sessionId !== "string" || !ULID.test(sessionId)) return "unavailable";
       return { token, sessionId, expiresAt: String(expiresAt) } satisfies Minted;
     },

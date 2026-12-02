@@ -12,6 +12,9 @@ Use `api-engineer` for its commands, `platform-engineer` for its image and Compo
 
 - Only the API (key id `api`: account commands) and the door (key id `door`: sessions) may sign; `COMMANDS` names
   which. Widening a signer's commands is a security change: ask first.
+- The door never names whom a session is for: `mint_session` carries the API's sign-in ticket (audience
+  `chat-door`, checked with `CHAT_TICKET_PUBLIC_KEY`, exactly a ticket's fields), whose jti is burnt here too, and the
+  member is its `localpart`. `revoke_session` ends a session only when MAS says it acts as the named member.
 - The minted session's scope is the constant `sessionScope`, never a caller's value, and `expires_in` is always sent.
 - MAS is called from `src/mas.ts` alone, with a 5 s timeout each (`.dependency-cruiser.cjs`, and eslint's
   `no-restricted-globals` for `fetch`). Nothing else leaves the process.

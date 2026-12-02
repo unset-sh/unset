@@ -1,32 +1,24 @@
 // A browser's chat sign-in and Log out on unset.cc (Undefined6799/unset ADRs 0093 decision 4 and 0095 decisions 4 and
 // 5). Redeem checks, in order: the ticket's signature, audience and time (the API's key), that this browser holds the
 // hop's one-time value the ticket names, and that its jti is new, which the door records before anything else
-// happens. Then chat-admin mints a session on this browser's device for the member: the same device when the browser
-// already holds one for them, else a new device and lock key the door draws. Log out revokes the session first and
+// happens. Then chat-admin mints a session on this browser's device for the member the ticket names: the door forwards
+// the ticket itself, which chat-admin checks and burns again, so the door cannot name the member. The same device when
+// the browser already holds one for them, else a new device and lock key the door draws. Log out revokes the session first and
 // forgets the row, its lock key with it, only then, so a failure leaves the row for another try.
 import { timingSafeEqual } from "node:crypto";
-import { EnvelopeError, type KeyMap, verifyEnvelope } from "@unset-sh/chat-envelope";
+import {
+  EnvelopeError,
+  type KeyMap,
+  type Ticket,
+  TICKET_AUDIENCE,
+  VALUE_43,
+  verifyEnvelope,
+} from "@unset-sh/chat-envelope";
 
-export const TICKET_AUDIENCE = "chat-door";
 const API_KID = "api";
-
-const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
-export const LOCALPART = /^[a-z0-9]{24}$/;
-/** The door's one-time value and the API's session reference: 32 bytes, base64url. */
-export const VALUE_43 = /^[A-Za-z0-9_-]{43}$/;
 /** A Matrix device id the door draws: letters and digits only, as MAS scopes require (chat-admin commands.ts). */
 export const DEVICE_ID = /^[A-Z0-9]{16}$/;
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-
-/** The claims the door reads from a ticket the API signed (apps/api domains/chat/ticket.ts). */
-export type Ticket = {
-  readonly jti: string;
-  readonly exp: number;
-  readonly did: string;
-  readonly localpart: string;
-  readonly sessionRef: string;
-  readonly state: string;
-};
 
 /** One member signed in on one browser. `lockKey` is the 32 raw bytes; the store seals it. */
 export type BrowserRow = {
@@ -57,7 +49,8 @@ export type Browsers = {
 export type Minted = { readonly token: string; readonly sessionId: string; readonly expiresAt: string };
 /** chat-admin's mint_session and revoke_session, signed with the door's key. */
 export type ChatAdmin = {
-  mint(localpart: string, deviceId: string): Promise<Minted | "refused" | "unavailable">;
+  /** A session for the member `ticket` (the API's, as the browser gave it) names; chat-admin reads the member there. */
+  mint(ticket: string, deviceId: string): Promise<Minted | "refused" | "unavailable">;
   revoke(localpart: string, sessionId: string): Promise<boolean>;
 };
 
@@ -66,29 +59,6 @@ export type DoorPorts = {
   readonly chatAdmin: ChatAdmin;
   readonly random: (bytes: number) => Uint8Array;
 };
-
-/** The ticket's claims once the API's signature, the audience and the 60 s life hold, and every claim has its form. */
-export async function readTicket(apiKeys: KeyMap, token: string, now: Date): Promise<Ticket | null> {
-  let body;
-  try {
-    body = await verifyEnvelope(apiKeys, token, TICKET_AUDIENCE, now);
-  } catch (error) {
-    if (error instanceof EnvelopeError) return null;
-    throw error;
-  }
-  const { kid, jti, exp, did, localpart, sessionRef, state } = body;
-  const formed =
-    kid === API_KID &&
-    typeof did === "string" &&
-    DID.test(did) &&
-    typeof localpart === "string" &&
-    LOCALPART.test(localpart) &&
-    typeof sessionRef === "string" &&
-    VALUE_43.test(sessionRef) &&
-    typeof state === "string" &&
-    VALUE_43.test(state);
-  return formed ? { jti, exp, did, localpart, sessionRef, state } : null;
-}
 
 /** A fresh device id: 16 of A-Z0-9 by rejection sampling, about 82 bits, so no two rows ever draw the same. */
 export function newDeviceId(random: (bytes: number) => Uint8Array): string {
@@ -107,15 +77,21 @@ const sameValue = (a: string, b: string) => a.length === b.length && timingSafeE
 
 export async function redeem(
   ports: DoorPorts,
-  request: { readonly ticket: Ticket | null; readonly state: string | null; readonly browserHash: Uint8Array },
+  request: {
+    /** The ticket as the browser gave it, and its claims once `readTicket` passed it. */
+    readonly token: string;
+    readonly ticket: Ticket | null;
+    readonly state: string | null;
+    readonly browserHash: Uint8Array;
+  },
 ): Promise<RedeemOutcome> {
-  const { ticket, state, browserHash } = request;
+  const { token, ticket, state, browserHash } = request;
   if (ticket === null || state === null || !sameValue(state, ticket.state)) return { kind: "refused" };
   if (!(await ports.browsers.burn(ticket.jti, ticket.exp))) return { kind: "refused" };
   const existing = await ports.browsers.find(browserHash, ticket.did);
   if (existing !== null && existing.localpart !== ticket.localpart) return { kind: "refused" };
   const deviceId = existing?.deviceId ?? newDeviceId(ports.random);
-  const minted = await ports.chatAdmin.mint(ticket.localpart, deviceId);
+  const minted = await ports.chatAdmin.mint(token, deviceId);
   if (minted === "refused" || minted === "unavailable") return { kind: minted };
   if (existing !== null) {
     if (!(await ports.browsers.renew(existing, minted.sessionId, ticket.sessionRef))) {

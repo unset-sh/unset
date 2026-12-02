@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { EnvelopeError, signEnvelope, verifyEnvelope } from "./index.ts";
+import { EnvelopeError, readTicket, signEnvelope, verifyEnvelope } from "./index.ts";
 
 const pair = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
 const other = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
@@ -35,7 +35,9 @@ describe("envelopes", () => {
     ).toBe("signature");
     const [header, , signature] = (await signEnvelope(pair.privateKey, "api", body)).split(".");
     const forged = Buffer.from(JSON.stringify({ ...body, user: "b".repeat(24) })).toString("base64url");
-    expect(await refusal(verifyEnvelope(keys, `${header}.${forged}.${signature}`, "chat-admin", now))).toBe("signature");
+    expect(await refusal(verifyEnvelope(keys, `${header}.${forged}.${signature}`, "chat-admin", now))).toBe(
+      "signature",
+    );
     // A kid swapped in the header changes the signed bytes too.
     const door = Buffer.from(JSON.stringify({ alg: "Ed25519", kid: "door" })).toString("base64url");
     const both = new Map([...keys, ["door", other.publicKey]]);
@@ -77,9 +79,9 @@ describe("envelopes", () => {
     ]) {
       expect(await refusal(verifyEnvelope(keys, token, "chat-admin", now))).toBe("malformed");
     }
-    expect(await refusal(verifyEnvelope(keys, await signed({ alg: "Ed25519", kid: "api" }, body), "chat-admin", now))).toBe(
-      "accepted",
-    );
+    expect(
+      await refusal(verifyEnvelope(keys, await signed({ alg: "Ed25519", kid: "api" }, body), "chat-admin", now)),
+    ).toBe("accepted");
   });
 
   test("signing refuses a value that is not a string or safe integer", async () => {
@@ -87,5 +89,43 @@ describe("envelopes", () => {
       const signing = signEnvelope(pair.privateKey, "api", { ...body, ...fields });
       expect(await signing.catch((error: unknown) => error)).toBeInstanceOf(TypeError);
     }
+  });
+});
+
+describe("tickets", () => {
+  const ticket = {
+    aud: "chat-door",
+    jti: crypto.randomUUID(),
+    exp: at + 60,
+    did: "did:plc:abcdefghijklmnopqrstuvwx",
+    localpart: "a".repeat(24),
+    sessionRef: "r".repeat(43),
+    state: "s".repeat(43),
+  };
+  const read = async (fields: object, kid = "api") =>
+    readTicket(
+      new Map([[kid, pair.publicKey]]),
+      await signEnvelope(pair.privateKey, kid, { ...ticket, ...fields }),
+      now,
+    );
+
+  test("a ticket's claims are read once its fields are exactly a ticket's", async () => {
+    const { aud: _aud, ...claims } = ticket;
+    expect(await read({})).toEqual(claims);
+  });
+
+  test("another kid, an extra field, end_sessions, a bad localpart or another audience is null", async () => {
+    expect(await read({}, "door")).toBeNull();
+    expect(await read({ cmd: "end_sessions" })).toBeNull();
+    expect(await read({ localpart: "A".repeat(24) })).toBeNull();
+    expect(await read({ aud: "chat-admin" })).toBeNull();
+    const endSessions = {
+      aud: "chat-door",
+      jti: crypto.randomUUID(),
+      exp: at + 60,
+      cmd: "end_sessions",
+      sessionRef: "r".repeat(43),
+    };
+    expect(await readTicket(keys, await signEnvelope(pair.privateKey, "api", endSessions), now)).toBeNull();
   });
 });

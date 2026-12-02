@@ -61,8 +61,12 @@ function memory() {
   };
   let adminDown = false;
   const chatAdmin: ChatAdmin = {
-    mint: (user, device) => {
-      calls.push(`mint ${user} ${device}`);
+    // The fake chat-admin reads the member from the forwarded ticket, as the real one does after checking it.
+    mint: (ticket, device) => {
+      const { localpart } = JSON.parse(Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString()) as {
+        localpart: string;
+      };
+      calls.push(`mint ${localpart} ${device}`);
       if (adminDown) return done("unavailable" as const);
       minted += 1;
       return done({ token: `token-${minted}`, sessionId: ULID(minted), expiresAt: "2026-12-03T12:00:00.000Z" });

@@ -15,6 +15,7 @@ const keys = new Map([
   ["api", await publicKey(config.CHAT_ADMIN_API_KEY)],
   ["door", await publicKey(config.CHAT_ADMIN_DOOR_KEY)],
 ]);
+const ticketKeys = new Map([["api", await publicKey(config.CHAT_TICKET_PUBLIC_KEY)]]);
 const jti = openJtiStore(config.JTI_FILE, new Date());
 setInterval(() => jti.compact(new Date()), 3_600_000).unref();
 const mas = createMas({
@@ -25,6 +26,7 @@ const mas = createMas({
 });
 const server = createServer({
   keys,
+  ticketKeys,
   mas,
   jti,
   quotas: createQuotas(),

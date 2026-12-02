@@ -4,19 +4,10 @@
 // origin. A refusal is `{ code }` with a fixed word; none carries a ticket, token, key, DID or chat id, and the log
 // line is the route template, method and status only.
 import { createHash } from "node:crypto";
-import type { KeyMap } from "@unset-sh/chat-envelope";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
-import {
-  type Browsers,
-  type ChatAdmin,
-  DEVICE_ID,
-  LOCALPART,
-  logOut,
-  readTicket,
-  redeem,
-  VALUE_43,
-} from "./domain/browser.ts";
+import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
+import { type Browsers, type ChatAdmin, DEVICE_ID, logOut, redeem } from "./domain/browser.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
 import { claimSetup, releaseSetup, type SetupClaims } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
@@ -189,7 +180,12 @@ export function createDoor(deps: DoorDeps) {
           if (!dock) cookie[RETURN_COOKIE]?.set({ value: "", ...cookieFor(false, 0, "lax") });
           const browser = cookieValue(cookie[BROWSER_COOKIE]?.value) ?? newValue();
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
-          const outcome = await redeem(deps, { ticket, state, browserHash: browserHashOf(browser) });
+          const outcome = await redeem(deps, {
+            token: body.ticket,
+            ticket,
+            state,
+            browserHash: browserHashOf(browser),
+          });
           if (outcome.kind === "refused") return status(401, { code: "ticket_refused" });
           if (outcome.kind === "busy") return status(409, { code: "busy" });
           if (outcome.kind !== "signed_in") return status(503, { code: "unavailable" });

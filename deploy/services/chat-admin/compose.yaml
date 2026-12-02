@@ -4,8 +4,8 @@
 # the door. Nothing routes to it from outside; it answers only callers with a client certificate.
 #
 # The environment supplies the secrets mas_chat_admin_client_secret (the one MAS's mas.yaml names) and
-# chat_admin_tls_cert, chat_admin_tls_key and chat_admin_tls_client_ca, and the public keys CHAT_ADMIN_API_KEY and
-# CHAT_ADMIN_DOOR_KEY (raw Ed25519, base64url).
+# chat_admin_tls_cert, chat_admin_tls_key and chat_admin_tls_client_ca, and the public keys CHAT_ADMIN_API_KEY,
+# CHAT_ADMIN_DOOR_KEY and CHAT_TICKET_PUBLIC_KEY (the API's ticket key, the door's same value; raw Ed25519, base64url).
 services:
   chat-admin:
     build:
@@ -24,6 +24,7 @@ services:
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/chat_admin_tls_client_ca
       CHAT_ADMIN_API_KEY: ${CHAT_ADMIN_API_KEY:?Set the API's envelope public key}
       CHAT_ADMIN_DOOR_KEY: ${CHAT_ADMIN_DOOR_KEY:?Set the door's envelope public key}
+      CHAT_TICKET_PUBLIC_KEY: ${CHAT_TICKET_PUBLIC_KEY:?Set the API's ticket public key}
     secrets:
       - mas_chat_admin_client_secret
       - chat_admin_tls_cert
