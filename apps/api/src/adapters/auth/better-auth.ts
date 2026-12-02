@@ -9,7 +9,7 @@ import { betterAuth } from "better-auth";
 // Better Auth 1.7.25's v2 adapter supplies the schema generator for Drizzle 1.x relations.
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
-import type { AccessFacts } from "../../domains/access/index.ts";
+import type { AuthzFacts } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -45,8 +45,8 @@ export type AuthOptions = {
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
-  /** Where a sign-in records that the member owns their profile and account (domains/access). */
-  readonly facts: Pick<AccessFacts, "recordProfileOwner" | "recordAccountOwner">;
+  /** Where a sign-in records that the member owns their profile and account (domains/authz). */
+  readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
   readonly log: Logger;
 };
 

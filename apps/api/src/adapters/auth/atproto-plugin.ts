@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
-import type { AccessFacts } from "../../domains/access/index.ts";
+import type { AuthzFacts } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   BROWSER_NONCE,
@@ -71,7 +71,7 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
-export function atproto(grant: Grant, facts: Pick<AccessFacts, "recordProfileOwner" | "recordAccountOwner">) {
+export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">) {
   return {
     id: "atproto",
     endpoints: {

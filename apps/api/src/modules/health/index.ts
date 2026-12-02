@@ -8,8 +8,8 @@ export type HealthDeps = {
   readonly ready: () => Promise<boolean>;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const HEALTH_ACCESS = { "GET /health": "public" } as const;
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
+export const HEALTH_AUTHZ = { "GET /health": "public" } as const;
 
 export function healthRoutes({ ready }: HealthDeps) {
   return new Elysia({ name: "health" }).get(

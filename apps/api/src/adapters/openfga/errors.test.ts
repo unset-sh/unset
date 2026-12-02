@@ -1,11 +1,11 @@
 // OpenFGA answering with an error. packages/authz (src/openfga/index.ts `openFgaAuthorizer`) maps any failed check
 // to `unavailable`, never an allow; this adapter then logs "openfga: no decision" and nothing from the request.
 import { describe, expect, test } from "bun:test";
-import { ownProfile, principalOf } from "../../domains/access/index.ts";
+import { ownProfile, principalOf } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
-import { createOpenFgaAccess } from "./index.ts";
+import { createOpenFgaAuthz } from "./index.ts";
 
 const STORE = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const MODEL = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -49,7 +49,7 @@ async function ask(status: number, code: string) {
   });
   const recorded = recordingLog();
   try {
-    const access = createOpenFgaAccess({
+    const access = createOpenFgaAuthz({
       url: `http://127.0.0.1:${server.port}`,
       storeId: STORE,
       modelId: MODEL,

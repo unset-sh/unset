@@ -1,7 +1,7 @@
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -27,8 +27,8 @@ export type ProfileDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const PROFILE_ACCESS = {
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
+export const PROFILE_AUTHZ = {
   "GET /me/profile": { resource: "profile", action: "read" },
   "PATCH /me/profile": { resource: "profile", action: "update" },
   // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now,

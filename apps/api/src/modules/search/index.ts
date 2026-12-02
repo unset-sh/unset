@@ -11,8 +11,8 @@ export type SearchDeps = {
   readonly searchWeb: WebSearchPort;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const SEARCH_ACCESS = { "GET /search/web": "caller" } as const;
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
+export const SEARCH_AUTHZ = { "GET /search/web": "caller" } as const;
 
 export function searchRoutes({ sessions, searchWeb }: SearchDeps) {
   return new Elysia({ name: "search" }).get(

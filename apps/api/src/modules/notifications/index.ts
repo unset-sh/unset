@@ -1,7 +1,7 @@
 // The caller's notification inbox: the newest entries, marking them seen, and dismissing them. Each route asks
 // the authorizer before it acts. Looking (GET) changes nothing; opening the bell or the page is a separate POST.
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
+import { type Authorizer, ownAccountSession } from "../../domains/authz/index.ts";
 import { PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -14,8 +14,8 @@ export type NotificationDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const NOTIFICATION_ACCESS = {
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
+export const NOTIFICATION_AUTHZ = {
   "GET /me/notifications": { resource: "account", action: "read_notifications" },
   "POST /me/notifications/seen": { resource: "account", action: "manage_notifications" },
   "POST /me/notifications/dismissals": { resource: "account", action: "manage_notifications" },

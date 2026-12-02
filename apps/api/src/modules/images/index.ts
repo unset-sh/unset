@@ -3,7 +3,7 @@
 // authorizer about the profile, as the page routes do. `GET /users/:actor/images/...`
 // answers anyone the file of a library image, read from its owner's PDS, for web to show on a page.
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -39,7 +39,7 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
 };
 
-export const IMAGE_ACCESS = {
+export const IMAGE_AUTHZ = {
   "POST /me/images": { resource: "profile", action: "update" },
   // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
   "GET /users/:actor/images/:rkey/:cid": "public",

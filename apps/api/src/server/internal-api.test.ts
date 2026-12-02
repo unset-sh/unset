@@ -3,7 +3,7 @@ import { type Did, parseDid } from "../domains/identity/index.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
-import { internalApi, ROUTE_ACCESS } from "./internal-api.ts";
+import { internalApi, ROUTE_AUTHZ } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 import type { OAuthClientMetadata } from "../modules/session/service.ts";
@@ -1361,7 +1361,7 @@ describe("route access", () => {
 
   test("every route says what it needs, and every entry is a route", () => {
     const routes = internalApi(testDeps()).routes.map((r) => `${r.method} ${r.path}`);
-    expect(routes.toSorted()).toEqual(Object.keys(ROUTE_ACCESS).toSorted());
+    expect(routes.toSorted()).toEqual(Object.keys(ROUTE_AUTHZ).toSorted());
   });
 
   test("a throwing check is no decision: 503, and nothing after it runs", async () => {
@@ -1378,7 +1378,7 @@ describe("route access", () => {
         },
       }),
     );
-    for (const [route, access] of Object.entries(ROUTE_ACCESS)) {
+    for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
       if (access === "public" || access === "caller") continue;
       const response = await call(app, route);
       expect(response.headers.get("content-type")).toBe("application/problem+json");
@@ -1410,7 +1410,7 @@ describe("route access", () => {
         },
       }),
     );
-    for (const [route, access] of Object.entries(ROUTE_ACCESS)) {
+    for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
       asked.length = 0;
       const response = await call(app, route);
       if (access === "public" || access === "caller") {
@@ -1428,7 +1428,7 @@ describe("route access", () => {
   // Each module's routes are mounted under the origin gate (internal-api.ts), so a module cannot leave it out.
   test("every route refuses a cookie from another origin before it runs", async () => {
     const app = internalApi(testDeps());
-    for (const route of Object.keys(ROUTE_ACCESS)) {
+    for (const route of Object.keys(ROUTE_AUTHZ)) {
       const [method, path] = route.split(" ") as [string, string];
       const body = bodyFor[route];
       // Parameters that pass their route's schema, so the request reaches the origin check.

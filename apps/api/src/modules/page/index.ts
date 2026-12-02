@@ -1,6 +1,6 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
@@ -29,8 +29,8 @@ export type PageDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const PAGE_ACCESS = {
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
+export const PAGE_AUTHZ = {
   "GET /me/page": { resource: "profile", action: "read" },
   "GET /me/page/documents": { resource: "profile", action: "read" },
   "PATCH /me/page": { resource: "profile", action: "update" },

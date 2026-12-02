@@ -2,7 +2,7 @@
 // and description (adding their generated avatar to a record without one), and choose who sees it. The record lives
 // in the member's own repo, reached through the ProfileStore port (./store.ts); the handle is the one identity
 // verified both ways, or none.
-import type { AccessFacts } from "../access/index.ts";
+import type { AuthzFacts } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "./own-documents.ts";
 import { type AvatarPorts, type StoredBlob, uploadGeneratedAvatar } from "./generated-avatar.ts";
@@ -150,7 +150,7 @@ export type VisibilityFailure = StoreFailure | PageError | "conflict" | "authori
 
 export type VisibilityOptions = {
   readonly store: PageStore;
-  readonly facts: Pick<AccessFacts, "recordProfileVisibility">;
+  readonly facts: Pick<AuthzFacts, "recordProfileVisibility">;
   /** An ISO 8601 time, for a first page's createdAt. */
   readonly now: () => string;
 };

@@ -23,7 +23,7 @@ import {
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
-import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
+import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { createRequestLock } from "./adapters/postgres/lock.ts";
@@ -124,7 +124,7 @@ const grant = createGrant({
   log,
 });
 // Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
-const { authorizer, facts } = createOpenFgaAccess({
+const { authorizer, facts } = createOpenFgaAuthz({
   url: config.OPENFGA_URL,
   storeId: config.OPENFGA_STORE_ID,
   modelId: config.OPENFGA_MODEL_ID,

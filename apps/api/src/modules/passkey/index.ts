@@ -2,7 +2,7 @@
 // the authorizer before it acts; Better Auth's passkey plugin then does the WebAuthn and
 // keeps the rows (src/adapters/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
+import { type Authorizer, ownAccountSession } from "../../domains/authz/index.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { ProfilesPort } from "../profile/service.ts";
@@ -29,8 +29,8 @@ export type PasskeyDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const PASSKEY_ACCESS = {
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
+export const PASSKEY_AUTHZ = {
   "GET /me/passkeys": { resource: "account", action: "manage_security" },
   "POST /me/passkey-registrations": { resource: "account", action: "manage_security" },
   "POST /me/passkeys": { resource: "account", action: "manage_security" },

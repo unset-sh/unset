@@ -3,7 +3,7 @@
 // call (src/adapters/auth), so web codes against this contract and this error shape, never Better Auth's own routes,
 // which are not mounted (docs/api-conventions.md).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
+import { type Authorizer, ownAccountSession } from "../../domains/authz/index.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import {
   answers,
@@ -34,8 +34,8 @@ export type SessionDeps = {
   readonly oauthClientMetadata: () => OAuthClientMetadata;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const SESSION_ACCESS = {
+/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
+export const SESSION_AUTHZ = {
   "GET /auth/oauth-client-metadata": "public",
   "POST /auth/sign-in/atproto": "public",
   "POST /auth/sign-in/atproto/callback": "public",

@@ -41,7 +41,7 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
   `src/main.ts` wires dependencies.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
   factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks; register new groups in
-  `ROUTE_ACCESS` with their access policy.
+  `ROUTE_AUTHZ` with their access policy.
 - Follow [API conventions](docs/api-conventions.md): plural kebab-case resources, methods for verbs, `/me`
   for the caller, `/users/:did` with the full DID, PATCH for partial edits, RFC 9457 problems with `code` and
   `field`, and `{data, cursor}` lists. Internal member UUIDs never become external member identities.
@@ -63,7 +63,7 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
 - Route authentication does not replace object authorization. Use `may()` and refuse deny/unavailable.
   Test anonymous, wrong-member, revoked/expired-session and provider-failure paths.
 - For every new or changed route, record whether it is intentionally public or which resource/permission
-  it requires. Check `ROUTE_ACCESS` and the handler/service's object-level enforcement. Keep the model and
+  it requires. Check `ROUTE_AUTHZ` and the handler/service's object-level enforcement. Keep the model and
   SDK in `packages/authz`; test cross-user and cross-organisation denial where applicable. If the operation
   changes projected relationships, define tuple creation/removal and recovery from stale or failed writes.
 - Profile visibility (`public`, `signed-in`, `owner-only`) is advisory for now (Alex, 2026-11-30): saved, not

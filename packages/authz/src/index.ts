@@ -1,5 +1,5 @@
 // Who may do what: the port every operation asks before it acts. Copied from unset-sh/backend
-// src/domains/access/index.ts (main, 2026-11-24) with the engine-specific comment removed. Nothing here knows
+// src/domains/authz/index.ts (main, 2026-11-24) with the engine-specific comment removed. Nothing here knows
 // which engine decides; src/openfga/ is the one implementation.
 
 /** Who is asking: a signed-in member by DID, or a caller with no session. Never a claim taken from the request. */

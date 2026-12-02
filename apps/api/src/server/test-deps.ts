@@ -1,7 +1,7 @@
 // Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
 // it uses.
 import type { ImageUploads } from "../domains/image/upload.ts";
-import type { Authorizer } from "../domains/access/index.ts";
+import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
 import type { LibraryImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";

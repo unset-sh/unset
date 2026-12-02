@@ -5,15 +5,15 @@
 // documentation routes. A public API, when there is one, is a separate group with its own contract, never
 // added here.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
-import type { Authorizer } from "../domains/access/index.ts";
-import { IMAGE_ACCESS, type ImageDeps, imageRoutes } from "../modules/images/index.ts";
-import { HEALTH_ACCESS, type HealthDeps, healthRoutes } from "../modules/health/index.ts";
-import { NOTIFICATION_ACCESS, type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
-import { PAGE_ACCESS, type PageDeps, pageRoutes } from "../modules/page/index.ts";
-import { PASSKEY_ACCESS, type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
-import { PROFILE_ACCESS, type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
-import { SEARCH_ACCESS, type SearchDeps, searchRoutes } from "../modules/search/index.ts";
-import { SESSION_ACCESS, type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
+import type { Authorizer } from "../domains/authz/index.ts";
+import { IMAGE_AUTHZ, type ImageDeps, imageRoutes } from "../modules/images/index.ts";
+import { HEALTH_AUTHZ, type HealthDeps, healthRoutes } from "../modules/health/index.ts";
+import { NOTIFICATION_AUTHZ, type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
+import { PAGE_AUTHZ, type PageDeps, pageRoutes } from "../modules/page/index.ts";
+import { PASSKEY_AUTHZ, type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
+import { PROFILE_AUTHZ, type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
+import { SEARCH_AUTHZ, type SearchDeps, searchRoutes } from "../modules/search/index.ts";
+import { SESSION_AUTHZ, type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
@@ -35,15 +35,15 @@ export type InternalApiDeps = HealthDeps &
  * more, for a route that only says who the caller is; or the resource and action the authorizer is asked about.
  * Each module lists its own; internal-api.test.ts fails a route missing here, so no route can skip the question.
  */
-export const ROUTE_ACCESS = {
-  ...HEALTH_ACCESS,
-  ...SESSION_ACCESS,
-  ...PROFILE_ACCESS,
-  ...PAGE_ACCESS,
-  ...IMAGE_ACCESS,
-  ...PASSKEY_ACCESS,
-  ...NOTIFICATION_ACCESS,
-  ...SEARCH_ACCESS,
+export const ROUTE_AUTHZ = {
+  ...HEALTH_AUTHZ,
+  ...SESSION_AUTHZ,
+  ...PROFILE_AUTHZ,
+  ...PAGE_AUTHZ,
+  ...IMAGE_AUTHZ,
+  ...PASSKEY_AUTHZ,
+  ...NOTIFICATION_AUTHZ,
+  ...SEARCH_AUTHZ,
 } as const;
 
 /**

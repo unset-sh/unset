@@ -24,7 +24,7 @@ Read `AGENTS.md`, `apps/api/AGENTS.md`, deeper affected guides, and the shared w
 
 ## Implementation workflow
 
-1. Trace the operation and its web consumer before editing. Identify authentication, `ROUTE_ACCESS`, object authorization, authoritative state, dependency failures and the response contract.
+1. Trace the operation and its web consumer before editing. Identify authentication, `ROUTE_AUTHZ`, object authorization, authoritative state, dependency failures and the response contract.
 2. Implement through the existing modules, domains, ports and adapters. Preserve precise Elysia/Eden inference, supported framework integrations, validation and redacted problem responses. Keep provider-specific types and errors inside their adapter.
 3. Account for transaction boundaries, concurrency and projection failure when writes cross PostgreSQL, OpenFGA, PDS or storage. Bring affected owners into the handoff rather than assuming these writes are atomic.
 4. Exercise meaningful success, invalid-input, denied and unavailable-provider paths. For route-contract changes, regenerate the declared API types and verify the web consumer's exhaustive handling. Follow the owning guides for any data generation; applying migrations and deploying remain separate authorized operations.

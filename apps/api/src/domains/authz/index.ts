@@ -45,7 +45,7 @@ export type ProfileVisibility = "public" | "signed-in" | "owner-only";
  * their profile and their account from the sign-in that finds or creates them. Recording again is harmless. Throws when it could not
  * record, so the caller refuses rather than leave a member who cannot reach their own profile.
  */
-export type AccessFacts = {
+export type AuthzFacts = {
   recordProfileOwner(did: Did): Promise<void>;
   recordAccountOwner(did: Did): Promise<void>;
   /** Who sees the profile from now on; replaces the level recorded before, in one write. */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
-import { ROUTE_ACCESS } from "./internal-api.ts";
+import { ROUTE_AUTHZ } from "./internal-api.ts";
 import { createServer } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";
 
@@ -71,7 +71,7 @@ describe("live OpenAPI documentation", () => {
         return `${method.toUpperCase()} ${path}`;
       }),
     );
-    const expected = Object.keys(ROUTE_ACCESS).map((route) => route.replace(/:([^/]+)/g, "{$1}"));
+    const expected = Object.keys(ROUTE_AUTHZ).map((route) => route.replace(/:([^/]+)/g, "{$1}"));
     expect(routes.toSorted()).toEqual(expected.toSorted());
   });
 

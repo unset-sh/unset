@@ -1,16 +1,16 @@
-// The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/authz.
+// The Authorizer port (domains/authz) and the facts it decides from, on OpenFGA through packages/authz.
 // The only folder here that imports @unset-sh/authz/openfga; @openfga/sdk itself stays inside that package.
 // Every failure is `unavailable` there (packages/authz src/openfga/index.ts `openFgaAuthorizer`); this adds the log
 // line, readiness, the owner facts recorded at sign-in and the visibility the member chooses.
 import type * as Engine from "@unset-sh/authz";
 import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/authz/openfga";
-import type * as Domain from "../../domains/access/index.ts";
-import type { AccessFacts, Authorizer } from "../../domains/access/index.ts";
+import type * as Domain from "../../domains/authz/index.ts";
+import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 
-// The domain's port (domains/access) and packages/authz each spell out the resources, actions and decisions: the
+// The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions: the
 // domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
 // differ, so a resource or action added on one side has to be added on the other.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -58,7 +58,7 @@ export type OpenFgaOptions = {
   readonly log: Logger;
 };
 
-export function createOpenFgaAccess(options: OpenFgaOptions): { authorizer: Authorizer; facts: AccessFacts } {
+export function createOpenFgaAuthz(options: OpenFgaOptions): { authorizer: Authorizer; facts: AuthzFacts } {
   const client = openFgaClient({
     url: options.url,
     storeId: options.storeId,

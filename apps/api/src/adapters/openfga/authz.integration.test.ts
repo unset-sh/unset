@@ -4,11 +4,11 @@
 // owner's allow, every other deny, and that a server that cannot answer is `unavailable`, never an allow.
 import { beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { ownProfile, principalOf } from "../../domains/access/index.ts";
+import { ownProfile, principalOf } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
-import { createOpenFgaAccess } from "./index.ts";
+import { createOpenFgaAuthz } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
@@ -25,10 +25,10 @@ const log = createLogger({
   write: (line) => lines.push(line),
 });
 
-let access: ReturnType<typeof createOpenFgaAccess>;
+let access: ReturnType<typeof createOpenFgaAuthz>;
 
-const accessOn = (serverUrl: string, storeId: string, modelId: string, timeoutMs = 2_000) =>
-  createOpenFgaAccess({ url: serverUrl, storeId, modelId, key: new Secret(key), timeoutMs, log });
+const authzOn = (serverUrl: string, storeId: string, modelId: string, timeoutMs = 2_000) =>
+  createOpenFgaAuthz({ url: serverUrl, storeId, modelId, key: new Secret(key), timeoutMs, log });
 
 beforeAll(async () => {
   const created = await fetch(`${url}/stores`, {
@@ -41,7 +41,7 @@ beforeAll(async () => {
     env: { PATH: process.env.PATH ?? "", FGA_URL: url, FGA_STORE_ID: storeId, FGA_KEY: key },
   });
   if (written.exitCode !== 0) throw new Error(`write-model failed: ${written.stderr.toString()}`);
-  access = accessOn(url, storeId, written.stdout.toString().trim());
+  access = authzOn(url, storeId, written.stdout.toString().trim());
 });
 
 describe("the OpenFGA access adapter", () => {
@@ -94,7 +94,7 @@ describe("the OpenFGA access adapter", () => {
       },
     });
     try {
-      const stuck = accessOn(
+      const stuck = authzOn(
         `http://127.0.0.1:${hung.port}`,
         "01ARZ3NDEKTSV4RRFFQ69G5FAV",
         "01ARZ3NDEKTSV4RRFFQ69G5FAV",
