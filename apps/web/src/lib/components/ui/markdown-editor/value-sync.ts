@@ -32,4 +32,14 @@ export class ValueSync {
     this.#shown = markdown;
     return markdown;
   }
+
+  /**
+   * Markdown read from the editor now, ahead of its own report: the value to pass on, or null when the editor holds
+   * what was last passed on or written in. The echo of a write is left for that report to drop.
+   */
+  read(markdown: string): string | null {
+    if (markdown === this.#shown || markdown === this.#echo) return null;
+    this.#shown = markdown;
+    return markdown;
+  }
 }

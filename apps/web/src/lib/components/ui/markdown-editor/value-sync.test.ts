@@ -23,4 +23,14 @@ describe("ValueSync", () => {
     expect(sync.fromEditor("Two and more\n")).toBe("Two and more\n");
     expect(sync.needsWrite("Two and more\n")).toBe(false);
   });
+
+  test("words read before the editor's late report are passed on once, and a pending echo is kept", () => {
+    const sync = new ValueSync("A day.\n");
+    expect(sync.read("A day at sea.\n")).toBe("A day at sea.\n");
+    expect(sync.read("A day at sea.\n")).toBeNull();
+    expect(sync.fromEditor("A day at sea.\n")).toBe("A day at sea.\n");
+    sync.wrote("A day.", "A day.\n");
+    expect(sync.read("A day.\n")).toBeNull();
+    expect(sync.fromEditor("A day.\n")).toBeNull();
+  });
 });

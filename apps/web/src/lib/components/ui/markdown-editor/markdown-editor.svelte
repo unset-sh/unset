@@ -94,6 +94,16 @@
 		return observer;
 	}
 
+	/**
+	 * Takes the words now. Milkdown reports them 200ms after the last change (plugin-listener 7.23.0 lib/index.js,
+	 * `debounce`), so a save key, Escape or a click away right after typing would otherwise miss the last words.
+	 */
+	function report(): void {
+		if (live === null) return;
+		const next = sync.read(live.crepe.getMarkdown());
+		if (next !== null) value = next;
+	}
+
 	function leaveCodeBlockOnTab(event: KeyboardEvent): void {
 		if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
 		if (event.target instanceof Element && event.target.closest(".cm-editor") !== null) event.stopPropagation();
@@ -187,6 +197,7 @@
 			});
 
 			crepe.on((listener) => {
+				listener.blur(report);
 				listener.markdownUpdated((_ctx, markdown) => {
 					// Loading the words makes the editor serialise them its own way, which is no edit: ignored until create()
 					// returns, and what it then holds is recorded as the echo of the opened text.
@@ -236,7 +247,10 @@
 	bind:this={ref}
 	data-slot={dataSlot}
 	class={cn("markdown-editor-host text-foreground w-full min-w-0 text-base", className)}
-	onkeydowncapture={leaveCodeBlockOnTab}
+	onkeydowncapture={(event) => {
+		if (event.key === "Escape" || event.ctrlKey || event.metaKey) report();
+		leaveCodeBlockOnTab(event);
+	}}
 	{...restProps}
 ></div>
 
