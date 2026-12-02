@@ -109,6 +109,7 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
       door: {
         claim: () => Promise.resolve("claimed"),
         release: () => Promise.resolve(),
+        interrupted: () => Promise.resolve(),
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
@@ -224,6 +225,18 @@ afterAll(() => {
 });
 
 describe("two members chat end to end", () => {
+  test("0. a setup left before the key is confirmed leaves no identity: the next browser shows a fresh key", async () => {
+    const carol = newMember();
+    const first = await signIn(carol);
+    const shown = await stateOf(first, "save_key");
+    expect(await first.client.getCrypto()?.userHasCrossSigningKeys(carol.userId, true)).toBe(false);
+    first.chat.stop();
+    const second = await signIn(carol);
+    const again = await stateOf(second, "save_key");
+    expect(again.key).not.toBe(shown.key);
+    second.chat.stop();
+  }, 120_000);
+
   test("1. each sets up chat with a generated recovery key: cross-signing, vault and backup", async () => {
     [a, b1] = await Promise.all([signIn(alice), signIn(bob)]);
     const [mine, theirs] = await Promise.all([setUp(a), setUp(b1)]);
@@ -326,6 +339,7 @@ describe("two members chat end to end", () => {
     expect(aSent.has(`${bob.userId}|${b2.id}`)).toBe(false);
   }, 120_000);
 
+  let b3: Device;
   test("6. B's third browser enters the recovery key: cross-signed, history from the backup, a key backed up later, new messages too", async () => {
     // History comes from B1's backup uploads, which wait up to 10 s; let them finish so the check is of the restore.
     const sessions = rawEvents(b1, firstRoom)
@@ -347,7 +361,7 @@ describe("two members chat end to end", () => {
     expect(await aChat.send(firstRoom, late)).toBe(true);
     await viewUntil(bChat, firstRoom, "B1 reads the late message", hasText(late));
 
-    const b3 = await signIn(bob);
+    b3 = await signIn(bob);
     const locked = await stateOf(b3, "locked");
     expect(await locked.unlock("EsTc LW2K PGiF wKEo")).toBe("wrong_key");
     expect(await locked.unlock(bobKey)).toBe("unlocked");
@@ -378,6 +392,33 @@ describe("two members chat end to end", () => {
     // B2, still locked, got no key at any point.
     expect((olmSentBy.get(a.token) ?? new Set()).has(`${bob.userId}|${b2.id}`)).toBe(false);
     expect(b2.state().kind).toBe("locked");
+  }, 240_000);
+
+  test("6b. B gets a new recovery key in B3: the old key stops unlocking, and the history stays readable with the new one", async () => {
+    const ready = await stateOf(b3, "ready");
+    ready.newKey();
+    const shown = await stateOf(b3, "save_key");
+    expect(shown.cancel).toBeDefined();
+    expect(shown.key).not.toBe(bobKey);
+    shown.save();
+    await stateOf(b3, "ready");
+    const version = await b3.client.getCrypto()?.getActiveSessionBackupVersion();
+    expect(version).not.toBeNull();
+
+    const b4 = await signIn(bob);
+    const locked = await stateOf(b4, "locked");
+    expect(await locked.unlock(bobKey)).toBe("wrong_key");
+    expect(await locked.unlock(shown.key)).toBe("unlocked");
+    const history = ["round 0 from A", "hello from B", "hello from A", "sent while B2 is locked", "after B3 unlocked"];
+    const fresh = await stateOf(b4, "ready");
+    await viewUntil(
+      fresh.conversations,
+      firstRoom,
+      "B4 reads the whole history from the new backup",
+      (v) => history.every((t) => texts(v).includes(t)),
+      60_000,
+    );
+    bobKey = shown.key;
   }, 240_000);
 
   test("7. a plain m.room.message is refused by Synapse in an accepted conversation", async () => {
