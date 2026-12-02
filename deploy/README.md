@@ -54,6 +54,12 @@ uses them joins the `pds` network and runs with `UNSET_ENV=dev`, `PLC_URL=https:
 `INTERNAL_HOSTS` set to those names and the handle names in `deploy/services/pds/compose.yaml`, and
 `NODE_EXTRA_CA_CERTS` pointing at the CA.
 
+The testers' stack (`unset-local-*`: the API, web and the indexer on `127.0.0.1:3000`) is not part of this compose
+project. `deploy/environments/local/swap-app.sh [--migrate]` rebuilds its API and web from the committed HEAD and
+swaps them in, keeping each old container stopped as `<name>-before-<tag>`; Postgres, Tap and the indexer keep
+running. It mounts the secret files from `~/.unset/local` read-only and never reads them, and joins the API to
+`local_search` with `SEARXNG_URL=http://searxng:8080`, so web search reaches this project's SearXNG.
+
 ## Run web on this machine
 
 Web binds to `127.0.0.1` by default. For local server development, build web and use its direct loopback URL:

@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Rebuilds unset-local's API (backend) and web from this checkout's HEAD and swaps them in, the way they run today
+# (flags read from `docker inspect` on 2026-12-02). Postgres, Tap, the indexer and the image worker keep running.
+# Each old container is stopped and kept as <name>-before-<new tag>, so a swap can be undone by hand:
+#   docker rm -f unset-local-backend-1 && docker rename unset-local-backend-1-before-<tag> unset-local-backend-1 &&
+#   docker start unset-local-backend-1   (the same for web)
+# With --migrate, the migrations run first as unset-local-migrate-<tag>, and nothing is swapped if they fail.
+# The API also reaches SearXNG (the `local` project's searxng on network local_search) for web search.
+#
+# Secrets are only bind-mounted, read-only, from the paths below; this script never reads, prints or copies them.
+# Override a path with its variable, e.g. UNSET_SECRETS=/elsewhere deploy/environments/local/swap-app.sh.
+set -euo pipefail
+
+migrate=false
+for arg in "$@"; do
+  case $arg in
+    --migrate) migrate=true ;;
+    *) echo "usage: $0 [--migrate]" >&2 && exit 2 ;;
+  esac
+done
+
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+  echo "Commit first: the image is tagged with HEAD, so uncommitted changes would hide under its name." >&2
+  exit 1
+fi
+commit=$(git rev-parse HEAD)
+tag=$(git rev-parse --short=7 HEAD)
+
+secrets=${UNSET_SECRETS:-$HOME/.unset/local}
+worker=${UNSET_WORKER_SECRETS:-$HOME/.unset/local-worker}
+stack=${UNSET_STACK_SECRETS:-$HOME/Documents/unset-sh-staging-review/deploy/environments/local/secrets}
+pds_ca=${UNSET_PDS_CA:-$HOME/ponytail/work/pdstest/secrets/pds-ca.crt}
+
+# Every host file must exist before anything changes; only that is checked, never its content.
+for file in "$secrets"/{pg_migrator_password,pg_backend_password,pg_backend_auth_password,pg_door_password} \
+  "$secrets"/{pg_indexer_password,better_auth_secret,seal_keyring,client-ca.crt,web.crt,web.key} \
+  "$worker"/{backend.crt,backend.key,worker-ca.crt,web-trust.crt} "$stack"/{openfga-key,valkey-password} "$pds_ca"; do
+  [[ -r $file ]] || { echo "Missing secret file: $file" >&2 && exit 1; }
+done
+for network in unset-local_internal unset-local_data unset-local_egress unset-local_images unset-local_published \
+  pdstest_pds local_search; do
+  docker network inspect "$network" > /dev/null 2>&1 || { echo "Missing network $network: is its stack up?" >&2 && exit 1; }
+done
+mount() { printf -- "--volume=%s:/run/secrets/%s:ro" "$1" "$2"; }
+
+# What every app container shares: no writable image, no added privileges. The images set the user (65532), the
+# entrypoint (bun), the working folder and the health check (apps/api/Dockerfile, apps/web/Dockerfile).
+hardened=(--read-only --cap-drop=ALL --security-opt=no-new-privileges
+  --env=NODE_ENV=production --env=UNSET_ENV=dev --env=UNSET_COMMIT="$commit")
+pg=(--env=PG_HOST=postgres --env=PG_DATABASE=unset --env=PG_SSLMODE=disable)
+
+echo "Building unset-api:$tag and unset-web:$tag"
+docker build --quiet -f apps/api/Dockerfile -t "unset-api:$tag" .
+docker build --quiet -f apps/web/Dockerfile -t "unset-web:$tag" .
+
+if $migrate; then
+  echo "Migrating"
+  docker run --name "unset-local-migrate-$tag" --network=unset-local_data "${hardened[@]}" "${pg[@]}" \
+    --env=PG_USER=migrator --env=PG_PASSWORD_FILE=/run/secrets/pg_migrator_password \
+    "$(mount "$secrets/pg_migrator_password" pg_migrator_password)" \
+    "$(mount "$secrets/pg_backend_password" pg_backend_password)" \
+    "$(mount "$secrets/pg_backend_auth_password" pg_backend_auth_password)" \
+    "$(mount "$secrets/pg_door_password" pg_door_password)" \
+    "$(mount "$secrets/pg_indexer_password" pg_indexer_password)" \
+    "unset-api:$tag" src/adapters/postgres/migrate-cli.ts
+fi
+
+# Stops <name> and keeps it as <name>-before-<tag> (with the time added if that name is taken by an earlier try).
+retire() {
+  local name=$1 kept="$1-before-$tag"
+  docker container inspect "$name" > /dev/null 2>&1 || return 0
+  docker container inspect "$kept" > /dev/null 2>&1 && kept="$kept-$(date +%s)"
+  docker stop "$name" > /dev/null
+  docker rename "$name" "$kept"
+  echo "Kept the old $name as $kept"
+}
+
+# Waits for the container's health check, so a broken image is seen here and not by the next tester.
+healthy() {
+  for _ in $(seq 60); do
+    case $(docker inspect --format '{{.State.Health.Status}}' "$1") in
+      healthy) echo "$1 is healthy" && return 0 ;;
+      unhealthy) break ;;
+    esac
+    sleep 1
+  done
+  echo "$1 did not become healthy; see docker logs $1, and the undo steps at the top of this script." >&2
+  exit 1
+}
+
+retire unset-local-backend-1
+docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp \
+  --network=unset-local_internal --network-alias=backend "${hardened[@]}" "${pg[@]}" \
+  --env=UNSET_SERVICE=backend --env=LISTEN_PORT=8080 --env=WEB_ORIGIN=http://127.0.0.1:3000 \
+  --env=PG_USER=backend --env=PG_POOL_MAX=5 \
+  --env=PG_PASSWORD_FILE=/run/secrets/pg_backend_password \
+  --env=PG_AUTH_PASSWORD_FILE=/run/secrets/pg_backend_auth_password \
+  --env=VALKEY_URL=redis://valkey:6379 --env=VALKEY_PASSWORD_FILE=/run/secrets/valkey_password \
+  --env=OPENFGA_URL=http://openfga:8080 --env=OPENFGA_KEY_FILE=/run/secrets/openfga_key \
+  --env=OPENFGA_STORE_ID=01M8HE14M0EPRP2WGAQC68QWJQ --env=OPENFGA_MODEL_ID=01M8WH68KZ6QXNWFAHRSA22VP4 \
+  --env=OPENFGA_TIMEOUT_MS=2000 \
+  --env=INTERNAL_TLS_CERT_FILE=/run/secrets/backend_tls_cert --env=INTERNAL_TLS_KEY_FILE=/run/secrets/backend_tls_key \
+  --env=INTERNAL_TLS_CLIENT_CA_FILE=/run/secrets/backend_tls_client_ca \
+  --env=SEAL_KEYRING_FILE=/run/secrets/seal_keyring --env=BETTER_AUTH_SECRET_FILE=/run/secrets/better_auth_secret \
+  --env=IMAGE_WORKER_URL=https://image-worker:8090 --env=IMAGE_WORKER_CA_FILE=/run/secrets/image_worker_ca \
+  --env=PLC_URL=https://plc.local.unset.sh/ --env=NODE_EXTRA_CA_CERTS=/run/secrets/pds_ca_cert \
+  --env=INTERNAL_HOSTS=pds.local.unset.sh,plc.local.unset.sh,tester-01.pds.local.unset.sh,tester-02.pds.local.unset.sh,tester-03.pds.local.unset.sh,tester-04.pds.local.unset.sh,tester-05.pds.local.unset.sh \
+  --env=SEARXNG_URL=http://searxng:8080 \
+  "$(mount "$secrets/pg_backend_password" pg_backend_password)" \
+  "$(mount "$secrets/pg_backend_auth_password" pg_backend_auth_password)" \
+  "$(mount "$secrets/better_auth_secret" better_auth_secret)" \
+  "$(mount "$secrets/seal_keyring" seal_keyring)" \
+  "$(mount "$secrets/client-ca.crt" backend_tls_client_ca)" \
+  "$(mount "$worker/backend.crt" backend_tls_cert)" \
+  "$(mount "$worker/backend.key" backend_tls_key)" \
+  "$(mount "$worker/worker-ca.crt" image_worker_ca)" \
+  "$(mount "$stack/openfga-key" openfga_key)" \
+  "$(mount "$stack/valkey-password" valkey_password)" \
+  "$(mount "$pds_ca" pds_ca_cert)" \
+  "unset-api:$tag" > /dev/null
+for network in unset-local_data unset-local_egress unset-local_images pdstest_pds local_search; do
+  docker network connect "$network" unset-local-backend-1
+done
+docker start unset-local-backend-1 > /dev/null
+healthy unset-local-backend-1
+
+retire unset-local-web-1
+docker create --name unset-local-web-1 --restart=unless-stopped --tmpfs=/tmp \
+  --network=unset-local_internal --publish=127.0.0.1:3000:3000 "${hardened[@]}" \
+  --env=UNSET_SERVICE=web --env=LISTEN_HOST=0.0.0.0 --env=LISTEN_PORT=3000 \
+  --env=PUBLIC_ORIGIN=http://127.0.0.1:3000 --env=HTTP_ALLOWED_HOSTS=127.0.0.1 --env=TRUSTED_PROXY_MODE=socket \
+  --env=BACKEND_URL=https://backend:8080 --env=BACKEND_TLS_CERT_FILE=/run/secrets/web_tls_cert \
+  --env=BACKEND_TLS_KEY_FILE=/run/secrets/web_tls_key --env=BACKEND_TLS_CA_FILE=/run/secrets/web_tls_ca \
+  "$(mount "$secrets/web.crt" web_tls_cert)" \
+  "$(mount "$secrets/web.key" web_tls_key)" \
+  "$(mount "$worker/web-trust.crt" web_tls_ca)" \
+  "unset-web:$tag" > /dev/null
+docker network connect unset-local_published unset-local-web-1
+docker start unset-local-web-1 > /dev/null
+healthy unset-local-web-1
+echo "unset-local runs $tag on http://127.0.0.1:3000"
