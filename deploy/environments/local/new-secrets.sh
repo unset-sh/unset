@@ -70,7 +70,7 @@ p256() { openssl ecparam -name prime256v1 -genkey -noout; }
 create pds-ca.key p256
 create pds-tls.key p256
 pds_ca() {
-  openssl req -x509 -new -key secrets/pds-ca.key -days 825 -subj "/CN=unset local PDS CA" \
+  openssl req -x509 -new -sha256 -key secrets/pds-ca.key -days 825 -subj "/CN=unset local PDS CA" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
 }
 create pds-ca.crt pds_ca
@@ -78,7 +78,7 @@ pds_tls() {
   local names="DNS:pds.local.unset.sh,DNS:plc.local.unset.sh"
   for n in 1 2 3 4 5; do names="$names,DNS:tester-0$n.pds.local.unset.sh"; done
   openssl req -new -key secrets/pds-tls.key -subj "/CN=pds.local.unset.sh" |
-    openssl x509 -req -CA secrets/pds-ca.crt -CAkey secrets/pds-ca.key -set_serial "0x$(openssl rand -hex 16)" \
+    openssl x509 -req -sha256 -CA secrets/pds-ca.crt -CAkey secrets/pds-ca.key -set_serial "0x$(openssl rand -hex 16)" \
       -days 825 -extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$names")
 }
 create pds-tls.crt pds_tls

@@ -59,3 +59,5 @@ secrets:
     file: ./secrets/pds-tls.crt
   pds_tls_key:
     file: ./secrets/pds-tls.key
+  pds_ca_cert:
+    file: ./secrets/pds-ca.crt
