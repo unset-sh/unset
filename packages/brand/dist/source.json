@@ -47,12 +47,12 @@
     },
     {
       "path": "icons/tabler/icons.json",
-      "sha256": "85245289213844593e332b9f1c6adf6f6c4cf9ec0c89d4f6ca6a64fe2cb26aaf",
+      "sha256": "e71fe3b0c52f25356417c13ef774cf33f31490dccfcdebe9da56bff1c5c356b5",
       "origin": "tabler-icons@3.52.0"
     },
     {
       "path": "icons/tabler/tabler-map.json",
-      "sha256": "35812fc9c3cecfee84dc11ece734c0bf5847ed6038ac1181a100dc4e632cee95",
+      "sha256": "70ed0118c28881bfe70c1241b559849ec5ca883895c074e27fd33f0645166f61",
       "origin": "tabler-icons@3.52.0"
     },
     {
@@ -142,7 +142,7 @@
     },
     {
       "path": "dist/recipes.css",
-      "sha256": "cc0d882a48ea3351b025a83eba2298582097f330ea4ce03ff0a48c0cdf823541",
+      "sha256": "48f7f272ea7d00c66c227434839b45eb557960faf488391254eb30232b0d2788",
       "origin": "repository-build"
     },
     {

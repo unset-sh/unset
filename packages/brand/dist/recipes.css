@@ -103,6 +103,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-role="text-link"][data-preview="visited"] {color:var(--link-visited)}
 [data-recipes="true"] [data-role="text-link"][data-preview="unvisited"] {color:var(--link)}
 [data-recipes="true"] :focus-visible {outline:var(--focus-width) solid var(--component-focus-colour);outline-offset:var(--focus-offset);box-shadow:none}
+/* A crop window (web's crop-field) fills its picture to an edge, where an outward outline is cut off: its focus
+   ring sits inside it, between two bands of the background, so it shows on any photo. */
+[data-recipes="true"] [data-crop-window]:focus-visible {outline-offset:calc(-2 * var(--focus-width));box-shadow:inset 0 0 0 calc(3 * var(--focus-width)) var(--background)}
 /* An input group is one field: its focus outline goes round the whole group, icons and buttons included, not round the bare input inside it.
    Matched by position: a wrapper such as Bits UI's Command.Input replaces the input's data-slot. */
 [data-recipes="true"] [data-slot="input-group"]:has(> :is(input,textarea):focus-visible) {outline:var(--focus-width) solid var(--component-focus-colour);outline-offset:var(--focus-offset)}

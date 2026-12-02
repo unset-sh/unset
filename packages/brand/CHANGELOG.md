@@ -5,6 +5,9 @@
 Brand is no longer published (Alex, 2026-12-02): `packages/brand` is the source of truth and the
 workspace apps read it directly. These are the changes since v0.1.1, gathered from the retired changesets.
 
+- Add nine Tabler 3.52.0 drawings, copied from the pinned archive, for the requests, blocking, security and handle
+  flows: `user-plus`, `user-check`, `user-minus`, `ban`, `flag`, `key`, `fingerprint`, `at` and `arrows-exchange`, with
+  the aliases `follow`, `following`, `unfollow`, `block`, `report`, `handle` and `move`.
 - Every mark and icon file has a transparent background (decision 0005): the `unset-mark-on-*` tiles are now `unset-mark-square-*`, the favicon follows the device theme, and the 16/32/192/512 PNGs are gone; the apple-touch icon is the one PNG.
 - A bled card's code or pictures body takes the card's rounded corners, and an open menu (dropdown, context or menubar, and their submenus) no longer draws a focus ring around itself when it holds focus without a highlighted row.
 - Write the card board's column breakpoints in range syntax (`width < 930px`, `width < 590px`), so a fractional container

@@ -200,6 +200,16 @@
       "sha256": "41b4e0bf782f5e2bbed1863de169ad9f623b47a73f9fc57ba6776779e4be9edb"
     },
     {
+      "path": "src/lib/components/ui/checkbox/checkbox.svelte",
+      "from": "site/gallery/src/lib/registry/ui/checkbox/checkbox.svelte",
+      "sha256": "bd2d4c2164defe806872b17bddfdb565a5eee349e16008d7dcb3e891e6f2697f"
+    },
+    {
+      "path": "src/lib/components/ui/checkbox/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/checkbox/index.ts",
+      "sha256": "39b322ab4a26c63f60c64588ff4b18552c8b596e8472b9261fb68429b8cff1d6"
+    },
+    {
       "path": "src/lib/components/ui/code-block/code-block-actions.svelte",
       "from": "site/gallery/src/lib/registry/ui/code-block/code-block-actions.svelte",
       "sha256": "5d8aa8585f51e06899f0d7e5e57c424b109f9b6d2b495aba7ca4c01e827eac44"
@@ -650,6 +660,61 @@
       "sha256": "1807194804bce68400d950eb3a3aa1a0ff7ddcbce4d58fe3972640966faaa072"
     },
     {
+      "path": "src/lib/components/ui/item/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/item/index.ts",
+      "sha256": "dc3f805dca04b1ad0a8e3f502a744988e4cb534313a9a0ca4499d0a1aef1e123"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-actions.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-actions.svelte",
+      "sha256": "718ee25300aa7f7b84b1157526aa195e0785704e5f34d7e46c3fb43fdde67588"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-content.svelte",
+      "sha256": "31bb921dfe7a6529e12be99f523af5ec711cb85269349aae6d18d7fb8058902a"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-description.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-description.svelte",
+      "sha256": "3f1856b10859f708a85110f569c25ff32b0b7fbf051bb2f57627dff29bc89cac"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-footer.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-footer.svelte",
+      "sha256": "22784d9fb5a021f41cc7396a40ef91c26e68be18e392185618c6902c8600e39d"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-group.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-group.svelte",
+      "sha256": "ab2dbd45832eac39270f9011286cbdfbf2e05c172226f02244965211181ca350"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-header.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-header.svelte",
+      "sha256": "0777b3183cbc1ce2469524984219d33c9b426b035859cbbcf254296beadbb8e1"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-media.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-media.svelte",
+      "sha256": "4fd21d2f74ea9bd3c56e4a565f6dfc31bd577868c3efca82a0dd0b1be3323f4a"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-separator.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-separator.svelte",
+      "sha256": "6d80eb08e05c5636bbd5da1b2747880626accc2881a2330f22011f1e8fa394eb"
+    },
+    {
+      "path": "src/lib/components/ui/item/item-title.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item-title.svelte",
+      "sha256": "1aa9ee4493a553bc661de7a0ada5049f8936c41ac76abb6e78a4232aff0af58b"
+    },
+    {
+      "path": "src/lib/components/ui/item/item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/item/item.svelte",
+      "sha256": "ced71027d727bab42c4031435114d50d9ad62d6ea916a5569b643e8811cc112a"
+    },
+    {
       "path": "src/lib/components/ui/kbd/index.ts",
       "from": "site/gallery/src/lib/registry/ui/kbd/index.ts",
       "sha256": "66a7bb22914cddccd4f5cfc49ddf135e960f96fd4de0ce95c62641427b478be3"
@@ -763,6 +828,16 @@
       "path": "src/lib/components/ui/separator/separator.svelte",
       "from": "site/gallery/src/lib/registry/ui/separator/separator.svelte",
       "sha256": "6640a4c992ec62329efe8d5aa499c39d3b1163b50f4f2bee0edebf5a4f49a9db"
+    },
+    {
+      "path": "src/lib/components/ui/switch/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/switch/index.ts",
+      "sha256": "29fe3052a55b69e37d9995a3a74ad196bda339c438596bda0dac0bde426a420b"
+    },
+    {
+      "path": "src/lib/components/ui/switch/switch.svelte",
+      "from": "site/gallery/src/lib/registry/ui/switch/switch.svelte",
+      "sha256": "2446c648099a45a6985b5dc24644cc75f29e4de4f08543514207f862fcf291b8"
     },
     {
       "path": "src/lib/components/ui/textarea/index.ts",
