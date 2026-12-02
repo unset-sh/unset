@@ -1,6 +1,7 @@
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
+import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
@@ -357,12 +358,28 @@ export type Accounts = {
     edit: Partial<Preferences>,
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
-  /** The member's follow and friendship with `did`: none, asked and waiting, or accepted. */
+  /** The member's follow and friendship with `did` (none, asked and waiting, or accepted), and whether they blocked or muted it. */
   relationship(
     token: string,
     did: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; follow: Relation; friend: Relation } | Refusal>;
+  ): Promise<{ ok: true; follow: Relation; friend: Relation; blocked: boolean; muted: boolean } | Refusal>;
+  /** Blocks or mutes `did` (`on: true`), or lifts it. */
+  setSafety(
+    token: string,
+    did: string,
+    which: "block" | "mute",
+    on: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; on: boolean } | Refusal>;
+  /** Reports `did` to unset's moderators. */
+  report(
+    token: string,
+    did: string,
+    reason: ReportReason,
+    details: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
   relate(
     token: string,

@@ -10,6 +10,7 @@ import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
+import { isReportReason } from "#lib/profile/report.ts";
 
 const FALLBACK_DESCRIPTION = "A profile on unset.";
 
@@ -44,7 +45,9 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
     cards: read.cards,
     restricted: read.restricted === true,
     signedIn: locals.member !== undefined,
-    relations: relations?.ok ? { follow: relations.follow, friend: relations.friend } : null,
+    relations: relations?.ok
+      ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
+      : null,
     seo: publicPageSeo(
       {
         path,
@@ -76,7 +79,60 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   return { kind, state: done.state, actor: params.actor };
 }
 
+/** The member, and the account a form names; a missing session goes to sign-in, a bad DID is a 400. */
+async function target({ request, locals }: Parameters<Actions[string]>[0]) {
+  const member = locals.member;
+  if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
+  const form = await request.formData();
+  const did = form.get("did");
+  return { member, form, did: typeof did === "string" && did.startsWith("did:") ? did : undefined };
+}
+
+/** Blocks or mutes this member (`on=1`), or lifts it. */
+async function protect(event: Parameters<Actions[string]>[0], which: "block" | "mute") {
+  const { member, form, did } = await target(event);
+  if (did === undefined) return fail(400, { error: messageOf("http.bad_request") });
+  const on = form.get("on") === "1";
+  const done = await services().accounts.setSafety(member.token, did, which, on, event.locals.deadline);
+  if (!done.ok) {
+    if (done.sessionEnded) {
+      dropCookie(event.cookies, "session");
+      redirect(303, withErrorParam("/login", done.code));
+    }
+    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind: which });
+  }
+  return { kind: which, on: done.on };
+}
+
+/** Reports this member to unset's moderators. */
+async function report(event: Parameters<Actions[string]>[0]) {
+  const { member, form, did } = await target(event);
+  const reason = form.get("reason");
+  const details = form.get("details");
+  if (did === undefined || !isReportReason(reason) || typeof details !== "string")
+    return fail(400, { error: "Choose what is wrong.", kind: "report" });
+  if (details.length > 2000) return fail(400, { error: "Keep the details under 2000 characters.", kind: "report" });
+  const done = await services().accounts.report(
+    member.token,
+    did,
+    reason,
+    details.trim() || undefined,
+    event.locals.deadline,
+  );
+  if (!done.ok) {
+    if (done.sessionEnded) {
+      dropCookie(event.cookies, "session");
+      redirect(303, withErrorParam("/login", done.code));
+    }
+    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind: "report" });
+  }
+  return { kind: "report", reported: true };
+}
+
 export const actions: Actions = {
   follow: (event) => relate(event, "follow"),
   friend: (event) => relate(event, "friend"),
+  block: (event) => protect(event, "block"),
+  mute: (event) => protect(event, "mute"),
+  report,
 };

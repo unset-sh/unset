@@ -8,12 +8,16 @@
   import { cardName } from "#lib/components/profile/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
+  import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
   const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
-  const placed = $derived(arrange(data.cards, (card) => card.layout ?? null, rulesOf));
+  const blocked = $derived(data.relations?.blocked === true);
+  // A member the viewer blocked is hidden from them: their page shows no cards until they unblock.
+  const placed = $derived(arrange(blocked ? [] : data.cards, (card) => card.layout ?? null, rulesOf));
   // Only on a profile this member may read that is not their own; the API decides who may be messaged.
   const message = $derived(
     messageHref({ chat: data.shell.chat, viewer: data.ownActor, did: data.profile.did, restricted: data.restricted }),
@@ -27,18 +31,43 @@
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
-    message={message ?? undefined}
+    message={blocked ? undefined : (message ?? undefined)}
   />
   {#if data.relations !== null}
-    <RelationActions
-      did={data.profile.did}
-      name={data.name}
-      follow={data.relations.follow}
-      friend={data.relations.friend}
-      error={form && "error" in form ? form.error : undefined}
-    />
+    <div class="flex flex-wrap items-center gap-2">
+      {#if blocked}
+        <p class="text-muted-foreground text-sm">
+          You blocked {data.name}. They can't see your pages for followers, friends or people you choose.
+        </p>
+      {:else}
+        {#if data.relations.muted}
+          <Badge variant="secondary">Muted</Badge>
+        {/if}
+        <RelationActions
+          did={data.profile.did}
+          name={data.name}
+          follow={data.relations.follow}
+          friend={data.relations.friend}
+          error={form && "error" in form && form.kind !== "report" ? form.error : undefined}
+        />
+      {/if}
+      <div class="ms-auto">
+        <SafetyMenu
+          did={data.profile.did}
+          name={data.name}
+          {blocked}
+          muted={data.relations.muted}
+          reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
+        />
+      </div>
+    </div>
+    <p role="status" class="empty:hidden text-sm">
+      {form && "reported" in form ? "Thanks. Your report was sent to unset's moderators." : ""}
+    </p>
   {/if}
-  {#if data.restricted}
+  {#if blocked}
+    <!-- Nothing more of a blocked member is shown. -->
+  {:else if data.restricted}
     <p role="status">
       {#if data.relations?.follow === "pending" || data.relations?.friend === "pending"}
         Your request is waiting for {data.name} to approve it. Their page shows here once they do.
