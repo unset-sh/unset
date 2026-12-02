@@ -120,6 +120,9 @@ export function testDeps(
   };
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
+    stepUp: unused("passkeys.stepUp"),
+    startAssertion: unused("passkeys.startAssertion"),
+    finishAssertion: unused("passkeys.finishAssertion"),
     startRegistration: unused("passkeys.startRegistration"),
     finishRegistration: unused("passkeys.finishRegistration"),
     rename: unused("passkeys.rename"),

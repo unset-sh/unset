@@ -245,6 +245,7 @@ const stateCleanup = startCleanup({
 });
 const notificationStore = createNotificationStore(pool);
 const sessions = createSessions(auth);
+const passkeys = createPasskeys(auth);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
 const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
@@ -283,6 +284,7 @@ const chatAdminTls =
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
+  stepUp: (headers) => passkeys.stepUp(headers),
   accounts: createChatAccountStore(pool),
   ...(chatAdmin && envelopeKey && ticketKey
     ? {
@@ -350,7 +352,7 @@ serve(
         return result;
       },
     },
-    passkeys: createPasskeys(auth),
+    passkeys,
     profiles,
     publicProfiles,
     privatePages: createPrivatePages(pdsCall),

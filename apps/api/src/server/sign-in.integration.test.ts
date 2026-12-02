@@ -12,6 +12,7 @@ import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
 import { createAuth, createAuthDatabase, createPasskeys, createSessions } from "../adapters/auth/index.ts";
+import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -19,6 +20,7 @@ import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
+import { createChat } from "../modules/chat/service.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
@@ -131,6 +133,8 @@ beforeAll(async () => {
     facts,
     log,
   });
+  const sessions = createSessions(auth);
+  const passkeys = createPasskeys(auth);
   app = createServer(
     {
       ...testDeps({
@@ -139,8 +143,16 @@ beforeAll(async () => {
         // No PDS to read the handle from: the passkey is labelled with the DID.
         profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
       }),
-      sessions: createSessions(auth),
-      passkeys: createPasskeys(auth),
+      sessions,
+      passkeys,
+      // The real step-up in front of a stand-in chat-admin and signer: only the passkey gate is under test here.
+      chat: createChat({
+        viewerOf: (headers) => sessions.viewer(headers),
+        stepUp: (headers) => passkeys.stepUp(headers),
+        accounts: createChatAccountStore(backend),
+        ticketing: { create: async () => true, sign: async () => "ticket" },
+        count: async () => null,
+      }),
     },
     log,
   );
@@ -228,6 +240,7 @@ async function authenticatorAnswer(
     ]),
   );
   const credentialId = crypto.getRandomValues(new Uint8Array(32));
+  credentials.set(b64url(credentialId), keys.privateKey);
   const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rp.id)));
   // User present, user verified when `verified`, backup eligible and backed up (a synced passkey), attested data.
   const flags = 0x01 | (verified ? 0x04 : 0) | 0x08 | 0x10 | 0x40;
@@ -266,6 +279,57 @@ async function authenticatorAnswer(
   };
 }
 
+/** Each software credential's private key, by its id, for the assertions it later makes. */
+const credentials = new Map<string, CryptoKey>();
+
+/** An ECDSA signature as WebAuthn carries it: ASN.1 DER (RFC 3279), from WebCrypto's raw r and s. */
+function der(raw: Uint8Array): Uint8Array {
+  const integer = (half: Uint8Array) => {
+    let start = 0;
+    while (start < half.length - 1 && half[start] === 0) start += 1;
+    const bytes = half.slice(start);
+    const value = (bytes[0] ?? 0) & 0x80 ? Uint8Array.from([0, ...bytes]) : bytes;
+    return [0x02, value.length, ...value];
+  };
+  const body = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
+  return Uint8Array.from([0x30, body.length, ...body]);
+}
+
+/**
+ * The same authenticator's answer to `navigator.credentials.get` (WebAuthn Level 3 §6.3.3, §7.2): user present and
+ * verified, counter 0, signed over authenticator data and the client data hash with credential `id`'s key, or with
+ * `signer`'s key when given.
+ */
+async function assertionAnswer(
+  options: { challenge: string; rpId: string },
+  id: string,
+  { origin = WEB_ORIGIN, signer = id }: { origin?: string; signer?: string } = {},
+) {
+  const key = credentials.get(signer);
+  if (key === undefined) throw new Error("unknown test credential");
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rpId)));
+  const authData = Uint8Array.from([...rpIdHash, 0x01 | 0x04 | 0x08 | 0x10, 0, 0, 0, 0]);
+  const clientData = new TextEncoder().encode(
+    JSON.stringify({ type: "webauthn.get", challenge: options.challenge, origin, crossOrigin: false }),
+  );
+  const clientHash = new Uint8Array(await crypto.subtle.digest("SHA-256", clientData));
+  const signature = new Uint8Array(
+    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, Uint8Array.from([...authData, ...clientHash])),
+  );
+  return {
+    id,
+    rawId: id,
+    type: "public-key",
+    response: {
+      clientDataJSON: b64url(clientData),
+      authenticatorData: b64url(authData),
+      signature: b64url(der(signature)),
+    },
+    clientExtensionResults: {},
+    authenticatorAttachment: "platform",
+  };
+}
+
 type Started = {
   options: { challenge: string; rp: { id: string; name: string }; user: Record<string, string> } & Record<
     string,
@@ -282,6 +346,30 @@ const addPasskey = async (token: string, started: Started, answer: unknown, name
     headers: bearer(token),
     body: { ceremony: started.ceremony, response: answer, ...(name === undefined ? {} : { name }) },
   });
+type AssertionStarted = {
+  options: { challenge: string; rpId: string; userVerification: string; allowCredentials: { id: string }[] };
+  ceremony: string;
+  code?: string;
+};
+const startAssertion = async (token: string) => {
+  const response = await call("POST", "/me/passkey-assertions/options", { headers: bearer(token) });
+  return { status: response.status, body: (await response.json()) as AssertionStarted };
+};
+const finishAssertion = async (token: string, started: AssertionStarted, answer: unknown) =>
+  call("POST", "/me/passkey-assertions", {
+    headers: bearer(token),
+    body: { ceremony: started.ceremony, response: answer },
+  });
+/** A full step-up with the member's first passkey: the session may then add, remove or open chat for five minutes. */
+async function stepUp(token: string): Promise<void> {
+  const { status, body } = await startAssertion(token);
+  expect(status).toBe(201);
+  const id = String(body.options.allowCredentials[0]?.id);
+  expect((await finishAssertion(token, body, await assertionAnswer(body.options, id))).status).toBe(204);
+}
+const code = async (response: Response) => [response.status, ((await response.json()) as { code: string }).code];
+const ticket = (token: string) =>
+  call("POST", "/me/chat/tickets", { headers: bearer(token), body: { state: "S".repeat(43) } });
 const passkeysOf = async (token: string) =>
   (
     (await (await call("GET", "/me/passkeys", { headers: bearer(token) })).json()) as {
@@ -310,7 +398,8 @@ describe("passkeys", () => {
     expect(passkey).toEqual({ id: expect.any(String), name: "Laptop", synced: true, createdAt: expect.any(String) });
     expect(await passkeysOf(token)).toEqual([passkey]);
 
-    // The ceremony is used once.
+    // The ceremony is used once (with the passkey gone, so the step-up does not answer first).
+    await admin(`DELETE FROM auth.passkey`);
     const again = await addPasskey(token, started, await authenticatorAnswer(started.options));
     expect([again.status, ((await again.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
     await admin(`DELETE FROM auth.passkey`);
@@ -347,6 +436,7 @@ describe("passkeys", () => {
 
     const stored = String(token.split(".")[0]);
     await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
+    await stepUp(token);
     const late = await startRegistration(token);
     expect([late.status, late.body.code]).toEqual([403, "sign_in_again"]);
     const staleRename = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
@@ -359,6 +449,7 @@ describe("passkeys", () => {
     expect(await passkeysOf(token)).toEqual([{ ...passkey, name: "Phone" }]);
 
     await admin(`UPDATE auth.session SET "createdAt" = now() WHERE token = '${stored}'`);
+    await stepUp(token);
     expect((await call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) })).status).toBe(204);
     expect(await passkeysOf(token)).toEqual([]);
     await signOutEverywhere(DID_A);
@@ -383,6 +474,127 @@ describe("passkeys", () => {
     await admin(`DELETE FROM auth.passkey`);
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
+  });
+});
+
+describe("passkey step-up", () => {
+  /** A member signed in with one passkey added; their session and that passkey's credential id. */
+  async function withPasskey(did: Did) {
+    const token = await signIn(did);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
+    const { body } = await startAssertion(token);
+    return { token, credential: String(body.options.allowCredentials[0]?.id) };
+  }
+  const sessionsOf = async (did: Did) => admin(`SELECT count(*) FROM auth.session WHERE did = '${did}'`);
+  const tidy = async () => {
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  };
+
+  test("a chat ticket needs a passkey, then an assertion from the last five minutes", async () => {
+    const token = await signIn(DID_A);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_missing"]);
+    expect(await code(await call("POST", "/me/passkey-assertions/options", { headers: bearer(token) }))).toEqual([
+      403,
+      "passkey_missing",
+    ]);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_required"]);
+    await stepUp(token);
+    expect((await ticket(token)).status).toBe(201);
+    // Five minutes on, it no longer counts.
+    await admin(`UPDATE auth.verification SET "expiresAt" = now() - interval '1 second'
+      WHERE identifier LIKE 'passkey-step-up:%'`);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("an assertion asks only for the caller's own passkeys, with user verification, and makes no session", async () => {
+    const { token, credential } = await withPasskey(DID_A);
+    const { body } = await startAssertion(token);
+    expect(body.options.userVerification).toBe("required");
+    expect(body.options.allowCredentials.map((c) => c.id)).toEqual([credential]);
+    const before = await sessionsOf(DID_A);
+    expect((await finishAssertion(token, body, await assertionAnswer(body.options, credential))).status).toBe(204);
+    expect(await sessionsOf(DID_A)).toBe(before);
+    expect(await whoami(token)).toBe(DID_A);
+    await tidy();
+  });
+
+  test("a challenge is used once, and not after it expires", async () => {
+    const { token, credential } = await withPasskey(DID_A);
+    const { body } = await startAssertion(token);
+    expect((await finishAssertion(token, body, await assertionAnswer(body.options, credential))).status).toBe(204);
+    const replay = await finishAssertion(token, body, await assertionAnswer(body.options, credential));
+    expect(await code(replay)).toEqual([400, "ceremony_expired"]);
+
+    const { body: late } = await startAssertion(token);
+    await admin(`UPDATE auth.verification SET "expiresAt" = now() - interval '1 second'
+      WHERE identifier NOT LIKE 'passkey-step-up:%'`);
+    const expired = await finishAssertion(token, late, await assertionAnswer(late.options, credential));
+    expect(await code(expired)).toEqual([400, "ceremony_expired"]);
+    await tidy();
+  });
+
+  test("an answer from another origin, or with another member's passkey, is refused and counts for nothing", async () => {
+    const alice = await withPasskey(DID_A);
+    const bob = await withPasskey(DID_B);
+    const { body: elsewhere } = await startAssertion(alice.token);
+    const wrongOrigin = await assertionAnswer(elsewhere.options, alice.credential, { origin: "https://evil.example" });
+    expect(await code(await finishAssertion(alice.token, elsewhere, wrongOrigin))).toEqual([400, "passkey_refused"]);
+    // Bob answers his own challenge with Alice's passkey, which verifies, but is not his.
+    const { body } = await startAssertion(bob.token);
+    const stolen = await assertionAnswer(body.options, alice.credential);
+    expect(await code(await finishAssertion(bob.token, body, stolen))).toEqual([400, "passkey_refused"]);
+    expect(await code(await ticket(bob.token))).toEqual([403, "passkey_required"]);
+    expect(await code(await ticket(alice.token))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("an assertion counts only for the session that made it", async () => {
+    const { token: first } = await withPasskey(DID_A);
+    const second = await signIn(DID_A);
+    await stepUp(first);
+    expect((await ticket(first)).status).toBe(201);
+    expect(await code(await ticket(second))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("removing a passkey, or adding another, needs a fresh assertion", async () => {
+    const { token } = await withPasskey(DID_A);
+    const [passkey] = await passkeysOf(token);
+    const remove = () => call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) });
+    expect(await code(await remove())).toEqual([403, "passkey_required"]);
+    const { status, body } = await startRegistration(token);
+    expect([status, body.code]).toEqual([403, "passkey_required"]);
+
+    await stepUp(token);
+    const { body: started } = await startRegistration(token);
+    // Lapsed between start and finish: the finish checks again.
+    await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
+    const late = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect(await code(late)).toEqual([403, "passkey_required"]);
+    await stepUp(token);
+    const { body: again } = await startRegistration(token);
+    expect((await addPasskey(token, again, await authenticatorAnswer(again.options))).status).toBe(201);
+    expect((await remove()).status).toBe(204);
+    await tidy();
+  });
+
+  test("the first passkey needs a sign-in from the last ten minutes", async () => {
+    const token = await signIn(DID_A);
+    const { body: started } = await startRegistration(token);
+    const stored = String(token.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '11 minutes' WHERE token = '${stored}'`);
+    const finish = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect(await code(finish)).toEqual([403, "sign_in_again"]);
+    const { status, body } = await startRegistration(token);
+    expect([status, body.code]).toEqual([403, "sign_in_again"]);
+    expect(await passkeysOf(token)).toEqual([]);
+    await tidy();
   });
 });
 

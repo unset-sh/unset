@@ -9,6 +9,7 @@ import {
 import type { DoorAsk, ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import { type DoorState, sessionRef, type TicketSigner, ticketBody } from "../../domains/chat/ticket.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import type { StepUp } from "../passkey/service.ts";
 
 /** The door's count of conversations with new messages for a member, or null when it has none to give. */
 export type ChatCountPort = (did: Did) => Promise<number | null>;
@@ -17,7 +18,10 @@ export type ChatViewer = { readonly did: Did; readonly sessionId: string };
 
 export type TicketOutcome =
   | { readonly ok: true; readonly ticket: string }
-  | { readonly ok: false; readonly reason: "no_session" | "closed" | "unavailable" };
+  | {
+      readonly ok: false;
+      readonly reason: "no_session" | "passkey_missing" | "passkey_required" | "closed" | "unavailable";
+    };
 
 export type ChatPort = {
   ticket(headers: Headers, state: DoorState): Promise<TicketOutcome>;
@@ -34,6 +38,8 @@ export type ChatPort = {
 
 export function createChat(deps: {
   readonly viewerOf: (headers: Headers) => Promise<ChatViewer | null>;
+  /** Whether this session asserted a passkey in the last five minutes (Fix 4): no ticket, so no key import, without. */
+  readonly stepUp: (headers: Headers) => Promise<StepUp>;
   readonly accounts: ChatAccountStore;
   /** chat-admin and the ticket key; absent where chat is not configured, and then every ticket is unavailable. */
   readonly ticketing?: { readonly create: CreateChatAccount; readonly sign: TicketSigner };
@@ -50,9 +56,11 @@ export function createChat(deps: {
       const viewer = await deps.viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
       if (deps.ticketing === undefined) return { ok: false, reason: "unavailable" };
+      // Before the chat account is made, so a session without a step-up changes nothing.
+      const stepUp = await deps.stepUp(headers);
+      if (stepUp !== "fresh") return { ok: false, reason: stepUp };
       const account = await ensureAccount({ store: deps.accounts, create: deps.ticketing.create }, viewer.did);
       if (!account.ok) return account;
-      // Every check a ticket needs beyond the session (the passkey step-up) goes here, before anything is signed.
       const body = ticketBody(
         { did: viewer.did, localpart: account.localpart, sessionRef: await sessionRef(viewer.sessionId), state },
         now(),

@@ -6,6 +6,7 @@
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
+import { APIError, getSessionFromCtx } from "better-auth/api";
 // Better Auth 1.7.25's v2 adapter supplies the schema generator for Drizzle 1.x relations.
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
@@ -27,6 +28,15 @@ export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
  * dist/api/routes/session.mjs `freshSessionMiddleware`): this once-a-day check, and no idle check.
  */
 export const SESSION_FRESH_AGE_S = 24 * 60 * 60;
+
+/** A passkey assertion counts for a chat ticket or a passkey change this long (Fix 4, Alex): five minutes. */
+export const STEP_UP_S = 5 * 60;
+/** The member's first passkey needs a session signed in this recently, since no assertion can be had yet. */
+export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
+/** Where an assertion is kept: Better Auth's verification table, under the session that made it, never a cookie. */
+export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
+/** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */
+const VERIFY_AUTHENTICATION = "/passkey/verify-authentication";
 
 /**
  * Better Auth reads these at start, and `telemetry.enabled: false` does not hold once both are set
@@ -70,6 +80,14 @@ export function createAuth(options: AuthOptions) {
       updateAge: SESSION_UPDATE_AGE_S,
       freshAge: SESSION_FRESH_AGE_S,
     },
+    // The passkey plugin creates a session after every assertion (@better-auth/passkey 1.7.25 dist/index.mjs
+    // `verifyPasskeyAuthentication`, after the counter update). An assertion here is a step-up within the caller's
+    // session, so that session is never made; the plugin then answers UNABLE_TO_CREATE_SESSION (passkeys.ts).
+    databaseHooks: {
+      session: {
+        create: { before: async (_session, ctx) => (ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
+      },
+    },
     telemetry: { enabled: false },
     // Web is the only caller, so every request has web's address: a limit keyed on it would throttle every member
     // together, and Better Auth would store it on each session. Web's own request gate limits members.
@@ -98,6 +116,27 @@ export function createAuth(options: AuthOptions) {
         rpID: new URL(options.webOrigin).hostname,
         origin: options.webOrigin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        authentication: {
+          // Runs once the assertion verified, before the plugin would sign in. The credential must be the caller's
+          // own (the plugin checks only that it exists); then the assertion is kept against the caller's session.
+          afterVerification: async ({ ctx, verification }) => {
+            const current = await getSessionFromCtx(ctx);
+            if (current === null)
+              throw new APIError("UNAUTHORIZED", { message: "No session", code: "SESSION_REQUIRED" });
+            const used = await ctx.context.adapter.findOne<{ userId: string }>({
+              model: "passkey",
+              where: [{ field: "credentialID", value: verification.authenticationInfo.credentialID }],
+            });
+            if (used?.userId !== current.user.id) {
+              throw new APIError("FORBIDDEN", { message: "Not the caller's passkey", code: "PASSKEY_NOT_OWNED" });
+            }
+            await ctx.context.internalAdapter.createVerificationValue({
+              identifier: stepUpKey(current.session.id),
+              value: current.user.id,
+              expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
+            });
+          },
+        },
       }),
     ],
   });

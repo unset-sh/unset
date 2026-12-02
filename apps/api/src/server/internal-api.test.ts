@@ -1054,6 +1054,8 @@ describe("the caller's passkeys", () => {
     ["POST", "/me/passkeys", { ceremony: "c", response: {} }],
     ["PATCH", "/me/passkeys/x", { name: "Key" }],
     ["DELETE", "/me/passkeys/x", undefined],
+    ["POST", "/me/passkey-assertions/options", undefined],
+    ["POST", "/me/passkey-assertions", { ceremony: "c", response: {} }],
   ] as const;
   const send = (app: ReturnType<typeof internalApi>, [method, path, body]: (typeof routes)[number]) =>
     app.handle(
@@ -1418,6 +1420,7 @@ describe("route access", () => {
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
+    "POST /me/passkey-assertions": { ceremony: "c", response: {} },
     "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
     "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
     "POST /me/images": PICTURE,

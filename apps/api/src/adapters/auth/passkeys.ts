@@ -5,11 +5,16 @@
 // do not (dist/index.mjs `/passkey/update-passkey` and `/passkey/delete-passkey`), so this file compares the session's
 // start with `SESSION_FRESH_AGE_S` before calling them, the same window `freshSessionMiddleware` uses (better-auth
 // 1.7.25 dist/api/routes/session.mjs). A `SESSION_NOT_FRESH` from the plugin is `sign_in_again`, not `not_found`.
+// The step-up (Fix 4): a passkey assertion through the plugin's own authentication routes, kept against the caller's
+// session by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding a passkey when the member
+// has one, and removing one, need such an assertion from the last five minutes; the first needs a ten-minute sign-in.
 // No WebAuthn is verified here; no Better Auth type leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
-import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/service.ts";
-import { SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
+import type { PasskeySummary, PasskeysPort, StepUp } from "../../modules/passkey/service.ts";
+import { FIRST_PASSKEY_SIGN_IN_S, SESSION_FRESH_AGE_S, stepUpKey, type Auth } from "./better-auth.ts";
+
+type AssertionResponse = NonNullable<Parameters<Auth["api"]["verifyPasskeyAuthentication"]>[0]>["body"]["response"];
 
 /** The plugin's challenge cookie (`advanced.webAuthnChallengeCookie`, its default), before Better Auth's prefix. */
 const CHALLENGE_COOKIE = "better-auth-passkey";
@@ -67,6 +72,45 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     return "fresh";
   };
 
+  /** The step-up state of the caller's session, with when it signed in, for the first-passkey window. */
+  const assertion = async (headers: Headers): Promise<{ state: StepUp; signedInAt: number }> => {
+    const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    if (found === null) return { state: "no_session", signedInAt: 0 };
+    const signedInAt = new Date(found.session.createdAt).getTime();
+    const owned = (await auth.api.listPasskeys({ headers })) as Stored[];
+    if (owned.length === 0) return { state: "passkey_missing", signedInAt };
+    const kept = await (await auth.$context).internalAdapter.findVerificationValue(stepUpKey(found.session.id));
+    const fresh = kept !== null && kept.value === found.user.id && new Date(kept.expiresAt).getTime() > Date.now();
+    return { state: fresh ? "fresh" : "passkey_required", signedInAt };
+  };
+
+  /** Adding a passkey: an assertion when the member has one, else a sign-in within `FIRST_PASSKEY_SIGN_IN_S`. */
+  const mayAdd = async (headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null> => {
+    const { state, signedInAt } = await assertion(headers);
+    if (state === "passkey_missing")
+      return Date.now() - signedInAt < FIRST_PASSKEY_SIGN_IN_S * 1000 ? null : "sign_in_again";
+    return state === "fresh" ? null : state;
+  };
+
+  /** The challenge cookie's value in a plugin answer's headers: the ceremony web hands back with the answer. */
+  const ceremonyOf = async (answer: Headers): Promise<string> => {
+    const name = await cookieName;
+    const ceremony = answer
+      .getSetCookie()
+      .map((line) => line.split(";", 1)[0] ?? "")
+      .find((pair) => pair.startsWith(`${name}=`))
+      ?.slice(name.length + 1);
+    if (ceremony === undefined || ceremony === "") throw new Error("passkey: no challenge cookie");
+    return ceremony;
+  };
+
+  /** The caller's headers with the ceremony as the plugin's challenge cookie. */
+  const withCeremony = async (headers: Headers, ceremony: string): Promise<Headers> => {
+    const withChallenge = new Headers(headers);
+    withChallenge.set("cookie", `${await cookieName}=${ceremony}`);
+    return withChallenge;
+  };
+
   /** A client error from the plugin: a stale session is `sign_in_again`; any other below 500 is `not_found`. */
   const refused = (error: unknown): "sign_in_again" | "not_found" | null => {
     if (refusal(error) === "SESSION_NOT_FRESH") return "sign_in_again";
@@ -75,6 +119,45 @@ export function createPasskeys(auth: Auth): PasskeysPort {
   };
 
   return {
+    stepUp: async (headers) => (await assertion(headers)).state,
+
+    // The plugin's options carry only the session's own credentials (`allowCredentials`) and the configured
+    // `userVerification: "required"`. Without a passkey they would invite any discoverable one, so that is refused.
+    async startAssertion(headers) {
+      const { state } = await assertion(headers);
+      if (state === "no_session" || state === "passkey_missing") return { ok: false, reason: state };
+      const { headers: answer, response } = await auth.api.generatePasskeyAuthenticationOptions({
+        headers,
+        returnHeaders: true,
+      });
+      return { ok: true, assertion: { options: { ...response }, ceremony: await ceremonyOf(answer) } };
+    },
+
+    // The plugin consumes the challenge once (`consumeVerificationValue`, five minutes), checks origin, host, user
+    // verification and counter, then calls better-auth.ts's `afterVerification`, which checks the owner and keeps the
+    // assertion. Its sign-in is stopped there, so UNABLE_TO_CREATE_SESSION is the success; an answer with a session
+    // would mean a sign-in happened, and is thrown on.
+    async finishAssertion(headers, { ceremony, response }) {
+      if (!COOKIE_OCTET.test(ceremony)) return "refused";
+      try {
+        await auth.api.verifyPasskeyAuthentication({
+          headers: await withCeremony(headers, ceremony),
+          // The plugin checks the shape (@simplewebauthn/server `verifyAuthenticationResponse`); a bad one is refused.
+          body: { response: response as unknown as AssertionResponse },
+        });
+      } catch (error) {
+        const code = refusal(error);
+        if (code === "UNABLE_TO_CREATE_SESSION") return "ok";
+        if (code === "SESSION_REQUIRED") return "no_session";
+        if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
+        if (code === "PASSKEY_NOT_FOUND" || code === "PASSKEY_NOT_OWNED" || code === "AUTHENTICATION_FAILED") {
+          return "refused";
+        }
+        throw error;
+      }
+      throw new Error("passkey: an assertion made a session");
+    },
+
     async list(headers) {
       try {
         const passkeys = (await auth.api.listPasskeys({ headers })) as Stored[];
@@ -86,6 +169,8 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     },
 
     async startRegistration(headers, userName) {
+      const gate = await mayAdd(headers);
+      if (gate !== null) return { ok: false, reason: gate };
       try {
         const { headers: answer, response } = await auth.api.generatePasskeyRegistrationOptions({
           headers,
@@ -93,13 +178,7 @@ export function createPasskeys(auth: Auth): PasskeysPort {
           returnHeaders: true,
         });
         // The plugin sets the challenge's id as a signed cookie; web keeps it and sends it back (finishRegistration).
-        const name = await cookieName;
-        const ceremony = answer
-          .getSetCookie()
-          .map((line) => line.split(";", 1)[0] ?? "")
-          .find((pair) => pair.startsWith(`${name}=`))
-          ?.slice(name.length + 1);
-        if (ceremony === undefined || ceremony === "") throw new Error("passkey: no challenge cookie");
+        const ceremony = await ceremonyOf(answer);
         // The plugin names the account by the member's email in `displayName` (dist/index.mjs
         // `resolveRegistrationUser`), which here is the placeholder `.invalid` address. The authenticator shows that
         // label and the server never checks it, so the member's own name for themselves goes there instead.
@@ -115,11 +194,12 @@ export function createPasskeys(auth: Auth): PasskeysPort {
 
     async finishRegistration(headers, { ceremony, response, name }) {
       if (!COOKIE_OCTET.test(ceremony)) return { ok: false, reason: "refused" };
-      const withChallenge = new Headers(headers);
-      withChallenge.set("cookie", `${await cookieName}=${ceremony}`);
+      // Checked again here: this is the write, and a passkey may have been added since the start.
+      const gate = await mayAdd(headers);
+      if (gate !== null) return { ok: false, reason: gate };
       try {
         const passkey = (await auth.api.verifyPasskeyRegistration({
-          headers: withChallenge,
+          headers: await withCeremony(headers, ceremony),
           body: { response, ...(name === undefined ? {} : { name }) },
         })) as Stored;
         return { ok: true, passkey: summary(passkey) };
@@ -154,6 +234,10 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     async remove(headers, id) {
       if ((await freshness(headers)) === "stale") return "sign_in_again";
       if (!UUID.test(id)) return "not_found";
+      const { state } = await assertion(headers);
+      // With no passkey, none of this member's has the id; without a session the plugin refuses below, as before.
+      if (state === "passkey_missing") return "not_found";
+      if (state === "passkey_required") return state;
       try {
         await auth.api.deletePasskey({ headers, body: { id } });
         return "ok";

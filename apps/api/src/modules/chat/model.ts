@@ -13,7 +13,7 @@ export const Count = closed({ unread: t.Nullable(t.Integer({ minimum: 0 })) });
 export const DidParam = t.Object({ did: t.String({ maxLength: 2048 }) });
 
 export const NoSession = Problem(401, ["no_session"]);
-export const TicketForbidden = Problem(403, ["untrusted_origin", "chat_closed"]);
+export const TicketForbidden = Problem(403, ["untrusted_origin", "chat_closed", "passkey_missing", "passkey_required"]);
 export const ChatUnavailable = Problem(503, ["chat_unavailable"]);
 /** A private member, an unknown DID and a member with no ready chat account all answer this, byte for byte. */
 export const NoContact = Problem(404, ["not_found"]);

@@ -66,7 +66,9 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
             "60 seconds and is single use by its `jti`, naming their DID, their chat localpart, a one-way reference " +
             "to this session and `state`, the one-time value the door set in this browser. The first ticket creates " +
             "the caller's chat account; while chat-admin cannot be reached that is `chat_unavailable`, and the next " +
-            "ticket tries again. A locked or deleted chat account is `chat_closed`.",
+            "ticket tries again. A locked or deleted chat account is `chat_closed`. The session must have asserted a " +
+            "passkey in the last five minutes (`POST /me/passkey-assertions`), else `passkey_required`; a member " +
+            "with no passkey gets `passkey_missing` and adds one first.",
           tags: ["chat"],
         },
       },
@@ -77,6 +79,9 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
         if (result.ok) return status(201, { ticket: result.ticket });
         if (result.reason === "no_session") return status(401, problem(401, "no_session"));
         if (result.reason === "closed") return status(403, problem(403, "chat_closed"));
+        if (result.reason === "passkey_missing" || result.reason === "passkey_required") {
+          return status(403, problem(403, result.reason));
+        }
         return status(503, problem(503, "chat_unavailable"));
       },
     )

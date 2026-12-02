@@ -31,6 +31,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const asked: string[] = [];
     const chat = createChat({
       viewerOf: async () => null,
+      stepUp: async () => "no_session",
       accounts: memoryStore(new Map([[OTHER, { localpart: LOCAL, state: "ready" }]])),
       count: async () => null,
       doorAsk: createDoorAskReader({
@@ -114,7 +115,12 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
   test("chat not configured is chat_unavailable", async () => {
     const app = internalApi(
       testDeps({
-        chat: createChat({ viewerOf: async () => null, accounts: memoryStore(new Map()), count: async () => null }),
+        chat: createChat({
+          viewerOf: async () => null,
+          stepUp: async () => "no_session",
+          accounts: memoryStore(new Map()),
+          count: async () => null,
+        }),
       }),
     );
     const response = await app.handle(

@@ -77,6 +77,7 @@ beforeAll(async () => {
 
   const chat = createChat({
     viewerOf: async () => null,
+    stepUp: async () => "no_session",
     accounts,
     count: async () => null,
   });

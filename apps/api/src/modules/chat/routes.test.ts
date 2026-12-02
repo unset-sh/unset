@@ -46,6 +46,7 @@ describe("POST /me/chat/tickets", () => {
     const rows = new Map<string, ChatAccount>();
     const chat = createChat({
       viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+      stepUp: async () => "fresh",
       accounts: memoryStore(rows),
       ticketing: { create: async () => true, sign: (body) => signEnvelope(privateKey, "api", body) },
       count: async () => null,
@@ -77,6 +78,7 @@ describe("POST /me/chat/tickets", () => {
   test("chat-admin down is 503 chat_unavailable, with no detail", async () => {
     const chat = createChat({
       viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+      stepUp: async () => "fresh",
       accounts: memoryStore(new Map()),
       ticketing: { create: async () => false, sign: async () => expect.unreachable() },
       count: async () => null,
@@ -95,6 +97,7 @@ describe("POST /me/chat/tickets", () => {
   test("chat not configured is chat_unavailable, and a locked account chat_closed", async () => {
     const unconfigured = createChat({
       viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+      stepUp: async () => "fresh",
       accounts: memoryStore(new Map()),
       count: async () => null,
     });
@@ -102,6 +105,7 @@ describe("POST /me/chat/tickets", () => {
     expect(off.status).toBe(503);
     const locked = createChat({
       viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+      stepUp: async () => "fresh",
       accounts: memoryStore(new Map([[ME, { localpart: LOCAL, state: "locked" }]])),
       ticketing: { create: async () => expect.unreachable(), sign: async () => expect.unreachable() },
       count: async () => null,
@@ -109,6 +113,39 @@ describe("POST /me/chat/tickets", () => {
     const closed = await internalApi(testDeps({ sessions: signedIn, chat: locked })).handle(ticketRequest());
     expect(closed.status).toBe(403);
     expect(((await closed.json()) as { code: string }).code).toBe("chat_closed");
+  });
+
+  test("no passkey is passkey_missing and no fresh assertion passkey_required, before an account is made", async () => {
+    for (const stepUp of ["passkey_missing", "passkey_required"] as const) {
+      const rows = new Map<string, ChatAccount>();
+      const chat = createChat({
+        viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+        stepUp: async () => stepUp,
+        accounts: memoryStore(rows),
+        ticketing: { create: async () => expect.unreachable(), sign: async () => expect.unreachable() },
+        count: async () => null,
+      });
+      const response = await internalApi(testDeps({ sessions: signedIn, chat })).handle(ticketRequest());
+      expect([response.status, await response.json()]).toEqual([
+        403,
+        { type: "about:blank", title: "Forbidden", status: 403, code: stepUp },
+      ]);
+      expect(rows.size).toBe(0);
+    }
+  });
+
+  test("the auth store down while checking the step-up is a 500 problem, and no ticket", async () => {
+    const chat = createChat({
+      viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+      stepUp: async () => {
+        throw new Error("db down");
+      },
+      accounts: memoryStore(new Map()),
+      ticketing: { create: async () => expect.unreachable(), sign: async () => expect.unreachable() },
+      count: async () => null,
+    });
+    const response = await internalApi(testDeps({ sessions: signedIn, chat })).handle(ticketRequest());
+    expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([500, "failed"]);
   });
 });
 

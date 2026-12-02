@@ -2,7 +2,7 @@
 // session as fresh as adding one (`SESSION_FRESH_AGE_S`); the plugin does not check that itself.
 import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
-import { SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
+import { SESSION_FRESH_AGE_S, STEP_UP_S, stepUpKey, type Auth } from "./better-auth.ts";
 import { createPasskeys } from "./passkeys.ts";
 
 describe("finishRegistration", () => {
@@ -36,13 +36,24 @@ const stored = {
   createdAt: new Date("2026-11-01T00:00:00.000Z"),
 };
 
-/** A stand-in session whose start is `secondsAgo`, and flags for whether the plugin was asked. */
-function passkeysAged(secondsAgo: number, plugin?: { update?: () => never; delete?: () => never }) {
+/**
+ * A stand-in session whose start is `secondsAgo`, holding one passkey and an assertion that expires in
+ * `stepUpS` seconds, and flags for whether the plugin was asked.
+ */
+function passkeysAged(
+  secondsAgo: number,
+  plugin?: { update?: () => never; delete?: () => never },
+  stepUpS = STEP_UP_S,
+) {
   let updated = false;
   let deleted = false;
   const auth = {
     api: {
-      getSession: () => ({ session: { createdAt: new Date(Date.now() - secondsAgo * 1000) } }),
+      getSession: () => ({
+        session: { id: "s1", createdAt: new Date(Date.now() - secondsAgo * 1000) },
+        user: { id: "u1" },
+      }),
+      listPasskeys: () => [stored],
       updatePasskey: () => {
         updated = true;
         if (plugin?.update) plugin.update();
@@ -53,7 +64,13 @@ function passkeysAged(secondsAgo: number, plugin?: { update?: () => never; delet
         if (plugin?.delete) plugin.delete();
       },
     },
-    $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
+    $context: Promise.resolve({
+      createAuthCookie: () => ({ name: "better-auth-passkey" }),
+      internalAdapter: {
+        findVerificationValue: (key: string) =>
+          key === stepUpKey("s1") ? { value: "u1", expiresAt: new Date(Date.now() + stepUpS * 1000) } : null,
+      },
+    }),
   } as unknown as Auth;
   return { passkeys: createPasskeys(auth), called: () => ({ updated, deleted }) };
 }
@@ -107,5 +124,27 @@ describe("rename and remove", () => {
       reason: "sign_in_again",
     });
     expect(await passkeys.remove(new Headers(), PASSKEY_ID)).toBe("sign_in_again");
+  });
+});
+
+describe("step-up", () => {
+  test("an assertion past its five minutes does not remove, and the plugin is not asked", async () => {
+    const { passkeys, called } = passkeysAged(0, undefined, -1);
+    expect(await passkeys.stepUp(new Headers())).toBe("passkey_required");
+    expect(await passkeys.remove(new Headers(), PASSKEY_ID)).toBe("passkey_required");
+    expect(called()).toEqual({ updated: false, deleted: false });
+  });
+
+  test("the auth store down fails closed: the check throws rather than answer", async () => {
+    const down = () => {
+      throw new Error("db down");
+    };
+    const auth = {
+      api: { getSession: down, listPasskeys: down },
+      $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
+    } as unknown as Auth;
+    const passkeys = createPasskeys(auth);
+    await expect(passkeys.stepUp(new Headers())).rejects.toThrow("db down");
+    await expect(passkeys.startAssertion(new Headers())).rejects.toThrow("db down");
   });
 });

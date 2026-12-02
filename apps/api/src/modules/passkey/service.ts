@@ -21,16 +21,41 @@ export type Registration = {
   readonly ceremony: string;
 };
 
+/** Options for `navigator.credentials.get` over the caller's own passkeys, bound to `ceremony` as a registration is. */
+export type Assertion = Registration;
+
+/**
+ * Whether the caller's session holds a passkey assertion made in the last five minutes. `passkey_missing`: the member
+ * has no passkey to assert with.
+ */
+export type StepUp = "fresh" | "no_session" | "passkey_missing" | "passkey_required";
+
 export type PasskeysPort = {
+  stepUp(headers: Headers): Promise<StepUp>;
+  /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
+  startAssertion(
+    headers: Headers,
+  ): Promise<{ ok: true; assertion: Assertion } | { ok: false; reason: "no_session" | "passkey_missing" }>;
+  /**
+   * Verifies the answer and keeps it against this session for five minutes; no session is made. `ceremony_expired`
+   * as for a registration; `refused`: it did not verify, or the passkey is not the caller's.
+   */
+  finishAssertion(
+    headers: Headers,
+    answer: { readonly ceremony: string; readonly response: Record<string, unknown> },
+  ): Promise<"ok" | "no_session" | "ceremony_expired" | "refused">;
   list(headers: Headers): Promise<{ ok: true; passkeys: PasskeySummary[] } | { ok: false; reason: "no_session" }>;
   /** Starts adding a passkey; `userName` is how the member's authenticator will label the account (their handle). */
   startRegistration(
     headers: Headers,
     userName: string | undefined,
-  ): Promise<{ ok: true; registration: Registration } | { ok: false; reason: "no_session" | "sign_in_again" }>;
+  ): Promise<
+    | { ok: true; registration: Registration }
+    | { ok: false; reason: "no_session" | "sign_in_again" | "passkey_required" }
+  >;
   /**
-   * `sign_in_again`: the session is older than a day (Better Auth's `freshAge`), so adding a passkey needs a fresh
-   * sign-in. `ceremony_expired`: the registration was not started, was used already or ran out of time. `refused`: the
+   * `sign_in_again`: the session is older than a day (Better Auth's `freshAge`), or, for the member's first passkey,
+   * than ten minutes. `passkey_required`: the member has a passkey and asserted none in the last five minutes. `ceremony_expired`: the registration was not started, was used already or ran out of time. `refused`: the
    * authenticator's answer did not verify, or the key cannot verify its user.
    */
   finishRegistration(
@@ -38,7 +63,7 @@ export type PasskeysPort = {
     answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly name?: string },
   ): Promise<
     | { ok: true; passkey: PasskeySummary }
-    | { ok: false; reason: "no_session" | "sign_in_again" | "ceremony_expired" | "refused" }
+    | { ok: false; reason: "no_session" | "sign_in_again" | "passkey_required" | "ceremony_expired" | "refused" }
   >;
   /**
    * `sign_in_again`: the session started more than a day ago (`SESSION_FRESH_AGE_S`), the same window as adding one.
@@ -49,6 +74,6 @@ export type PasskeysPort = {
     id: string,
     name: string,
   ): Promise<{ ok: true; passkey: PasskeySummary } | { ok: false; reason: "not_found" | "sign_in_again" }>;
-  /** `not_found` and `sign_in_again` mean the same as on `rename`. */
-  remove(headers: Headers, id: string): Promise<"ok" | "not_found" | "sign_in_again">;
+  /** `not_found` and `sign_in_again` mean the same as on `rename`; `passkey_required` as on `finishRegistration`. */
+  remove(headers: Headers, id: string): Promise<"ok" | "not_found" | "sign_in_again" | "passkey_required">;
 };
