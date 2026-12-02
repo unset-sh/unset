@@ -295,11 +295,13 @@
       <form id="save-key" class="flex flex-col gap-4" onsubmit={saved}>
         <input class="hidden" name="username" autocomplete="username" value={KEY_NAME} readonly tabindex="-1" />
         <Feedback title="Recovery key">
+          <!-- The key wraps where people read it; the field beside it is the one a password manager saves (unverified). -->
+          <p class="col-start-2 font-mono break-all" aria-hidden="true">{view.key}</p>
           <Input
             id="recovery-key"
             name="recovery-key"
             aria-label="Recovery key"
-            class="col-start-2 min-h-0 border-0 bg-transparent p-0 font-mono shadow-none"
+            class="sr-only"
             readonly
             autocomplete="new-password"
             spellcheck="false"
