@@ -974,6 +974,99 @@ declare function routes(): {
 } & {
     me: {
         page: {
+            cards: {
+                ":rkey": {
+                    visibility: {
+                        put: {
+                            body: {
+                                cid: string;
+                                visibility: "owner-only" | "public" | "signed-in" | null;
+                            };
+                            params: {
+                                rkey: string;
+                            };
+                            query: {};
+                            headers: {};
+                            response: {
+                                200: {
+                                    cid: string;
+                                    visibility?: "owner-only" | "public" | "signed-in";
+                                };
+                                400: {
+                                    type: "about:blank";
+                                    title: "Bad Request";
+                                    status: 400;
+                                    code: "invalid_request";
+                                };
+                                401: {
+                                    type: "about:blank";
+                                    title: "Unauthorized";
+                                    status: 401;
+                                    code: "no_session" | "session_ended";
+                                };
+                                403: {
+                                    type: "about:blank";
+                                    title: "Forbidden";
+                                    status: 403;
+                                    code: "forbidden" | "scope_missing" | "untrusted_origin";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Forbidden";
+                                    readonly status: 403;
+                                    readonly code: "untrusted_origin";
+                                };
+                                404: {
+                                    type: "about:blank";
+                                    title: "Not Found";
+                                    status: 404;
+                                    code: "not_found";
+                                };
+                                409: {
+                                    type: "about:blank";
+                                    title: "Conflict";
+                                    status: 409;
+                                    code: "conflict";
+                                };
+                                422: {
+                                    type: "about:blank";
+                                    title: "Unprocessable Content";
+                                    status: 422;
+                                    code: "invalid_request";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Unprocessable Content";
+                                    readonly status: 422;
+                                    readonly code: "invalid_request";
+                                };
+                                500: {
+                                    type: "about:blank";
+                                    title: "Internal Server Error";
+                                    status: 500;
+                                    code: "failed";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Internal Server Error";
+                                    readonly status: 500;
+                                    readonly code: "failed";
+                                };
+                                502: {
+                                    type: "about:blank";
+                                    title: "Bad Gateway";
+                                    status: 502;
+                                    code: "failed" | "record_invalid";
+                                };
+                                503: {
+                                    type: "about:blank";
+                                    title: "Service Unavailable";
+                                    status: 503;
+                                    code: "authorization_unavailable" | "pds_unreachable";
+                                };
+                            };
+                            error: never;
+                        };
+                    };
+                };
+            };
             documents: {
                 get: {
                     body: {};

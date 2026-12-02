@@ -3,12 +3,17 @@ import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
+import { setCardVisibility } from "../../domains/profile/card-visibility.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedPages } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   BadBody,
+  CardMissing,
+  CardVisibilityAnswer,
+  CardVisibilityBody,
+  CardVisibilityParams,
   DocumentEditBody,
   OwnedDocumentsBody,
   PageBody,
@@ -73,6 +78,66 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
             return status(403, problem(403, reason));
           case "failed":
             return status(502, problem(502, reason));
+          case "pds_unreachable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .put(
+      "/me/page/cards/:rkey/visibility",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        params: CardVisibilityParams,
+        body: CardVisibilityBody,
+        response: {
+          200: CardVisibilityAnswer,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: CardMissing,
+          409: WriteConflict,
+          502: WriteFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Choose who sees one of the caller's cards",
+          description:
+            "Sets the card's own level (`public`, `signed-in`, `owner-only`, or null to follow the page's). A card " +
+            "whose level, against the page's, is not public is moved into the caller's personal space; a public one " +
+            "back into their repo: written in the new place first, then deleted from the old. `conflict`: the card " +
+            "is no longer at `cid`. `scope_missing`: the sign-in predates the space permission; sign in again.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const result = await setCardVisibility(
+          { public: cards, private: privateCards },
+          session.did,
+          params.rkey,
+          body.cid,
+          body.visibility,
+          new Date().toISOString(),
+        );
+        if (result.ok)
+          return { cid: result.cid, ...(result.visibility === undefined ? {} : { visibility: result.visibility }) };
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "not_found":
+            return status(404, problem(404, reason));
+          case "conflict":
+            return status(409, problem(409, reason));
+          case "failed":
+          case "page_invalid":
+          case "unconfirmed":
+            return status(502, problem(502, "failed"));
           case "pds_unreachable":
             return status(503, problem(503, reason));
           default:

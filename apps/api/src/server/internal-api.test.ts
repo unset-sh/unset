@@ -1378,6 +1378,7 @@ describe("route access", () => {
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
     "PATCH /me/page/documents": { documents: [] },
+    "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
     "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
@@ -1387,7 +1388,10 @@ describe("route access", () => {
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
     return app.handle(
-      new Request(`http://backend${path.replaceAll(":id", "01")}`, { method, ...requestBody(bodyFor[route]) }),
+      new Request(`http://backend${path.replaceAll(":id", "01").replaceAll(":rkey", "3jzfcijpj2z2a")}`, {
+        method,
+        ...requestBody(bodyFor[route]),
+      }),
     );
   };
 
