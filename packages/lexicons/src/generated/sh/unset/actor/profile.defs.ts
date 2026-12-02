@@ -20,7 +20,7 @@ type Main = {
   displayName?: string
 
   /**
-   * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+   * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
    */
   avatar?: l.BlobRef
 
@@ -52,7 +52,7 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
     ),
     avatar: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.blob({
-        accept: ['image/png', 'image/jpeg'],
+        accept: ['image/png', 'image/jpeg', 'image/webp'],
         maxSize: 1000000,
       }),
     ),

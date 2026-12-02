@@ -10,7 +10,7 @@ type Main = {
      */
     displayName?: string;
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
     avatar?: l.BlobRef;
     /**
@@ -41,7 +41,7 @@ export declare const $build: {
         createdAt?: l.DatetimeString | undefined;
         displayName?: string
         /**
-         * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+         * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
          */
          | undefined;
         avatar?: l.BlobRef
@@ -65,7 +65,7 @@ export declare const $build: {
         createdAt?: l.DatetimeString | undefined;
         displayName?: string
         /**
-         * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+         * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
          */
          | undefined;
         avatar?: l.BlobRef
@@ -90,7 +90,7 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef
@@ -115,7 +115,7 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef
@@ -139,7 +139,7 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef
@@ -163,7 +163,7 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef
@@ -187,7 +187,7 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef
@@ -211,7 +211,7 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef
@@ -235,7 +235,7 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef
@@ -259,7 +259,7 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
     createdAt?: l.DatetimeString | undefined;
     displayName?: string
     /**
-     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong.
+     * Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar.
      */
      | undefined;
     avatar?: l.BlobRef

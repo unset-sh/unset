@@ -1587,6 +1587,25 @@ describe("a library image", () => {
       expect({ path, status: (await read(app, path)).status }).toEqual({ path, status: 422 });
     }
   });
+
+  test("an_avatar_is_read_by_owner_did_and_blob_cid", async () => {
+    const asked: string[][] = [];
+    const app = internalApi(
+      testDeps({
+        libraryImages: {
+          readAvatar: async (did, cid) => {
+            asked.push([did, cid]);
+            return { ok: true, bytes: FILE };
+          },
+        },
+      }),
+    );
+    const response = await read(app, `/users/${DID}/avatar/${VERSION}`);
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([[DID, VERSION]]);
+    expect((await read(app, `/users/alice.example.com/avatar/${VERSION}`)).status).toBe(422);
+  });
 });
 
 describe("web search", () => {

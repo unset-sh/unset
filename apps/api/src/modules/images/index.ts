@@ -8,7 +8,14 @@ import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
-import { DraftBody, LibraryImageParams, LibraryImageRefused, MAX_UPLOAD_BYTES, UploadRefused } from "./model.ts";
+import {
+  AvatarParams,
+  DraftBody,
+  LibraryImageParams,
+  LibraryImageRefused,
+  MAX_UPLOAD_BYTES,
+  UploadRefused,
+} from "./model.ts";
 
 /** A library image's file, read from its owner's PDS (adapters/atproto/public-image.ts). */
 export type LibraryImagesPort = {
@@ -20,6 +27,8 @@ export type LibraryImagesPort = {
     | { readonly ok: true; readonly bytes: Uint8Array }
     | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   >;
+  /** The picture `did` chose as their avatar, when its blob CID is `cid`. */
+  readAvatar(did: string, cid: string): ReturnType<LibraryImagesPort["read"]>;
 };
 
 export type ImageDeps = {
@@ -33,6 +42,8 @@ export const IMAGE_ACCESS = {
   "POST /me/images": { resource: "profile", action: "update" },
   // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
   "GET /users/:actor/images/:rkey/:cid": "public",
+  // The avatar is part of the public profile record, as its name is.
+  "GET /users/:actor/avatar/:cid": "public",
 } as const;
 
 export function imageRoutes({ sessions, images, libraryImages, authorizer }: ImageDeps) {
@@ -64,6 +75,47 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
       },
       async ({ params, set, status }) => {
         const result = await libraryImages.read(params.actor, params.rkey, params.cid);
+        if (result.ok) {
+          set.headers["content-type"] = "application/octet-stream";
+          return result.bytes.slice().buffer;
+        }
+        const { reason } = result;
+        switch (reason) {
+          case "not_found":
+            return status(404, problem(404, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "unavailable":
+            return status(503, problem(503, "pds_unreachable"));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .get(
+      "/users/:actor/avatar/:cid",
+      {
+        params: AvatarParams,
+        response: {
+          200: t.ArrayBuffer(),
+          404: LibraryImageRefused[404],
+          502: LibraryImageRefused[502],
+          503: LibraryImageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The picture an account chose as its avatar, for any reader",
+          description:
+            "The WebP file `actor`'s `sh.unset.actor.profile` names as its avatar, when its blob CID is `cid` and it " +
+            "is not the generated avatar (`application/octet-stream`). Read from the owner's PDS with no session, " +
+            "and answered only when it is WebP by its own bytes, at most 1,000,000 bytes, and the very file `cid` " +
+            "names. `actor` is the owner's DID. `not_found`: no such DID or profile, or another avatar. `failed`: the " +
+            "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read.",
+          tags: ["images"],
+        },
+      },
+      async ({ params, set, status }) => {
+        const result = await libraryImages.readAvatar(params.actor, params.cid);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

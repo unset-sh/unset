@@ -21,6 +21,8 @@ export const ProfileBody = closed({
   handle: t.Optional(t.String({ minLength: 1 })),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
+  /** The CID of the picture the member chose; absent shows their generated avatar. */
+  avatar: t.Optional(t.String({ minLength: 1 })),
 });
 /**
  * Lexicon limits for the card bodies (packages/lexicons/lexicons/sh/unset/card/*.json, embed/defs.json). A lexicon
@@ -176,6 +178,7 @@ export const PublicProfileBody = closed({
   handle: t.String({ minLength: 1 }),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
+  avatar: t.Optional(t.String({ minLength: 1 })),
   cards: t.Array(PublicCard, { maxItems: 100 }),
 });
 /**
@@ -186,6 +189,8 @@ export const ProfileEditBody = closed(
   {
     displayName: t.Optional(t.String({ maxLength: 640 })),
     description: t.Optional(t.String({ maxLength: 2560 })),
+    /** A picture draft from `POST /me/images` to show as the avatar, or null to go back to the generated one. */
+    avatar: t.Optional(t.Nullable(t.String({ format: "uuid" }))),
   },
   { minProperties: 1 },
 );
@@ -194,7 +199,7 @@ export const ProfileEditBody = closed(
 export const ProfileRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "drafts_unavailable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
 /** A public profile was not found, or the lookup could not be completed. */
@@ -203,6 +208,7 @@ export const PublicUnavailable = Problem(503, ["pds_unreachable"]);
 /** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
 export const EditRefused = t.Union([
   FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),
+  FieldProblem(400, ["image_draft_missing", "image_too_large"], ["avatar"]),
   Problem(400, ["invalid_request"]),
 ]);
 export const WriteConflict = Problem(409, ["conflict"]);

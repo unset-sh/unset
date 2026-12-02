@@ -1,6 +1,6 @@
 // The profile's fields and the record they are written to: the fields sh.unset.actor.profile has, against the generated lexicon code.
 import { describe, expect, test } from "bun:test";
-import { parseEdit, parseField, readField, withEdit } from "./profile.ts";
+import { chosenAvatar, parseEdit, parseField, readField, withAvatar, withEdit } from "./profile.ts";
 
 const parseDisplayName = (raw: unknown) => parseField("displayName", raw);
 const readDisplayName = (stored: unknown) => readField("displayName", stored);
@@ -151,5 +151,42 @@ describe("an edit", () => {
       ok: true,
       record: { $type: "sh.unset.actor.profile", displayName: "New", createdAt: "2026-10-01T00:00:00.000Z" },
     });
+  });
+});
+
+describe("the chosen avatar", () => {
+  const blob = (link: string, mimeType: string) => ({
+    $type: "blob" as const,
+    ref: { $link: link },
+    mimeType,
+    size: 10,
+  });
+  const circle = blob("bafkreicircle", "image/png");
+  const generatedAvatar = {
+    scheme: "ascii-framed-v1",
+    circleDark: circle,
+    circleLight: circle,
+    squareDark: circle,
+    squareLight: circle,
+  };
+  const record = { $type: "sh.unset.actor.profile" as const, createdAt: NOW, generatedAvatar, avatar: circle };
+
+  test("the generated dark circle in avatar is no chosen picture", () => {
+    expect(chosenAvatar(record)).toBeUndefined();
+  });
+
+  test("a WebP the member chose is named, and going back restores the generated circle", () => {
+    const chosen = withAvatar(record, blob("bafkreichosen", "image/webp"));
+    expect(chosenAvatar(chosen)).toBe("bafkreichosen");
+    expect(chosen.generatedAvatar).toEqual(generatedAvatar);
+    const back = withAvatar(chosen, null);
+    expect(back.avatar).toEqual(circle);
+    expect(chosenAvatar(back)).toBeUndefined();
+  });
+
+  test("another client's PNG or JPEG avatar is not served as chosen, and no generated avatar means none after going back", () => {
+    expect(chosenAvatar({ avatar: blob("bafkreijpeg", "image/jpeg") })).toBeUndefined();
+    const { generatedAvatar: _g, ...plain } = record;
+    expect(withAvatar({ ...plain, avatar: blob("bafkreichosen", "image/webp") }, null).avatar).toBeUndefined();
   });
 });

@@ -8,13 +8,18 @@ export type ProfileView = {
   readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
+  readonly avatar?: string;
 };
 export type ProfileField = "displayName" | "description";
-export type ProfileEdit = { readonly [F in ProfileField]?: string };
+export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 type ProfileReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
 type ProfileWriteFailure = ProfileReadFailure | "conflict" | "record_invalid";
 type EditRefusal =
   | { readonly reason: "field_refused"; readonly field: ProfileField; readonly code: "text_invalid" | "text_too_long" }
+  | {
+      readonly reason: "avatar_refused";
+      readonly code: "image_draft_missing" | "image_too_large" | "drafts_unavailable";
+    }
   | { readonly reason: ProfileWriteFailure };
 
 export type ProfilesPort = {

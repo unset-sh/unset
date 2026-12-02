@@ -5,7 +5,7 @@ import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { extractPdsUrl } from "@atproto/did";
 import { type PublicCard, publicMember } from "../../domains/profile/public-page.ts";
-import { readField } from "../../domains/profile/profile.ts";
+import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
@@ -16,6 +16,7 @@ export type PublicProfile = {
   readonly handle: string;
   readonly displayName?: string;
   readonly description?: string;
+  readonly avatar?: string;
 };
 
 export type PublicProfileResult =
@@ -74,6 +75,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       if (!member.ok) return member;
       const displayName = readField("displayName", member.profile);
       const description = readField("description", member.profile);
+      const avatar = chosenAvatar(member.profile);
       return {
         ok: true,
         profile: {
@@ -81,6 +83,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           handle: resolved.handle,
           ...(displayName === undefined ? {} : { displayName }),
           ...(description === undefined ? {} : { description }),
+          ...(avatar === undefined ? {} : { avatar }),
         },
         cards: member.cards,
       };

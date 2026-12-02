@@ -110,6 +110,11 @@ const isWebp = (bytes: Uint8Array) =>
  * lexicon's size, WebP by their own first bytes (the declared type may be wrong), and the very bytes the blob's CID
  * hashes, so they never change for that record version.
  */
+/** Whether `bytes` are a WebP within `maxBytes` and the very file blob CID `cid` names. */
+export async function isWebpFile(cid: string, bytes: Uint8Array, maxBytes: number): Promise<boolean> {
+  return bytes.length <= maxBytes && isWebp(bytes) && bytesMatchCid(cid, bytes);
+}
+
 export async function isRecordFile(record: sh.unset.embed.image.Main, bytes: Uint8Array): Promise<boolean> {
   if (bytes.length > MAX_FILE_BYTES || !isWebp(bytes)) return false;
   return bytesMatchCid(blobCid(record.image), bytes);

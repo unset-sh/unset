@@ -612,6 +612,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         handle?: string;
                         displayName?: string;
                         description?: string;
+                        avatar?: string;
                     };
                     400: {
                         type: "about:blank";
@@ -668,7 +669,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         type: "about:blank";
                         title: "Service Unavailable";
                         status: 503;
-                        code: "authorization_unavailable" | "pds_unreachable";
+                        code: "authorization_unavailable" | "drafts_unavailable" | "pds_unreachable";
                     };
                 };
                 error: never;
@@ -677,6 +678,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                 body: {
                     displayName?: string;
                     description?: string;
+                    avatar?: string | null;
                 };
                 params: {};
                 query: unknown;
@@ -687,6 +689,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         handle?: string;
                         displayName?: string;
                         description?: string;
+                        avatar?: string;
                     };
                     400: {
                         type: "about:blank";
@@ -699,6 +702,12 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         status: 400;
                         code: "text_invalid" | "text_too_long";
                         field: "description" | "displayName";
+                    } | {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "image_draft_missing" | "image_too_large";
+                        field: "avatar";
                     };
                     401: {
                         type: "about:blank";
@@ -755,7 +764,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         type: "about:blank";
                         title: "Service Unavailable";
                         status: 503;
-                        code: "authorization_unavailable" | "pds_unreachable";
+                        code: "authorization_unavailable" | "drafts_unavailable" | "pds_unreachable";
                     };
                 };
                 error: never;
@@ -778,6 +787,7 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             handle: string;
                             displayName?: string;
                             description?: string;
+                            avatar?: string;
                             cards: ({
                                 kind: "text";
                                 surface?: "filled" | "outlined" | "plain";
@@ -1766,6 +1776,75 @@ declare function routes(): import("elysia").Elysia<"", "local", {
     };
     users: {
         ":actor": {
+            avatar: {
+                ":cid": {
+                    get: {
+                        body: unknown;
+                        params: {
+                            actor: string;
+                            cid: string;
+                        };
+                        query: unknown;
+                        headers: unknown;
+                        response: {
+                            200: ArrayBuffer;
+                            400: {
+                                type: "about:blank";
+                                title: "Bad Request";
+                                status: 400;
+                                code: "invalid_request";
+                            };
+                            403: {
+                                readonly type: "about:blank";
+                                readonly title: "Forbidden";
+                                readonly status: 403;
+                                readonly code: "untrusted_origin";
+                            };
+                            404: {
+                                type: "about:blank";
+                                title: "Not Found";
+                                status: 404;
+                                code: "not_found";
+                            };
+                            422: {
+                                type: "about:blank";
+                                title: "Unprocessable Content";
+                                status: 422;
+                                code: "invalid_request";
+                            } | {
+                                readonly type: "about:blank";
+                                readonly title: "Unprocessable Content";
+                                readonly status: 422;
+                                readonly code: "invalid_request";
+                            };
+                            500: {
+                                type: "about:blank";
+                                title: "Internal Server Error";
+                                status: 500;
+                                code: "failed";
+                            } | {
+                                readonly type: "about:blank";
+                                readonly title: "Internal Server Error";
+                                readonly status: 500;
+                                readonly code: "failed";
+                            };
+                            502: {
+                                type: "about:blank";
+                                title: "Bad Gateway";
+                                status: 502;
+                                code: "failed";
+                            };
+                            503: {
+                                type: "about:blank";
+                                title: "Service Unavailable";
+                                status: 503;
+                                code: "pds_unreachable";
+                            };
+                        };
+                        error: never;
+                    };
+                };
+            };
             images: {
                 ":rkey": {
                     ":cid": {

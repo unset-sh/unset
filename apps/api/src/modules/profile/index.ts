@@ -100,12 +100,13 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           400: EditRefused,
         },
         detail: {
-          summary: "Edit the caller's display name and description; an empty one removes it",
+          summary: "Edit the caller's display name, description and avatar; an empty name or description removes it",
           description:
             "Reads the caller's `sh.unset.actor.profile/self`, changes only the fields the body names and writes it " +
             "back with a " +
             "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
-            "Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not " +
+            "Every other field is kept. `avatar` names a picture draft (`POST /me/images`) to show as the avatar in " +
+            "every frame, sent to the caller's PDS first, or null to go back to the generated avatar. `record_invalid`: the stored record breaks the lexicon, so it is not " +
             "written back under the caller's name.",
           tags: ["profile"],
         },
@@ -119,6 +120,11 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
         const result = await profiles.edit(session.did, body);
         if (result.ok) return result.profile;
         if (result.reason === "field_refused") return status(400, fieldProblem(400, result.code, result.field));
+        if (result.reason === "avatar_refused") {
+          return result.code === "drafts_unavailable"
+            ? status(503, problem(503, result.code))
+            : status(400, fieldProblem(400, result.code, "avatar"));
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":
@@ -170,6 +176,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
             handle: result.profile.handle,
             ...(result.profile.displayName === undefined ? {} : { displayName: result.profile.displayName }),
             ...(result.profile.description === undefined ? {} : { description: result.profile.description }),
+            ...(result.profile.avatar === undefined ? {} : { avatar: result.profile.avatar }),
             cards: [...result.cards],
           };
         }

@@ -5,7 +5,7 @@ import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
-import { createPictureUpload } from "./adapters/atproto/pds/blob-upload.ts";
+import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
@@ -171,6 +171,8 @@ const profiles = createProfiles({
     upload: createPictureUpload(pdsCall),
     skipped: (reason) => log.warn("profile.avatar_skipped", { reason }),
   },
+  // A chosen avatar is a picture draft (`images`, below), sent to the member's PDS as a card's picture is.
+  pictures: { draft: (did, id) => images.draft(did, id), upload: createWebpUpload(pdsCall) },
 });
 const pages = createProfileVisibility({
   store: createPageStore(pdsCall),

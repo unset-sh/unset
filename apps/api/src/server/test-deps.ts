@@ -86,6 +86,7 @@ export function testDeps(
   };
   const libraryImages: LibraryImagesPort = {
     read: unused("libraryImages.read"),
+    readAvatar: unused("libraryImages.readAvatar"),
     ...overrides.libraryImages,
   };
   const passkeys: PasskeysPort = {

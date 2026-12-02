@@ -6,7 +6,9 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { DidError, extractPdsUrl } from "@atproto/did";
 import { blobCid } from "@unset-sh/lexicons";
 import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
-import { isRecordFile, parseImageRecord } from "../../domains/image/image.ts";
+import { isRecordFile, isWebpFile, parseImageRecord } from "../../domains/image/image.ts";
+import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
+import { MAIN_PAGE } from "../../domains/profile/visibility.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { type PublicReadFailure, publicAgent, publicReadFailure, readPublicRecord } from "./pds/public-record.ts";
@@ -51,6 +53,30 @@ export function createPublicImages(options: PublicImageOptions) {
         return publicReadFailure(error, "BlobNotFound");
       }
       return (await isRecordFile(parsed.record, bytes)) ? { ok: true, bytes } : { ok: false, reason: "failed" };
+    },
+
+    /**
+     * The picture `did` chose as their avatar, when its blob CID is `cid` (profile.ts `chosenAvatar`): a WebP within
+     * the lexicon's `avatar.maxSize`, the very file the CID names. A generated or another avatar is not_found.
+     */
+    async readAvatar(did: string, cid: string): Promise<PublicImageResult> {
+      let service: URL;
+      try {
+        service = extractPdsUrl(await dids.resolve(did as Parameters<typeof dids.resolve>[0]));
+      } catch (error) {
+        if (error instanceof DidError && error.status >= 500) return { ok: false, reason: "unavailable" };
+        return { ok: false, reason: "not_found" };
+      }
+      const stored = await readPublicRecord(fetch, service, did, PROFILE_COLLECTION, MAIN_PAGE);
+      if (!stored.ok) return stored;
+      if (chosenAvatar(stored.value) !== cid) return { ok: false, reason: "not_found" };
+      let bytes: Uint8Array;
+      try {
+        bytes = (await publicAgent(options.fileFetch, service).com.atproto.sync.getBlob({ did, cid })).data;
+      } catch (error) {
+        return publicReadFailure(error, "BlobNotFound");
+      }
+      return (await isWebpFile(cid, bytes, MAX_AVATAR_BYTES)) ? { ok: true, bytes } : { ok: false, reason: "failed" };
     },
   };
 }

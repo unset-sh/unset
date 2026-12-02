@@ -6,7 +6,7 @@
 // maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
 // handle"), so an emptied name removes the field rather than being refused.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { GeneratedAvatar } from "./generated-avatar.ts";
+import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
 
 const profile = sh.unset.actor.profile;
@@ -143,4 +143,43 @@ export function holdsGeneratedAvatar(stored: unknown): boolean {
 export function withGeneratedAvatar(record: ProfileRecord, avatar: GeneratedAvatar): ProfileRecord {
   if (record.generatedAvatar !== undefined) return record;
   return { ...record, generatedAvatar: avatar, ...(record.avatar === undefined ? { avatar: avatar.circleDark } : {}) };
+}
+
+/** The lexicon's `avatar.maxSize`, smaller than a library picture's. */
+export const MAX_AVATAR_BYTES = 1_000_000;
+
+/** A blob's CID in a record's JSON, or undefined when the value is not a blob. */
+const blobLink = (value: unknown): string | undefined => {
+  const ref = typeof value === "object" && value !== null ? (value as { ref?: unknown }).ref : undefined;
+  const link = typeof ref === "object" && ref !== null ? (ref as { $link?: unknown }).$link : undefined;
+  return typeof link === "string" ? link : undefined;
+};
+
+/**
+ * The CID of the picture the member chose as their avatar, or undefined when `avatar` is absent or is the generated
+ * dark circle. Only a WebP is named: that is what unset.sh writes (a library picture the image worker made), and
+ * readers serve no other type without re-encoding it (the lexicon's `avatar`).
+ */
+export function chosenAvatar(stored: unknown): string | undefined {
+  const record = storedObject(stored);
+  const avatar = record.avatar;
+  const link = blobLink(avatar);
+  if (link === undefined || (avatar as { mimeType?: unknown }).mimeType !== "image/webp") return undefined;
+  const generated = record.generatedAvatar;
+  const circle =
+    typeof generated === "object" && generated !== null
+      ? (generated as { circleDark?: unknown }).circleDark
+      : undefined;
+  return link === blobLink(circle) ? undefined : link;
+}
+
+/**
+ * `record` with `picture` as its avatar, or, for null, the generated dark circle back (no avatar when there is none).
+ * The generated avatar itself is kept, so the member can go back to it.
+ */
+export function withAvatar(record: ProfileRecord, picture: StoredBlob | null): ProfileRecord {
+  if (picture !== null) return { ...record, avatar: picture };
+  const { avatar: _avatar, ...rest } = record;
+  const generated = record.generatedAvatar as GeneratedAvatar | undefined;
+  return (generated === undefined ? rest : { ...rest, avatar: generated.circleDark }) as ProfileRecord;
 }
