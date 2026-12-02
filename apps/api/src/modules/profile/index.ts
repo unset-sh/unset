@@ -21,7 +21,7 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
+import type { MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -30,9 +30,10 @@ export type ProfileDeps = {
   /** The private cards in a member's personal space, read with their own grant. */
   readonly privatePages: PrivatePagesPort;
   readonly authorizer: Authorizer;
+  readonly members: MembersPort;
 };
 
-export function profileRoutes({ sessions, profiles, publicProfiles, privatePages, authorizer }: ProfileDeps) {
+export function profileRoutes({ sessions, profiles, publicProfiles, privatePages, authorizer, members }: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -158,7 +159,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, privatePages
             "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
             "Each carries its grid `layout` when the page gives one; the reader places a " +
             "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
-            "has no name or description. An unknown actor, or one with neither record, is not_found. A lookup that could not finish is pds_unreachable.",
+            "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable.",
           tags: ["profile"],
         },
       },
@@ -193,6 +194,11 @@ export function profileRoutes({ sessions, profiles, publicProfiles, privatePages
             (ref) => isOwner || cardVisibility(visibility, ref.visibility) === "signed-in",
           );
           return { ...shown, cards: [...result.cards, ...(extra.ok ? extra.cards : [])] };
+        }
+        // A member who has not saved a profile or a page yet still has one: their handle, nothing else, and public.
+        if (result.reason === "no_records") {
+          if (await members.has(result.did)) return { did: result.did, handle: result.handle, cards: [] };
+          return status(404, problem(404, "not_found"));
         }
         const { reason } = result;
         switch (reason) {

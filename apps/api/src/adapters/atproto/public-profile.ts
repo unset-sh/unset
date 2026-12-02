@@ -8,6 +8,7 @@ import { extractPdsUrl } from "@atproto/did";
 import { type PublicCard, publicMember } from "../../domains/profile/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
 import type { Visibility } from "../../domains/profile/visibility.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import type { AppviewIndex } from "../postgres/appview-index.ts";
@@ -29,7 +30,9 @@ export type PublicProfileResult =
       readonly cards: readonly PublicCard[];
       readonly visibility: Visibility;
     }
-  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+  /** The account resolves but holds neither an unset profile nor a page. */
+  | { readonly ok: false; readonly reason: "no_records"; readonly did: Did; readonly handle: string };
 
 export type PublicProfileOptions = {
   readonly fetch: Fetch;
@@ -81,7 +84,11 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           (await options.index?.read(resolved.did, collection, rkey)) ??
           readPublicRecord(fetch, service, resolved.did, collection, rkey),
       );
-      if (!member.ok) return member;
+      if (!member.ok) {
+        return member.reason === "not_found"
+          ? { ok: false, reason: "no_records", did: resolved.did as Did, handle: resolved.handle }
+          : member;
+      }
       const displayName = readField("displayName", member.profile);
       const description = readField("description", member.profile);
       const avatar = chosenAvatar(member.profile);

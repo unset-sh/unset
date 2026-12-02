@@ -3,14 +3,19 @@ import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { PublicProfilesPort } from "./service.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
-const get = (actor: string, read: PublicProfilesPort["read"]) =>
-  internalApi(testDeps({ publicProfiles: { read }, sessions: { current: async () => null } })).handle(
-    new Request(`http://backend/users/${actor}/profile`),
-  );
+const get = (actor: string, read: PublicProfilesPort["read"], member = false) =>
+  internalApi(
+    testDeps({
+      publicProfiles: { read },
+      sessions: { current: async () => null },
+      members: { has: async () => member },
+    }),
+  ).handle(new Request(`http://backend/users/${actor}/profile`));
 
 describe("GET /users/:actor/profile", () => {
   test("returns the resolver profile with no session", async () => {
@@ -95,6 +100,19 @@ describe("GET /users/:actor/profile", () => {
     }));
     expect(response.status).toBe(200);
     expect(((await response.json()) as { cards: unknown }).cards).toEqual(cards);
+  });
+
+  test("a member who saved no profile or page yet has their handle and no cards; an account that never joined, none", async () => {
+    const empty: PublicProfilesPort["read"] = async () => ({
+      ok: false,
+      reason: "no_records",
+      did: DID as Did,
+      handle: "ada.test",
+    });
+    const member = await get(DID, empty, true);
+    expect(member.status).toBe(200);
+    expect(await member.json()).toEqual({ did: DID, handle: "ada.test", cards: [] });
+    expect((await get(DID, empty, false)).status).toBe(404);
   });
 
   test("an unknown actor and a missing record are the same not_found", async () => {

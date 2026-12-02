@@ -18,6 +18,16 @@ import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps } from "./test-deps.ts";
 
+// A page for signed-in members only, so the authorizer decides (a public page would answer without it).
+const NARROW_PAGE = {
+  read: async () => ({
+    ok: true as const,
+    profile: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "m.test" },
+    cards: [],
+    visibility: "signed-in" as const,
+  }),
+};
+
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
 const WRITE_MODEL = join(import.meta.dirname, "../../../../packages/authz/src/openfga/write-model.ts");
@@ -100,7 +110,12 @@ beforeAll(async () => {
     count: async () => null,
   });
   app = internalApi(
-    testDeps({ sessions: { current: async () => ({ did: CALLER, expiresAt: new Date() }) }, authorizer, chat }),
+    testDeps({
+      sessions: { current: async () => ({ did: CALLER, expiresAt: new Date() }) },
+      authorizer,
+      chat,
+      publicProfiles: NARROW_PAGE,
+    }),
   );
 });
 afterAll(() => postgres.stop());

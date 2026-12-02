@@ -31,17 +31,27 @@ import {
   TicketForbidden,
   TicketRequest,
 } from "./model.ts";
+import type { PublicProfilesPort } from "../profile/service.ts";
 import type { ChatPort } from "./service.ts";
 
 export type ChatDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly chat: ChatPort;
   readonly authorizer: Authorizer;
+  readonly publicProfiles: PublicProfilesPort;
 };
 
-export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
-  /** What `viewer` may learn of `did`: `found` only when it may read their profile; every other no is `null`. */
+export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatDeps) {
+  /**
+   * What `viewer` may learn of `did`: `found` only when they may read their profile, by the same rule as their page.
+   * The page's level on their PDS decides: a public page (or none saved yet) is open to all; only a narrower level
+   * asks the authorizer. Every other no is `null`.
+   */
   const readable = async <T>(viewer: Principal, did: Did, found: () => Promise<T | null>) => {
+    const page = await publicProfiles.read(did);
+    if (!page.ok && page.reason === "unavailable") return "unavailable" as const;
+    if ((page.ok && page.visibility === "public") || (!page.ok && page.reason === "no_records")) return found();
+    if (!page.ok) return null;
     const decision = await authorizer.may(viewer, "read", ownProfile(did));
     if (decision === "unavailable") return "unavailable" as const;
     return decision === "allow" ? found() : null;

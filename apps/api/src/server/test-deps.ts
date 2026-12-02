@@ -158,6 +158,7 @@ export function testDeps(
     oauthClientMetadata: unused("oauthClientMetadata"),
     searchWeb: unused("searchWeb"),
     webOrigin: WEB_ORIGIN,
+    members: { has: unused("members.has") },
     ...overrides,
     sessions,
     profiles,

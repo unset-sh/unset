@@ -41,8 +41,8 @@ function context(): PdsContext {
 }
 
 export function createSpaceReader(options: SpaceReaderOptions) {
-  const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
-  const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
+  const guarded = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
+  const dids = createDidResolver({ fetch: guarded, plcDirectoryUrl: options.plcUrl });
   // shortcut: one credential per (viewer, space) for 5 minutes in this process, under the space host's 10-minute
   // default; share it across instances when there is more than one API process.
   const credentials = new Map<string, { readonly token: string; readonly key: P256Keypair; readonly until: number }>();
@@ -70,7 +70,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     if (delegation.kind !== "ok") return { ok: false as const, reason: "unavailable" as const };
     if (delegation.value === null) return { ok: false as const, reason: "forbidden" as const };
     const keypair = await P256Keypair.create();
-    const authorized = await fetch(new URL("/xrpc/com.atproto.space.authorizeSpaceSync", host), {
+    const authorized = await guarded(new URL("/xrpc/com.atproto.space.authorizeSpaceSync", host), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ space, credentialKey: keypair.did(), delegationToken: delegation.value }),
@@ -113,7 +113,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       });
       const { keyShare } = await encapsulate(`did:key:${kem}`);
       headers["accept-signature"] = formatMacRequest(RECORD_MAC_PROFILE, keyShare);
-      const response = await fetch(
+      const response = await guarded(
         new URL(
           `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
           repoHost,

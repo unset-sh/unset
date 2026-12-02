@@ -12,6 +12,16 @@ import { createChat } from "../modules/chat/service.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps } from "./test-deps.ts";
 
+// A page for signed-in members only, so the authorizer decides (a public page would answer without it).
+const NARROW_PAGE = {
+  read: async () => ({
+    ok: true as const,
+    profile: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "m.test" },
+    cards: [],
+    visibility: "signed-in" as const,
+  }),
+};
+
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const LOCAL = "e".repeat(24) as Localpart;
 /** The viewer's one live unset.sh session; the door holds its reference from the ticket. */
@@ -64,6 +74,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const app = internalApi(
       testDeps({
         sessions: { current: async () => null },
+        publicProfiles: NARROW_PAGE,
         authorizer: {
           may: async (principal, action, resource) => {
             asked.push(`${principal.kind === "member" ? principal.did : "anonymous"} ${action} ${resource.id}`);

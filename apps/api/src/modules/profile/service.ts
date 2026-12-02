@@ -39,8 +39,13 @@ export type PublicProfilesPort = {
         visibility: "public" | "signed-in" | "owner-only";
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
+    /** The account resolves but holds neither an unset profile nor a page. */
+    | { ok: false; reason: "no_records"; did: Did; handle: string }
   >;
 };
+
+/** Whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet. */
+export type MembersPort = { has(did: Did): Promise<boolean> };
 
 /** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
 export type PrivatePagesPort = {

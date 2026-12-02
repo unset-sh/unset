@@ -8,6 +8,16 @@ import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
 import { createChat } from "./service.ts";
 
+// A page for signed-in members only, so the authorizer decides (a public page would answer without it).
+const NARROW_PAGE = {
+  read: async () => ({
+    ok: true as const,
+    profile: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "m.test" },
+    cards: [],
+    visibility: "signed-in" as const,
+  }),
+};
+
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const STATE = "S".repeat(43);
@@ -190,10 +200,29 @@ describe("GET /users/:actor/chat-contact", () => {
           },
         },
         chat: { contact: async () => localpart },
+        publicProfiles: NARROW_PAGE,
       }),
     );
     return { asked, response: app.handle(new Request(`http://backend/users/${did}/chat-contact`)) };
   };
+
+  test("a public page, or a member with none saved yet, answers without asking the authorizer", async () => {
+    for (const read of [
+      async () => ({
+        ok: true as const,
+        profile: { did: OTHER, handle: "o.test" },
+        cards: [],
+        visibility: "public" as const,
+      }),
+      async () => ({ ok: false as const, reason: "no_records" as const, did: OTHER as Did, handle: "o.test" }),
+    ]) {
+      const app = internalApi(
+        testDeps({ sessions: signedIn, publicProfiles: { read }, chat: { contact: async () => LOCAL } }),
+      );
+      const answer = await app.handle(new Request(`http://backend/users/${OTHER}/chat-contact`));
+      expect(await answer.json()).toEqual({ localpart: LOCAL });
+    }
+  });
 
   test("answers the localpart when the caller may read the profile", async () => {
     const { asked, response } = lookup("allow", LOCAL);

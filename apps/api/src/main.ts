@@ -14,6 +14,7 @@ import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
+import { createMembers } from "./adapters/postgres/members.ts";
 import {
   createAuth,
   createAuthDatabase,
@@ -402,6 +403,7 @@ serve(
     passkeys,
     profiles,
     publicProfiles,
+    members: createMembers(pool),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages,
