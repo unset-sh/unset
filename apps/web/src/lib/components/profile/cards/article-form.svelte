@@ -19,11 +19,11 @@
     withAlt,
   } from "#lib/card-board/content.ts";
   import type { Uploaded, UploadedFile } from "#lib/image-library/upload.ts";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import * as Popover from "#lib/components/ui/popover/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import PictureField from "./picture-field.svelte";
 
   let {

@@ -35,6 +35,7 @@ COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
+COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
 # @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources

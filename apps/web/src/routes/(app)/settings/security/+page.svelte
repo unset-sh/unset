@@ -7,13 +7,13 @@
   // the answer back. Renaming and removing are plain forms that work with no script. Adding a second passkey and
   // removing one first need a passkey assertion: on `stepUp` the page runs it (#lib/passkey/confirm.ts) and sends the
   // same form once more.
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { confirmPasskey } from "#lib/passkey/confirm.ts";
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";

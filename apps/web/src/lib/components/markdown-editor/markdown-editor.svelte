@@ -3,7 +3,7 @@
   import type { Crepe } from "@milkdown/crepe";
   import type { replaceAll as ReplaceAll } from "@milkdown/kit/utils";
   import { shift, size } from "@floating-ui/dom";
-  import { cn, type WithElementRef } from "#lib/utils.js";
+  import { cn, type WithElementRef } from "@unset-sh/ui/utils.js";
   import type { HTMLAttributes } from "svelte/elements";
   import { onMount, untrack } from "svelte";
   import DOMPurify from "dompurify";

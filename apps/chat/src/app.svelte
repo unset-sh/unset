@@ -15,11 +15,11 @@
   import type { DockLayout } from "./core/dock.ts";
   import { CHECK_LENGTH, KEY_FILE_NAME, keyFileText, matchesEnd } from "./core/recovery-key.ts";
   import Conversations from "#lib/components/chat/conversations.svelte";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import { Label } from "#lib/components/ui/label/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
 
   const dock = new URLSearchParams(window.location.search).has("dock") && window.parent !== window;
 

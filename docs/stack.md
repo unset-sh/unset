@@ -28,7 +28,7 @@ version or copied-source revision.
 
 **SvelteKit 3** takes its configuration from the `sveltekit()` plugin in `apps/web/vite.config.ts`. There is no `svelte.config.js`; SvelteKit 3 refuses that file. Shared code is imported as `#lib`, declared under `imports` in `apps/web/package.json`, with the file extension on each import. The production process is adapter-node's custom server: `apps/web/server.ts` imports the built `handler`, sets `ORIGIN` and `BODY_SIZE_LIMIT` (the variables the handler reads), and does its own listen and drain on `node:http`.
 
-**Tailwind 4** is the Vite plugin plus `@import "tailwindcss"` in `apps/web/src/app.css`. Colours and fonts come from `@unset-sh/brand` stylesheets imported beside it. UI components are shadcn-svelte copies pinned in `apps/web/src/lib/components/ui/source.json`.
+**Tailwind 4** is the Vite plugin plus `@import "tailwindcss"` in `apps/web/src/app.css`. Colours and fonts come from `@unset-sh/brand` stylesheets imported beside it. UI components are shadcn-svelte copies in `packages/ui`, pinned in `packages/ui/src/lib/components/ui/source.json`; web and chat import them from `@unset-sh/ui`, as the `dist/` that [`@sveltejs/package`](https://svelte.dev/docs/kit/packaging) 3.0.3 (`svelte-package`) builds: SvelteKit's documented way to ship Svelte components as a library.
 
 **Elysia** routes live one feature to a folder: `index.ts` is the controller (`new Elysia({ name })`), `model.ts` is the schema, and `service.ts`, when the feature has one, is the port the controller calls and does not import Elysia. A feature whose controller calls a domain port directly (`images`) or needs none (`health`) has no `service.ts`, as Elysia's project structure guide suggests: add a layer only when it has a separate responsibility. `src/server/internal-api.ts` mounts those groups and turns every refusal into a problem document. Each group is a function that receives its ports and returns one chain, so the Eden type web reads stays specific to those routes.
 
@@ -70,8 +70,8 @@ Elysia guide is the vendored skill at `.agents/skills/elysiajs/SKILL.md`.
 
 The upstream [shadcn-svelte skill](https://github.com/huntabyte/shadcn-svelte/blob/23daf0e26e65e247e49a18b9757b19c4f95437e0/skills/shadcn-svelte/SKILL.md)
 covers component composition, forms, styling and CLI workflows. It expects a project `components.json` and an
-installed UI folder. Here, read `apps/web/components.json` and its `#lib` aliases, then check the copied components'
-`apps/web/src/lib/components/ui/source.json` provenance before applying examples. Its latest-CLI examples do not
+installed UI folder. Here, read `packages/ui/components.json` and its `#lib` aliases, then check the copied components'
+`packages/ui/src/lib/components/ui/source.json` provenance before applying examples. Its latest-CLI examples do not
 replace this repository's pinning and copied-source rules. Consult it for relevant UI work.
 
 The official `skills@1.9.0` CLI installed the project copy in `.agents/skills/shadcn-svelte/`; Claude Code's

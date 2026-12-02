@@ -9,7 +9,7 @@
  * long-press keeps the browser's selection handles; the page's own buttons reach the same actions for touch.
  */
 import type { Attachment } from "svelte/attachments";
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 
 export type ContextAction = {
   /** What the row shows, and its accessible name unless `ariaLabel` gives another. */

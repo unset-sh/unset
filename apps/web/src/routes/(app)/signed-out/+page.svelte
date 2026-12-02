@@ -1,8 +1,8 @@
 <script lang="ts">
   // After signing out. Only this browser was signed out; the account's own server keeps its session.
   import { resolve } from "$app/paths";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
 </script>
 
 <svelte:head><title>Signed out · Unset</title></svelte:head>

@@ -2,9 +2,9 @@
 // pairs, and every name brand gives points at a drawing it ships. The component draws only paths, so a drawing of any other shape would be lost.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 
-const read = (file: string) =>
+const read = (file: string): unknown =>
   JSON.parse(readFileSync(createRequire(import.meta.url).resolve(`@unset-sh/brand/icons/${file}`), "utf8"));
 const data = read("tabler/icons.json") as { aliases: Record<string, string>; drawings: Record<string, unknown> };
 const logos = read("simple-icons/icons.json") as { drawings: Record<string, unknown> };
@@ -15,7 +15,7 @@ function expectPaths(drawings: Record<string, unknown>) {
   for (const [name, nodes] of entries) {
     expect(Array.isArray(nodes), name).toBe(true);
     for (const node of nodes as unknown[]) {
-      expect(node, name).toEqual(["path", { d: expect.any(String) }]);
+      expect(node, name).toEqual(["path", { d: expect.any(String) as unknown }]);
     }
   }
 }

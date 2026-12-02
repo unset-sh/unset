@@ -46,13 +46,13 @@ web and API, follow both guides and verify the generated contract and its consum
   or server credentials to the browser.
 - Within `src/lib/`, a feature's framework-free logic and its tests live in `src/lib/<feature>/` (`card-board/`,
   `image-library/`, `shell/`), and its Svelte components in `src/lib/components/<feature>/`, with helpers only those components use
-  beside them. `src/lib/components/ui/` holds only the pinned shadcn-svelte copies; app components that compose them
-  sit next to it.
+  beside them. The pinned shadcn-svelte copies and the icon live in [packages/ui](../../packages/ui/AGENTS.md)
+  (`@unset-sh/ui/components/...`); app components that compose them sit in `src/lib/components/`.
 - Consume `@unset-sh/api/app` as a type-only workspace contract. Map every declared problem code in the
   appropriate backend adapter and preserve exhaustive checks.
 - Preserve shadcn-svelte's documented keyboard, selection and filtering behaviour.
-  The current copies in `src/lib/components/ui/` are recorded in `source.json` with import rewrites from
-  `components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
+  The copies in `packages/ui/src/lib/components/ui/` are recorded in its `source.json` with import rewrites from
+  `packages/ui/components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
   sources, provenance and checks together as that migration reaches web. The existing copy pipeline is
   current implementation context, not a permanent block on the selected workflow.
 - Styles, colours, fonts, icons and the default sharing card come from `@unset-sh/brand`. Preserve the checked
@@ -74,7 +74,8 @@ web and API, follow both guides and verify the generated contract and its consum
 
 ## Testing and runtime
 
-From `apps/web`, with root dependencies installed:
+From `apps/web`, with root dependencies installed and `@unset-sh/ui` built
+(`bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
 
 ```sh
 bun run check   # Svelte/types, boundaries and production build

@@ -10,12 +10,12 @@
   import { tick, untrack } from "svelte";
   import type { ContactButton } from "#lib/card-board/cards.ts";
   import { buttonErrors, buttonFields, buttonOf, CONTACT_LIMITS, CONTACT_PRESETS } from "#lib/card-board/content.ts";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import * as NativeSelect from "#lib/components/ui/native-select/index.js";
-  import * as Popover from "#lib/components/ui/popover/index.js";
-  import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
+  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
+  import * as RadioGroup from "@unset-sh/ui/components/ui/radio-group/index.js";
   import { PRESETS } from "./bodies.ts";
 
   let {

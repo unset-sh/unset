@@ -43,6 +43,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [packages/rendering](packages/rendering/AGENTS.md)               | Deterministic images and embeds                                       |
 | [packages/seal](packages/seal/AGENTS.md)                         | Sealing stored secrets to their column and row                        |
 | [packages/server-kit](packages/server-kit/AGENTS.md)             | Config loader and structured logger the API and web share             |
+| [packages/ui](packages/ui/AGENTS.md)                             | The shadcn-svelte components web and chat share, pinned to brand      |
 | [deploy](deploy/AGENTS.md)                                       | Services, environment topology and rollout                            |
 | [.github/workflows](.github/workflows/AGENTS.md)                 | Project CI callers; shared implementation belongs to tooling          |
 | [.agents](.agents/AGENTS.md)                                     | Skills, specialists, MCP setup and pinned sources                     |

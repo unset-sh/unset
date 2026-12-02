@@ -8,11 +8,11 @@
   import type { Snippet } from "svelte";
   import { tick } from "svelte";
   import type { Composer, ConversationId, Conversations, ConversationView } from "../../../core/conversations.ts";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import * as Bubble from "#lib/components/ui/bubble/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import { Label } from "#lib/components/ui/label/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import * as Bubble from "@unset-sh/ui/components/ui/bubble/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import PersonName from "./person-name.svelte";
 
   let {

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Home, for visitors and members alike, inside the app shell. The standalone welcome page lives at /.
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 

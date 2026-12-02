@@ -126,7 +126,7 @@ describe("this repository", () => {
       ["avatar", []],
       ["brand", []],
       ["card-grid", []],
-      ["chat", ["@unset-sh/brand"]],
+      ["chat", ["@unset-sh/brand", "@unset-sh/ui"]],
       ["chat-admin", ["@unset-sh/chat-envelope", "@unset-sh/server-kit"]],
       ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/seal", "@unset-sh/server-kit"]],
       ["chat-envelope", []],
@@ -137,6 +137,7 @@ describe("this repository", () => {
       ["rendering", ["@unset-sh/brand"]],
       ["seal", ["@unset-sh/server-kit"]],
       ["server-kit", []],
+      ["ui", ["@unset-sh/brand"]],
       [
         "web",
         [
@@ -146,6 +147,7 @@ describe("this repository", () => {
           "@unset-sh/card-grid",
           "@unset-sh/picture-metadata",
           "@unset-sh/server-kit",
+          "@unset-sh/ui",
         ],
       ],
     ]);
@@ -177,8 +179,10 @@ describe("this repository", () => {
       "brand",
       "chat",
       "rendering",
+      "ui",
       "web",
     ]);
+    expect(sorted(affectedIds(["packages/ui/src/lib/utils.ts"], workspaces))).toEqual(["chat", "ui", "web"]);
     expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["packages/authz/model/auth.fga"], workspaces))).toEqual(["api", "authz", "web"]);
@@ -226,6 +230,7 @@ describe("script output", () => {
         "rendering=true",
         "seal=false",
         "server-kit=false",
+        "ui=true",
         "web=true",
       ].join("\n") + "\n",
     );
@@ -252,6 +257,7 @@ describe("script output", () => {
         "rendering=false",
         "seal=false",
         "server-kit=false",
+        "ui=false",
         "web=true",
       ].join("\n") + "\n",
     );
@@ -278,6 +284,7 @@ describe("script output", () => {
         "rendering=true",
         "seal=true",
         "server-kit=true",
+        "ui=true",
         "web=true",
       ].join("\n") + "\n",
     );

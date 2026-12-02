@@ -6,6 +6,9 @@
 @import "@unset-sh/brand/shadcn.css";
 @import "@unset-sh/brand/tailwind.css";
 @import "@unset-sh/brand/recipes.css";
+/* The shadcn-svelte components in @unset-sh/ui, which Tailwind does not scan on its own, but chat's bubble. */
+@source "../../../packages/ui/src";
+@source not "../../../packages/ui/src/lib/components/ui/bubble";
 /* Every class #lib/card-board/placement.ts cellClasses can give a card's cell, on the desktop board and below the
    tablet's and the phone's widths: built from numbers at run time, so Tailwind does not find them in the source
    (https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities). The columns match

@@ -8,8 +8,8 @@
 <script lang="ts">
   import type { Conversation as Item, ConversationId, Conversations } from "../../../core/conversations.ts";
   import type { DockLayout } from "../../../core/dock.ts";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import Conversation from "./conversation.svelte";
   import PersonName from "./person-name.svelte";
 

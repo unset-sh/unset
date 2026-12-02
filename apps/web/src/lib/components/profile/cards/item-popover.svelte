@@ -19,7 +19,7 @@
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
-  import * as Popover from "#lib/components/ui/popover/index.js";
+  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
   import { ITEM_FORM_ROLE } from "./item-editor.ts";
 
   let {

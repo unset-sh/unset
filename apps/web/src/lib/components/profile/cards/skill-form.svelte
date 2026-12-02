@@ -7,10 +7,10 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SKILLS_LIMITS, skillError } from "#lib/card-board/content.ts";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import * as Popover from "#lib/components/ui/popover/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
 
   let {
     skill,

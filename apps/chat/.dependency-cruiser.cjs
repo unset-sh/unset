@@ -28,6 +28,7 @@ module.exports = {
     parser: "swc",
     doNotFollow: { path: "node_modules" },
     exclude: { path: "^scripts/boundary-fixtures/" },
-    enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "browser", "default"] },
+    // Vite's conditions for the page; "svelte" resolves @unset-sh/ui's packaged components.
+    enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "browser", "svelte", "default"] },
   },
 };

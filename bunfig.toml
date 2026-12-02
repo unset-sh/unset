@@ -23,6 +23,8 @@ pathIgnorePatterns = [
   "**/node_modules/**",
   "**/.svelte-kit/**",
   "**/build/**",
+  # packages/ui's built copy (svelte-package also copies the tests); bun test runs them from src/.
+  "packages/ui/dist/**",
   "packages/brand/site/gallery/src/**",
   # Web's tests are Vitest's (`bun run --filter @unset-sh/web test`): its Vite config compiles .svelte and resolves
   # web-only packages, which bun's runner cannot.

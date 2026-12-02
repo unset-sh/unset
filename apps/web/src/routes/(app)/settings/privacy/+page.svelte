@@ -2,10 +2,10 @@
   // Who sees the member's page, with no script: three choices and a save button. The level bounds every card's own
   // (a card's menu, "Who sees this"); cards it makes private move into the member's personal space on their PDS. The
   // name, avatar and description stay public on the network, and the page says so.
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();

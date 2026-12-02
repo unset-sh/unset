@@ -125,6 +125,31 @@
       "sha256": "1dc9eba432869188db370b8e984ca8ff97430c609746a8274a0edecc0d55b765"
     },
     {
+      "path": "src/lib/components/ui/bubble/bubble-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/bubble/bubble-content.svelte",
+      "sha256": "596160045d4d718eb265e95229eb386bd705e6d877421c70df8b95a4cdeb0608"
+    },
+    {
+      "path": "src/lib/components/ui/bubble/bubble-group.svelte",
+      "from": "site/gallery/src/lib/registry/ui/bubble/bubble-group.svelte",
+      "sha256": "b94d8e0c14fc4b03129f2a8862f899e5f97bd506cc9c8832b4e2d6abdcbc5e8f"
+    },
+    {
+      "path": "src/lib/components/ui/bubble/bubble-reactions.svelte",
+      "from": "site/gallery/src/lib/registry/ui/bubble/bubble-reactions.svelte",
+      "sha256": "13a95d0216587d45d661690c5fd34dbaaae8ab9fd0271ba7ec881c41a2aa0217"
+    },
+    {
+      "path": "src/lib/components/ui/bubble/bubble.svelte",
+      "from": "site/gallery/src/lib/registry/ui/bubble/bubble.svelte",
+      "sha256": "3c76bc04cb9b4330029e29806f229a2fa2723ba708408dc018520cf3de85e43d"
+    },
+    {
+      "path": "src/lib/components/ui/bubble/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/bubble/index.ts",
+      "sha256": "2fb8af8da6dd467a9a49d6d60a1fe0c34547930703f2c80b5c4d236abb88bab0"
+    },
+    {
       "path": "src/lib/components/ui/button/button.svelte",
       "from": "site/gallery/src/lib/registry/ui/button/button.svelte",
       "sha256": "836d6b14108ce6f20ed88c6500d981c412e1d9cc8bbde02c2f64552b1c0b195c"

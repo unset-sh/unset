@@ -2,10 +2,10 @@
   // Settings › Devices: the browsers the member is signed in on, newest first, and signing one out.
   // This browser signs out with the usual Sign out, which also ends the AT Protocol grant with the last session. Plain
   // forms, so the page works with no script.
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();

@@ -10,7 +10,7 @@
 <script lang="ts">
   import type { CardSize, Surface } from "@unset-sh/card-grid";
   import { type PublicCard, surfaceOf } from "#lib/card-board/cards.ts";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { bleeds, bodyOf } from "./registry.ts";
 
   let {

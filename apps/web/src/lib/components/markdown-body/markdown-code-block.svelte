@@ -1,7 +1,7 @@
 <script lang="ts">
   import { useHighlightedCode } from "#lib/hooks/use-highlighted-code.svelte.js";
   import { useStreamdown } from "svelte-streamdown";
-  import * as CodeBlock from "#lib/components/ui/code-block/index.js";
+  import * as CodeBlock from "@unset-sh/ui/components/ui/code-block/index.js";
 
   let {
     token,

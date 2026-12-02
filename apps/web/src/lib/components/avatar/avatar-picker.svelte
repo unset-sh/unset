@@ -6,7 +6,7 @@
 <script lang="ts">
   import { invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { Button } from "#lib/components/ui/button/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 

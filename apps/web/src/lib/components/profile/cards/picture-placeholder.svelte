@@ -7,7 +7,7 @@
   Other attributes (data-article-cover) pass on.
 -->
 <script lang="ts">
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import type { Crop } from "#lib/card-board/cards.ts";
   import { showCrop } from "#lib/image-library/crop.ts";
   import { onBroken } from "./picture-drawing.ts";

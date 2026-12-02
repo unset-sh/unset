@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { Icon, type IconName } from "#lib/components/icon/index.js";
+  import { Icon, type IconName } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import type { StaticRoute } from "#lib/static-route.ts";

@@ -21,6 +21,8 @@
 !packages/rendering/package.json
 !packages/seal/package.json
 !packages/server-kit/package.json
+!packages/ui/package.json
+!packages/ui/tsconfig.json
 !apps/chat-door/src/
 !apps/chat/index.html
 !apps/chat/vite.config.ts
@@ -30,5 +32,6 @@
 !packages/chat-envelope/src/
 !packages/seal/src/
 !packages/server-kit/src/
+!packages/ui/src/
 **/*.test.ts
 packages/server-kit/src/test-pki.ts

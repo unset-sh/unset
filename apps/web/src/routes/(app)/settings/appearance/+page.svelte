@@ -1,10 +1,10 @@
 <script lang="ts">
   // Settings › Appearance: dark or light, as a plain form, so it works with no script. The page the save reloads is
   // drawn in the new theme by the server. "System" follows the device's light or dark preference (brand's system theme).
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { THEMES } from "#lib/theme.ts";
   import type { PageProps } from "./$types";
 

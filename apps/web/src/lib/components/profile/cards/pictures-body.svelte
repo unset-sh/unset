@@ -41,11 +41,11 @@
   import { showCrop } from "#lib/image-library/crop.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Empty from "#lib/components/ui/empty/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { picturesShow } from "./bodies.ts";

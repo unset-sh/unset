@@ -2,13 +2,13 @@
   // The member's profile, with no script: who they are, and a form to change their display name and description.
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import { Separator } from "#lib/components/ui/separator/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import { Separator } from "@unset-sh/ui/components/ui/separator/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";

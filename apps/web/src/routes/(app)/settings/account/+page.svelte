@@ -3,10 +3,10 @@
   // member is, where their password lives, signing out, and (coming soon) deleting their unset.sh account; deleting
   // the AT Protocol account itself is the sign-in server's. There is no "sign out everywhere".
   // Sign out is a plain form that posts with no script.
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();

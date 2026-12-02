@@ -5,7 +5,7 @@
 import type { CardKind, CardSize } from "@unset-sh/card-grid";
 import type { Component } from "svelte";
 import type { CardOf } from "#lib/card-board/cards.ts";
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import ArticleBody from "./article-body.svelte";
 import CodeBody from "./code-body.svelte";
 import ContactBody from "./contact-body.svelte";

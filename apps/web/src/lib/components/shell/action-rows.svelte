@@ -7,9 +7,9 @@
   DropdownMenu).
 -->
 <script lang="ts">
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
-  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as ContextMenu from "@unset-sh/ui/components/ui/context-menu/index.js";
+  import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import type { ContextAction, ContextGroup } from "#lib/shell/context-menu.ts";
   import { MediaQuery } from "svelte/reactivity";
 

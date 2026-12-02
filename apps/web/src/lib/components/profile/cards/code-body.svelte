@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
-  import * as CodeBlock from "#lib/components/ui/code-block/index.js";
+  import * as CodeBlock from "@unset-sh/ui/components/ui/code-block/index.js";
   import { languageOfFile } from "#lib/highlight/highlighter.js";
   import { useHighlightedCode } from "#lib/hooks/use-highlighted-code.svelte.js";
 

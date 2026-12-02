@@ -21,5 +21,6 @@
 !packages/rendering/package.json
 !packages/seal/package.json
 !packages/server-kit/package.json
+!packages/ui/package.json
 !apps/image-worker/src/
 apps/image-worker/src/**/*.test.ts

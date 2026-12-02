@@ -8,8 +8,8 @@
 <script lang="ts">
   import type { Crop } from "#lib/card-board/cards.ts";
   import { type Aspect, ASPECTS, cropAt, type Pixels } from "#lib/image-library/crop.ts";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import * as ToggleGroup from "@unset-sh/ui/components/ui/toggle-group/index.js";
 
   let {
     id,

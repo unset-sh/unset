@@ -5,9 +5,9 @@
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";

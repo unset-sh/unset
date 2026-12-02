@@ -21,9 +21,11 @@ Use `svelte-file-editor` for its screens, `web-designer` for their design and ac
   than the SDK's own key store, the URL or a log. Stores are named `unset-chat:<chat id>`.
 - The box posts to and takes messages from `WEB_ORIGIN` only, which the door writes into the page (`core/dock.ts`).
 - The page's CSP has no inline script or style: no `style=` attributes, no `{@html}`, no component that sets inline
-  styles. Components in `src/lib/components/ui/` are copies of brand's gallery, checked by `source.test.ts`.
+  styles. Its shadcn-svelte components come from `@unset-sh/ui` ([packages/ui](../../packages/ui/AGENTS.md)), and
+  `src/app.css` names each one it imports with `@source`.
 
 ## Completion checks
 
-Run `bun run check` here (svelte-check, boundaries, tests and the build). An axe run of the built page needs a browser
-and the door; the end-to-end test against Synapse checks the flows.
+Build `@unset-sh/ui` first (`bun run --filter @unset-sh/ui build`), then run `bun run check` here (svelte-check,
+boundaries, tests and the build). An axe run of the built page needs a browser and the door; the end-to-end test
+against Synapse checks the flows.

@@ -1,7 +1,7 @@
 // How each notification reason is shown. The list, the detail and the bell read this table and nothing else.
 // The domain's REASONS and this table name the same set; reasons.test.ts fails until they agree. The sign-in alert's button opens Devices,
 // which already lists this member's browsers. This does not add a devices feature.
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
 
 export type ReasonScreen = {

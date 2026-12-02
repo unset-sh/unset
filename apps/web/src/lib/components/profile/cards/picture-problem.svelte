@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import * as Field from "#lib/components/ui/field/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
 
   let { id, message, signIn }: { id?: string; message: string; signIn: boolean } = $props();
 </script>

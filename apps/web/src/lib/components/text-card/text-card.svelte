@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Surface } from "@unset-sh/card-grid";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { MarkdownBody, type WordsActions } from "#lib/components/markdown-body/index.ts";
 
   let {

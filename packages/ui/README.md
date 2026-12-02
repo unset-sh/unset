@@ -1,0 +1,54 @@
+# @unset-sh/ui
+
+The shadcn-svelte components that `apps/web` and `apps/chat` share, with `cn()` (`utils.ts`), the Tabler icon and
+chat's message bubble. Brand owns how they look (`@unset-sh/brand`); this package holds the one copy of the code.
+
+## Use it
+
+Apps depend on `"@unset-sh/ui": "workspace:*"` and import by path:
+
+```ts
+import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+import { cn } from "@unset-sh/ui/utils.js";
+```
+
+Each app's `app.css` names `packages/ui/src` with `@source`, because Tailwind does not scan a workspace package.
+
+## Build
+
+Apps import the packaged `dist/`, not `src/`. Build it after `bun install` and after any change here:
+
+```sh
+bun run --filter @unset-sh/ui build
+```
+
+`dist/` is git-ignored. [`svelte-package`](https://svelte.dev/docs/kit/packaging) writes it from `src/lib`: the
+`.svelte` files, their `.d.ts` types, and the `#lib/...` imports turned into relative paths. `exports` gives it with the
+`types` and `svelte` conditions, as the SvelteKit packaging docs describe. The root `bun run check`, CI and the web
+and chat-door images build it before web and chat. Web's and chat's own scripts do not: two builds at once share
+svelte-package's temporary folder and break each other. If an app reports `Cannot find module '@unset-sh/ui/...'`,
+build this package.
+
+## Add or update a component
+
+The components are brand's gallery files (`packages/brand/site/gallery/src/lib/registry/ui/`), unchanged
+shadcn-svelte code that brand pins by hash to one upstream commit. A component missing there goes into brand's gallery
+first. The official shadcn-svelte CLI flow (`python3 .agents/tools/run.py shadcn-svelte add <name>`) is the chosen
+direction but not wired yet: brand's gallery has no `components.json`, and the CLI fetches the latest upstream rather
+than the pinned commit. Until then, to bring a gallery component here:
+
+1. Copy the files from the brand tag named in `src/lib/components/ui/source.json` into `src/lib/components/ui/<name>/`,
+   applying the import rewrites `source.json` lists (they match `components.json`'s `#lib` aliases).
+2. Add each file to `source.json` with its gallery path and the sha256 of the gallery bytes.
+3. Run `bun test packages/ui` from the repository root. It fails on an unrecorded file or a changed byte.
+
+Never edit a copied file here; change it in brand and copy the new pinned version.
+
+## Check
+
+```sh
+bun run check            # svelte-check of src/
+bun test packages/ui     # from the repository root: the pinned hashes and the icon
+```
+
+Then run web's and chat's checks.

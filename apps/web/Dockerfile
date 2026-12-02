@@ -38,6 +38,7 @@ COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
+COPY packages/ui/package.json packages/ui/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml).
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
 WORKDIR /app/apps/web
@@ -56,6 +57,11 @@ COPY packages/brand/source.json /app/packages/brand/
 COPY packages/card-grid/src /app/packages/card-grid/src
 # @unset-sh/picture-metadata strips a picture in the browser before upload: its sources, which the build bundles.
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
+# @unset-sh/ui: the shadcn-svelte components and icons, packaged to the dist/ its exports name, which the build
+# bundles; its tests stay out.
+COPY packages/ui/src /app/packages/ui/src
+COPY packages/ui/tsconfig.json /app/packages/ui/
+RUN bun run --filter @unset-sh/ui build
 # @unset-sh/server-kit: the config loader and log scrubber, bundled here and imported by server.ts at run time.
 COPY packages/server-kit/src /app/packages/server-kit/src
 RUN bun run build

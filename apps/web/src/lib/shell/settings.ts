@@ -1,6 +1,6 @@
 // The settings pages, in the order the settings frame lists them (routes/(app)/settings/+layout.svelte). The command
 // palette's Go to list reads the same list (#lib/shell/commands.ts), so a new settings page appears in both.
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { RouteId } from "$app/types";
 
 export type SettingsPage = Readonly<{ label: string; route: RouteId & `/(app)/settings/${string}`; icon: IconName }>;

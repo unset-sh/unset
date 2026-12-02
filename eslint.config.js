@@ -146,6 +146,9 @@ export default defineConfig(
       "packages/rendering/dist/**",
       "packages/rendering/packed/**",
       "packages/rendering/gallery/out/**",
+      // packages/ui's svelte-package output and svelte-check's, named in its own .gitignore.
+      "packages/ui/dist/**",
+      "packages/ui/.svelte-check/**",
       // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
       // Generated: written by their generators and compared byte for byte by their `--check`.
@@ -154,18 +157,14 @@ export default defineConfig(
       "apps/api/src/adapters/auth/schema.ts",
       "packages/lexicons/src/generated/**",
       "packages/lexicons/types/**",
-      // shadcn-svelte files copied from brand, pinned by hash in apps/web/src/lib/components/ui/source.json.
-      "apps/web/src/lib/components/ui/**/*.svelte",
-      "apps/web/src/lib/components/ui/**/index.ts",
-      "apps/web/src/lib/components/icon-placeholder/**",
-      "apps/web/src/lib/utils.ts",
-      // The chat page's build and svelte-check's output, named in apps/chat/.gitignore, and its copies of brand's
-      // gallery components, checked byte for byte by apps/chat/src/lib/components/ui/source.test.ts.
+      // shadcn-svelte files copied from brand, pinned by hash in packages/ui/src/lib/components/ui/source.json.
+      "packages/ui/src/lib/components/ui/**/*.svelte",
+      "packages/ui/src/lib/components/ui/**/index.ts",
+      "packages/ui/src/lib/components/icon-placeholder/**",
+      "packages/ui/src/lib/utils.ts",
+      // The chat page's build and svelte-check's output, named in apps/chat/.gitignore.
       "apps/chat/dist/**",
       "apps/chat/.svelte-check/**",
-      "apps/chat/src/lib/components/ui/**/*.svelte",
-      "apps/chat/src/lib/components/ui/**/index.ts",
-      "apps/chat/src/lib/utils.ts",
     ],
   },
 );

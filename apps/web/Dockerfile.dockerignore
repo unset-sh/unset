@@ -21,6 +21,8 @@
 !packages/rendering/package.json
 !packages/seal/package.json
 !packages/server-kit/package.json
+!packages/ui/package.json
+!packages/ui/tsconfig.json
 !apps/web/tsconfig.json
 !apps/web/vite.config.ts
 !apps/web/server.ts
@@ -35,8 +37,10 @@
 !packages/card-grid/src/
 !packages/picture-metadata/src/
 !packages/server-kit/src/
+!packages/ui/src/
 apps/web/src/**/*.test.ts
 packages/avatar/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/picture-metadata/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts
+packages/ui/src/**/*.test.ts

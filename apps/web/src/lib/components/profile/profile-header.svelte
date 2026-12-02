@@ -2,9 +2,9 @@
   import { resolve } from "$app/paths";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as CodeBlock from "#lib/components/ui/code-block/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as CodeBlock from "@unset-sh/ui/components/ui/code-block/index.js";
 
   let {
     name,

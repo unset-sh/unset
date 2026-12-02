@@ -110,6 +110,7 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
 | `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
 | `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
+| `packages/ui`        | The shadcn-svelte components web and chat import, copied from brand's gallery and pinned by hash       |
 | `deploy`             | How the stack runs: one folder per service, one per environment (org-0023)                             |
 
 `apps/web` calls `apps/api` over the internal API and never imports its database or domain code; the browser

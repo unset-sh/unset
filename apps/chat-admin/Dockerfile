@@ -24,6 +24,7 @@ COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
+COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/chat-admin
 # The replay guard's folder (src/jti.ts, JTI_FILE): a named volume mounted over it takes this owner and mode.
 RUN mkdir -p -m 0700 /stage/var/lib/chat-admin

@@ -9,10 +9,10 @@
 -->
 <script lang="ts">
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
-  import { Badge } from "#lib/components/ui/badge/index.js";
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { Kbd } from "#lib/components/ui/kbd/index.js";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
   import ChatDock from "./chat-dock.svelte";
   import SearchDialog from "./search-dialog.svelte";
   import { enhance } from "$app/forms";

@@ -5,11 +5,11 @@
   ARIA (bits-ui 2.20.6 Dialog); the browser's file input picks the file. The page decides where focus goes after.
 -->
 <script lang="ts">
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import { graphemeCount } from "#lib/profile-limits.ts";
   import { readMarkdownFile } from "./markdown-file.ts";
 

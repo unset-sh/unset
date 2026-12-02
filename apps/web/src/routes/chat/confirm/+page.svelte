@@ -4,10 +4,10 @@
   navigate the top page (the frame is sandboxed without it), so links that leave chat open a new tab there.
 -->
 <script lang="ts">
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { messageOf } from "#lib/errors/index.ts";
   import { confirmPasskey } from "#lib/passkey/confirm.ts";
   import { resolve } from "$app/paths";

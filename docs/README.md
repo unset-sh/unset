@@ -39,20 +39,20 @@ packages
   rendering/         preview images from supplied data
 ```
 
-| Folder                               | Job                                                                                                                                 |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                                                                 |
-| `apps/web/src/lib/`                  | Shared browser code: `components/`, `errors/`, `shell/`, `theme.ts` and `utils.ts`. The profile page imports `#lib/components/ui/`. |
-| `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.                                       |
-| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                                                           |
-| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here.                                   |
-| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.                                              |
-| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                         |
-| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                      |
-| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                      |
-| `packages/authz/src/openfga/`        | Turns `may()` into an OpenFGA check.                                                                                                |
-| `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                       |
-| `packages/authz/model/`              | The OpenFGA model. Apps call `may()`, not the SDK.                                                                                  |
+| Folder                               | Job                                                                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                                                            |
+| `apps/web/src/lib/`                  | Shared browser code: `components/`, `errors/`, `shell/` and `theme.ts`. The shadcn-svelte components come from `@unset-sh/ui`. |
+| `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.                                  |
+| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                                                      |
+| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here.                              |
+| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.                                         |
+| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                    |
+| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                 |
+| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                 |
+| `packages/authz/src/openfga/`        | Turns `may()` into an OpenFGA check.                                                                                           |
+| `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                  |
+| `packages/authz/model/`              | The OpenFGA model. Apps call `may()`, not the SDK.                                                                             |
 
 ## How a feature is wired
 

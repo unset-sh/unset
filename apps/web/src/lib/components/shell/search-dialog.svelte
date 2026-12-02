@@ -12,15 +12,15 @@
   /search/web and listed as links that send no referrer. Searching content is not built yet.
 -->
 <script lang="ts">
-  import { Icon } from "#lib/components/icon/index.js";
-  import Command from "#lib/components/ui/command/command.svelte";
-  import CommandEmpty from "#lib/components/ui/command/command-empty.svelte";
-  import CommandInput from "#lib/components/ui/command/command-input.svelte";
-  import CommandItem from "#lib/components/ui/command/command-item.svelte";
-  import CommandLinkItem from "#lib/components/ui/command/command-link-item.svelte";
-  import CommandList from "#lib/components/ui/command/command-list.svelte";
-  import CommandSeparator from "#lib/components/ui/command/command-separator.svelte";
-  import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import Command from "@unset-sh/ui/components/ui/command/command.svelte";
+  import CommandEmpty from "@unset-sh/ui/components/ui/command/command-empty.svelte";
+  import CommandInput from "@unset-sh/ui/components/ui/command/command-input.svelte";
+  import CommandItem from "@unset-sh/ui/components/ui/command/command-item.svelte";
+  import CommandLinkItem from "@unset-sh/ui/components/ui/command/command-link-item.svelte";
+  import CommandList from "@unset-sh/ui/components/ui/command/command-list.svelte";
+  import CommandSeparator from "@unset-sh/ui/components/ui/command/command-separator.svelte";
+  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import {
     type Action,
     type Command as Cmd,

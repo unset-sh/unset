@@ -18,10 +18,10 @@
   import type { CardSize } from "@unset-sh/card-grid";
   import type { CardOf, LinkItem } from "#lib/card-board/cards.ts";
   import { itemField, LINKS_LIMITS, type LinksContent, movedItem, withItem } from "#lib/card-board/content.ts";
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Empty from "#lib/components/ui/empty/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";

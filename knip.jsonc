@@ -3,7 +3,7 @@
 {
   "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
   // Brand keeps its own checks and its gallery. Agent knowledge, vendored skills and the generated lexicon code
-  // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in web's
+  // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in packages/ui's
   // ui/source.json, so none of them is application source.
   "ignoreWorkspaces": ["packages/brand"],
   "ignore": [
@@ -45,16 +45,8 @@
       ],
     },
     "apps/chat": {
-      // Vite finds the page from index.html. The shadcn-svelte copies and utils.ts are checked against
-      // brand's gallery (ui/source.test.ts) and offer every part of a component, used or not, as in apps/web.
-      // test/ is the opt-in end-to-end suite against Synapse.
-      "entry": [
-        "src/**/*.test.ts",
-        "scripts/**/*.test.ts",
-        "test/**/*.test.ts",
-        "src/lib/components/ui/**",
-        "src/lib/utils.ts",
-      ],
+      // Vite finds the page from index.html. test/ is the opt-in end-to-end suite against Synapse.
+      "entry": ["src/**/*.test.ts", "scripts/**/*.test.ts", "test/**/*.test.ts"],
       // depcruise's swc parser and svelte-check --tsgo's TypeScript 7 checker are loaded by name.
       "ignoreDependencies": ["@swc/core", "@typescript/native"],
     },
@@ -72,12 +64,9 @@
       "entry": ["src/job.ts", "src/**/*.test.ts"],
     },
     "apps/web": {
-      // The shadcn-svelte files are pinned by hash (ui/source.json) and offer every part of a component, used or
-      // not. They are entries, so what they import counts as used and their own exports are not reported.
       "entry": [
         "src/**/*.test.ts",
         "scripts/**/*.ts",
-        "src/lib/components/ui/**",
         // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.
         "src/lib/highlight/highlighter.ts",
         "src/lib/hooks/use-highlighted-code.svelte.ts",
@@ -92,6 +81,13 @@
     "packages/chat-envelope": { "entry": ["src/**/*.test.ts"] },
     "packages/seal": { "entry": ["src/**/*.test.ts"] },
     "packages/server-kit": { "entry": ["src/**/*.test.ts"] },
+    "packages/ui": {
+      // The shadcn-svelte files are pinned by hash (ui/source.json) and offer every part of a component, used or
+      // not. They are entries, so what they import counts as used and their own exports are not reported.
+      "entry": ["src/**/*.test.ts", "src/lib/components/ui/**", "src/lib/components/icon-placeholder/**"],
+      // svelte-check --tsgo loads the TypeScript 7 checker from this package by name.
+      "ignoreDependencies": ["@typescript/native"],
+    },
     "packages/lexicons": {
       "entry": ["src/**/*.test.ts"],
       // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins

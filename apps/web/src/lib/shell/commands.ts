@@ -3,7 +3,7 @@
 // Hiding an action is presentation only: the destination route still checks its own policy.
 import { computeCommandScore } from "bits-ui";
 import { SvelteSet } from "svelte/reactivity";
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import { THEMES, type Theme } from "#lib/theme.ts";
 import { SETTINGS_PAGES } from "./settings.ts";
 import type { StaticRoute } from "#lib/static-route.ts";

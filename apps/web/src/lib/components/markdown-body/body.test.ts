@@ -16,7 +16,7 @@ describe("markdown body", () => {
 
     const card = read("text-card/text-card.svelte");
     expect(card).toContain("markdown-body");
-    expect(card).toContain("#lib/components/ui/card");
+    expect(card).toContain("@unset-sh/ui/components/ui/card");
     expect(card).toContain("images");
     expect(card).not.toContain("@milkdown");
     expect(card).not.toContain("markdown-editor");

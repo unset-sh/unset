@@ -3,8 +3,8 @@
   A destination that runs today is a link; the rest are drawn as coming soon.
 -->
 <script lang="ts">
-  import { Badge } from "#lib/components/ui/badge/index.js";
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { type Destination, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";

@@ -3,9 +3,9 @@
   page with the query on Enter. Result links send no referrer, so a site never learns the member came from Unset.
 -->
 <script lang="ts">
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();

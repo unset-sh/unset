@@ -16,7 +16,7 @@
 //   (components/shell/chat-dock.svelte) on a wider screen, with its count. Without it, it says it is coming.
 // - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
 // - Community and Explore (tabs): a page each with its route and policy; then the entry gets its `route`.
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
 
 /** One place the shell offers: a link to its route when it runs today, drawn disabled as coming soon without one. */

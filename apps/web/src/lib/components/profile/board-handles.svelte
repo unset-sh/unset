@@ -18,7 +18,7 @@
   import { on } from "svelte/events";
   import { cellPitch, type Gesture, pastThreshold, snapped } from "#lib/card-board/drag.ts";
   import type { Corner } from "#lib/card-board/layout.ts";
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
 
   let {
     onstart,
