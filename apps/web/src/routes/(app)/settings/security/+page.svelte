@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Security: the member's passkeys and security keys. Both are WebAuthn credentials, and
+  // Settings › Security: the member's passkeys and security keys, and the browsers they are signed in on. Both passkey kinds are WebAuthn credentials, and
   // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
   // the server to start, hands its options to the browser's own WebAuthn JSON methods
   // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3
@@ -110,13 +110,17 @@
 
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
+  const deviceRow = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between";
+  const devicesError = $derived(form?.devicesError ?? data.devicesError);
+  const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
 <svelte:head><title>Security · Unset</title></svelte:head>
 
+<h1 class="sr-only">Security</h1>
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">
   <Card.Header>
-    <Card.Title><h1 id="passkeys-title">Passkeys and security keys</h1></Card.Title>
+    <Card.Title><h2 id="passkeys-title">Passkeys and security keys</h2></Card.Title>
     <Card.Description>
       A passkey confirms it's you with your face, a fingerprint or a PIN. It can live in your phone, your computer or a
       password manager. A security key is a small device you plug in or tap. Both work only on unset.sh, and we keep no
@@ -203,6 +207,59 @@
     </form>
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
   </Card.Footer>
+</Card.Root>
+
+<Card.Root class="w-full" role="region" aria-labelledby="devices-title">
+  <Card.Header>
+    <Card.Title><h2 id="devices-title">Signed-in browsers</h2></Card.Title>
+    <Card.Description>
+      If you don't recognise one, or no longer use it, sign it out. To sign out this browser, use Sign out.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content>
+    {#if data.devices !== null}
+      <ul class="m-0 list-none divide-y p-0">
+        {#each data.devices as device (device.id)}
+          <li class={deviceRow}>
+            <div class="flex items-start gap-3">
+              <Icon name="devices" size={24} class="mt-0.5 shrink-0 text-muted-foreground" />
+              <div class="flex flex-col gap-1">
+                <span class="flex flex-wrap items-baseline gap-x-2">
+                  <span class="font-medium">{device.label}</span>
+                  {#if device.current}<span class="text-sm text-muted-foreground">This browser</span>{/if}
+                </span>
+                <span class="text-sm text-muted-foreground">
+                  Signed in <time datetime={device.createdAt}>{day(device.createdAt)}</time> · Last active
+                  <time datetime={device.lastActiveAt}>{day(device.lastActiveAt)}</time>
+                </span>
+              </div>
+            </div>
+            {#if device.current}
+              <form method="POST" action="/logout">
+                <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out</Button>
+              </form>
+            {:else}
+              <form method="POST" action="?/end">
+                <input type="hidden" name="id" value={device.id} />
+                <Button type="submit" variant="outline">
+                  <Icon name="signout" size={16} />Sign out<span class="sr-only"> {device.label}</span>
+                </Button>
+              </form>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if devicesError !== null}<Alert.Root variant="destructive" class="mt-4"
+        ><Alert.Description>{devicesError}</Alert.Description></Alert.Root
+      >{/if}
+    {#if deviceSignInAgain}
+      <form method="POST" action="/logout" class="mt-2">
+        <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+      </form>
+    {/if}
+    <p role="status" class="empty:hidden mt-4">{form?.ended ? "That browser is signed out." : ""}</p>
+  </Card.Content>
 </Card.Root>
 
 <AlertDialog.Root open={removing !== null} onOpenChange={(open) => !open && (removing = null)}>

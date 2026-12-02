@@ -18,7 +18,6 @@ describe("commandsFor", () => {
       "/(app)/settings/privacy",
       "/(app)/settings/appearance",
       "/(app)/settings/security",
-      "/(app)/settings/devices",
       "/(app)/settings/account",
     ]);
   });

@@ -153,7 +153,7 @@ export type NotificationPage = {
 /** One web search result. `url` is an http(s) link the API has already checked. */
 export type WebResult = { readonly title: string; readonly url: string; readonly snippet: string };
 
-/** One of the member's signed-in browsers, as the Devices page lists it. */
+/** One of the member's signed-in browsers, as Settings › Security lists it. */
 export type Device = {
   readonly id: string;
   /** The browser this page is open in. */
@@ -211,7 +211,7 @@ export type Accounts = {
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
-   * `userAgent`: the member's browser's, kept with the session so the Devices page can name it.
+   * `userAgent`: the member's browser's, kept with the session so Settings › Security can name it.
    */
   completeSignIn(
     query: string,
