@@ -57,6 +57,11 @@ function memory() {
     },
     findSession: (sessionRef) => done(rows.filter((r) => r.sessionRef === sessionRef)),
     burn: (jti) => done(!burnt.has(jti) && Boolean(burnt.add(jti))),
+    erase: (localpart) => {
+      for (const row of rows.filter((r) => r.localpart === localpart)) rows.splice(rows.indexOf(row), 1);
+      for (const [id, p] of kept) if (p.localpart === localpart) kept.delete(id);
+      return done(undefined);
+    },
   };
   let serverDown = false;
   const chat: ChatServer = {
@@ -190,7 +195,7 @@ const endSessions = (claims: Record<string, string | number> = {}) =>
     ...claims,
   });
 const postCount = async (
-  path: "/sessions/end" | "/count",
+  path: "/sessions/end" | "/count" | "/accounts/erase",
   envelope: string | Promise<string>,
   door: { handle(r: Request): Promise<Response> } = countDoor(),
 ) =>
@@ -616,6 +621,48 @@ describe("POST /sessions/end on the count listener", () => {
       expect(await refused.json()).toEqual({ code: "refused" });
     }
     expect(world.rows).toHaveLength(1);
+  });
+});
+
+describe("POST /accounts/erase on the count listener", () => {
+  const erase = (claims: Record<string, string | number> = {}) =>
+    signEnvelope(api.privateKey, "api", {
+      aud: "chat-door",
+      jti: crypto.randomUUID().replaceAll("-", ""),
+      exp: NOW / 1000 + 60,
+      cmd: "erase",
+      localpart: LOCAL,
+      ...claims,
+    });
+
+  test("deletes every browser row, lock key and passkey of the member, once per envelope; others stay", async () => {
+    await redeemed();
+    await redeemed();
+    const passkey = { publicKey: new Uint8Array(32), signCount: 0, wrappedKey: null };
+    world.kept.set("mine", { ...passkey, credentialId: "mine", localpart: LOCAL });
+    world.kept.set("other", { ...passkey, credentialId: "other", localpart: "b".repeat(24) });
+    const door = countDoor();
+    const envelope = await erase();
+    const answer = await postCount("/accounts/erase", envelope, door);
+    expect([answer.status, await answer.json()]).toEqual([200, { erased: true }]);
+    expect(world.rows).toHaveLength(0);
+    expect([...world.kept.keys()]).toEqual(["other"]);
+    expect((await postCount("/accounts/erase", envelope, door)).status).toBe(401);
+  });
+
+  test("a sign-in ticket, end_sessions, another field or the wrong form is refused, and nothing goes", async () => {
+    await redeemed();
+    for (const envelope of [
+      ticket(),
+      endSessions(),
+      erase({ did: DID }),
+      erase({ localpart: "x" }),
+      erase({ cmd: "count" }),
+    ]) {
+      expect((await postCount("/accounts/erase", envelope)).status).toBe(401);
+    }
+    expect(world.rows).toHaveLength(1);
+    expect((await post("/accounts/erase", { envelope: await erase() })).status).toBe(404);
   });
 });
 

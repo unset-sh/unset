@@ -300,7 +300,8 @@ const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatS
 // The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server).
 // shortcut: nothing calls its lifecycle (erase, lock, unlock in domains/chat/lifecycle.ts) yet; account deletion wires
 // createChatAccountLifecycle(chatAccounts, chatServer) when it lands on this branch, with the erase key (kid `erase`,
-// Synapse's chat_erase_public_key) as signErase, without which deactivate is false.
+// Synapse's chat_erase_public_key) as signErase, without which deactivate is false, and the door's erase
+// (adapters/chat-door createEraseAtDoor, on the count listener, signed with the ticket key).
 const chatServer =
   chatServerOrigin && ticketSigner
     ? createChatServer({

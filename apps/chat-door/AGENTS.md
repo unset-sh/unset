@@ -40,6 +40,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   `/sessions/end` takes the API's `end_sessions` envelope (kid `api`, audience `chat-door`, exactly `cmd` and
   `sessionRef`), burns its jti, and ends every row that unset.sh session signed in as Log out does.
   `/count` takes the API's `count` envelope the same way (exactly `cmd` and `did`), without a burn: see `src/count.ts`.
+  `/accounts/erase` takes the API's `erase` envelope (exactly `cmd` and `localpart`), burns its jti, and deletes every
+  browser row, lock key, setup claim, pushkey and passkey the door keeps for that member.
 - Elysia stays in `src/routes.ts` and `src/count.ts`, Postgres in `src/store.ts`, the internal callers in
   `src/upstream.ts` (`.dependency-cruiser.cjs`, and eslint for `fetch`). No token, lock key, DID, chat id or cookie
   in a log line or error.

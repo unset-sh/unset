@@ -154,6 +154,48 @@ describe("the door's store", () => {
     expect((await end()).status).toBe(401);
   });
 
+  test("erase from unset.sh deletes every row the door keeps for the member, as role door", async () => {
+    const { app, store } = door();
+    const signed = await redeem(app);
+    const deviceId = signed.body.deviceId;
+    expect((await post(app, "/setup/claim", { deviceId }, signed.browser)).status).toBe(200);
+    expect((await post(app, "/push/key", { deviceId }, signed.browser)).status).toBe(200);
+    await store.passkeys.add({
+      credentialId: "ZXJhc2UtbWUtcGFzc2tleQ",
+      localpart: LOCAL,
+      publicKey: new Uint8Array(32),
+      signCount: 0,
+      wrappedKey: new Uint8Array(60),
+    });
+    const count = createCountDoor({
+      keys: store.pushKeys,
+      apiKeys: new Map([["api", api.publicKey]]),
+      browsers: store.browsers,
+      chat,
+      now: () => new Date(),
+      log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
+    });
+    const envelope = await signEnvelope(api.privateKey, "api", {
+      aud: "chat-door",
+      jti: crypto.randomUUID().replaceAll("-", ""),
+      exp: Math.floor(Date.now() / 1000) + 60,
+      cmd: "erase",
+      localpart: LOCAL,
+    });
+    const answer = await count.handle(
+      new Request("http://10.250.38.19:8090/accounts/erase", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ envelope }),
+      }),
+    );
+    expect(answer.status).toBe(200);
+    for (const table of ["browser", "chat_setup", "passkey"]) {
+      expect(await db.asSuperuser(`SELECT 1 FROM door.${table} WHERE localpart = '${LOCAL}'`)).toHaveLength(0);
+    }
+    expect(await db.asSuperuser(`SELECT 1 FROM door.push`)).toHaveLength(0);
+  });
+
   test("two browsers of one account: the second's claim is a conflict while the first holds it", async () => {
     const { app } = door();
     const one = await redeem(app);

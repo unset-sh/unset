@@ -16,6 +16,7 @@ import {
   DID,
   EnvelopeError,
   type KeyMap,
+  LOCALPART,
   type Ticket,
   TICKET_AUDIENCE,
   VALUE_43,
@@ -57,6 +58,8 @@ export type Browsers = {
   findSession(sessionRef: string): Promise<BrowserRow[]>;
   /** Records a ticket's jti until `exp`; false when it was redeemed before. */
   burn(jti: string, exp: number): Promise<boolean>;
+  /** Deletes everything kept for the member: every browser row and its lock key, setup claim, pushkey and passkey. */
+  erase(localpart: string): Promise<void>;
 };
 
 export type Minted = { readonly token: string; readonly expiresAt: string };
@@ -181,7 +184,11 @@ export async function logOut(
 }
 
 /** The API's commands on the count listener, each with its one field and that field's form. */
-const API_COMMANDS = { end_sessions: ["sessionRef", VALUE_43], count: ["did", DID] } as const;
+const API_COMMANDS = {
+  end_sessions: ["sessionRef", VALUE_43],
+  count: ["did", DID],
+  erase: ["localpart", LOCALPART],
+} as const;
 
 /**
  * An API command for the door (apps/api adapters/chat-door): the API's key and audience, exactly the fields aud, cmd,
@@ -219,6 +226,17 @@ export async function readEndSessions(
   now: Date,
 ): Promise<string | null> {
   const read = await readApiCommand(apiKeys, "end_sessions", token, now);
+  return read !== null && (await browsers.burn(read.jti, read.exp)) ? read.value : null;
+}
+
+/** unset.sh's `erase` (apps/api domains/chat/lifecycle.ts): the deleted member's localpart once its jti is new. */
+export async function readErase(
+  apiKeys: KeyMap,
+  browsers: Pick<Browsers, "burn">,
+  token: string,
+  now: Date,
+): Promise<string | null> {
+  const read = await readApiCommand(apiKeys, "erase", token, now);
   return read !== null && (await browsers.burn(read.jti, read.exp)) ? read.value : null;
 }
 

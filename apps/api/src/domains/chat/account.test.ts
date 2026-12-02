@@ -144,12 +144,14 @@ describe("the account lifecycle", () => {
     return { port, asked };
   }
   const noWait = async () => undefined;
+  const erasedAtDoor: string[] = [];
+  const doorUp = async (localpart: string) => Boolean(erasedAtDoor.push(localpart));
 
   test("lock refuses tickets, then ends every device, and again once a ticket signed before it has expired", async () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
     const synapse = server();
     const waited: number[] = [];
-    const life = createChatAccountLifecycle(rows.port, synapse.port, async (ms) => void waited.push(ms));
+    const life = createChatAccountLifecycle(rows.port, synapse.port, doorUp, async (ms) => void waited.push(ms));
     expect(await life.lock(DID)).toBe(true);
     expect(rows.row()?.state).toBe("locked");
     expect(await ensureAccount(rows.port, DID)).toEqual({ ok: false, reason: "closed" });
@@ -159,19 +161,29 @@ describe("the account lifecycle", () => {
 
   test("unlock lets tickets through again; the account and its keys were never touched", async () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
-    const life = createChatAccountLifecycle(rows.port, server().port, noWait);
+    const life = createChatAccountLifecycle(rows.port, server().port, doorUp, noWait);
     await life.lock(DID);
     await life.unlock(DID);
     expect(await ensureAccount(rows.port, DID)).toEqual({ ok: true, localpart: LOCAL });
   });
 
-  test("erase closes the account for good and deactivates the Matrix user; unlock does not reopen it", async () => {
+  test("erase closes the account for good, deactivates the Matrix user and erases the door's rows", async () => {
     const rows = store({ localpart: LOCAL, state: "locked" });
     const synapse = server();
-    const life = createChatAccountLifecycle(rows.port, synapse.port, noWait);
+    erasedAtDoor.length = 0;
+    const life = createChatAccountLifecycle(rows.port, synapse.port, doorUp, noWait);
     expect(await life.erase(DID)).toBe(true);
     expect(rows.row()?.state).toBe("deleted");
     expect(synapse.asked).toEqual([`deactivate ${LOCAL}`]);
+    expect(erasedAtDoor).toEqual([LOCAL]);
+    // The door down is false too, so the caller repeats it; the homeserver is still asked.
+    const doorDown = createChatAccountLifecycle(
+      store({ localpart: LOCAL, state: "ready" }).port,
+      server().port,
+      async () => false,
+      noWait,
+    );
+    expect(await doorDown.erase(DID)).toBe(false);
     await life.unlock(DID);
     expect(await life.lock(DID)).toBe(true);
     expect(rows.row()?.state).toBe("deleted");
@@ -179,17 +191,17 @@ describe("the account lifecycle", () => {
 
   test("the homeserver down is false, with tickets already refused, so the caller can repeat it", async () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
-    const life = createChatAccountLifecycle(rows.port, server(false).port, noWait);
+    const life = createChatAccountLifecycle(rows.port, server(false).port, doorUp, noWait);
     expect(await life.erase(DID)).toBe(false);
     expect(rows.row()?.state).toBe("deleted");
     const locked = store({ localpart: LOCAL, state: "ready" });
-    expect(await createChatAccountLifecycle(locked.port, server(false).port, noWait).lock(DID)).toBe(false);
+    expect(await createChatAccountLifecycle(locked.port, server(false).port, doorUp, noWait).lock(DID)).toBe(false);
     expect(locked.row()?.state).toBe("locked");
   });
 
   test("a member without a chat account has nothing to erase or lock", async () => {
     const rows = store(null);
-    const life = createChatAccountLifecycle(rows.port, server().port, noWait);
+    const life = createChatAccountLifecycle(rows.port, server().port, doorUp, noWait);
     expect([await life.erase(DID), await life.lock(DID)]).toEqual([true, true]);
     expect(rows.calls).toEqual([]);
   });

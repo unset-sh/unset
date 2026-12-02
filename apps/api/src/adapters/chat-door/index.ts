@@ -5,10 +5,14 @@
 // for the count, so it has its own 300 ms budget. The count is a nicety: any failure is no count, never an error.
 //
 // The same listener takes `POST /sessions/end {envelope}`: `end_sessions` for one unset.sh session reference, signed
-// with the ticket key (kid `api`, audience `chat-door`). Only the door's 200 means its chat devices ended.
+// with the ticket key (kid `api`, audience `chat-door`). Only the door's 200 means its chat devices ended. And `POST
+// /accounts/erase {envelope}`: `erase` for one deleted member's localpart, the same way; only its 200 means the door
+// deleted every row it kept for them.
 import type { EnvelopeBody } from "@unset-sh/chat-envelope";
 import { type EndDoorSessions, type EndSessionsBody, endSessionsBody } from "../../domains/chat/session-end.ts";
 import { TICKET_AUDIENCE } from "../../domains/chat/ticket.ts";
+import type { Localpart } from "../../domains/chat/account.ts";
+import type { EraseAtDoor } from "../../domains/chat/lifecycle.ts";
 import type { Fetch } from "../egress/index.ts";
 import type { ChatCountPort } from "../../modules/chat/service.ts";
 
@@ -59,6 +63,36 @@ export function createEndDoorSessions(options: {
   return async (sessionRef) => {
     try {
       const envelope = await options.sign(endSessionsBody(sessionRef, now()));
+      const response = await options.fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ envelope }),
+      });
+      await response.body?.cancel();
+      return response.status === 200;
+    } catch {
+      return false;
+    }
+  };
+}
+
+export function createEraseAtDoor(options: {
+  readonly origin: string;
+  readonly fetch: Fetch;
+  readonly sign: (body: EnvelopeBody) => Promise<string>;
+  readonly now?: () => Date;
+}): EraseAtDoor {
+  const url = new URL("/accounts/erase", options.origin).href;
+  const now = options.now ?? (() => new Date());
+  return async (localpart: Localpart) => {
+    try {
+      const envelope = await options.sign({
+        aud: TICKET_AUDIENCE,
+        jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
+        exp: Math.floor(now().getTime() / 1000) + 60,
+        cmd: "erase",
+        localpart,
+      });
       const response = await options.fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },

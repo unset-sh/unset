@@ -57,6 +57,8 @@ function memoryStore(did: Did, localpart: string) {
   return store;
 }
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+/** The door's erase, a stand-in here: apps/chat-door tests the real one. */
+const doorUp = () => Promise.resolve(true);
 
 describe("making the user", () => {
   test("create makes the user and leaves no device; again is a no-op", async () => {
@@ -110,7 +112,7 @@ describe("lock and unlock", () => {
     expect(uploaded.status).toBe(200);
 
     const store = memoryStore(DID, first.localpart);
-    const life = createChatAccountLifecycle(store, server, () => Promise.resolve());
+    const life = createChatAccountLifecycle(store, server, doorUp, () => Promise.resolve());
     expect(await life.lock(DID)).toBe(true);
     expect(await ensureAccount(store, DID)).toEqual({ ok: false, reason: "closed" });
     expect([await whoami(first.token), await whoami(second.token)]).toEqual([401, 401]);
@@ -126,7 +128,7 @@ describe("erase", () => {
   test("deactivates and erases the Matrix user: its tokens die and it never signs in again", async () => {
     const me = await signIn(SYNAPSE);
     const store = memoryStore(DID, me.localpart);
-    const life = createChatAccountLifecycle(store, server, () => Promise.resolve());
+    const life = createChatAccountLifecycle(store, server, doorUp, () => Promise.resolve());
     expect(await life.erase(DID)).toBe(true);
     expect(await whoami(me.token)).toBe(401);
     expect(await signIn(SYNAPSE, me.localpart).catch((error: unknown) => String(error))).toBe(

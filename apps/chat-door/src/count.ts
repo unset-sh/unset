@@ -3,14 +3,23 @@
 // its ticket key (kid `api`, audience `chat-door`, exactly `cmd` and `did`), as `end_sessions` is. Synapse may push only
 // to this listener's address (homeserver.yaml ip_range_whitelist), so it listens on that one address. The API also
 // posts `end_sessions` here (POST /sessions/end), signed with its ticket key, when an unset.sh session ends. No route
-// takes a cookie, and the public listener has none of them. Log lines carry the route template, method and status only.
+// takes a cookie, and the public listener has none of them. When a member's unset.sh account is deleted, the API posts
+// `erase` (POST /accounts/erase, exactly `cmd` and `localpart`), and the door deletes every row it keeps for them; their
+// Matrix account is deactivated by the API, which ends its devices. Log lines carry the route template, method and status only.
 //
 // The notification as Synapse 1.165.0 sends it with format event_id_only and include_content false: `{ notification:
 // { counts: { unread }, devices: [{ app_id, pushkey, ... }], ... } }`. The answer's `rejected` lists the pushkeys the
 // gateway does not know, which Synapse then removes (Matrix spec v1.18 push gateway API, POST /_matrix/push/v1/notify).
 import type { KeyMap } from "@unset-sh/chat-envelope";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
-import { type Browsers, type ChatServer, endSessions, readApiCommand, readEndSessions } from "./domain/browser.ts";
+import {
+  type Browsers,
+  type ChatServer,
+  endSessions,
+  readApiCommand,
+  readEndSessions,
+  readErase,
+} from "./domain/browser.ts";
 import { type PushKeys, readNotification, recordCount } from "./domain/push.ts";
 import type { Logger } from "./routes.ts";
 
@@ -64,6 +73,12 @@ export function createCountDoor(deps: CountDoorDeps) {
         if (sessionRef === null) return status(401, { code: "refused" });
         if ((await endSessions(deps, sessionRef)) === "unavailable") return status(503, { code: "unavailable" });
         return { ended: true };
+      })
+      .post("/accounts/erase", { parse: "json", body: Envelope }, async ({ body, status }) => {
+        const localpart = await readErase(deps.apiKeys, deps.browsers, body.envelope, deps.now());
+        if (localpart === null) return status(401, { code: "refused" });
+        await deps.browsers.erase(localpart);
+        return { erased: true };
       })
   );
 }

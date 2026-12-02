@@ -80,6 +80,15 @@ export function createStore(pool: SQL, sealer: Sealer) {
     async remove(row) {
       await pool`DELETE FROM door.browser WHERE id = ${row.id}`;
     },
+    // shortcut: no index on localpart in door.browser or door.passkey, so this scans both; erasure is rare. Add one
+    // with the session_ref index above.
+    async erase(localpart) {
+      await pool.begin(async (tx) => {
+        await tx`DELETE FROM door.browser WHERE localpart = ${localpart}`;
+        await tx`DELETE FROM door.chat_setup WHERE localpart = ${localpart}`;
+        await tx`DELETE FROM door.passkey WHERE localpart = ${localpart}`;
+      });
+    },
     async burn(jti, exp) {
       await pool`DELETE FROM door.jti WHERE expires_at < now() - interval '1 minute'`;
       const inserted: unknown[] = await pool`

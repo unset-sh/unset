@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
 import { createTicketSigner } from "../chat-server/index.ts";
-import { COUNT_BUDGET_MS, createChatCount, createEndDoorSessions } from "./index.ts";
+import type { Localpart } from "../../domains/chat/account.ts";
+import { COUNT_BUDGET_MS, createChatCount, createEndDoorSessions, createEraseAtDoor } from "./index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const answer =
@@ -103,5 +104,32 @@ describe("end_sessions to the door", () => {
       const end = createEndDoorSessions({ origin: "http://chat-door:8090", sign: async () => "e", fetch });
       expect(await end(REF)).toBe(false);
     }
+  });
+});
+
+describe("erase to the door", () => {
+  const LOCAL = "a".repeat(24) as Localpart;
+  const NOW = new Date("2026-12-02T12:00:00Z");
+
+  test("posts one envelope, signed as kid api for the door, naming only the localpart; only a 200 is erased", async () => {
+    const keys = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
+    const sent: { url: string; envelope: string }[] = [];
+    let status = 200;
+    const erase = createEraseAtDoor({
+      origin: "http://chat-door:8090",
+      sign: createTicketSigner(keys.privateKey),
+      now: () => NOW,
+      fetch: async (input, init) => {
+        sent.push({ url: String(input), envelope: (JSON.parse(String(init?.body)) as { envelope: string }).envelope });
+        return new Response("{}", { status });
+      },
+    });
+    expect(await erase(LOCAL)).toBe(true);
+    expect(sent[0]?.url).toBe("http://chat-door:8090/accounts/erase");
+    const body = await verifyEnvelope(new Map([["api", keys.publicKey]]), sent[0]?.envelope ?? "", "chat-door", NOW);
+    expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "localpart"]);
+    expect(body).toMatchObject({ kid: "api", cmd: "erase", localpart: LOCAL });
+    status = 503;
+    expect(await erase(LOCAL)).toBe(false);
   });
 });
