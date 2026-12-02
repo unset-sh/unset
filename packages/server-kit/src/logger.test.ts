@@ -1,14 +1,41 @@
 import { describe, expect, test } from "bun:test";
-import { AppError } from "../errors/index.ts";
-import { createLogger, type LogFields } from "./index.ts";
+import { defineLogger, type LogFields } from "./index.ts";
+
+/** An app's catalogued error, as the logger sees one. */
+class AppError extends Error {
+  constructor(
+    readonly code: string,
+    options: { cause?: unknown } = {},
+  ) {
+    super(code, options);
+    this.name = "AppError";
+  }
+}
+
+const createLogger = defineLogger(
+  [
+    "http.request",
+    "http.deadline",
+    "http.late_result",
+    "http.listen_failed",
+    "http.drain",
+    "migrate.database_ahead",
+    "migrate.failed",
+    "migrate.done",
+    "lock.hold_exceeded",
+    "lock.lost",
+  ],
+  (error) => (error instanceof AppError ? error.code : "internal.error"),
+);
 
 /** A logger writing into an array, with a fixed clock. */
-function capture(env: "dev" | "test" | "prod" = "test") {
+function capture(env: "dev" | "test" | "prod" = "test", routeIds?: ReadonlySet<string>) {
   const lines: string[] = [];
   const log = createLogger({
     service: "http",
     commit: "a".repeat(40),
     env,
+    ...(routeIds === undefined ? {} : { routeIds }),
     write: (line) => lines.push(line),
     now: () => new Date("2026-10-04T00:00:00Z"),
   });
@@ -65,7 +92,7 @@ describe("logger", () => {
   });
 
   test("logger_route_template_names_a_file", () => {
-    // The kit's literal may name a .json or .txt file, and logs as itself; nothing wider does.
+    // A literal may name a .json or .txt file, and logs as itself; nothing wider does.
     const { log, records } = capture();
     for (const route of ["/oauth-client-metadata.json", "/oauth/jwks.json", "/alice.example", "/:file.json"]) {
       log.info("config.unknown_keys", { route });
@@ -78,6 +105,57 @@ describe("logger", () => {
     ]);
   });
 
+  test("logger_accepts_trusted_group_and_parameter_ids_but_not_resolved_paths", () => {
+    const routes = ["/(app)/settings/profile", "/(public)/@[handle]", "/[[lang]]/articles/[slug]", "/files/[...path]"];
+    const { log, records } = capture("test", new Set(routes));
+    for (const route of routes) {
+      log.info("http.request", { route });
+      log.warn("http.deadline", { route });
+      log.warn("http.late_result", { route });
+    }
+    const rawPaths = [
+      "/settings/profile",
+      "/@alice.example.com",
+      "/en/articles/my-draft",
+      "/files/private-notes",
+      "/users/alice",
+      "/profile/did:plc:abc",
+      "/u/10.0.0.1",
+      `/reset/${"a1".repeat(20)}`,
+      "/login?token=secret",
+    ];
+    for (const route of rawPaths) log.info("http.request", { route });
+    expect(records().map((record) => record.route)).toEqual([
+      ...routes.flatMap((route) => [route, route, route]),
+      ...rawPaths.map(() => "[route]"),
+    ]);
+  });
+
+  test("logger_keeps_fixed_fallback_ids_before_trusted_routes_are_loaded", () => {
+    const routeIds = new Set<string>();
+    const { log, records } = capture("test", routeIds);
+    for (const route of ["/unlisted", "/unmatched", "/unrouted"]) log.info("http.request", { route });
+    log.info("http.request", { route: "/(app)/settings/profile" });
+    routeIds.add("/(app)/settings/profile");
+    log.info("http.request", { route: "/(app)/settings/profile" });
+    expect(records().map((record) => record.route)).toEqual([
+      "/unlisted",
+      "/unmatched",
+      "/unrouted",
+      "[route]",
+      "/(app)/settings/profile",
+    ]);
+  });
+
+  test("logger_unknown_event", () => {
+    const { log, records } = capture();
+    log.info("user.did:plc:abcdefghijklmnopqrstuvwx logged in" as never);
+    const [record] = records();
+    expect(record?.event).toBe("log.unknown_event");
+    expect(Array.from(String(record?.kind)).length).toBeLessThanOrEqual(40);
+    expect(String(record?.kind)).not.toContain("did:plc");
+  });
+
   test("logger_unknown_event", () => {
     const { log, records } = capture();
     log.info("user.did:plc:abcdefghijklmnopqrstuvwx logged in" as never);
@@ -88,7 +166,7 @@ describe("logger", () => {
   });
 
   test("logger_http_kit_events", () => {
-    // P1.04k's server kit logs these; each must keep its own name rather than read as log.unknown_event.
+    // The server kit logs these; each must keep its own name rather than read as log.unknown_event.
     const { log, records } = capture();
     const events = ["http.request", "http.deadline", "http.listen_failed", "http.drain"] as const;
     for (const event of events) log.info(event, { route: "/@:handle", method: "GET", status: 200, ms: 3 });
@@ -96,7 +174,7 @@ describe("logger", () => {
   });
 
   test("logger_migrate_events", () => {
-    // P1.11's migration runner logs these: versions and a SQLSTATE, never a Postgres message.
+    // The migration runner logs these: versions and a SQLSTATE, never a Postgres message.
     const { log, records } = capture();
     log.warn("migrate.database_ahead", { count: 1, version: 3 });
     log.error("migrate.failed", { version: 2, sqlstate: "42P01" });
@@ -108,21 +186,8 @@ describe("logger", () => {
     ]);
   });
 
-  test("logger_island_field", () => {
-    // The island field holds an island name only; anything not shaped like a name is replaced.
-    const { log, records } = capture();
-    log.warn("config.unknown_keys", { island: "header-menu" });
-    for (const island of ["Header", "did:plc:abc", "a b", "@alice.example", `x${"y".repeat(41)}`]) {
-      log.warn("config.unknown_keys", { island });
-    }
-    expect(records().map((r) => [r.event, r.island])).toEqual([
-      ["config.unknown_keys", "header-menu"],
-      ...Array(5).fill(["config.unknown_keys", "[island]"]),
-    ]);
-  });
-
   test("logger_lock_events", () => {
-    // P1.17 logs the lock's namespace as `kind`, never its key; a DID in `kind` is replaced.
+    // Logs the lock's namespace as `kind`, never its key; a DID in `kind` is replaced.
     const { log, records } = capture();
     log.warn("lock.hold_exceeded", { kind: "oauth", ms: 30000 });
     log.warn("lock.lost", { kind: "oauth" });
@@ -150,7 +215,10 @@ describe("logger", () => {
       log.error("migrate.failed", { version } as unknown as LogFields);
     }
     log.error("migrate.failed", { version: 0 });
-    expect(records().map((r) => [r.version, r.dropped])).toEqual([...Array(5).fill([undefined, 1]), [0, undefined]]);
+    expect(records().map((r) => [r.version, r.dropped])).toEqual([
+      ...Array<unknown[]>(5).fill([undefined, 1]),
+      [0, undefined],
+    ]);
   });
 
   test("logger_migrate_failure_keeps_no_row_values", () => {
@@ -202,7 +270,7 @@ describe("logger", () => {
   });
 
   test("word_fields_keep_words", () => {
-    // Every value logged in these fields on main, plus the migrate runner's reasons (#80).
+    // Values the apps log in these fields, the migration runner's reasons among them.
     const words: Record<"reason" | "phase" | "job" | "kind" | "key", string[]> = {
       reason: [
         ...["sfs_cross_site", "sfs_same_site", "origin_mismatch", "origin_null", "referer_mismatch", "no_signal"],

@@ -1,13 +1,14 @@
 # Server kit package
 
 Apply the [root instructions](../../AGENTS.md). This package owns what every server process shares: the typed config
-loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`) and the log scrubber (`scrub`). The API and web import it
-through their own `config` and `log` folders.
+loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`) and the structured logger (`defineLogger`, `scrub`). Each app
+keeps only its own log events and error codes, in its `log/logger.ts`.
 
 ## Local rules
 
 - Keep it free of any framework: Node built-ins only, so each app's boundary rules still hold.
 - A secret never leaves a `Secret` except through `reveal()`, and no error or log names a value.
+- A log line carries only allowlisted fields; a new field comes with its shape check and a test.
 
 ## Completion checks
 

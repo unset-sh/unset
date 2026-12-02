@@ -5,7 +5,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLogger, type LogFields, scrub } from "./index.ts";
+import { defineLogger, type LogFields, scrub } from "./index.ts";
+
+const createLogger = defineLogger([], (): string => "internal.error");
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -30,8 +32,8 @@ describe("logger hardening", () => {
     const script = join(dir, "flood.ts");
     writeFileSync(
       script,
-      `import { createLogger } from ${JSON.stringify(join(import.meta.dirname, "index.ts"))};\n` +
-        'const log = createLogger({ service: "http", commit: "a".repeat(40), env: "prod" });\n' +
+      `import { defineLogger } from ${JSON.stringify(join(import.meta.dirname, "index.ts"))};\n` +
+        'const log = defineLogger([], () => "internal.error")({ service: "http", commit: "a".repeat(40), env: "prod" });\n' +
         'for (let i = 0; i < 20000; i += 1) log.info("config.unknown_keys", { count: i });\n' +
         'setTimeout(() => process.stderr.write("survived"), 50);\n',
     );
