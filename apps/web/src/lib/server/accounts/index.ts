@@ -85,6 +85,15 @@ export type ImageDraft = { readonly id: string; readonly width: number; readonly
 export type Visibility = "public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only";
 
 /** A passkey or security key, as the Security page lists it. */
+/** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
+export type Preferences = {
+  readonly follows: "anyone" | "approval";
+  readonly friendRequests: "anyone" | "followers" | "nobody";
+  readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
+  readonly publicFollows: boolean;
+  readonly publicFriends: boolean;
+};
+
 export type Passkey = {
   readonly id: string;
   readonly name?: string;
@@ -237,6 +246,13 @@ export type Accounts = {
     visibility: Visibility,
     deadline: AbortSignal,
   ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
+  preferences(token: string, deadline: AbortSignal): Promise<{ ok: true; preferences: Preferences } | Refusal>;
+  /** Sets the preferences given and keeps the rest; answers them all as stored. */
+  setPreferences(
+    token: string,
+    edit: Partial<Preferences>,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   passkeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: Passkey[] } | Refusal>;
   /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
   startPasskey(

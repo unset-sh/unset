@@ -51,6 +51,8 @@ const state = {
   avatar: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
+  preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
+  passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
   documents: [
     {
       rkey: "3jzfcijpj2z2a",
@@ -191,6 +193,18 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
+  const preferences = () => ({
+    follows: "approval",
+    friendRequests: "anyone",
+    followerCount: "only-me",
+    ...state.preferences,
+  });
+  if (method === "GET" && path === "/me/passkeys") return json(200, { data: state.passkeys });
+  if (method === "GET" && path === "/me/preferences") return json(200, preferences());
+  if (method === "PATCH" && path === "/me/preferences") {
+    state.preferences = { ...state.preferences, ...(body as object) };
+    return json(200, preferences());
+  }
   if (method === "GET" && path === "/me/page/documents") {
     const cards = state.documents.map((document) => ({ kind: "text", ...document }));
     return json(200, { cards });
@@ -626,28 +640,67 @@ describe("who sees the profile", () => {
   });
 
   test("the_choice_is_shown_and_saved", async () => {
-    state.visibility = "signed-in";
+    state.visibility = "owner-only";
+    state.preferences = { publicFollows: false, publicFriends: false };
     const browser = await signedIn();
     const page = await browser.call("/settings/privacy");
     expect(page.status).toBe(200);
-    expect(page.body).toMatch(/value="signed-in"[^>]*checked/);
-    const saved = await browser.call("/settings/privacy", { form: { visibility: "owner-only" } });
+    // The older owner-only reads as Only me.
+    expect(page.body).toMatch(/value="only-me"[^>]*checked/);
+    const saved = await browser.call("/settings/privacy", {
+      form: { visibility: "followers", lists: "", publicFriends: "on" },
+    });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
-    expect(state.visibility).toBe("owner-only");
+    expect(state.visibility).toBe("followers");
+    expect(state.preferences).toMatchObject({ publicFollows: false, publicFriends: true });
+  });
+
+  test("the_audience_saves_without_the_lists_when_the_form_did_not_show_them", async () => {
+    state.preferences = { publicFollows: true, publicFriends: true };
+    const browser = await signedIn();
+    const saved = await browser.call("/settings/privacy", { form: { visibility: "public" } });
+    expect(saved.status).toBe(200);
+    expect(state.preferences).toMatchObject({ publicFollows: true, publicFriends: true });
   });
 
   test("a_level_the_page_does_not_offer_never_reaches_backend", async () => {
     state.visibility = "public";
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy", { form: { visibility: "friends" } });
+    const refused = await browser.call("/settings/privacy", { form: { visibility: "signed-in" } });
     expect(refused.status).toBe(400);
     // The page is read again to show the form; nothing is sent to change it.
     expect(
       state.calls.filter((call) => call.path === "/me/page" && Object.keys(call.body as object).length > 0),
     ).toEqual([]);
     expect(state.visibility).toBe("public");
+  });
+});
+
+describe("first-run setup", () => {
+  test("a_sign_in_shows_the_roadmap_until_the_required_steps_are_saved_then_goes_home", async () => {
+    state.displayName = undefined;
+    state.passkeys = [];
+    const browser = await signedIn();
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/setup");
+    const roadmap = await browser.call("/setup");
+    expect(roadmap.status).toBe(200);
+    expect(roadmap.body).toContain("Make yourself at home");
+    // Saving the profile goes on to the privacy page, the rest of the profile step.
+    const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
+    expect(saved.headers.location).toBe("/setup/privacy");
+    // Saving privacy goes to the first required step left: the passkey.
+    const privacy = await browser.call("/setup/privacy", { form: { visibility: "friends", lists: "" } });
+    expect(privacy.headers.location).toBe("/setup/passkey");
+    expect((await browser.call("/setup")).body).toContain("Pick up where you left off");
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/home");
+    expect((await browser.call("/setup")).body).toContain("Your account is ready");
+  });
+
+  test("a_visitor_goes_to_sign_in", async () => {
+    expect((await new Browser().call("/setup")).headers.location).toBe("/login");
   });
 });
 

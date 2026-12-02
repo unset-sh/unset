@@ -60,6 +60,8 @@ export const ERROR_CODES = {
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },
+  /** The member signed in before unset.sh asked for their private space (GET/PATCH /me/preferences `scope_missing`). */
+  "privacy.sign_in_again": { status: 403, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
   "security.expired": { status: 400, public: true },

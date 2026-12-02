@@ -1,30 +1,16 @@
 <script lang="ts">
-  // Who sees the member's page, with no script: three choices and a save button. The level bounds every card's own
-  // (a card's menu, "Who sees this"); cards it makes private move into the member's personal space on their PDS. The
-  // name, avatar and description stay public on the network, and the page says so.
+  // Who sees the member's page, with no script: the audiences, the follows and friends opt-ins, and a save button. The
+  // audience bounds every card's own (a card's menu, "Who sees this"); cards it makes private move into the member's
+  // personal space on their PDS. The name, avatar and description stay public on the network, and the page says so.
+  import AudienceFields from "#lib/components/privacy/audience-fields.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
-  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
   const error = $derived(form?.error ?? data.error);
   const current = $derived(form?.saved ?? data.visibility);
-
-  const CHOICES = [
-    { value: "public", label: "Everyone", hint: "Anyone can see your page on unset.sh, signed in or not." },
-    {
-      value: "signed-in",
-      label: "Signed-in members",
-      hint: "Only people signed in to unset.sh see your cards. Your cards move into your private space.",
-    },
-    {
-      value: "owner-only",
-      label: "Only you",
-      hint: "Nobody else sees your cards. Your cards move into your private space.",
-    },
-  ] as const;
 </script>
 
 <svelte:head><title>Privacy · Unset</title></svelte:head>
@@ -39,34 +25,12 @@
   </Card.Header>
   <Card.Content>
     {#if current !== null}
-      <form method="POST" id="privacy-form">
-        <Field.Set>
-          <Field.Legend>Show my page to</Field.Legend>
-          <Field.Group>
-            {#each CHOICES as choice (choice.value)}
-              <Field.Field orientation="horizontal">
-                <input
-                  type="radio"
-                  id={`visibility-${choice.value}`}
-                  name="visibility"
-                  value={choice.value}
-                  checked={current === choice.value}
-                  aria-describedby={`visibility-${choice.value}-hint`}
-                />
-                <Field.Content>
-                  <Field.Label for={`visibility-${choice.value}`}>
-                    {choice.label}
-                  </Field.Label>
-                  <Field.Description id={`visibility-${choice.value}-hint`}>{choice.hint}</Field.Description>
-                </Field.Content>
-              </Field.Field>
-            {/each}
-          </Field.Group>
-        </Field.Set>
-        {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
+      <form method="POST" id="privacy-form" class="grid gap-4">
+        <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
+        {#if error !== null}<Alert.Root variant="destructive" role="alert"
             ><Alert.Description>{error}</Alert.Description></Alert.Root
           >{/if}
-        {#if form?.saved}<p role="status" class="mt-4">
+        {#if form?.saved}<p role="status">
             Saved.{#if form.unmoved}
               {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
             {/if}

@@ -55,6 +55,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "picture.unavailable": "The picture could not be added right now. Try again.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
+  "privacy.sign_in_again": "Your sign-in is from before these choices existed. Sign in again, then save.",
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
   "security.sign_in_again":

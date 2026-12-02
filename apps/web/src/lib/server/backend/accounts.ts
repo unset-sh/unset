@@ -36,6 +36,7 @@ type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
 type LibraryImageCodes =
   CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]> | CodesOf<Api["users"][":actor"]["avatar"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
+type PreferencesCodes = CodesOf<Api["me"]["preferences"]["get"]> | CodesOf<Api["me"]["preferences"]["patch"]>;
 type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
   | CodesOf<Api["me"]["page"]["documents"]["patch"]>
@@ -163,6 +164,16 @@ const PAGE = {
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
 } as const satisfies Record<PageCodes, ErrorCode>;
+const PREFERENCES = {
+  session_ended: "login.session_ended",
+  no_session: "login.session_ended",
+  scope_missing: "privacy.sign_in_again",
+  forbidden: "profile.forbidden",
+  invalid_request: "profile.invalid",
+  pds_unreachable: "privacy.unavailable",
+  failed: "privacy.unavailable",
+  authorization_unavailable: "privacy.unavailable",
+} as const satisfies Record<PreferencesCodes, ErrorCode>;
 const DOCUMENT = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
@@ -460,6 +471,20 @@ export function createBackendAccounts(options: {
           visibility: result.data.visibility,
           ...(result.data.unmoved === undefined ? {} : { unmoved: result.data.unmoved }),
         };
+      }),
+
+    preferences: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.preferences.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PREFERENCES);
+        return { ok: true, preferences: result.data };
+      }),
+
+    setPreferences: (token, edit, deadline) =>
+      call(async () => {
+        const result = await api.me.preferences.patch(edit, as(token, deadline));
+        if (result.error) return mapped(result.error, PREFERENCES);
+        return { ok: true, preferences: result.data };
       }),
 
     ownCards: (token, deadline) =>
