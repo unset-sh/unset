@@ -182,7 +182,12 @@ export type Accounts = {
    * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
    * Backend checked it is that file and WebP; the bytes never change for that address. No session.
    */
-  libraryImage(image: LibraryImageAddress, deadline: AbortSignal): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
+  /** `token`: the viewer's session, for a private card's picture they may see. */
+  libraryImage(
+    image: LibraryImageAddress,
+    deadline: AbortSignal,
+    token?: string,
+  ): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
   /** The WebP picture `did` chose as their avatar, only if its CID is `cid` when given. No session. */
   avatarImage(
     did: string,

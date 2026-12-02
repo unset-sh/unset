@@ -357,12 +357,12 @@ export function createBackendAccounts(options: {
         return { ok: true, profile, cards, ...(restricted === true ? { restricted } : {}) };
       }),
 
-    libraryImage: ({ did, rkey, cid }, deadline) =>
+    libraryImage: ({ did, rkey, cid }, deadline, token) =>
       call(async () => {
         const result = await api
           .users({ actor: did })
           .images({ rkey })({ cid })
-          .get({ fetch: { signal: deadline } });
+          .get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
         if (result.error) return mapped(result.error, LIBRARY_IMAGE);
         // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
         if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
