@@ -55,12 +55,12 @@ export const centreOf = (crop: Crop) => ({ x: crop.x + crop.width / 2, y: crop.y
 const MAX_SIDE = 2560;
 
 /**
- * A new PNG of just `crop`'s window of `file`, turned upright and fitted inside 2560 px, for a use that stores the
+ * A new PNG of just `crop`'s window of `file`, turned upright and fitted inside `maxSide` (2560 px unless given), for a use that stores the
  * cut picture itself (the avatar, a blob with no crop field). The cut is made in the file's own pixels with exactly
  * the window's aspect, so a square is square to the pixel. The canvas writes no metadata. Throws when the browser
  * cannot draw it.
  */
-export async function cropFile(file: Blob, crop: Crop): Promise<File> {
+export async function cropFile(file: Blob, crop: Crop, maxSide = MAX_SIDE): Promise<File> {
   const whole = await createImageBitmap(file, { imageOrientation: "from-image" });
   try {
     const { width, height } = whole;
@@ -74,7 +74,7 @@ export async function cropFile(file: Blob, crop: Crop): Promise<File> {
     sh = Math.max(1, sh);
     const sx = Math.min(Math.max(0, Math.round((crop.x * width) / BASIS)), width - sw);
     const sy = Math.min(Math.max(0, Math.round((crop.y * height) / BASIS)), height - sh);
-    const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+    const scale = Math.min(1, maxSide / Math.max(sw, sh));
     const canvas = new OffscreenCanvas(Math.max(1, Math.round(sw * scale)), Math.max(1, Math.round(sh * scale)));
     const context = canvas.getContext("2d");
     if (context === null) throw new Error("no 2d canvas");

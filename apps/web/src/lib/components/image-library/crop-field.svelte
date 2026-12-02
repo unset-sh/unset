@@ -3,8 +3,7 @@
   The member moves it by dragging it, tapping where it should be centred, the arrow keys (Shift for bigger steps) or
   the Move buttons, and zooms it with the wheel, a pinch, + and − or the Zoom buttons; every one has a button, so a
   single pointer and a keyboard each do all of it. The library image itself stays whole, so each use (a card's
-  picture, a cover) keeps its own window. `square` offers only a 1:1 window, with the circle a round frame shows
-  inside it (the avatar). The picture is drawn on a canvas from its file, the draft's own or the library image's (the
+  picture, a cover) keeps its own window. The picture is drawn on a canvas from its file, the draft's own or the library image's (the
   page's CSP allows no blob: image), at most PREVIEW px a side whatever the file's size, so a large photo neither
   passes a phone's canvas limit nor repaints at full size. A window keeps its aspect in the stored file's pixels
   (crop.ts cropAt), which a draft knows from its answer and a library image from its file.
@@ -22,7 +21,6 @@
     id,
     source,
     crop,
-    square = false,
     onchange,
   }: {
     /** The base of the field's ids. */
@@ -31,8 +29,6 @@
     source: { readonly file: Blob; readonly pixels?: Pixels } | { readonly src: string };
     /** The window as it stands; undefined until one is chosen, which this field does once the picture is drawn. */
     crop: Crop | undefined;
-    /** Only a square window, and its circle. */
-    square?: boolean;
     onchange: (crop: Crop) => void;
   } = $props();
 
@@ -211,19 +207,19 @@
 
 <Field.Set>
   <Field.Legend variant="label">Crop</Field.Legend>
-  {#if !square}<ToggleGroup.Root
-      type="single"
-      variant="outline"
-      size="sm"
-      spacing={1}
-      class="flex-wrap"
-      disabled={pixels === null}
-      bind:value={() => crop?.aspect ?? "", (value) => value in ASPECTS && place({ aspect: value as Aspect })}
-    >
-      {#each Object.keys(ASPECTS) as aspect (aspect)}
-        <ToggleGroup.Item value={aspect}>{NAMES[aspect as Aspect]} {aspect}</ToggleGroup.Item>
-      {/each}
-    </ToggleGroup.Root>{/if}
+  <ToggleGroup.Root
+    type="single"
+    variant="outline"
+    size="sm"
+    spacing={1}
+    class="flex-wrap"
+    disabled={pixels === null}
+    bind:value={() => crop?.aspect ?? "", (value) => value in ASPECTS && place({ aspect: value as Aspect })}
+  >
+    {#each Object.keys(ASPECTS) as aspect (aspect)}
+      <ToggleGroup.Item value={aspect}>{NAMES[aspect as Aspect]} {aspect}</ToggleGroup.Item>
+    {/each}
+  </ToggleGroup.Root>
   {#if failed}
     <Field.Description
       >The picture could not be drawn here, so its crop can't be chosen. Try another picture.</Field.Description
@@ -249,17 +245,6 @@
         >
           <path d="M0 0H10000V10000H0Z{hole}" fill-rule="evenodd" class="fill-black/50" />
           <path d={hole} fill="none" vector-effect="non-scaling-stroke" class="stroke-white stroke-2" />
-          {#if square}
-            <ellipse
-              cx={crop.x + crop.width / 2}
-              cy={crop.y + crop.height / 2}
-              rx={crop.width / 2}
-              ry={crop.height / 2}
-              fill="none"
-              vector-effect="non-scaling-stroke"
-              class="stroke-white stroke-2 [stroke-dasharray:6_4]"
-            />
-          {/if}
         </svg>
         <button
           type="button"
