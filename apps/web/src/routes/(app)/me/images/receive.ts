@@ -4,7 +4,7 @@
 // memory: until backend answers, or, for a body past its budget, until its read settles. Every answer is a catalog
 // code as plain text, as the gate's refusals are, or the draft as JSON (upload.ts reads both).
 import { json, text } from "@sveltejs/kit";
-import { MAX_PICTURE_BYTES } from "#lib/card-board/upload.ts";
+import { MAX_PICTURE_BYTES } from "#lib/card-board/picture-limit.ts";
 import { AppError, ERROR_CODES, type ErrorCode } from "#lib/errors/index.ts";
 import type { ImageDraft, Refusal } from "#lib/server/accounts/index.ts";
 import { BACKEND_MS, BODY_READ_MS, MAX_IN_FLIGHT } from "./limits.ts";

@@ -1,4 +1,4 @@
-import { MAX_PICTURE_BYTES } from "#lib/card-board/upload.ts";
+import { MAX_PICTURE_BYTES } from "#lib/card-board/picture-limit.ts";
 
 /**
  * Room for the multipart envelope around the picture: the boundary lines and the part's headers, whose file name the
