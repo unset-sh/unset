@@ -152,7 +152,13 @@ describe("the ticket body", () => {
     const state = parseDoorState("S".repeat(43));
     if (state === null) throw new Error("state");
     const now = new Date("2026-12-02T12:00:00Z");
-    const claims = { did: DID, localpart: "c".repeat(24) as Localpart, sessionRef: "ref", state };
+    const claims = {
+      did: DID,
+      localpart: "c".repeat(24) as Localpart,
+      sessionRef: "ref",
+      state,
+      gate: "passkey" as const,
+    };
     const one = ticketBody(claims, now);
     expect(one).toMatchObject({ aud: "chat-door", exp: now.getTime() / 1000 + TICKET_LIFETIME_S, ...claims });
     expect(one.jti).toMatch(/^[A-Za-z0-9_-]{22}$/);

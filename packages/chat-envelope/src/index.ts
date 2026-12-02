@@ -104,7 +104,13 @@ export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, n
 /** The API's sign-in ticket (apps/api domains/chat/ticket.ts): kid `api`, for the door, which forwards it to Synapse. */
 export const TICKET_AUDIENCE = "chat-door";
 const TICKET_KID = "api";
-const TICKET_FIELDS = "aud,did,exp,jti,kid,localpart,sessionRef,state";
+const TICKET_FIELDS = "aud,did,exp,gate,jti,kid,localpart,sessionRef,state";
+/**
+ * What the API checked before it signed: `passkey`, a fresh unset.sh passkey step-up; `door`, only the unset.sh session,
+ * because the member has an unset.cc chat passkey, which the door must then verify before it redeems.
+ */
+export const GATES = ["passkey", "door"] as const;
+export type Gate = (typeof GATES)[number];
 /** A member's DID as the API names one: did:plc or did:web. */
 export const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
 /** A chat localpart as the API draws it: 24 random lower-case letters and digits. */
@@ -120,6 +126,7 @@ export type Ticket = {
   readonly localpart: string;
   readonly sessionRef: string;
   readonly state: string;
+  readonly gate: Gate;
 };
 
 /**
@@ -135,7 +142,7 @@ export async function readTicket(apiKeys: KeyMap, token: string, now: Date): Pro
     if (error instanceof EnvelopeError) return null;
     throw error;
   }
-  const { kid, jti, exp, did, localpart, sessionRef, state } = body;
+  const { kid, jti, exp, did, localpart, sessionRef, state, gate } = body;
   const formed =
     kid === TICKET_KID &&
     Object.keys(body).sort().join() === TICKET_FIELDS &&
@@ -146,6 +153,7 @@ export async function readTicket(apiKeys: KeyMap, token: string, now: Date): Pro
     typeof sessionRef === "string" &&
     VALUE_43.test(sessionRef) &&
     typeof state === "string" &&
-    VALUE_43.test(state);
-  return formed ? { jti, exp, did, localpart, sessionRef, state } : null;
+    VALUE_43.test(state) &&
+    (gate === "passkey" || gate === "door");
+  return formed ? { jti, exp, did, localpart, sessionRef, state, gate } : null;
 }

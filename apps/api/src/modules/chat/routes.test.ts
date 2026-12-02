@@ -32,11 +32,11 @@ const memoryStore = (rows: Map<string, ChatAccount>): ChatAccountStore => ({
     ([...rows].find(([, row]) => row.localpart === localpart && row.state === "ready")?.[0] as Did | undefined) ?? null,
 });
 
-const ticketRequest = (state = STATE) =>
+const ticketRequest = (state = STATE, stepUp?: boolean) =>
   new Request("http://backend/me/chat/tickets", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ state }),
+    body: JSON.stringify({ state, ...(stepUp === undefined ? {} : { stepUp }) }),
   });
 
 describe("POST /me/chat/tickets", () => {
@@ -122,6 +122,44 @@ describe("POST /me/chat/tickets", () => {
       ]);
       expect(rows.size).toBe(0);
     }
+  });
+
+  describe("the gate", () => {
+    const gateOf = async (stepUp: "fresh" | "passkey_required" | "passkey_missing", flag: boolean, asked?: boolean) => {
+      const { privateKey, publicKey } = (await crypto.subtle.generateKey("Ed25519", true, [
+        "sign",
+        "verify",
+      ])) as CryptoKeyPair;
+      const chat = createChat({
+        viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+        stepUp: async () => stepUp,
+        accounts: memoryStore(new Map()),
+        sign: (body) => signEnvelope(privateKey, "api", body),
+        count: async () => null,
+        doorPasskeys: { has: async (did) => flag && did === ME, set: async () => expect.unreachable() },
+      });
+      const response = await internalApi(testDeps({ sessions: signedIn, chat })).handle(ticketRequest(STATE, asked));
+      const body = (await response.json()) as { ticket?: string; code?: string };
+      if (body.ticket === undefined) return body.code;
+      return (await verifyEnvelope(new Map([["api", publicKey]]), body.ticket, "chat-door", new Date())).gate;
+    };
+
+    test("a fresh unset.sh step-up gates, with or without a chat passkey", async () => {
+      expect(await gateOf("fresh", false)).toBe("passkey");
+      expect(await gateOf("fresh", true)).toBe("passkey");
+      expect(await gateOf("fresh", true, true)).toBe("passkey");
+    });
+
+    test("without a step-up, a member with a chat passkey gets a ticket the door must gate", async () => {
+      expect(await gateOf("passkey_required", true)).toBe("door");
+      expect(await gateOf("passkey_missing", true)).toBe("door");
+    });
+
+    test("without a chat passkey, or when the member chose their recovery key, the step-up is required", async () => {
+      expect(await gateOf("passkey_required", false)).toBe("passkey_required");
+      expect(await gateOf("passkey_missing", false)).toBe("passkey_missing");
+      expect(await gateOf("passkey_required", true, true)).toBe("passkey_required");
+    });
   });
 
   test("the auth store down while checking the step-up is a 500 problem, and no ticket", async () => {

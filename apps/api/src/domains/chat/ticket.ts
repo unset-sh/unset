@@ -24,6 +24,12 @@ export async function sessionRef(sessionId: string): Promise<string> {
   return Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("base64url");
 }
 
+/**
+ * What the API checked before it signed (packages/chat-envelope GATES): `passkey`, a fresh unset.sh passkey step-up;
+ * `door`, only the session, for a member with an unset.cc chat passkey, which the door then verifies before it redeems.
+ */
+export type TicketGate = "passkey" | "door";
+
 /** The signed body: the envelope's aud, jti and exp, and the claims the door reads. */
 export type TicketBody = {
   readonly aud: typeof TICKET_AUDIENCE;
@@ -33,10 +39,11 @@ export type TicketBody = {
   readonly localpart: Localpart;
   readonly sessionRef: string;
   readonly state: DoorState;
+  readonly gate: TicketGate;
 };
 
 export function ticketBody(
-  claims: Pick<TicketBody, "did" | "localpart" | "sessionRef" | "state">,
+  claims: Pick<TicketBody, "did" | "localpart" | "sessionRef" | "state" | "gate">,
   now: Date,
 ): TicketBody {
   return {

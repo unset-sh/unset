@@ -1,8 +1,20 @@
 // What the chat routes call. No Elysia here: the controller turns each outcome into an HTTP answer. The session id
 // stays inside the API; the ticket carries only its one-way reference.
-import { type ChatAccountStore, type ChatServer, ensureAccount, type Localpart } from "../../domains/chat/account.ts";
+import {
+  type ChatAccountStore,
+  type ChatServer,
+  type DoorPasskeyFlags,
+  ensureAccount,
+  type Localpart,
+} from "../../domains/chat/account.ts";
 import { askedAsSignedIn, type DoorAsk, type LiveSessions, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
-import { type DoorState, sessionRef, type TicketSigner, ticketBody } from "../../domains/chat/ticket.ts";
+import {
+  type DoorState,
+  sessionRef,
+  type TicketGate,
+  type TicketSigner,
+  ticketBody,
+} from "../../domains/chat/ticket.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { StepUp } from "../passkey/service.ts";
 
@@ -19,7 +31,8 @@ export type TicketOutcome =
     };
 
 export type ChatPort = {
-  ticket(headers: Headers, state: DoorState): Promise<TicketOutcome>;
+  /** `stepUp`: the member chose their recovery key over their chat passkey, so the unset.sh step-up gates. */
+  ticket(headers: Headers, state: DoorState, stepUp: boolean): Promise<TicketOutcome>;
   /** The localpart of a member's ready chat account, or null; the caller has already been allowed to read them. */
   contact(did: Did): Promise<Localpart | null>;
   count(did: Did): Promise<number | null>;
@@ -37,6 +50,8 @@ export type ChatPort = {
   endDevice(token: string): Promise<boolean | null | "unavailable">;
   /** The member's public name for a chat partner (ADR 0107): their display name, else their handle; null when neither. */
   name(did: Did): Promise<string | null>;
+  /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
+  doorPasskeys(token: string): Promise<true | null | "unavailable">;
 };
 
 export function createChat(deps: {
@@ -53,21 +68,32 @@ export function createChat(deps: {
   readonly doorAsk?: { readonly read: ReadDoorAsk; readonly liveSessions: LiveSessions };
   /** A member's public name; absent, no name is answered. */
   readonly name?: (did: Did) => Promise<string | null>;
+  /** Absent, no member has a chat passkey, and every ticket needs the step-up. */
+  readonly doorPasskeys?: DoorPasskeyFlags;
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
   return {
-    async ticket(headers, state) {
+    async ticket(headers, state, stepUpAsked) {
       const viewer = await deps.viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
       if (deps.sign === undefined) return { ok: false, reason: "unavailable" };
-      // Before the chat account is made, so a session without a step-up changes nothing.
+      // The gate, decided before the chat account is made, so a refused session changes nothing:
+      // - a fresh unset.sh passkey step-up (Fix 4) gates, and the ticket says `passkey`;
+      // - else, for a member whose door holds an unset.cc chat passkey, the ticket says `door`: the door verifies that
+      //   passkey before it redeems (apps/chat-door domain/browser.ts redeem), so a new browser asks for one passkey.
+      // The door reported the flag, so a door that is not trusted can lower this gate to its own check, and still
+      // decrypts nothing: only the chat passkey's PRF output, in the browser, unwraps the recovery key.
       const stepUp = await deps.stepUp(headers);
-      if (stepUp !== "fresh") return { ok: false, reason: stepUp };
+      let gate: TicketGate;
+      if (stepUp === "fresh") gate = "passkey";
+      else if (stepUp !== "no_session" && !stepUpAsked && (await deps.doorPasskeys?.has(viewer.did)) === true) {
+        gate = "door";
+      } else return { ok: false, reason: stepUp };
       const account = await ensureAccount(deps.accounts, viewer.did);
       if (!account.ok) return account;
       const body = ticketBody(
-        { did: viewer.did, localpart: account.localpart, sessionRef: await sessionRef(viewer.sessionId), state },
+        { did: viewer.did, localpart: account.localpart, sessionRef: await sessionRef(viewer.sessionId), state, gate },
         now(),
       );
       return { ok: true, ticket: await deps.sign(body) };
@@ -91,5 +117,15 @@ export function createChat(deps: {
       return deps.server.endDevice(account.localpart, ask.deviceId);
     },
     name: async (did) => (deps.name === undefined ? null : deps.name(did)),
+    async doorPasskeys(token) {
+      if (deps.doorAsk === undefined || deps.doorPasskeys === undefined) return "unavailable";
+      const ask = await deps.doorAsk.read("passkeys", token);
+      if (ask?.cmd !== "passkeys") return null;
+      // "no" only raises the gate back to the step-up, so it needs no live session (a reset may run after unset.sh's
+      // session ended); "yes" lowers it, so only the live session that signed the browser in can say it.
+      if (ask.has && !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
+      await deps.doorPasskeys.set(ask.viewer, ask.has);
+      return true;
+    },
   };
 }

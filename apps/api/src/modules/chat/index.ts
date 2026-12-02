@@ -26,6 +26,7 @@ import {
   NoDecision,
   NoSession,
   PartnerName,
+  PasskeysRecorded,
   Ticket,
   TicketForbidden,
   TicketRequest,
@@ -71,14 +72,17 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
             "the caller's chat account, which the first sign-in with it makes on the homeserver; where chat is not " +
             "configured that is `chat_unavailable`. A locked or deleted chat account is `chat_closed`. The session must have asserted a " +
             "passkey in the last five minutes (`POST /me/passkey-assertions`), else `passkey_required`; a member " +
-            "with no passkey gets `passkey_missing` and adds one first.",
+            "with no passkey gets `passkey_missing` and adds one first. The ticket's `gate` says `passkey` then. A " +
+            "member whose door holds an unset.cc chat passkey needs no step-up: the ticket says `door`, and the door " +
+            "asks for that passkey before it redeems. `stepUp: true` (the member chose their recovery key) asks " +
+            "for the step-up anyway.",
           tags: ["chat"],
         },
       },
       async ({ request, body, status }) => {
         const state = parseDoorState(body.state);
         if (state === null) return status(422, problem(422, "invalid_request"));
-        const result = await chat.ticket(request.headers, state);
+        const result = await chat.ticket(request.headers, state, body.stepUp === true);
         if (result.ok) return status(201, { ticket: result.ticket });
         if (result.reason === "no_session") return status(401, problem(401, "no_session"));
         if (result.reason === "closed") return status(403, problem(403, "chat_closed"));
@@ -197,6 +201,30 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
         const ended = await chat.endDevice(body.envelope);
         if (ended === null) return status(401, problem(401, "door_refused"));
         return ended === true ? { ended: true as const } : status(503, problem(503, "chat_unavailable"));
+      },
+    )
+    .post(
+      "/chat-door/passkeys",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: PasskeysRecorded, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Whether a member has an unset.cc chat passkey, told by the chat door",
+          description:
+            "The envelope is signed as for contacts; its fields are exactly `cmd: passkeys`, `viewer`, `sessionRef` " +
+            "and `has` (`yes` or `no`). The door says `yes` after a member's browser registered a chat passkey, and " +
+            "`no` before it deletes their last one. `yes` lets the member's next tickets skip the unset.sh step-up " +
+            "(their `gate` is `door`), so it needs `sessionRef` to be one of `viewer`'s live unset.sh sessions; `no` " +
+            "does not. A refused envelope is `door_refused`; chat not configured is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const recorded = await chat.doorPasskeys(body.envelope);
+        if (recorded === null) return status(401, problem(401, "door_refused"));
+        return recorded === true ? { recorded: true as const } : status(503, problem(503, "chat_unavailable"));
       },
     )
     .get(

@@ -47,9 +47,15 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 LOCALPART = re.compile(r"[a-z0-9]{24}")
 DID = re.compile(r"did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})")
 VALUE_43 = re.compile(r"[A-Za-z0-9_-]{43}")
+# packages/chat-envelope GATES: what the API checked before signing; the door holds the rest of the gate.
+GATE = re.compile(r"passkey|door")
 # Each signed token's kid, aud and own fields (beside aud, exp and jti), each in its form.
 DOOR_ENVELOPE = ("door", "chat-server", {"ticket": TOKEN})
-SIGN_IN_TICKET = ("api", "chat-door", {"did": DID, "localpart": LOCALPART, "sessionRef": VALUE_43, "state": VALUE_43})
+SIGN_IN_TICKET = (
+    "api",
+    "chat-door",
+    {"did": DID, "localpart": LOCALPART, "sessionRef": VALUE_43, "state": VALUE_43, "gate": GATE},
+)
 SERVER_TICKET = ("api", "chat-server", {"localpart": LOCALPART})
 Form = tuple[str, str, Mapping[str, re.Pattern[str]]]
 

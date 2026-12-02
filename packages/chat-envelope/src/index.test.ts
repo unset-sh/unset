@@ -103,6 +103,7 @@ describe("tickets", () => {
     localpart: "a".repeat(24),
     sessionRef: "r".repeat(43),
     state: "s".repeat(43),
+    gate: "door" as const,
   };
   const read = async (fields: object, kid = "api") =>
     readTicket(
@@ -121,6 +122,7 @@ describe("tickets", () => {
     expect(await read({ cmd: "end_sessions" })).toBeNull();
     expect(await read({ localpart: "A".repeat(24) })).toBeNull();
     expect(await read({ aud: "chat-server" })).toBeNull();
+    expect(await read({ gate: "none" })).toBeNull();
     const endSessions = {
       aud: "chat-door",
       jti: crypto.randomUUID(),

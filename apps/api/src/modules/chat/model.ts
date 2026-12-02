@@ -5,7 +5,11 @@ import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
-export const TicketRequest = closed({ state: t.String({ pattern: DOOR_STATE.source }) });
+/** `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up gates even with a chat passkey. */
+export const TicketRequest = closed({
+  state: t.String({ pattern: DOOR_STATE.source }),
+  stepUp: t.Optional(t.Boolean()),
+});
 /** chat-envelope refuses a token longer than 4096 characters, so none is answered. */
 export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });
 export const Contact = closed({ localpart: t.String({ pattern: LOCALPART.source }) });
@@ -28,4 +32,5 @@ export const PartnerName = closed({ name: t.String({ minLength: 1, maxLength: 64
 export const DoorRefused = Problem(401, ["door_refused"]);
 export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_unavailable"]);
 export const DeviceEnded = closed({ ended: t.Literal(true) });
+export const PasskeysRecorded = closed({ recorded: t.Literal(true) });
 export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);

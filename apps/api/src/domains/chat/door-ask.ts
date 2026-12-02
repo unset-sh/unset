@@ -6,7 +6,8 @@
 // profile read and the same 404. So a door that is not trusted can ask only as members signed in through it, and only
 // while that unset.sh session lasts; it cannot name any other viewer. `end_device` asks the API to end one chat device
 // of the member when their browser logs out; it is signed the same way, and the module answers it without the
-// live-session check (modules/chat/service.ts).
+// live-session check (modules/chat/service.ts). `passkeys` tells the API whether the member has an unset.cc chat
+// passkey at the door (`has`: yes or no), which decides the ticket's gate (modules/chat/service.ts).
 import { type Did, parseDid } from "../identity/index.ts";
 import { LOCALPART, type Localpart } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
@@ -18,7 +19,8 @@ type Viewer = { readonly viewer: Did; readonly sessionRef: string };
 export type DoorAsk =
   | (Viewer & { readonly cmd: "contact"; readonly did: Did })
   | (Viewer & { readonly cmd: "name"; readonly localpart: Localpart })
-  | (Viewer & { readonly cmd: "end_device"; readonly deviceId: string });
+  | (Viewer & { readonly cmd: "end_device"; readonly deviceId: string })
+  | (Viewer & { readonly cmd: "passkeys"; readonly has: boolean });
 
 /** Records `jti` until `exp` (epoch seconds); false when it was already recorded. */
 export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
@@ -26,7 +28,7 @@ export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
 /** Verifies a door envelope for `cmd` and burns its jti: the question, or null for any refusal. */
 export type ReadDoorAsk = (cmd: DoorAsk["cmd"], token: string) => Promise<DoorAsk | null>;
 
-const FIELDS = { contact: "did", name: "localpart", end_device: "deviceId" } as const;
+const FIELDS = { contact: "did", name: "localpart", end_device: "deviceId", passkeys: "has" } as const;
 const SESSION_REF = /^[A-Za-z0-9_-]{43}$/;
 /** A device id as the door draws one (apps/chat-door domain/browser.ts). */
 const DEVICE_ID = /^[A-Z0-9]{16}$/;
@@ -46,6 +48,9 @@ export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cm
   if (cmd === "end_device") {
     const deviceId = String(body.deviceId);
     return DEVICE_ID.test(deviceId) ? { cmd, viewer, sessionRef: ref, deviceId } : null;
+  }
+  if (cmd === "passkeys") {
+    return body.has === "yes" || body.has === "no" ? { cmd, viewer, sessionRef: ref, has: body.has === "yes" } : null;
   }
   const localpart = String(body.localpart);
   return LOCALPART.test(localpart) ? { cmd, viewer, sessionRef: ref, localpart: localpart as Localpart } : null;

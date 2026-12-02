@@ -34,7 +34,10 @@ describe("ed25519KeyFile", () => {
     const state = parseDoorState("S".repeat(43));
     if (state === null) throw new Error("state");
     const ticket = await signer(
-      ticketBody({ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did, localpart: LOCAL, sessionRef: "r", state }, NOW),
+      ticketBody(
+        { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did, localpart: LOCAL, sessionRef: "r", state, gate: "passkey" },
+        NOW,
+      ),
     );
     const keys = new Map([["api", publicKey]]);
     const body = await verifyEnvelope(keys, ticket, "chat-door", NOW);

@@ -39,6 +39,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const burnt = new Set<string>();
     const asked: string[] = [];
     const ended: string[] = [];
+    const flags = new Map<string, boolean>();
     const chat = createChat({
       viewerOf: async () => null,
       stepUp: async () => "no_session",
@@ -58,6 +59,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         liveSessions: async (did) => (did === VIEWER ? [VIEWER_SESSION] : []),
       },
       name: async (did) => (did === OTHER ? "Other Member" : null),
+      doorPasskeys: { has: async (did) => flags.get(did) === true, set: async (did, has) => void flags.set(did, has) },
     });
     const app = internalApi(
       testDeps({
@@ -88,7 +90,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       );
       return { status: response.status, body: await response.text() };
     };
-    return { asked, ended, envelope, post, stranger };
+    return { asked, ended, envelope, post, stranger, flags };
   };
 
   test("a contact is answered for the viewer the envelope names, once", async () => {
@@ -216,5 +218,20 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       }),
     );
     expect(response.status).toBe(503);
+  });
+
+  test("the door's word on chat passkeys: yes only from a live session, no from any", async () => {
+    const { envelope, post, flags } = await setup();
+    const yes = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: REF, has: "yes" });
+    expect(await post("passkeys", yes)).toEqual({ status: 200, body: JSON.stringify({ recorded: true }) });
+    expect(flags.get(VIEWER)).toBe(true);
+    const ended = await sessionRef("ended");
+    const late = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: ended, has: "yes" });
+    expect((await post("passkeys", late)).status).toBe(401);
+    const no = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: ended, has: "no" });
+    expect((await post("passkeys", no)).status).toBe(200);
+    expect(flags.get(VIEWER)).toBe(false);
+    const other = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: REF, has: "maybe" });
+    expect((await post("passkeys", other)).status).toBe(401);
   });
 });

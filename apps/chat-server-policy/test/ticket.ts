@@ -33,6 +33,7 @@ export const signInTicket = (localpart: string, fields: Partial<EnvelopeBody> = 
     localpart,
     sessionRef: value(32),
     state: value(32),
+    gate: "passkey",
     ...fields,
   });
 
