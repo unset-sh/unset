@@ -91,7 +91,8 @@ rc_invites:
   per_issuer: { per_second: 0.0017, burst_count: 10 }
 
 # Encrypted direct messages only, and sign-in only by the API's tickets (apps/chat-server-policy). The ticket login
-# reads the API's and the chat door's raw Ed25519 public keys from the configs compose.yaml mounts.
+# reads the API's ticket and erase keys' and the chat door's raw Ed25519 public keys from the configs compose.yaml
+# mounts.
 modules:
   - module: unset_chat_policy.RoomPolicy
     config: {}
@@ -99,3 +100,4 @@ modules:
     config:
       api_public_key_path: /config/chat_ticket_public_key
       door_public_key_path: /config/chat_door_public_key
+      erase_public_key_path: /config/chat_erase_public_key

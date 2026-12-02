@@ -1,23 +1,29 @@
 // What the API does to a member's Matrix account (apps/api adapters/chat-server createChatServer and domains/chat/lifecycle.ts
 // createChatAccountLifecycle), black-box against Synapse from the root compose.yaml's `chat` profile, with
-// SYNAPSE_URL: only the client API and the API's own server ticket, no admin.
+// SYNAPSE_URL: only the client API, the API's own server ticket and its erase ticket, no admin.
 import { describe, expect, test } from "bun:test";
-import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
+import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/adapters/chat-server/index.ts";
 import {
   type ChatAccount,
   type ChatAccountStore,
   ensureAccount,
   type Localpart,
+  newLocalpart,
 } from "../../api/src/domains/chat/account.ts";
 import { createChatAccountLifecycle } from "../../api/src/domains/chat/lifecycle.ts";
 import type { Did } from "../../api/src/domains/identity/index.ts";
-import { API_KEY, matrix, signIn } from "./ticket.ts";
+import { API_KEY, ERASE_KEY, matrix, serverSignIn, signIn } from "./ticket.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "")
   throw new Error("server-ops.test.ts needs Synapse: set SYNAPSE_URL (root compose.yaml, profile chat)");
 
-const server = createChatServer({ origin: SYNAPSE, fetch, sign: createTicketSigner(API_KEY) });
+const server = createChatServer({
+  origin: SYNAPSE,
+  fetch,
+  sign: createTicketSigner(API_KEY),
+  signErase: createTicketSigner(ERASE_KEY, ERASE_KID),
+});
 const whoami = async (token: string) => (await matrix(SYNAPSE, "GET", "/account/whoami", undefined, token)).status;
 const masterKey = (userId: string) => {
   const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
@@ -51,6 +57,20 @@ function memoryStore(did: Did, localpart: string) {
   return store;
 }
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+
+describe("making the user", () => {
+  test("create makes the user and leaves no device; again is a no-op", async () => {
+    const localpart = newLocalpart();
+    expect(await server.create(localpart)).toBe(true);
+    expect(await server.create(localpart)).toBe(true);
+    const login = await serverSignIn(SYNAPSE, localpart, "CHECKCHECKCHECK1");
+    expect(login.status).toBe(200);
+    const token = String(login.body.access_token);
+    const devices = await matrix(SYNAPSE, "GET", "/devices", undefined, token);
+    expect((devices.body.devices as { device_id: string }[]).map((d) => d.device_id)).toEqual(["CHECKCHECKCHECK1"]);
+    expect((await matrix(SYNAPSE, "POST", "/logout", {}, token)).status).toBe(200);
+  });
+});
 
 describe("ending devices", () => {
   test("ending one device ends its every token, and only that device", async () => {

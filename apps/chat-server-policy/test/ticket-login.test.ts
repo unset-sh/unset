@@ -1,14 +1,19 @@
 // The ticket sign-in (unset_chat_policy/ticket_login.py), black-box against Synapse from the root compose.yaml's
-// `chat` profile, with SYNAPSE_URL: what each login type takes and refuses, the device id, and a cross-signing reset's
-// user-interactive auth. Ending devices and deleting accounts are the API's adapter's (apps/api adapters/chat-server).
+// `chat` profile, with SYNAPSE_URL: what each login type and the server-login resource take and refuse, the device id,
+// and which tickets pass user-interactive auth. Ending devices and deleting accounts are the API's adapter's
+// (apps/api adapters/chat-server).
 import { describe, expect, test } from "bun:test";
 import {
   doorEnvelope,
   doorLogin,
+  eraseAuth,
+  eraseTicket,
   matrix,
   newDeviceId,
   newLocalpart,
   serverAuth,
+  serverLoginToken,
+  serverSignIn,
   serverTicket,
   signIn,
   signInTicket,
@@ -75,7 +80,7 @@ describe("a door sign-in", () => {
 
   test("a ticket without the door's envelope is refused: one carried off to another browser cannot sign in here", async () => {
     const localpart = newLocalpart();
-    expect(outcome(await login(await serverAuth(localpart, await signInTicket(localpart))))).toEqual(refused);
+    expect((await serverLoginToken(SYNAPSE, await signInTicket(localpart))).status).toBe(403);
     // Nor does a ticket pass as the door's envelope, or a server ticket inside one.
     const asEnvelope = await doorLogin(localpart, newDeviceId(), await signInTicket(localpart));
     expect(outcome(await login(asEnvelope))).toEqual(refused);
@@ -88,7 +93,7 @@ describe("a door sign-in", () => {
     expect(flows.map((f) => f.type).sort()).toEqual([
       "m.login.application_service",
       "org.unset.door",
-      "org.unset.ticket",
+      "org.unset.erase",
     ]);
     const password = {
       type: "m.login.password",
@@ -100,26 +105,39 @@ describe("a door sign-in", () => {
 });
 
 describe("the API's server ticket", () => {
-  test("signs in once, and only for its own audience", async () => {
+  test("is no login type: /login refuses it", async () => {
+    const localpart = newLocalpart();
+    const answer = await login({ ...(await serverAuth(localpart)), device_id: newDeviceId() });
+    expect(answer.status).toBe(400);
+  });
+
+  test("buys one login token at the server-login resource, once, and only for its own audience", async () => {
     const localpart = newLocalpart();
     const ticket = await serverTicket(localpart);
-    expect((await login({ ...(await serverAuth(localpart, ticket)), device_id: newDeviceId() })).status).toBe(200);
-    expect(outcome(await login(await serverAuth(localpart, ticket)))).toEqual(refused);
-    const wrong = await serverTicket(localpart, { aud: "chat-door" });
-    expect(outcome(await login(await serverAuth(localpart, wrong)))).toEqual(refused);
+    const traded = await serverLoginToken(SYNAPSE, ticket);
+    expect(traded.status).toBe(200);
+    const deviceId = newDeviceId();
+    const answer = await login({ type: "m.login.token", token: traded.body.login_token, device_id: deviceId });
+    expect(answer.body).toMatchObject({ user_id: `@${localpart}:unset.test`, device_id: deviceId });
+    // The login token is single-use, and so is the ticket.
+    expect((await login({ type: "m.login.token", token: traded.body.login_token })).status).toBe(403);
+    expect((await serverLoginToken(SYNAPSE, ticket)).status).toBe(403);
+    expect((await serverLoginToken(SYNAPSE, await serverTicket(localpart, { aud: "chat-door" }))).status).toBe(403);
+    expect((await serverLoginToken(SYNAPSE, await eraseTicket(localpart))).status).toBe(403);
+    expect((await serverLoginToken(SYNAPSE, await serverTicket(localpart, { exp: now() + 600 }))).status).toBe(403);
   });
 });
 
-describe("user-interactive auth", () => {
-  /** A cross-signing master key as a client uploads one; Synapse checks its form, not its signature. */
-  const masterKey = (userId: string) => {
-    const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
-      .toString("base64")
-      .replace(/=+$/, "");
-    return { user_id: userId, usage: ["master"], keys: { [`ed25519:${key}`]: key } };
-  };
+/** A cross-signing master key as a client uploads one; Synapse checks its form, not its signature. */
+const masterKey = (userId: string) => {
+  const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
+    .toString("base64")
+    .replace(/=+$/, "");
+  return { user_id: userId, usage: ["master"], keys: { [`ed25519:${key}`]: key } };
+};
 
-  test("a cross-signing reset is offered only the two ticket types, and passes with a server ticket", async () => {
+describe("user-interactive auth", () => {
+  test("a cross-signing reset is offered the door and erase types, and refuses the server and erase tickets", async () => {
     const me = await signIn(SYNAPSE);
     const upload = (body: object) => call("POST", "/keys/device_signing/upload", body, me.token);
     // The first upload needs no user-interactive auth (MSC3967).
@@ -128,14 +146,45 @@ describe("user-interactive auth", () => {
     const asked = await upload({ master_key: reset });
     expect(asked.status).toBe(401);
     const flows = asked.body.flows as { stages: string[] }[];
-    expect(flows.map((f) => f.stages.join()).sort()).toEqual(["org.unset.door", "org.unset.ticket"]);
+    expect(flows.map((f) => f.stages.join()).sort()).toEqual(["org.unset.door", "org.unset.erase"]);
     const session = asked.body.session;
-    const other = await serverAuth(newLocalpart());
-    expect(outcome(await upload({ master_key: reset, auth: { ...other, session } }))).toEqual(refused);
-    expect((await upload({ master_key: reset, auth: { ...(await serverAuth(me.localpart)), session } })).status).toBe(
-      200,
-    );
-    const keys = await call("POST", "/keys/query", { device_keys: { [me.userId]: [] } }, me.token);
-    expect((keys.body.master_keys as Record<string, unknown>)[me.userId]).toMatchObject({ keys: reset.keys });
+    const attempt = async (auth: object) => (await upload({ master_key: reset, auth: { ...auth, session } })).status;
+    // The API's keys cannot pass it: the server ticket is no stage, and an erase ticket opens only deactivation.
+    expect(await attempt(await serverAuth(me.localpart))).toBe(400);
+    expect(await attempt(await eraseAuth(me.localpart, session))).toBe(401);
+    // The door can, with a member's sign-in ticket: the chat page warns the member's partners (apps/chat).
+    expect(await attempt(await doorLogin(newLocalpart(), newDeviceId()))).toBe(403);
+    expect(await attempt(await doorLogin(me.localpart, newDeviceId()))).toBe(200);
+  });
+
+  test("deactivation passes with an erase ticket for its own session, and with nothing of another's", async () => {
+    const me = await signIn(SYNAPSE);
+    const deactivate = (body: object) => call("POST", "/account/deactivate", body, me.token);
+    const asked = await deactivate({ erase: true });
+    expect(asked.status).toBe(401);
+    const session = asked.body.session;
+    // An erase ticket names the session it is for: one of another request's, even at /login, opens nothing.
+    expect(
+      (await call("POST", "/keys/device_signing/upload", { master_key: masterKey(me.userId) }, me.token)).status,
+    ).toBe(200);
+    const reset = await call("POST", "/keys/device_signing/upload", { master_key: masterKey(me.userId) }, me.token);
+    expect(outcome(await login(await eraseAuth(me.localpart, reset.body.session)))).toEqual(refused);
+    expect(outcome(await login(await eraseAuth(me.localpart, "no-such-session")))).toEqual(refused);
+    expect((await deactivate({ erase: true, auth: await eraseAuth(newLocalpart(), session) })).status).toBe(401);
+    const asServer = { type: "org.unset.erase", identifier: { type: "m.id.user", user: me.localpart }, session };
+    expect(
+      (await deactivate({ erase: true, auth: { ...asServer, ticket: await serverTicket(me.localpart) } })).status,
+    ).toBe(401);
+    expect((await deactivate({ erase: true, auth: await eraseAuth(me.localpart, session) })).status).toBe(200);
+    expect((await call("GET", "/account/whoami", undefined, me.token)).status).toBe(401);
+  });
+
+  test("the API's server sign-in passes no user-interactive auth for its own device either", async () => {
+    const localpart = newLocalpart();
+    const answer = await serverSignIn(SYNAPSE, localpart);
+    const token = String(answer.body.access_token);
+    const asked = await call("POST", "/account/deactivate", { erase: true }, token);
+    const auth = { ...(await serverAuth(localpart)), session: asked.body.session };
+    expect((await call("POST", "/account/deactivate", { erase: true, auth }, token)).status).toBe(400);
   });
 });

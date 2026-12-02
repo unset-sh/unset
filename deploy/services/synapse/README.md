@@ -6,19 +6,28 @@ policy module (`apps/chat-server-policy`) refuses everything else.
 
 ## Sign-in
 
-No MAS and no admin credential. The only login types, and the only user-interactive auth stages, are the module's
-(`ticket_login.py`), each taking a ticket the API signed (Ed25519, single use, at most 65 s ahead):
+No MAS and no admin credential. The only login types, and the only user-interactive auth (UIA) stages, are the
+module's (`ticket_login.py`), each taking a ticket the API signed (Ed25519, single use, at most 65 s ahead):
 
 - `org.unset.door`: a browser's sign-in from the chat door, the API's ticket inside the door's envelope, for the
   device id the door chose. The first sign-in makes the account.
-- `org.unset.ticket`: the API's own server ticket, with which it ends a device (a sign-in on it, then `/logout`), ends
-  every device (`/delete_devices`) or deletes the account (`/account/deactivate` with `erase`), and passes a
-  cross-signing reset's user-interactive auth.
+- `org.unset.erase`: the API's erase ticket (its own key, kid `erase`), which passes the UIA of `POST
+/account/deactivate` and nothing else: the module reads the UIA session it names from `ui_auth_sessions`.
+
+The API's server ticket (kid `api`) is no login type. The API trades it at `POST /_synapse/client/unset/server-login`
+for a two-minute `m.login.token`, which `/login` takes and UIA does not, and signs in with that to make an account or
+end a device (a sign-in on it, then `/logout`; ending every device is that for each). So neither the API's ticket key
+nor a server ticket can reset a member's cross-signing; only a door sign-in can, and the chat page then holds every
+partner's sending until they accept the new key (`apps/chat`).
+
+The UIA rule: a cross-signing reset, a device deletion or any other UIA request takes a door sign-in of that member;
+deactivation also takes an erase ticket; a server ticket takes none.
 
 Each ticket's jti is burnt in the module's table `unset_chat_ticket_jti` in Synapse's database. Every session ends
-`session_lifetime` (24 hours) after its sign-in, refreshed or not; an expired token is refused with `soft_logout` and
-its device and keys stay, so the door's next sign-in on the same device finds them. The module reads the API's and
-the door's raw Ed25519 public keys from the configs `chat_ticket_public_key` and `chat_door_public_key`.
+`session_lifetime` (24 hours) after its sign-in; an expired token is refused with `soft_logout` and its device and
+keys stay, so the door's next sign-in on the same device finds them. The module reads the API's ticket and erase keys'
+and the door's raw Ed25519 public keys from the configs `chat_ticket_public_key`, `chat_erase_public_key` and
+`chat_door_public_key`.
 
 ## The room policy
 

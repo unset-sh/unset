@@ -1,11 +1,13 @@
 // The API's side of the chat envelopes (packages/chat-envelope) and of the chat homeserver: the Ed25519 keys it signs
 // with, the door's lookups it verifies, and what it does to a member's Matrix account through Synapse's client API
-// (Matrix client-server API v1.18), signing in with its own server ticket (kid `api`, aud `chat-server`, exactly
-// `localpart`), which apps/chat-server-policy ticket_login.py accepts as login and as user-interactive auth. Synapse is
-// one fixed, configured origin on the internal network `chat`, reached through the egress guard. No admin API, no
-// admin token: ending a device is a sign-in on it and `/logout`; ending them all is `/delete_devices`; deleting an
-// account is `/account/deactivate`. Each token lives only for the call that uses it. Nothing here logs a localpart,
-// DID or token.
+// (Matrix client-server API v1.18). It signs in with its own server ticket (kid `api`, aud `chat-server`, exactly
+// `localpart`), which apps/chat-server-policy ticket_login.py trades at `/_synapse/client/unset/server-login` for an
+// `m.login.token`: a sign-in that passes no user-interactive auth, so this key cannot reset a member's cross-signing.
+// Deleting an account is the one request behind that auth, and passes it only with the separate erase key (kid
+// `erase`), which the module accepts for `/account/deactivate` alone. Synapse is one fixed, configured origin on the
+// internal network `chat`, reached through the egress guard. No admin API, no admin token: ending a device is a
+// sign-in on it and `/logout`, and ending them all is that for each device. Each token lives only for the call that
+// uses it. Nothing here logs a localpart, DID or token.
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { type Field, Secret } from "@unset-sh/server-kit";
@@ -15,6 +17,8 @@ import type { Fetch } from "../egress/index.ts";
 
 /** The key id the door and the homeserver know the API's ticket key by. */
 export const API_KID = "api";
+/** The key id of the API's erase key, which only deletes a chat account. */
+export const ERASE_KID = "erase";
 const SERVER_AUDIENCE = "chat-server";
 const LIFETIME_S = 60;
 
@@ -49,9 +53,9 @@ export const importSigningKey = (pem: Secret): Promise<CryptoKey> =>
 
 /** Signs with the ticket key, kid `api`: a sign-in ticket, `end_sessions` or `count` for the door, a server ticket. */
 export const createTicketSigner =
-  (key: CryptoKey) =>
+  (key: CryptoKey, kid: string = API_KID) =>
   (body: EnvelopeBody): Promise<string> =>
-    signEnvelope(key, API_KID, body);
+    signEnvelope(key, kid, body);
 
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /** A device id of the door's form (16 of A-Z0-9) for the API's own short sign-in. */
@@ -65,11 +69,14 @@ export function createChatServer(options: {
   readonly origin: string;
   readonly fetch: Fetch;
   readonly sign: (body: EnvelopeBody) => Promise<string>;
+  /** Signs with the erase key; without it, deactivate is false. */
+  readonly signErase?: (body: EnvelopeBody) => Promise<string>;
   readonly now?: () => Date;
 }): ChatServer {
   const now = options.now ?? (() => new Date());
   async function call(path: string, body: object | undefined, token?: string): Promise<Answer> {
-    const response = await options.fetch(new URL(`/_matrix/client/v3${path}`, options.origin), {
+    const url = path.startsWith("/_synapse/") ? path : `/_matrix/client/v3${path}`;
+    const response = await options.fetch(new URL(url, options.origin), {
       method: body === undefined ? "GET" : "POST",
       headers: {
         "content-type": "application/json",
@@ -80,28 +87,20 @@ export function createChatServer(options: {
     const json: unknown = await response.json().catch(() => null);
     return { status: response.status, body: typeof json === "object" && json !== null ? { ...json } : {} };
   }
-  const auth = async (localpart: Localpart) => ({
-    type: "org.unset.ticket",
-    identifier: { type: "m.id.user", user: localpart },
-    ticket: await options.sign({
+  const ticket = (sign: (body: EnvelopeBody) => Promise<string>, localpart: Localpart) =>
+    sign({
       aud: SERVER_AUDIENCE,
       jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
       exp: Math.floor(now().getTime() / 1000) + LIFETIME_S,
       localpart,
-    }),
-  });
+    });
   /** A sign-in on `deviceId`: its token, "deactivated" for an account Synapse closed, or null. */
   async function signIn(localpart: Localpart, deviceId: string): Promise<string | "deactivated" | null> {
-    const answer = await call("/login", { ...(await auth(localpart)), device_id: deviceId });
+    const traded = await call("/_synapse/client/unset/server-login", { ticket: await ticket(options.sign, localpart) });
+    if (typeof traded.body.login_token !== "string") return null;
+    const answer = await call("/login", { type: "m.login.token", token: traded.body.login_token, device_id: deviceId });
     if (answer.status === 403 && answer.body.errcode === "M_USER_DEACTIVATED") return "deactivated";
     return answer.status === 200 && typeof answer.body.access_token === "string" ? answer.body.access_token : null;
-  }
-  /** A request behind user-interactive auth: asked once for its session, then again with a fresh server ticket. */
-  async function authorised(localpart: Localpart, path: string, body: object, token: string): Promise<boolean> {
-    const asked = await call(path, body, token);
-    if (asked.status !== 401 || typeof asked.body.session !== "string") return asked.status === 200;
-    const session = asked.body.session;
-    return (await call(path, { ...body, auth: { ...(await auth(localpart)), session } }, token)).status === 200;
   }
   /** Runs `job` signed in on `deviceId`; an account Synapse deactivated has nothing left to end. */
   async function signedIn(localpart: Localpart, deviceId: string, job: (token: string) => Promise<boolean>) {
@@ -121,23 +120,36 @@ export function createChatServer(options: {
     create: (localpart) => signedIn(localpart, serverDevice(), logOut),
     // A sign-in on the device itself (Synapse keeps an existing device), then its own /logout.
     endDevice: (localpart, deviceId) => signedIn(localpart, deviceId, logOut),
+    // The list from a sign-in of its own, then each device ended as endDevice ends one: no user-interactive auth.
     endDevices: (localpart) => {
       const own = serverDevice();
       return signedIn(localpart, own, async (token) => {
         const listed = await call("/devices", undefined, token);
         const devices = Array.isArray(listed.body.devices) ? (listed.body.devices as { device_id?: unknown }[]) : null;
-        const others = devices?.map((d) => d.device_id).filter((id) => typeof id === "string" && id !== own);
-        const ended =
-          others !== undefined &&
-          (others.length === 0 || (await authorised(localpart, "/delete_devices", { devices: others }, token)));
-        return (await logOut(token)) && ended;
+        const others =
+          devices?.map((d) => d.device_id).filter((id): id is string => typeof id === "string" && id !== own) ?? null;
+        const ended = [];
+        for (const id of others ?? []) ended.push(await signedIn(localpart, id, logOut));
+        return (await logOut(token)) && others !== null && ended.every(Boolean);
       });
     },
     // erase: true also forgets what the member sent, for anyone who joins later (Matrix spec, account deactivation).
+    // Asked once for its user-interactive auth session, then again with an erase ticket for that session.
     deactivate: (localpart) =>
-      signedIn(localpart, serverDevice(), (token) =>
-        authorised(localpart, "/account/deactivate", { erase: true }, token),
-      ),
+      signedIn(localpart, serverDevice(), async (token) => {
+        const asked = await call("/account/deactivate", { erase: true }, token);
+        const session = asked.body.session;
+        if (asked.status !== 401 || typeof session !== "string" || options.signErase === undefined) {
+          return asked.status === 200;
+        }
+        const auth = {
+          type: "org.unset.erase",
+          identifier: { type: "m.id.user", user: localpart },
+          ticket: await ticket(options.signErase, localpart),
+          session,
+        };
+        return (await call("/account/deactivate", { erase: true, auth }, token)).status === 200;
+      }),
   };
 }
 

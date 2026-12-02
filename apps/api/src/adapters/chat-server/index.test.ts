@@ -6,7 +6,7 @@ import { verifyEnvelope } from "@unset-sh/chat-envelope";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Localpart } from "../../domains/chat/account.ts";
 import { parseDoorState, ticketBody } from "../../domains/chat/ticket.ts";
-import { createChatServer, createTicketSigner, ed25519KeyFile, importSigningKey } from "./index.ts";
+import { createChatServer, createTicketSigner, ERASE_KID, ed25519KeyFile, importSigningKey } from "./index.ts";
 
 const pair = () => crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as Promise<CryptoKeyPair>;
 const pemOf = async (key: CryptoKey) =>
@@ -70,37 +70,98 @@ describe("createChatServer", () => {
     return { chat, sent, publicKey };
   };
 
-  test("signs in on the device with a server ticket for the homeserver, then logs it out", async () => {
-    const { chat, sent, publicKey } = await server((path) =>
-      path.endsWith("/login") ? Response.json({ access_token: "t" }) : Response.json({}),
-    );
+  /** Synapse's answers: a login token for the server ticket, a token for the login, `rest` for the others. */
+  const signsIn = (rest: (path: string) => Response) => (path: string) =>
+    path.endsWith("/server-login")
+      ? Response.json({ login_token: "l" })
+      : path.endsWith("/login")
+        ? Response.json({ access_token: "t" })
+        : rest(path);
+
+  test("trades a server ticket for a login token, signs in on the device with it, then logs it out", async () => {
+    const { chat, sent, publicKey } = await server(signsIn(() => Response.json({})));
     expect(await chat.endDevice(LOCAL, "ABCDEFGHIJ012345")).toBe(true);
-    expect(sent.map((s) => s.path)).toEqual(["/_matrix/client/v3/login", "/_matrix/client/v3/logout"]);
-    const login = sent[0]?.body ?? {};
-    expect(login).toMatchObject({
-      type: "org.unset.ticket",
-      identifier: { type: "m.id.user", user: LOCAL },
-      device_id: "ABCDEFGHIJ012345",
-    });
-    const ticket = await verifyEnvelope(new Map([["api", publicKey]]), String(login.ticket), "chat-server", NOW);
+    expect(sent.map((s) => s.path)).toEqual([
+      "/_synapse/client/unset/server-login",
+      "/_matrix/client/v3/login",
+      "/_matrix/client/v3/logout",
+    ]);
+    expect(Object.keys(sent[0]?.body ?? {})).toEqual(["ticket"]);
+    const ticket = await verifyEnvelope(
+      new Map([["api", publicKey]]),
+      String(sent[0]?.body.ticket),
+      "chat-server",
+      NOW,
+    );
     expect(Object.keys(ticket).sort()).toEqual(["aud", "exp", "jti", "kid", "localpart"]);
     expect(ticket.localpart).toBe(LOCAL);
+    expect(sent[1]?.body).toEqual({ type: "m.login.token", token: "l", device_id: "ABCDEFGHIJ012345" });
   });
 
   test("creating the user is a sign-in on a fresh device, logged out at once, so no device is left", async () => {
-    const { chat, sent } = await server((path) =>
-      path.endsWith("/login") ? Response.json({ access_token: "t" }) : Response.json({}),
-    );
+    const { chat, sent } = await server(signsIn(() => Response.json({})));
     expect(await chat.create(LOCAL)).toBe(true);
-    expect(sent.map((s) => s.path)).toEqual(["/_matrix/client/v3/login", "/_matrix/client/v3/logout"]);
-    expect(sent[0]?.body).toMatchObject({ type: "org.unset.ticket", identifier: { user: LOCAL } });
-    expect(String(sent[0]?.body.device_id)).toMatch(/^[A-Z0-9]{16}$/);
+    expect(sent.map((s) => s.path)).toEqual([
+      "/_synapse/client/unset/server-login",
+      "/_matrix/client/v3/login",
+      "/_matrix/client/v3/logout",
+    ]);
+    expect(String(sent[1]?.body.device_id)).toMatch(/^[A-Z0-9]{16}$/);
     const down = await server(() => Response.json({}, { status: 502 }));
     expect(await down.chat.create(LOCAL)).toBe(false);
   });
 
+  test("ending every device signs in on each and logs it out: no user-interactive auth", async () => {
+    const { chat, sent } = await server(
+      signsIn((path) =>
+        path.endsWith("/devices")
+          ? Response.json({ devices: [{ device_id: "AAAA" }, { device_id: "BBBB" }] })
+          : Response.json({}),
+      ),
+    );
+    expect(await chat.endDevices(LOCAL)).toBe(true);
+    const logins = sent.filter((s) => s.path.endsWith("/login")).map((s) => s.body.device_id);
+    expect(logins.slice(1)).toEqual(["AAAA", "BBBB"]);
+    expect(sent.filter((s) => s.path.endsWith("/logout"))).toHaveLength(3);
+    expect(sent.some((s) => s.path.endsWith("/delete_devices"))).toBe(false);
+  });
+
+  test("deactivating answers its user-interactive auth with an erase ticket for that session, and only with one", async () => {
+    const erase = await pair();
+    const deactivate = (auth: unknown) =>
+      auth === undefined ? Response.json({ session: "S1", flows: [] }, { status: 401 }) : Response.json({});
+    const sent: { path: string; body: Record<string, unknown> }[] = [];
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      signErase: createTicketSigner(erase.privateKey, ERASE_KID),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        sent.push({ path, body });
+        return path.endsWith("/deactivate") ? deactivate(body.auth) : signsIn(() => Response.json({}))(path);
+      },
+    });
+    expect(await chat.deactivate(LOCAL)).toBe(true);
+    const auth = sent.findLast((s) => s.path.endsWith("/deactivate"))?.body.auth as Record<string, unknown>;
+    expect(auth).toMatchObject({ type: "org.unset.erase", identifier: { user: LOCAL }, session: "S1" });
+    const ticket = await verifyEnvelope(new Map([["erase", erase.publicKey]]), String(auth.ticket), "chat-server", NOW);
+    expect(ticket).toMatchObject({ kid: "erase", localpart: LOCAL });
+    // Without the erase key, the server ticket never answers it.
+    const { chat: keyless, sent: keylessSent } = await server(
+      signsIn((path) => (path.endsWith("/deactivate") ? deactivate(undefined) : Response.json({}))),
+    );
+    expect(await keyless.deactivate(LOCAL)).toBe(false);
+    expect(keylessSent.filter((s) => s.path.endsWith("/deactivate"))).toHaveLength(1);
+  });
+
   test("an account Synapse deactivated has nothing to end; a refusal, an error or no answer is false", async () => {
-    const deactivated = await server(() => Response.json({ errcode: "M_USER_DEACTIVATED" }, { status: 403 }));
+    const deactivated = await server((path) =>
+      path.endsWith("/server-login")
+        ? Response.json({ login_token: "l" })
+        : Response.json({ errcode: "M_USER_DEACTIVATED" }, { status: 403 }),
+    );
     expect(await deactivated.chat.endDevices(LOCAL)).toBe(true);
     expect(await deactivated.chat.deactivate(LOCAL)).toBe(true);
     const refused = await server(() => Response.json({ errcode: "M_FORBIDDEN" }, { status: 403 }));

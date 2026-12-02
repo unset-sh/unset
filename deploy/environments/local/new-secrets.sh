@@ -103,7 +103,7 @@ database:
 YAML
 }
 create synapse-database.yaml synapse_database
-# The API's chat ticket key and the chat door's key (Ed25519, PKCS #8 PEM), and their raw public halves as base64url,
+# The API's chat ticket and erase keys and the chat door's key (Ed25519, PKCS #8 PEM), and their raw public halves as base64url,
 # which Synapse's ticket login reads. Bun's node:crypto, since macOS's LibreSSL has no Ed25519.
 ed25519_key() {
   bun -e 'process.stdout.write(require("node:crypto").generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }))'
@@ -113,8 +113,10 @@ raw_public() {
 }
 create chat-ticket-signing-key ed25519_key
 create chat-door-signing-key ed25519_key
+create chat-erase-signing-key ed25519_key
 create chat-ticket-public-key raw_public chat-ticket-signing-key
 create chat-door-public-key raw_public chat-door-signing-key
+create chat-erase-public-key raw_public chat-erase-signing-key
 
 # Compose bind-mounts each file with its host mode, and each service reads its files as its own user, so the files
 # are world-readable while secrets/ itself (0700) keeps other users on this machine out.

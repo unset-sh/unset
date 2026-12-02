@@ -13,6 +13,7 @@ services:
       - { source: environment, target: /config/environment.yaml }
       - { source: api_key, target: /config/chat_ticket_public_key }
       - { source: door_key, target: /config/chat_door_public_key }
+      - { source: erase_key, target: /config/chat_erase_public_key }
       - { source: signing_key, target: /run/secrets/synapse_signing_key }
       - { source: local_only, target: /run/secrets/synapse_macaroon_secret_key }
       - { source: local_only, target: /run/secrets/synapse_form_secret }
@@ -47,6 +48,8 @@ configs:
     content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
   door_key:
     content: gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q
+  erase_key:
+    content: 7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E
   signing_key:
     content: "ed25519 test AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
   local_only:

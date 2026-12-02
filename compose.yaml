@@ -36,6 +36,7 @@ services:
       - { source: synapse_environment, target: /config/environment.yaml }
       - { source: chat_ticket_public_key, target: /config/chat_ticket_public_key }
       - { source: chat_door_public_key, target: /config/chat_door_public_key }
+      - { source: chat_erase_public_key, target: /config/chat_erase_public_key }
       - { source: synapse_signing_key, target: /run/secrets/synapse_signing_key }
       - { source: synapse_macaroon_secret_key, target: /run/secrets/synapse_macaroon_secret_key }
       - { source: synapse_form_secret, target: /run/secrets/synapse_form_secret }
@@ -57,8 +58,8 @@ services:
     networks: !reset [default]
 
 # Local-only values for the chat profile; nothing here protects anything. The keys are deliberately worthless:
-# Synapse's ed25519 seed is 32 zero bytes, the API's ticket key seed 32 bytes of 0x01 and the chat door's 32 of 0x02
-# (apps/chat-server-policy/test/ticket.ts signs with them).
+# Synapse's ed25519 seed is 32 zero bytes, the API's ticket key seed 32 bytes of 0x01, the chat door's 32 of 0x02 and
+# the API's erase key 32 of 0x03 (apps/chat-server-policy/test/ticket.ts signs with them).
 configs:
   synapse_environment:
     content: |
@@ -80,6 +81,8 @@ configs:
     content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
   chat_door_public_key:
     content: gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q
+  chat_erase_public_key:
+    content: 7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E
   synapse_signing_key:
     content: "ed25519 test AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
   synapse_macaroon_secret_key:

@@ -299,7 +299,8 @@ const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(ticke
 const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatServerUrl).origin;
 // The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server).
 // shortcut: nothing calls its lifecycle (erase, lock, unlock in domains/chat/lifecycle.ts) yet; account deletion wires
-// createChatAccountLifecycle(chatAccounts, chatServer) when it lands on this branch.
+// createChatAccountLifecycle(chatAccounts, chatServer) when it lands on this branch, with the erase key (kid `erase`,
+// Synapse's chat_erase_public_key) as signErase, without which deactivate is false.
 const chatServer =
   chatServerOrigin && ticketSigner
     ? createChatServer({

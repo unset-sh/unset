@@ -1,8 +1,9 @@
 # Synapse, unset.cc chat's homeserver, with the encrypted-DM-only room policy and the ticket sign-in (README.md). The
 # image is built from apps/chat-server-policy.
 #
-# The environment supplies the configs `synapse_environment` (server_name and public_baseurl), `chat_ticket_public_key`
-# and `chat_door_public_key` (the API's and the chat door's raw Ed25519 public keys, base64url) and these secrets:
+# The environment supplies the configs `synapse_environment` (server_name and public_baseurl), `chat_ticket_public_key`,
+# `chat_erase_public_key` and `chat_door_public_key` (the API's ticket and erase keys' and the chat door's raw Ed25519
+# public keys, base64url) and these secrets:
 # synapse_signing_key, synapse_macaroon_secret_key, synapse_form_secret, synapse_db_password and synapse_database.yaml
 # (the `database:` section, holding that password: libpq takes a passfile only with mode 0600, which bind-mounted
 # secrets do not keep).
@@ -24,6 +25,8 @@ services:
         target: /config/chat_ticket_public_key
       - source: chat_door_public_key
         target: /config/chat_door_public_key
+      - source: chat_erase_public_key
+        target: /config/chat_erase_public_key
     secrets:
       - synapse_signing_key
       - synapse_macaroon_secret_key

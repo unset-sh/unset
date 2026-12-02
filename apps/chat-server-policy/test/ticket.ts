@@ -1,5 +1,6 @@
 // Sign-in for the black-box tests, as the API and the chat door do it (unset_chat_policy/ticket_login.py), with the
-// root compose.yaml's local-only keys: the API's ticket key from a seed of 32 bytes of 0x01, the door's of 0x02.
+// root compose.yaml's local-only keys: the API's ticket key from a seed of 32 bytes of 0x01, the door's of 0x02 and
+// the API's erase key of 0x03.
 import { type EnvelopeBody, signEnvelope } from "../../../packages/chat-envelope/src/index.ts";
 
 const PKCS8_ED25519 = "302e020100300506032b657004220420";
@@ -15,6 +16,8 @@ const keyOf = (fill: number) =>
 export const API_KEY = await keyOf(1);
 /** The door's local-only key, for a real door in apps/chat's passkey end-to-end test. */
 export const DOOR_KEY = await keyOf(2);
+/** The API's local-only erase key, which deletes accounts. */
+export const ERASE_KEY = await keyOf(3);
 
 const value = (bytes: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
 const claims = (aud: string, lifetime = 60) => ({ aud, jti: value(16), exp: Math.floor(Date.now() / 1000) + lifetime });
@@ -46,7 +49,11 @@ export const doorEnvelope = (ticket: string, fields: Partial<EnvelopeBody> = {})
 export const serverTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
   signEnvelope(API_KEY, "api", { ...claims("chat-server"), localpart, ...fields });
 
-/** The two login bodies, as `POST /_matrix/client/v3/login` takes them. */
+/** The API's erase ticket (apps/api adapters/chat-server deactivate). */
+export const eraseTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
+  signEnvelope(ERASE_KEY, "erase", { ...claims("chat-server"), localpart, ...fields });
+
+/** The login bodies, as `POST /_matrix/client/v3/login` and user-interactive auth take them. */
 export const identifier = (localpart: string) => ({ type: "m.id.user", user: localpart });
 export const doorLogin = async (localpart: string, deviceId: string, envelope?: string) => ({
   type: "org.unset.door",
@@ -54,11 +61,34 @@ export const doorLogin = async (localpart: string, deviceId: string, envelope?: 
   envelope: envelope ?? (await doorEnvelope(await signInTicket(localpart))),
   device_id: deviceId,
 });
+/** A server ticket offered as a login type, as it was before the server-login resource: Synapse refuses it. */
 export const serverAuth = async (localpart: string, ticket?: string) => ({
   type: "org.unset.ticket",
   identifier: identifier(localpart),
   ticket: ticket ?? (await serverTicket(localpart)),
 });
+export const eraseAuth = async (localpart: string, session: unknown, ticket?: string) => ({
+  type: "org.unset.erase",
+  identifier: identifier(localpart),
+  ticket: ticket ?? (await eraseTicket(localpart)),
+  session,
+});
+
+/** The module's server-login resource: a server ticket for a login token. */
+export async function serverLoginToken(base: string, ticket: string) {
+  const res = await fetch(`${base}/_synapse/client/unset/server-login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ticket }),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> } as Answer;
+}
+
+/** The API's sign-in on `deviceId`: the server ticket traded for a login token, then `m.login.token`. */
+export async function serverSignIn(base: string, localpart: string, deviceId = newDeviceId()) {
+  const traded = await serverLoginToken(base, await serverTicket(localpart));
+  return matrix(base, "POST", "/login", { type: "m.login.token", token: traded.body.login_token, device_id: deviceId });
+}
 
 export type Answer = { readonly status: number; readonly body: Record<string, unknown> };
 

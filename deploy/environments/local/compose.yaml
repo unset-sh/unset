@@ -42,7 +42,7 @@ services:
   pds-tls:
     ports: ["127.0.0.1:8444:443"]
 
-# unset.cc chat's server name here, and the public halves of the API's ticket key and the chat door's key, which
+# unset.cc chat's server name here, and the public halves of the API's ticket and erase keys and the chat door's key, which
 # new-secrets.sh draws with their private halves; nothing publishes Synapse on this machine yet.
 configs:
   synapse_environment:
@@ -53,6 +53,8 @@ configs:
     file: ./secrets/chat-ticket-public-key
   chat_door_public_key:
     file: ./secrets/chat-door-public-key
+  chat_erase_public_key:
+    file: ./secrets/chat-erase-public-key
 
 secrets:
   postgres_password:
