@@ -980,6 +980,7 @@
       handle={data.profile.handle}
       did={data.profile.did}
       description={data.profile.description}
+      avatar={data.profile.avatar}
       editHref={data.asPublic ? undefined : "/settings/profile"}
       previewing={data.asPublic}
       ownPage={page.params.actor}

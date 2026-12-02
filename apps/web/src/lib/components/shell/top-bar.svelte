@@ -8,7 +8,7 @@
   buttons open a plain panel that says search is coming instead.
 -->
 <script lang="ts">
-  import GeneratedAvatar from "#lib/components/avatar/generated-avatar.svelte";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -207,12 +207,12 @@
           popovertarget={ACCOUNT}
           popovertargetaction="toggle"
           aria-label={T.accountMenu}
-          class="{control} rounded-full bg-muted"
+          class="{control} relative rounded-full bg-muted"
         >
           {#if ownActor === null}
             <Icon name="profile" size={20} />
           {:else}
-            <GeneratedAvatar did={ownActor} size={24} />
+            <MemberAvatar did={ownActor} size={24} />
           {/if}
         </Button>
       {:else}

@@ -1,5 +1,7 @@
 <script lang="ts">
   // The member's profile, with no script: who they are, and a form to change their display name and description.
+  import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -37,6 +39,12 @@
   <Card.Content>
     {#if showForm}
       {#if data.profile !== null}
+        <div class="mb-4 flex items-center gap-4">
+          <span class="relative flex shrink-0 rounded-xl">
+            <MemberAvatar did={data.profile.did} size={64} avatar={data.profile.avatar ?? null} />
+          </span>
+          <AvatarPicker chosen={data.profile.avatar !== undefined} />
+        </div>
         <p class="break-all text-sm">{data.profile.did}</p>
         <Separator class="my-6" />
       {/if}

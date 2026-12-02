@@ -33,7 +33,8 @@ type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
-type LibraryImageCodes = CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]>;
+type LibraryImageCodes =
+  CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]> | CodesOf<Api["users"][":actor"]["avatar"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 type DocumentCodes = CodesOf<Api["me"]["page"]["documents"]["get"]> | CodesOf<Api["me"]["page"]["documents"]["patch"]>;
 type PasskeyCodes =
@@ -111,6 +112,10 @@ const PROFILE = {
   record_invalid: "profile.invalid",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
+  // A chosen avatar's draft expired, or the draft store did not answer: upload it again.
+  image_draft_missing: "picture.unavailable",
+  image_too_large: "picture.too_large",
+  drafts_unavailable: "picture.unavailable",
 } as const satisfies Record<ProfileCodes, ErrorCode>;
 const PUBLIC_PROFILE = {
   not_found: "http.not_found",
@@ -348,6 +353,17 @@ export function createBackendAccounts(options: {
           .users({ actor: did })
           .images({ rkey })({ cid })
           .get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
+        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
+        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
+        return { ok: true, bytes: result.data };
+      }),
+
+    avatarImage: (did, cid, deadline) =>
+      call(async () => {
+        const result = await api
+          .users({ actor: did })
+          .avatar.get({ query: cid === undefined ? {} : { cid }, fetch: { signal: deadline } });
         if (result.error) return mapped(result.error, LIBRARY_IMAGE);
         // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
         if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");

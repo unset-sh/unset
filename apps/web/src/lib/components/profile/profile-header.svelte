@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import GeneratedAvatar from "#lib/components/avatar/generated-avatar.svelte";
+  import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as CodeBlock from "#lib/components/ui/code-block/index.js";
@@ -15,6 +16,7 @@
     previewing = false,
     ownPage,
     origin,
+    avatar,
   }: {
     name: string;
     handle?: string;
@@ -26,6 +28,8 @@
     ownPage?: string;
     /** This site's origin, on the member's own page: their public address shows, with a copy button. */
     origin?: string;
+    /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
+    avatar?: string;
   } = $props();
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
@@ -48,7 +52,7 @@
       aria-label="About {name}"
       class="relative flex shrink-0 cursor-pointer rounded-xl [anchor-name:--profile-avatar] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
-      <GeneratedAvatar {did} size={64} class="md:size-20" />
+      <MemberAvatar {did} size={64} avatar={avatar ?? null} class="md:size-20" />
       <span
         aria-hidden="true"
         class="bg-card text-foreground absolute -end-0.5 -bottom-0.5 flex size-6 items-center justify-center rounded-full border-2 border-background"
@@ -116,6 +120,9 @@
         </Button>
       </div>
     </div>
+    {#if editHref !== undefined}
+      <AvatarPicker chosen={avatar !== undefined} />
+    {/if}
     {#if description}
       <p class="text-lg leading-7 font-semibold [overflow-wrap:anywhere] whitespace-pre-line">{description}</p>
     {/if}

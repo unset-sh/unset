@@ -19,6 +19,8 @@ export type Profile = {
   readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
+  /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
+  readonly avatar?: string;
 };
 
 /**
@@ -131,7 +133,8 @@ export type Device = {
 export type ProfileField = "displayName" | "description";
 
 /** A change to the profile: each field named is set, and an empty one removed; at least one is named. */
-export type ProfileEdit = { readonly [F in ProfileField]?: string };
+/** `avatar`: a picture draft to show as the avatar, or null to go back to the generated one. */
+export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 
 /**
  * A refusal: the code a page shows, whether the session is gone (the cookie is cleared and the member signs in), and
@@ -175,6 +178,12 @@ export type Accounts = {
    * Backend checked it is that file and WebP; the bytes never change for that address. No session.
    */
   libraryImage(image: LibraryImageAddress, deadline: AbortSignal): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
+  /** The WebP picture `did` chose as their avatar, only if its CID is `cid` when given. No session. */
+  avatarImage(
+    did: string,
+    cid: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,

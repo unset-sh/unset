@@ -13,6 +13,8 @@ const WEB = join(import.meta.dirname, "..");
 const HOST = "unset.test";
 const ORIGIN = `https://${HOST}`;
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+/** The blob CID the fake backend names for any chosen avatar. */
+const CHOSEN = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
 const AUTHORIZE = "https://pds.example/oauth/authorize?request_uri=urn%3Aexample";
 const CLIENT_METADATA = {
   client_id: `${ORIGIN}/oauth-client-metadata.json`,
@@ -41,6 +43,7 @@ const state = {
   started: [] as { handle: string; nonce: string }[],
   tokens: new Set<string>(),
   displayName: undefined as string | undefined,
+  avatar: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
   documents: [
@@ -121,6 +124,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
     handle: "alice.example.com",
     ...(state.displayName ? { displayName: state.displayName } : {}),
     ...(state.description ? { description: state.description } : {}),
+    ...(state.avatar ? { avatar: state.avatar } : {}),
   });
   if (method === "GET" && path === "/me/profile") {
     return state.profileReadBroken ? problem(500, "failed") : json(200, profile());
@@ -134,6 +138,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
     }
     if (body.displayName !== undefined) state.displayName = body.displayName || undefined;
     if (body.description !== undefined) state.description = body.description || undefined;
+    if (body.avatar !== undefined) state.avatar = body.avatar === null ? undefined : CHOSEN;
     return json(200, profile());
   }
   if (path.startsWith("/me/notifications") && state.notificationsMissing) return problem(404, "not_found");
@@ -325,6 +330,7 @@ beforeEach(() => {
   state.notificationsMissing = false;
   state.publicPage = undefined;
   state.publicPageBroken = false;
+  state.avatar = undefined;
   state.calls.length = 0;
 });
 
@@ -893,6 +899,20 @@ describe("rejected profile drafts", () => {
 
 describe("the owner's page", () => {
   const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+
+  test("a picture draft becomes the avatar, shown by its CID, and no draft goes back to the generated one", async () => {
+    const browser = await signedIn();
+    const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
+    expect((await browser.call("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
+    expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
+    const settings = await browser.call("/settings/profile");
+    expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
+    expect(settings.body).toContain("Use generated avatar");
+    expect((await browser.call("/me/avatar", { form: {} })).status).toBe(204);
+    expect(state.avatar).toBeUndefined();
+    const refused = await browser.call("/me/avatar", { form: { draft: "../../me/page" } });
+    expect({ status: refused.status, body: refused.body.trim() }).toEqual({ status: 400, body: "profile.invalid" });
+  });
 
   test("a visitor is sent to sign in, and another account is not this page", async () => {
     expect((await new Browser().call(`/me/@${DID}`)).status).toBe(303);

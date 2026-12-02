@@ -20,6 +20,7 @@
     handle={data.profile.handle}
     did={data.profile.did}
     description={data.profile.description}
+    avatar={data.profile.avatar}
   />
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
     {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
