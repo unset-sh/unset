@@ -1571,6 +1571,8 @@ describe("route access", () => {
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
     "PATCH /me/preferences": { follows: "approval" },
+    "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
+    "PUT /me/chosen": { members: [] },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PATCH /me/page/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
@@ -1589,10 +1591,18 @@ describe("route access", () => {
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
     return app.handle(
-      new Request(`http://backend${path.replaceAll(":id", "01").replaceAll(":rkey", "3jzfcijpj2z2a")}`, {
-        method,
-        ...requestBody(bodyFor[route]),
-      }),
+      new Request(
+        `http://backend${path
+          .replaceAll(":id", "01")
+          .replaceAll(":rkey", "3jzfcijpj2z2a")
+          .replaceAll(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+          .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+          .replaceAll(":kind", "follow")}`,
+        {
+          method,
+          ...requestBody(bodyFor[route]),
+        },
+      ),
     );
   };
 
@@ -1674,6 +1684,8 @@ describe("route access", () => {
       // Parameters that pass their route's schema, so the request reaches the origin check.
       const sample = path
         .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+        .replace(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+        .replace(":kind", "follow")
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")

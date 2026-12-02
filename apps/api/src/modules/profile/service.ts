@@ -45,6 +45,18 @@ export type PublicProfilesPort = {
   >;
 };
 
+/** A page for followers, friends or the people chosen, read as `viewer` from the owner's audience space. */
+export type AudiencePagesPort = {
+  read(
+    viewer: Did,
+    owner: Did,
+    audience: "followers" | "friends" | "chosen",
+  ): Promise<
+    | { readonly ok: true; readonly cards: readonly PublicCard[] }
+    | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
+  >;
+};
+
 /** Whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet. */
 export type MembersPort = { has(did: Did): Promise<boolean> };
 

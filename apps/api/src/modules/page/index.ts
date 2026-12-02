@@ -2,6 +2,7 @@
 import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
 import {
@@ -40,9 +41,14 @@ export type PageDeps = {
   /** The member's uploaded drafts (domains/image/upload.ts), which a content write may publish. */
   readonly images: DraftPictures;
   readonly authorizer: Authorizer;
+  /**
+   * Copies the page into its audience's space when it is for followers, friends or the people chosen, and empties
+   * the others (domains/profile/audience.ts). False when it could not; the next save tries again.
+   */
+  readonly audiences: { publish(did: Did): Promise<boolean> };
 };
 
-export function pageRoutes({ sessions, pages, cards, privateCards, images, authorizer }: PageDeps) {
+export function pageRoutes({ sessions, pages, cards, privateCards, images, authorizer, audiences }: PageDeps) {
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -130,6 +136,7 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
         if (result.ok) {
           // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
           if (result.visibility === "signed-in") await pages.sync(session.did);
+          await audiences.publish(session.did);
           return { cid: result.cid, ...(result.visibility === undefined ? {} : { visibility: result.visibility }) };
         }
         const { reason } = result;
@@ -227,6 +234,7 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
           new Date().toISOString(),
           images,
         );
+        await audiences.publish(session.did);
         return {
           saved: result.saved.map((document) => ({ ...document })),
           deleted: result.deleted.map((document) => ({ ...document })),
@@ -314,6 +322,7 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
             new Date().toISOString(),
             readOwnedDocuments,
           );
+          await audiences.publish(session.did);
           return { visibility: result.visibility, ...(unmoved === 0 ? {} : { unmoved }) };
         }
         const { reason } = result;

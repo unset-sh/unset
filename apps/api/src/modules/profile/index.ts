@@ -23,7 +23,8 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
+import type { AudiencePagesPort, MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
+import { isAudience } from "../../domains/profile/audience.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -35,6 +36,7 @@ export type ProfileDeps = {
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
   readonly members: MembersPort;
+  readonly audiencePages: AudiencePagesPort;
 };
 
 export function profileRoutes({
@@ -45,6 +47,7 @@ export function profileRoutes({
   discoverability,
   authorizer,
   members,
+  audiencePages,
 }: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
@@ -199,7 +202,16 @@ export function profileRoutes({
           const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
           const principal = principalOf(viewer === null ? null : { did: viewer.did });
-          // A page that is not public is the authorizer's to show; an unavailable decision shows nothing.
+          // A page for followers, friends or the people chosen is read from that audience's space as the viewer: the
+          // owner's space host admits them or not. The owner reads their own below.
+          if (isAudience(visibility) && !isOwner) {
+            if (viewer === null) return { ...shown, cards: [], restricted: true as const };
+            const page = await audiencePages.read(viewer.did as Did, owner, visibility);
+            if (page.ok) return { ...shown, cards: [...page.cards] };
+            if (page.reason === "unavailable") return status(503, problem(503, "pds_unreachable"));
+            return { ...shown, cards: [], restricted: true as const };
+          }
+          // Another page that is not public is the authorizer's to show; an unavailable decision shows nothing.
           if (visibility !== "public" && !isOwner) {
             const decision = await authorizer.may(principal, "read", ownProfile(owner));
             if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));

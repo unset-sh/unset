@@ -62,12 +62,6 @@ export const SPACE_POLICIES = {
 export type SpaceType = keyof typeof SPACE_POLICIES;
 
 /**
- * A member list space's address, which others can work out without asking: every one but the private space is made
- * under the key `self`.
- */
-export const spaceUri = (did: string, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) => `at:space/${did}/${type}/self`;
-
-/**
  * The member's space of `type`, or undefined when they have none yet. An OAuth grant lists only the spaces it names, so
  * the query names the type and the authority (@atproto/pds 0.6.0 listSpaces: an unfiltered listing needs a wildcard).
  */
@@ -410,7 +404,9 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
         (agent) => xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } }),
         { idempotent: true },
       ).then((result) =>
-        result.kind === "ok" ? { ok: true as const } : { ok: false as const, failure: failureOf(result) },
+        result.kind === "ok"
+          ? { ok: true as const, value: undefined }
+          : { ok: false as const, failure: failureOf(result) },
       ),
     remove: (did: Did, space: string, collection: string, rkey: string) =>
       pdsCall(
@@ -425,7 +421,9 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
         },
         { idempotent: true },
       ).then((result) =>
-        result.kind === "ok" ? { ok: true as const } : { ok: false as const, failure: failureOf(result) },
+        result.kind === "ok"
+          ? { ok: true as const, value: undefined }
+          : { ok: false as const, failure: failureOf(result) },
       ),
   };
 }
