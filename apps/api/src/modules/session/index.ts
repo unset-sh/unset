@@ -17,6 +17,7 @@ import {
   EmailInfo,
   EmailUnavailable,
   LegalAccepted,
+  SignInServer,
   NoSession,
   SessionId,
   SessionInfo,
@@ -30,12 +31,15 @@ import {
   StartRefused,
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { OAuthClientMetadata, SessionSummary, SessionsPort } from "./service.ts";
 
 export type SessionDeps = {
   readonly sessions: SessionsPort;
   readonly authorizer: Authorizer;
   readonly oauthClientMetadata: () => OAuthClientMetadata;
+  /** The OAuth issuer that signed the member in (their sign-in server), from their saved token set; null if none. */
+  readonly signInServer: (did: Did) => Promise<string | null>;
 };
 
 const body = (s: SessionSummary) => ({
@@ -44,7 +48,7 @@ const body = (s: SessionSummary) => ({
   lastActiveAt: s.lastActiveAt.toISOString(),
 });
 
-export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: SessionDeps) {
+export function sessionRoutes({ sessions, authorizer, oauthClientMetadata, signInServer }: SessionDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
 
   return new Elysia({ name: "session" })
@@ -186,6 +190,27 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           return status(401, problem(401, "no_session"));
         }
         return { did: session.did, expiresAt: session.expiresAt.toISOString(), email: checked.status, legal };
+      },
+    )
+    .get(
+      "/me/sign-in-server",
+      {
+        // The caller's own server, nothing more than their DID document already says publicly.
+        caller: true,
+        response: { 200: SignInServer, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "The caller's sign-in server",
+          description:
+            "The issuer of the caller's AT Protocol grant: the server that holds their account and confirms their " +
+            "email, where web sends a member whose email is not confirmed. Read from the saved token set, without " +
+            "calling the server. `server` is null when no grant is kept or its issuer is not an https origin.",
+          tags: ["auth"],
+        },
+      },
+      async ({ session }) => {
+        const issuer = await signInServer(session.did);
+        const server = issuer !== null && URL.canParse(issuer) ? new URL(issuer) : null;
+        return { server: server?.protocol === "https:" ? server.origin : null };
       },
     )
     .put(

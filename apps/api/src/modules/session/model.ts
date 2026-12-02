@@ -31,6 +31,8 @@ const EmailStatus = t.Union([t.Literal("confirmed"), t.Literal("unconfirmed"), t
 const LegalVersion = t.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
 /** The versions of the terms and the privacy notice the member last agreed to. */
 export const LegalAccepted = closed({ terms: LegalVersion, privacy: LegalVersion });
+/** The origin of the caller's sign-in server, or null. */
+export const SignInServer = closed({ server: t.Union([t.String({ format: "uri" }), t.Null()]) });
 export const SessionInfo = closed({
   did: t.String({ minLength: 1 }),
   expiresAt: t.String({ format: "date-time" }),

@@ -182,6 +182,7 @@ export function testDeps(
   return {
     ready: async () => true,
     oauthClientMetadata: unused("oauthClientMetadata"),
+    signInServer: unused("signInServer"),
     searchWeb: unused("searchWeb"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },

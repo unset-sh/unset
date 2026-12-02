@@ -482,6 +482,7 @@ serve(
   {
     ready,
     oauthClientMetadata: () => oauthClientMetadata,
+    signInServer: async (did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,
     sessions: {
       ...sessions,
       ...(sessionEnds ? endingChatDevices(sessions, sessionEnds) : {}),
