@@ -30,6 +30,11 @@ const main = /*#__PURE__*/ l.permissionSet(
       manage: ['create', 'update'],
     }),
     /*#__PURE__*/ l.permission('space', {
+      spaceType: 'sh.unset.space.chosen',
+      authority: 'self',
+      manage: ['create', 'update'],
+    }),
+    /*#__PURE__*/ l.permission('space', {
       spaceType: 'sh.unset.space.inbox',
       authority: 'self',
       action: ['read', 'delete'],
@@ -60,11 +65,16 @@ const main = /*#__PURE__*/ l.permissionSet(
       authority: '*',
       action: ['read'],
     }),
+    /*#__PURE__*/ l.permission('space', {
+      spaceType: 'sh.unset.space.chosen',
+      authority: '*',
+      action: ['read'],
+    }),
   ],
   {
     title: 'unset.sh private pages and connections',
     detail:
-      'Keep your drafts, private pages, follows, friends, blocks and settings in your unset.sh spaces, send follow and friend requests, and read the pages people share with you.',
+      'Keep your drafts, private pages, follows, friends, the people you chose, blocks and settings in your unset.sh spaces, send follow and friend requests, and read the pages people share with you.',
   },
 )
 

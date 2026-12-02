@@ -6,7 +6,7 @@ export { $nsid };
 type Main = {
     $type: 'sh.unset.actor.preferences';
     /**
-     * Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent means anyone; an unknown value means approval.
+     * Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent, or an unknown value, means approval.
      */
     follows?: 'anyone' | 'approval' | l.UnknownString;
     /**
@@ -14,9 +14,17 @@ type Main = {
      */
     friendRequests?: 'anyone' | 'followers' | 'nobody' | l.UnknownString;
     /**
-     * Whether apps may show how many followers the account has. Absent means no.
+     * Who apps may show the account's follower count to: everyone, its followers, its friends, the people it chose (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me.
      */
-    publicFollowerCount?: boolean;
+    followerCount?: 'public' | 'followers' | 'friends' | 'chosen' | 'only-me' | l.UnknownString;
+    /**
+     * Whether the account also puts a public copy of each follow in its repo, as app.bsky.graph.follow is, so other apps can show whom it follows. Absent means no: follows stay in the private space.
+     */
+    publicFollows?: boolean;
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+    publicFriends?: boolean;
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -44,7 +52,13 @@ export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
         follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
         friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-        publicFollowerCount?: boolean
+        followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+        publicFollows?: boolean
+        /**
+         * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+         */
+         | undefined;
+        publicFriends?: boolean
         /**
          * The account's appearance in unset.sh. Absent means dark.
          */
@@ -61,7 +75,13 @@ export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
         follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
         friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-        publicFollowerCount?: boolean
+        followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+        publicFollows?: boolean
+        /**
+         * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+         */
+         | undefined;
+        publicFriends?: boolean
         /**
          * The account's appearance in unset.sh. Absent means dark.
          */
@@ -79,7 +99,13 @@ export declare const $build: {
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -97,7 +123,13 @@ export declare const $check: (input: unknown, options?: l.ValidateOptions) => vo
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -114,7 +146,13 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -131,7 +169,13 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -148,7 +192,13 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -165,7 +215,13 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -182,7 +238,13 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */
@@ -199,7 +261,13 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
-    publicFollowerCount?: boolean
+    followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
+    publicFollows?: boolean
+    /**
+     * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+     */
+     | undefined;
+    publicFriends?: boolean
     /**
      * The account's appearance in unset.sh. Absent means dark.
      */

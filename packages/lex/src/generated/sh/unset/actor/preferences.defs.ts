@@ -15,7 +15,7 @@ type Main = {
   $type: 'sh.unset.actor.preferences'
 
   /**
-   * Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent means anyone; an unknown value means approval.
+   * Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent, or an unknown value, means approval.
    */
   follows?: 'anyone' | 'approval' | l.UnknownString
 
@@ -25,9 +25,20 @@ type Main = {
   friendRequests?: 'anyone' | 'followers' | 'nobody' | l.UnknownString
 
   /**
-   * Whether apps may show how many followers the account has. Absent means no.
+   * Who apps may show the account's follower count to: everyone, its followers, its friends, the people it chose (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me.
    */
-  publicFollowerCount?: boolean
+  followerCount?:
+    'public' | 'followers' | 'friends' | 'chosen' | 'only-me' | l.UnknownString
+
+  /**
+   * Whether the account also puts a public copy of each follow in its repo, as app.bsky.graph.follow is, so other apps can show whom it follows. Absent means no: follows stay in the private space.
+   */
+  publicFollows?: boolean
+
+  /**
+   * Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no.
+   */
+  publicFriends?: boolean
 
   /**
    * The account's appearance in unset.sh. Absent means dark.
@@ -64,7 +75,14 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
         knownValues: ['anyone', 'followers', 'nobody']
       }>({ maxLength: 32 }),
     ),
-    publicFollowerCount: /*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),
+    followerCount: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['public', 'followers', 'friends', 'chosen', 'only-me']
+      }>({ maxLength: 32 }),
+    ),
+    publicFollows: /*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),
+    publicFriends: /*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),
     theme: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
