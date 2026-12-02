@@ -62,13 +62,13 @@
               href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
               variant={previewing ? "ghost" : "secondary"}
               size="sm"
-              aria-current={previewing ? undefined : "page"}>Edit</Button
+              aria-current={previewing ? undefined : "page"}><Icon name="edit" size={16} />Edit</Button
             >
             <Button
               href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
               variant={previewing ? "secondary" : "ghost"}
               size="sm"
-              aria-current={previewing ? "page" : undefined}>Public</Button
+              aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Public</Button
             >
           </nav>
         {/if}

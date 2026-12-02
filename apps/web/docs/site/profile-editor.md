@@ -15,7 +15,7 @@ The editor is the page at `/me/@<actor>`, in
 
 ## Edit mode and the public view
 
-The header has two links, **Edit** and **Public**
+The header has two links, **Edit** (with a pencil) and **Public** (with an eye)
 (`src/lib/components/profile/profile-header.svelte`).
 
 - **Edit** shows your cards as drafts. Nothing you change is stored until you save.
