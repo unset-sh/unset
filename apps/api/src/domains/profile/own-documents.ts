@@ -683,3 +683,28 @@ export async function saveOwnedPages(
     ...(stopped === undefined ? {} : { stopped }),
   };
 }
+
+/**
+ * The owner's public and private cards as one list in the board's reading order, top row first, then left to right:
+ * each store keeps its cards in that order, so the two are merged by place, a card with no layout after those with one.
+ * The editor compares this order with the board's, and a page read in another order reads as cards moved.
+ */
+export function inReadingOrder(open: readonly OwnerCard[], closed: readonly OwnerCard[]): OwnerCard[] {
+  const at = (card: OwnerCard) =>
+    card.layout === undefined ? Number.POSITIVE_INFINITY : card.layout.y * 1000 + card.layout.x;
+  const merged: OwnerCard[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < open.length || j < closed.length) {
+    const a = open[i];
+    const b = closed[j];
+    if (b === undefined || (a !== undefined && at(a) <= at(b))) {
+      merged.push(a as OwnerCard);
+      i += 1;
+    } else {
+      merged.push(b);
+      j += 1;
+    }
+  }
+  return merged;
+}

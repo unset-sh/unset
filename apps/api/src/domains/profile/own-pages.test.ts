@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { saveOwnedPages } from "./own-documents.ts";
+import { inReadingOrder, saveOwnedPages } from "./own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -56,5 +56,14 @@ describe("saving across the repo and the personal space", () => {
       "2026-12-02T00:00:00.000Z",
     );
     expect(asked).toEqual(["space"]);
+  });
+});
+
+describe("the owner's cards in reading order", () => {
+  const card = (rkey: string, x: number, y: number) =>
+    ({ kind: "text", text: rkey, rkey, cid: CID, layout: { x, y, w: 1, h: 1 } }) as const;
+  test("public and private cards are merged by place, top row first, then left to right", () => {
+    const merged = inReadingOrder([card("a", 0, 0), card("c", 0, 1)], [card("b", 2, 0), card("d", 1, 1)]);
+    expect(merged.map((each) => each.rkey)).toEqual(["a", "b", "c", "d"]);
   });
 });

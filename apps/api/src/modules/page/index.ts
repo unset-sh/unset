@@ -4,7 +4,12 @@ import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
-import { type DraftPictures, readOwnedDocuments, saveOwnedPages } from "../../domains/profile/own-documents.ts";
+import {
+  type DraftPictures,
+  inReadingOrder,
+  readOwnedDocuments,
+  saveOwnedPages,
+} from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -67,7 +72,7 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
         const space = read.ok ? await readOwnedDocuments(privateCards, session.did) : read;
         const result = !space.ok && space.reason === "scope_missing" ? read : space;
         if (read.ok && result.ok) {
-          return { cards: [...read.cards, ...(space.ok ? space.cards : [])].map((card) => ({ ...card })) };
+          return { cards: inReadingOrder(read.cards, space.ok ? space.cards : []).map((card) => ({ ...card })) };
         }
         if (result.ok) return status(502, problem(502, "failed"));
         const { reason } = result;
