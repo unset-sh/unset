@@ -1,7 +1,8 @@
 // upload.ts: what the page tells the member for every answer of web's POST /me/images, and what it sends there.
 import { describe, expect, test } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
-import { fileSize, MAX_PICTURE_BYTES, uploadedOf, uploadPicture } from "./upload.ts";
+import { MAX_PICTURE_BYTES } from "./picture-limit.ts";
+import { fileSize, uploadedOf, uploadPicture } from "./upload.ts";
 
 const DRAFT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 /** A JPEG's outline (SOI, Exif with a GPS note, a scan, EOI): enough for the stripper, which reads no pixels. */

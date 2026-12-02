@@ -7,9 +7,7 @@
 // author, the pixels untouched) and under a neutral name, so neither the photo's details nor its file name are sent.
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { type ErrorCode, isErrorCode, messageOf } from "#lib/errors/index.ts";
-
-/** The most bytes one picture may have (apps/api src/modules/images/model.ts `MAX_UPLOAD_BYTES`): a camera photo. */
-export const MAX_PICTURE_BYTES = 30_000_000;
+import { MAX_PICTURE_BYTES } from "./picture-limit.ts";
 
 /** The formats backend converts (apps/image-worker src/convert.ts): JPEG, PNG, WebP and AVIF, a still picture each. */
 export const PICTURE_TYPES = "image/jpeg,image/png,image/webp,image/avif";

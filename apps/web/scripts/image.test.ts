@@ -1,7 +1,7 @@
 // The image's Dockerfile and build context, checked without building, as backend's scripts/image.test.ts checks its
 // own: every base is pinned by digest at the Bun version web runs on, the runtime runs as a non-root user, no secret or
 // token reaches the build, and the build context holds only what the Dockerfile copies,
-// so no source server.ts imports at run time is left out.
+// so no source server.ts imports at run time is left out, and none needs a package the runtime lacks.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -106,8 +106,14 @@ describe("the build context", () => {
       seen.add(file);
       if (!included(file) || !inImage(file)) missing.push(file);
       const text = readFileSync(join(ROOT, file), "utf8");
-      for (const match of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
-        visit(relative(ROOT, join(ROOT, dirname(file), String(match[1]))));
+      for (const match of text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
+        const specifier = String(match[1]);
+        if (specifier.startsWith(".")) visit(relative(ROOT, join(ROOT, dirname(file), specifier)));
+        // package.json "imports": #lib/* is ./src/lib/*; #kit/* is the build, which the runtime copies whole.
+        else if (specifier.startsWith("#lib/")) visit(`src/lib/${specifier.slice("#lib/".length)}`);
+        // The runtime has no node_modules: only Node's and Bun's built-in modules resolve there.
+        else if (!specifier.startsWith("#kit/") && !/^(node:|bun:|bun$)/.test(specifier))
+          missing.push(`${file}: ${specifier}`);
       }
     };
     visit("server.ts");

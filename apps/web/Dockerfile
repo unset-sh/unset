@@ -64,6 +64,7 @@ COPY bunfig.toml ./
 COPY apps/web/package.json apps/web/tsconfig.json apps/web/server.ts ./
 COPY --from=build /app/apps/web/build /app/build
 # The sources server.ts imports at run time; Dockerfile.dockerignore keeps the tests out.
+COPY apps/web/src/lib/card-board/picture-limit.ts /app/src/lib/card-board/picture-limit.ts
 COPY apps/web/src/lib/errors /app/src/lib/errors
 COPY apps/web/src/lib/server /app/src/lib/server
 COPY apps/web/src/lib/seo.ts /app/src/lib/seo.ts
