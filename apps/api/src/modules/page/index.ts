@@ -3,7 +3,7 @@ import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedPages } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -147,7 +147,13 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
           }
           seen.add(rkey);
         }
-        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString(), images);
+        const result = await saveOwnedPages(
+          { public: cards, private: privateCards },
+          session.did,
+          body.documents,
+          new Date().toISOString(),
+          images,
+        );
         return {
           saved: result.saved.map((document) => ({ ...document })),
           deleted: result.deleted.map((document) => ({ ...document })),

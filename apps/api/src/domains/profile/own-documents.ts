@@ -12,7 +12,7 @@
 // names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so do a place-only
 // entry, which orders or lays out a card without its content, a restyle, which changes only its surface, and a content
 // write.
-import { cardVisibility, type Visibility } from "./visibility.ts";
+import { cardVisibility, readVisibility, type Visibility } from "./visibility.ts";
 import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
 import {
   documentCommit,
@@ -626,5 +626,60 @@ async function publishDrafts(
     content: withPublished(content, published),
     added: new Set([...published.values()].map((image) => imageKey({ image, alt: "" }))),
     images,
+  };
+}
+
+/**
+ * One save across the member's two stores: a card in their personal space is saved there, every other one in their
+ * repo, each store in its own commit. A new card starts where the page's own level puts it: in the space on a page
+ * that is not public. Each answer keeps the draft's place in `drafts`.
+ */
+export async function saveOwnedPages(
+  stores: { readonly public: CardRepo; readonly private: CardRepo },
+  did: Did,
+  drafts: readonly DocumentDraft[],
+  now: string,
+  pictures: DraftPictures = NO_DRAFTS,
+): Promise<OwnedSave> {
+  const space = await stores.private.loadPage(did);
+  // A grant without the space permission has no space, so nothing of it to save.
+  const unreadable = !space.ok && space.failure !== "scope_missing" ? space.failure : undefined;
+  if (unreadable !== undefined) {
+    const stopped = stoppedOf(unreadable);
+    return {
+      saved: [],
+      deleted: [],
+      conflicts: [],
+      refused: [],
+      unsaved: drafts.map((draft, index) => ({ rkey: draft.rkey, index })),
+      ...(stopped === undefined ? {} : { stopped }),
+    };
+  }
+  const inSpace = new Set(space.ok ? cardRefs(did, space.value).map((ref) => ref.rkey) : []);
+  // The page's level is read only when the save adds a card.
+  const page = drafts.some((draft) => draft.rkey === "") ? await stores.public.loadPage(did) : undefined;
+  const startsPrivate = page?.ok === true && readVisibility(page.value) !== "public";
+  const isPrivate = (draft: DocumentDraft) => (draft.rkey === "" ? startsPrivate : inSpace.has(draft.rkey));
+  if (!drafts.some(isPrivate)) return saveOwnedDocuments(stores.public, did, drafts, now, pictures);
+  const parts = [false, true].map((own) => {
+    const at = drafts.flatMap((draft, index) => (isPrivate(draft) === own ? [index] : []));
+    return { at, drafts: at.map((index) => drafts[index] as DocumentDraft) };
+  });
+  const [open, closed] = parts as [(typeof parts)[number], (typeof parts)[number]];
+  const none: OwnedSave = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
+  const answers = [
+    open.drafts.length === 0 ? none : await saveOwnedDocuments(stores.public, did, open.drafts, now, pictures),
+    await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures),
+  ];
+  const back = <T extends { readonly index: number }>(part: 0 | 1, items: readonly T[]) =>
+    items.map((item) => ({ ...item, index: (part === 0 ? open : closed).at[item.index] as number }));
+  const stopped = answers[0]?.stopped ?? answers[1]?.stopped;
+  return {
+    saved: answers.flatMap((answer, part) => back(part as 0 | 1, answer.saved)),
+    deleted: answers.flatMap((answer, part) => back(part as 0 | 1, answer.deleted)),
+    conflicts: answers.flatMap((answer, part) => back(part as 0 | 1, answer.conflicts)),
+    refused: answers.flatMap((answer, part) => back(part as 0 | 1, answer.refused)),
+    unsaved: answers.flatMap((answer, part) => back(part as 0 | 1, answer.unsaved)),
+    ...(stopped === undefined ? {} : { stopped }),
   };
 }

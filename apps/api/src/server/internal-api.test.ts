@@ -983,6 +983,8 @@ describe("saving the caller's cards", () => {
         sessions: signedIn,
         authorizer: allowed,
         cards: {
+          // A new card's store is read from the page's level first (own-documents.ts saveOwnedPages).
+          loadPage: async () => ({ ok: false, failure: "pds_unreachable" }),
           latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }),
         },
       }),
