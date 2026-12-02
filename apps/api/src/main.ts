@@ -263,8 +263,8 @@ const searchWeb: WebSearchPort =
           accept: ["application/json"],
         }),
       });
-// Chat: chat-admin and both keys are configured together or not at all (config.ts); the count is the door's, and
-// without its URL, or past 2 s, it is null.
+// Chat: chat-admin and both keys are configured together or not at all (config.ts); the count is the door's, signed
+// with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
 const {
   CHAT_ADMIN_URL: chatAdmin,
   CHAT_ADMIN_SIGNING_KEY: envelopeKey,
@@ -335,9 +335,9 @@ const chat = createChat({
     return displayName ?? (handle === "handle.invalid" ? null : handle);
   },
   count:
-    doorCount === undefined || doorFetch === undefined
+    doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
       ? async () => null
-      : createChatCount({ origin: doorCount, fetch: doorFetch }),
+      : createChatCount({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
 });
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),

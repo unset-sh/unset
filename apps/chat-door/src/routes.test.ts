@@ -155,17 +155,30 @@ const endSessions = (claims: Record<string, string | number> = {}) =>
     sessionRef: SESSION_REF,
     ...claims,
   });
-const postEnd = async (
+const postCount = async (
+  path: "/sessions/end" | "/count",
   envelope: string | Promise<string>,
   door: { handle(r: Request): Promise<Response> } = countDoor(),
 ) =>
   door.handle(
-    new Request("http://10.250.38.19:8090/sessions/end", {
+    new Request(`http://10.250.38.19:8090${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ envelope: await envelope }),
     }),
   );
+const postEnd = (envelope: string | Promise<string>, door?: { handle(r: Request): Promise<Response> }) =>
+  postCount("/sessions/end", envelope, door);
+/** The API's `count` for a DID (apps/api adapters/chat-door createChatCount). */
+const countFor = (claims: Record<string, string | number> = {}) =>
+  signEnvelope(api.privateKey, "api", {
+    aud: "chat-door",
+    jti: crypto.randomUUID().replaceAll("-", ""),
+    exp: NOW / 1000 + 60,
+    cmd: "count",
+    did: DID,
+    ...claims,
+  });
 
 const ticket = (claims: Record<string, string | number> = {}) =>
   signEnvelope(api.privateKey, "api", {
@@ -346,13 +359,54 @@ describe("the routes behind the browser cookie", () => {
       );
     const unknown = "U".repeat(43);
     expect(await (await notify([pushkey as string, unknown], 3)).json()).toEqual({ rejected: [unknown] });
-    const read = await count.handle(new Request(`http://10.250.38.19:8090/count?did=${DID}`));
+    const read = await postCount("/count", countFor(), count);
     expect(await read.json()).toEqual({ unread: 3 });
     expect(
       createHash("sha256")
         .update(pushkey as string)
         .digest(),
     ).toHaveLength(32);
+  });
+});
+
+describe("POST /count on the count listener", () => {
+  test("answers only the API's count envelope: none, a ticket, end_sessions or another key is 401", async () => {
+    const other = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
+    const door = countDoor();
+    const bare = await door.handle(new Request(`http://10.250.38.19:8090/count?did=${DID}`));
+    expect(bare.status).toBe(404);
+    const ask = (body: object) =>
+      door.handle(
+        new Request("http://10.250.38.19:8090/count", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    for (const body of [{}, { did: DID }]) {
+      const refused = await ask(body);
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ code: "refused" });
+    }
+    for (const envelope of [
+      ticket(),
+      endSessions(),
+      countFor({ did: "did:example:x" }),
+      countFor({ sessionRef: SESSION_REF }),
+      countFor({ aud: "api" }),
+      signEnvelope(other.privateKey, "api", {
+        aud: "chat-door",
+        jti: "j".repeat(32),
+        exp: NOW / 1000 + 60,
+        cmd: "count",
+        did: DID,
+      }),
+    ]) {
+      const refused = await postCount("/count", envelope, door);
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ code: "refused" });
+    }
+    expect(await (await postCount("/count", countFor(), door)).json()).toEqual({ unread: null });
   });
 });
 
@@ -393,6 +447,7 @@ describe("POST /sessions/end on the count listener", () => {
       await postEnd(ticket()),
       await postEnd(endSessions({ cmd: "end_session" })),
       await postEnd(endSessions({ did: DID })),
+      await postEnd(countFor()),
       await postEnd(endSessions({ exp: NOW / 1000 - 1 })),
       await postEnd(endSessions({ aud: "chat-admin" })),
       await postEnd(
@@ -418,6 +473,7 @@ describe("what the public listener serves", () => {
     expect((await postEnd(endSessions(), app)).status).toBe(404);
     expect((await post("/sessions/end", { envelope: await endSessions() })).status).toBe(404);
     expect((await app.handle(new Request(`${ORIGIN}/count?did=${DID}`))).status).toBe(404);
+    expect((await postCount("/count", countFor(), app)).status).toBe(404);
     const notify = await post("/_matrix/push/v1/notify", { notification: { devices: [] } });
     expect(notify.status).toBe(404);
   });

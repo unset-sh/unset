@@ -7,6 +7,7 @@
 // forgets the row, its lock key with it, only then, so a failure leaves the row for another try.
 import { timingSafeEqual } from "node:crypto";
 import {
+  DID,
   EnvelopeError,
   type KeyMap,
   type Ticket,
@@ -137,16 +138,20 @@ export async function logOut(
   return "signed_out";
 }
 
+/** The API's commands on the count listener, each with its one field and that field's form. */
+const API_COMMANDS = { end_sessions: ["sessionRef", VALUE_43], count: ["did", DID] } as const;
+
 /**
- * unset.sh's `end_sessions` (apps/api domains/chat/session-end.ts): the API's key and audience, exactly the fields
- * aud, cmd, exp, jti, kid and sessionRef, then its jti, recorded once. A sign-in ticket never passes for one.
+ * An API command for the door (apps/api adapters/chat-door): the API's key and audience, exactly the fields aud, cmd,
+ * exp, jti, kid and the command's own one, in its form; that field's value, or null. A sign-in ticket never passes.
  */
-export async function readEndSessions(
+export async function readApiCommand(
   apiKeys: KeyMap,
-  browsers: Pick<Browsers, "burn">,
+  cmd: keyof typeof API_COMMANDS,
   token: string,
   now: Date,
-): Promise<string | null> {
+): Promise<{ readonly value: string; readonly jti: string; readonly exp: number } | null> {
+  const [field, form] = API_COMMANDS[cmd];
   let body;
   try {
     body = await verifyEnvelope(apiKeys, token, TICKET_AUDIENCE, now);
@@ -154,14 +159,25 @@ export async function readEndSessions(
     if (error instanceof EnvelopeError) return null;
     throw error;
   }
-  const { kid, cmd, sessionRef } = body;
+  const value = body[field];
   const formed =
-    kid === API_KID &&
-    cmd === "end_sessions" &&
-    Object.keys(body).sort().join() === "aud,cmd,exp,jti,kid,sessionRef" &&
-    typeof sessionRef === "string" &&
-    VALUE_43.test(sessionRef);
-  return formed && (await browsers.burn(body.jti, body.exp)) ? sessionRef : null;
+    body.kid === API_KID &&
+    body.cmd === cmd &&
+    Object.keys(body).sort().join() === ["aud", "cmd", "exp", "jti", "kid", field].sort().join() &&
+    typeof value === "string" &&
+    form.test(value);
+  return formed ? { value, jti: body.jti, exp: body.exp } : null;
+}
+
+/** unset.sh's `end_sessions` (apps/api domains/chat/session-end.ts): its session reference once its jti is new. */
+export async function readEndSessions(
+  apiKeys: KeyMap,
+  browsers: Pick<Browsers, "burn">,
+  token: string,
+  now: Date,
+): Promise<string | null> {
+  const read = await readApiCommand(apiKeys, "end_sessions", token, now);
+  return read !== null && (await browsers.burn(read.jti, read.exp)) ? read.value : null;
 }
 
 /**

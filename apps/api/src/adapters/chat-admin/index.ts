@@ -8,8 +8,6 @@ import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnve
 import { type Field, Secret } from "@unset-sh/server-kit";
 import type { CreateChatAccount } from "../../domains/chat/account.ts";
 import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
-import type { EndSessionsBody } from "../../domains/chat/session-end.ts";
-import type { TicketBody } from "../../domains/chat/ticket.ts";
 
 /** The key id chat-admin and the door know the API's public keys by. */
 export const API_KID = "api";
@@ -46,10 +44,10 @@ export const importSigningKey = (pem: Secret): Promise<CryptoKey> =>
     ["sign"],
   );
 
-/** Signs with the ticket key, which the door knows as kid `api`: a sign-in ticket or `end_sessions`. */
+/** Signs with the ticket key, which the door knows as kid `api`: a sign-in ticket, `end_sessions` or `count`. */
 export const createTicketSigner =
   (key: CryptoKey) =>
-  (body: TicketBody | EndSessionsBody): Promise<string> =>
+  (body: EnvelopeBody): Promise<string> =>
     signEnvelope(key, API_KID, body);
 
 export type ChatAdminTls = { readonly cert: string; readonly key: string; readonly ca: string };

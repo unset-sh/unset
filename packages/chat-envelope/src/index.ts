@@ -105,7 +105,8 @@ export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, n
 export const TICKET_AUDIENCE = "chat-door";
 const TICKET_KID = "api";
 const TICKET_FIELDS = "aud,did,exp,jti,kid,localpart,sessionRef,state";
-const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
+/** A member's DID as the API names one: did:plc or did:web. */
+export const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
 /** A chat localpart as the API draws it: 24 random lower-case letters and digits. */
 export const LOCALPART = /^[a-z0-9]{24}$/;
 /** The door's one-time value and the API's session reference: 32 bytes, base64url. */

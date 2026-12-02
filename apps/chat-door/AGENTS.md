@@ -23,10 +23,11 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   `unset-web-origin` meta at start, the one origin the box talks to.
 - Every POST must carry this origin. `/?dock` is the one answer unset.sh may frame; every other answer has
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
-- The count routes (`POST /_matrix/push/v1/notify`, `GET /count`) and the API's `POST /sessions/end` are on the
-  count listener only, at `COUNT_HOST`, which Synapse's pusher whitelist names (10.250.38.19 on network `chat`).
+- The count routes (`POST /_matrix/push/v1/notify`, and the API's `POST /count`) and the API's `POST /sessions/end` are
+  on the count listener only, at `COUNT_HOST`, which Synapse's pusher whitelist names (10.250.38.19 on network `chat`).
   `/sessions/end` takes the API's `end_sessions` envelope (kid `api`, audience `chat-door`, exactly `cmd` and
   `sessionRef`), burns its jti, and ends every row that unset.sh session signed in as Log out does.
+  `/count` takes the API's `count` envelope the same way (exactly `cmd` and `did`), without a burn: see `src/count.ts`.
 - Elysia stays in `src/routes.ts` and `src/count.ts`, Postgres in `src/store.ts`, the internal callers in
   `src/upstream.ts` (`.dependency-cruiser.cjs`, and eslint for `fetch`). No token, lock key, DID, chat id or cookie
   in a log line or error.

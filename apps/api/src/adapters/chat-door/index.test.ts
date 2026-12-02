@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
 import { createTicketSigner } from "../chat-admin/index.ts";
-import { createChatCount, createEndDoorSessions } from "./index.ts";
+import { COUNT_BUDGET_MS, createChatCount, createEndDoorSessions } from "./index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const answer =
@@ -10,18 +10,30 @@ const answer =
   async () =>
     new Response(JSON.stringify(body), { status });
 
+const countKeys = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
+
 describe("the door's count", () => {
-  test("asks the count port for the member and passes a whole number on", async () => {
-    const asked: string[] = [];
+  const NOW = new Date("2026-12-02T12:00:00Z");
+  const keys = countKeys;
+  const sign = createTicketSigner(keys.privateKey);
+
+  test("posts one count envelope for the member, signed as kid api for the door, and passes a whole number on", async () => {
+    const asked: { url: string; method: string; envelope: string }[] = [];
     const count = createChatCount({
       origin: "http://chat-door:8091",
-      fetch: async (input) => {
-        asked.push(String(input));
+      sign,
+      now: () => NOW,
+      fetch: async (input, init) => {
+        const { envelope } = JSON.parse(String(init?.body)) as { envelope: string };
+        asked.push({ url: String(input), method: String(init?.method), envelope });
         return new Response(JSON.stringify({ unread: 3 }));
       },
     });
     expect(await count(DID)).toBe(3);
-    expect(asked).toEqual([`http://chat-door:8091/count?did=${encodeURIComponent(DID)}`]);
+    expect(asked.map(({ url, method }) => `${method} ${url}`)).toEqual(["POST http://chat-door:8091/count"]);
+    const body = await verifyEnvelope(new Map([["api", keys.publicKey]]), asked[0]?.envelope ?? "", "chat-door", NOW);
+    expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "did", "exp", "jti", "kid"]);
+    expect(body).toMatchObject({ kid: "api", cmd: "count", did: DID });
   });
 
   test("anything else is no count", async () => {
@@ -31,13 +43,28 @@ describe("the door's count", () => {
       answer({ unread: 1.5 }),
       answer({ unread: "2" }),
       answer({ unread: 2 }, 500),
+      answer({ code: "refused" }, 401),
       async () => new Response("not json"),
       async () => {
         throw new Error("egress.timeout");
       },
     ]) {
-      expect(await createChatCount({ origin: "http://chat-door:8091", fetch })(DID)).toBeNull();
+      expect(await createChatCount({ origin: "http://chat-door:8091", fetch, sign })(DID)).toBeNull();
     }
+  });
+
+  test("a door that does not answer within the budget is no count, after about the budget", async () => {
+    // A hung door: the answer never comes, and only the request's own signal ends the wait.
+    const hung = (_input: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    const started = performance.now();
+    expect(await createChatCount({ origin: "http://chat-door:8091", fetch: hung, sign })(DID)).toBeNull();
+    const waited = performance.now() - started;
+    expect(COUNT_BUDGET_MS).toBe(300);
+    expect(waited).toBeGreaterThanOrEqual(COUNT_BUDGET_MS - 20);
+    expect(waited).toBeLessThan(1_000);
   });
 });
 

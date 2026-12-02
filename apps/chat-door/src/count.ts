@@ -1,5 +1,6 @@
 // The door's count listener (Undefined6799/unset ADRs 0094 and 0101 decision 2), on the internal network only: Synapse's
-// pusher posts the member's number to the push gateway path, and the API reads it back by DID. Synapse may push only
+// pusher posts the member's number to the push gateway path, and the API reads it back by DID with `count`, signed with
+// its ticket key (kid `api`, audience `chat-door`, exactly `cmd` and `did`), as `end_sessions` is. Synapse may push only
 // to this listener's address (homeserver.yaml ip_range_whitelist), so it listens on that one address. The API also
 // posts `end_sessions` here (POST /sessions/end), signed with its ticket key, when an unset.sh session ends. No route
 // takes a cookie, and the public listener has none of them. Log lines carry the route template, method and status only.
@@ -9,12 +10,12 @@
 // gateway does not know, which Synapse then removes (Matrix spec v1.18 push gateway API, POST /_matrix/push/v1/notify).
 import type { KeyMap } from "@unset-sh/chat-envelope";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
-import { type Browsers, type ChatAdmin, endSessions, readEndSessions } from "./domain/browser.ts";
+import { type Browsers, type ChatAdmin, endSessions, readApiCommand, readEndSessions } from "./domain/browser.ts";
 import { type PushKeys, readNotification, recordCount } from "./domain/push.ts";
 import type { Logger } from "./routes.ts";
 
 export const NOTIFY_PATH = "/_matrix/push/v1/notify";
-const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
+const Envelope = t.Object({ envelope: t.String({ maxLength: 4096 }) }, { additionalProperties: false });
 
 export type CountDoorDeps = {
   readonly keys: PushKeys;
@@ -49,14 +50,17 @@ export function createCountDoor(deps: CountDoorDeps) {
       if (asked === null) return status(400, { code: "malformed" });
       return { rejected: await recordCount(deps.keys, asked.pushkeys, asked.unread) };
     })
-    .get(
-      "/count",
-      { query: t.Object({ did: t.String({ pattern: DID.source, maxLength: 2048 }) }, { additionalProperties: false }) },
-      async ({ query }) => ({ unread: await deps.keys.latest(query.did) }),
-    )
+    // Its jti is not burnt: the answer crosses this listener in plain HTTP, so whoever could replay the envelope within
+    // its 60 s could read the answer anyway, and a burn would be a door write on every unset.sh page.
+    .post("/count", { parse: "json", body: t.Partial(Envelope) }, async ({ body, status }) => {
+      const asked =
+        body.envelope === undefined ? null : await readApiCommand(deps.apiKeys, "count", body.envelope, deps.now());
+      if (asked === null) return status(401, { code: "refused" });
+      return { unread: await deps.keys.latest(asked.value) };
+    })
     .post(
       "/sessions/end",
-      { parse: "json", body: t.Object({ envelope: t.String({ maxLength: 4096 }) }, { additionalProperties: false }) },
+      { parse: "json", body: Envelope },
       async ({ body, status }) => {
         const sessionRef = await readEndSessions(deps.apiKeys, deps.browsers, body.envelope, deps.now());
         if (sessionRef === null) return status(401, { code: "refused" });
