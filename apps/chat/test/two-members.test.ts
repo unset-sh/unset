@@ -73,15 +73,12 @@ globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) 
   return realFetch(input, init);
 }, realFetch);
 
-const members: Member[] = [];
 const devices: Device[] = [];
 
 async function newMember(): Promise<Member> {
   const localpart = random("abcdefghijklmnopqrstuvwxyz0123456789", 24);
   expect(await run(mas, { cmd: "create_account", user: localpart }, 600, Date.now)).toMatchObject({ kind: "ok" });
-  const member = { localpart, userId: `@${localpart}:${SERVER}` };
-  members.push(member);
-  return member;
+  return { localpart, userId: `@${localpart}:${SERVER}` };
 }
 
 /** A new browser for `member`: chat-admin mints its session, then the page's openChat runs on it. */
@@ -200,7 +197,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const device of devices) device.chat.stop();
-  for (const member of members) await run(mas, { cmd: "deactivate", user: member.localpart }, 600, Date.now);
   globalThis.fetch = realFetch;
 });
 

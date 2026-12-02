@@ -1,8 +1,7 @@
 // The MAS admin API (matrix-authentication-service docs/api/spec.json and docs/topics/admin-api.md, read for 1.26.0
 // and re-read for 1.29.0 in old ADR 0093): the only file that talks to MAS. A token comes from the client credentials
 // grant with scope urn:mas:admin; users answer 201 or 409 on create and 200 or 404 by username; personal sessions 201
-// on create; revoke 200, or 409 when already revoked; lock, unlock and deactivate 200, 404 for an unknown id. Any
-// other answer, a timeout or a refused connection throws MasUnavailable, which the caller answers 503.
+// on create; revoke 200, or 409 when already revoked. Any other answer, a timeout or a refused connection throws MasUnavailable, which the caller answers 503.
 export class MasUnavailable extends Error {
   override readonly name = "MasUnavailable";
 }
@@ -18,7 +17,6 @@ export type Mas = {
   ) => Promise<{ readonly id: string; readonly token: string }>;
   /** Safe to repeat: an already revoked or unknown session is not an error. */
   readonly revokeSession: (sessionId: string) => Promise<void>;
-  readonly setState: (userId: string, call: "lock" | "unlock" | "deactivate") => Promise<void>;
 };
 export type MasOptions = {
   /** The listener with `adminapi`, and the one with `oauth` that issues the admin token; they may be the same. */
@@ -117,10 +115,6 @@ export function createMas(options: MasOptions): Mas {
     revokeSession: async (sessionId) => {
       const answer = await admin("POST", `/api/admin/v1/personal-sessions/${sessionId}/revoke`);
       if (![200, 404, 409].includes(answer.status)) fail("revoke", answer);
-    },
-    setState: async (userId, call) => {
-      const answer = await admin("POST", `/api/admin/v1/users/${userId}/${call}`);
-      if (answer.status !== 200) fail(call, answer);
     },
   };
 }

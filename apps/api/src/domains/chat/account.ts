@@ -24,7 +24,12 @@ export function newLocalpart(random: (bytes: Uint8Array) => Uint8Array = (bytes)
   return out as Localpart;
 }
 
-/** `pending` until chat-admin created the account; `locked` and `deleted` follow the unset.sh account. */
+/**
+ * `pending` until chat-admin created the account; `locked` and `deleted` follow the unset.sh account.
+ * shortcut: nothing sets `locked` or `deleted` yet, since unset.sh has no account lock or deletion; when those arrive,
+ * set this state, add chat-admin `lock`, `unlock` and `deactivate` verbs (MAS POST /api/admin/v1/users/{id}/<verb>,
+ * removed for having no caller) signed by the API, and delete the member's `door.browser` rows and this row.
+ */
 export type ChatAccountState = "pending" | "ready" | "locked" | "deleted";
 export type ChatAccount = { readonly localpart: Localpart; readonly state: ChatAccountState };
 

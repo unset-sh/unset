@@ -1,8 +1,7 @@
 # chat-admin
 
-Apply the [root instructions](../../AGENTS.md). This app is the only holder of the MAS admin credential. It runs six
-fixed commands (`src/commands.ts`): `create_account`, `mint_session`, `revoke_session`, `lock`, `unlock` and
-`deactivate`, each only from a signed, single-use, short-lived envelope (`@unset-sh/chat-envelope`). The design is the
+Apply the [root instructions](../../AGENTS.md). This app is the only holder of the MAS admin credential. It runs three
+fixed commands (`src/commands.ts`): `create_account`, `mint_session` and `revoke_session`, each only from a signed, single-use, short-lived envelope (`@unset-sh/chat-envelope`). The design is the
 private chat plan Alex approved on 2026-12-02, after old ADR 0093 in `Undefined6799/unset`.
 
 Use `api-engineer` for its commands, `platform-engineer` for its image and Compose service and

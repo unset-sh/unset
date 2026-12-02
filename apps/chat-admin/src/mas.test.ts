@@ -59,7 +59,6 @@ test("a locked user is not active, an unknown one is null, and any other answer 
   });
   expect(await mas.findUser("a".repeat(24))).toEqual({ id: USER_ID, active: false });
   expect(await mas.findUser("b".repeat(24))).toBeNull();
-  expect(await mas.setState(USER_ID, "lock").catch((error: unknown) => error)).toBeInstanceOf(MasUnavailable);
   expect(await mas.revokeSession(USER_ID).catch((error: unknown) => error)).toBeInstanceOf(MasUnavailable);
 });
 

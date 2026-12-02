@@ -26,7 +26,6 @@ const mas: Mas = {
   findUser: (...args) => record("findUser", args, { id: USER_ID, active: true }),
   mintSession: (...args) => record("mintSession", args, { id: USER_ID, token: "tok" }),
   revokeSession: (...args) => record("revokeSession", args, undefined),
-  setState: (...args) => record("setState", args, undefined),
 };
 function record<T>(op: string, args: unknown[], answer: T): Promise<T> {
   if (masDown) return Promise.reject(new MasUnavailable("connect"));
@@ -84,21 +83,21 @@ describe("POST /commands", () => {
   });
 
   test("a reused jti is 409 and runs nothing the second time", async () => {
-    const token = await envelope(api.privateKey, "api", { cmd: "lock" });
+    const token = await envelope(api.privateKey, "api", { cmd: "create_account" });
     expect((await send(token)).status).toBe(200);
     expect(await send(token)).toEqual({ status: 409, body: { code: "replay" } });
-    expect(calls.filter((c) => c.op === "setState")).toHaveLength(1);
+    expect(calls.filter((c) => c.op === "createUser")).toHaveLength(1);
   });
 
   test("an expired envelope, another audience or an unknown signature is 401", async () => {
-    expect((await send(await envelope(api.privateKey, "api", { cmd: "lock", exp: NOW / 1000 - 1 }))).status).toBe(401);
-    expect((await send(await envelope(api.privateKey, "api", { cmd: "lock", aud: "chat-door" }))).status).toBe(401);
-    expect((await send(await envelope(door.privateKey, "api", { cmd: "lock" }))).status).toBe(401);
+    expect((await send(await envelope(api.privateKey, "api", { cmd: "create_account", exp: NOW / 1000 - 1 }))).status).toBe(401);
+    expect((await send(await envelope(api.privateKey, "api", { cmd: "create_account", aud: "chat-door" }))).status).toBe(401);
+    expect((await send(await envelope(door.privateKey, "api", { cmd: "create_account" }))).status).toBe(401);
     expect(calls).toEqual([]);
   });
 
   test("the door's key signing an account command is 403, and the API's signing a mint too", async () => {
-    expect(await send(await envelope(door.privateKey, "door", { cmd: "deactivate" }))).toEqual({
+    expect(await send(await envelope(door.privateKey, "door", { cmd: "create_account" }))).toEqual({
       status: 403,
       body: { code: "signer" },
     });
@@ -111,9 +110,11 @@ describe("POST /commands", () => {
   test("unknown commands, extra fields and a device id that could widen the scope are 400", async () => {
     for (const fields of [
       { cmd: "grant_admin" },
-      { cmd: "lock", deviceId: "ABCDEFGHIJ" },
+      { cmd: "lock" },
+      { cmd: "deactivate" },
+      { cmd: "create_account", deviceId: "ABCDEFGHIJ" },
       { cmd: "mint_session", deviceId: "ABCDEFGHIJ urn:mas:admin" },
-      { cmd: "lock", user: "did:plc:abc" },
+      { cmd: "create_account", user: "did:plc:abc" },
     ]) {
       const key = fields.cmd === "mint_session" ? door : api;
       expect((await send(await envelope(key.privateKey, key === door ? "door" : "api", fields))).status).toBe(400);
@@ -132,7 +133,7 @@ describe("POST /commands", () => {
 
   test("MAS down is 503 with no detail", async () => {
     masDown = true;
-    expect(await send(await envelope(api.privateKey, "api", { cmd: "unlock" }))).toEqual({
+    expect(await send(await envelope(api.privateKey, "api", { cmd: "create_account" }))).toEqual({
       status: 503,
       body: { code: "unavailable" },
     });

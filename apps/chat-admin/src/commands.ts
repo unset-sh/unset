@@ -25,16 +25,13 @@ export const COMMANDS = {
   create_account: { signers: ["api"], fields: {}, perUser: 3, global: 300 },
   mint_session: { signers: ["door"], fields: { deviceId: DEVICE_ID }, perUser: 30, global: 3_000 },
   revoke_session: { signers: ["door"], fields: { sessionId: ULID }, perUser: 60, global: 6_000 },
-  lock: { signers: ["api"], fields: {}, perUser: 10, global: 1_000 },
-  unlock: { signers: ["api"], fields: {}, perUser: 10, global: 1_000 },
-  deactivate: { signers: ["api"], fields: {}, perUser: 5, global: 500 },
 } as const satisfies Record<string, Spec>;
 export type CommandName = keyof typeof COMMANDS;
 
 const BASE_KEYS = ["aud", "cmd", "exp", "jti", "kid", "user"];
 
 export type Command =
-  | { readonly cmd: "create_account" | "lock" | "unlock" | "deactivate"; readonly user: string }
+  | { readonly cmd: "create_account"; readonly user: string }
   | { readonly cmd: "mint_session"; readonly user: string; readonly deviceId: string }
   | { readonly cmd: "revoke_session"; readonly user: string; readonly sessionId: string };
 
@@ -91,12 +88,7 @@ export async function run(mas: Mas, command: Command, ttlSeconds: number, now: (
       return ok();
     }
     const account = await mas.findUser(command.user);
-    if (command.cmd === "deactivate" && account === null) return ok();
     if (account === null) return { kind: "conflict", code: "no_account" };
-    if (command.cmd !== "mint_session") {
-      await mas.setState(account.id, command.cmd);
-      return ok();
-    }
     if (!account.active) return { kind: "conflict", code: "account_inactive" };
     // expires_in is always sent: without it MAS mints a token that never expires (CreatePersonalSessionRequest).
     const expiresAt = new Date(now() + ttlSeconds * 1000).toISOString();

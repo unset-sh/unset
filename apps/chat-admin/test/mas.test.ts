@@ -37,5 +37,4 @@ test("create, create again, mint on a device, then revoke twice", async () => {
   for (let i = 0; i < 2; i++) {
     expect(await run(mas, { cmd: "revoke_session", user, sessionId }, 300, Date.now)).toEqual({ kind: "ok", body: {} });
   }
-  expect(await run(mas, { cmd: "deactivate", user }, 300, Date.now)).toEqual({ kind: "ok", body: {} });
 });
