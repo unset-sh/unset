@@ -1,6 +1,7 @@
 // The chat page's own words for where it stands (Undefined6799/unset ADR 0099 decision 3). Screens see only these;
 // matrix/ turns the SDK's objects into them, so no SDK type reaches a screen.
 import type { Conversations } from "./conversations.ts";
+import type { AddOutcome } from "./passkey-unlock.ts";
 
 /** What the door handed this page at redeem. Held in this page's memory only, never stored. */
 export type ChatSession = {
@@ -22,6 +23,10 @@ export type UnlockOutcome = "unlocked" | "wrong_key" | "unfinished" | "failed";
  * - setting_up: the account's keys are being made or stored (old ADR 0100).
  * - save_key: the new recovery key, to save and check; `save` stores it once the check has passed.
  * - setup_elsewhere: another browser of the account is setting up right now.
+ * - passkey: the ticket asks for the account's unset.cc chat passkey, which also unlocks; `use` asks for it,
+ *   `recover` signs in with the unset.sh passkey instead, for the recovery key.
+ * - offer_passkey: the recovery key is in hand (just made, or typed): `add` makes a chat passkey for this browser and
+ *   wraps the key for it; `skip` goes on without.
  * - locked: this browser is not cross-signed, so it receives no message keys and shows no messages; `unlock` tries a
  *   typed recovery key.
  * - ready: `conversations` is what the screens use; `names` looks up a partner's public name (old ADR 0107);
@@ -35,6 +40,12 @@ export type ChatState =
   | { readonly kind: "setting_up" }
   | { readonly kind: "save_key"; readonly key: string; readonly save: () => void }
   | { readonly kind: "setup_elsewhere" }
+  | { readonly kind: "passkey"; readonly use: () => void; readonly recover: () => void }
+  | {
+      readonly kind: "offer_passkey";
+      readonly add: () => Promise<AddOutcome>;
+      readonly skip: () => void;
+    }
   | { readonly kind: "locked"; readonly unlock: (typed: string) => Promise<UnlockOutcome> }
   | {
       readonly kind: "ready";
@@ -47,6 +58,7 @@ export type ChatState =
 
 export type ErrorCode =
   | "ticket_refused"
+  | "passkey_refused"
   | "busy"
   | "rate_limited"
   | "unavailable"

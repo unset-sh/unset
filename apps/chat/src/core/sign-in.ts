@@ -15,8 +15,9 @@ export function takeTicket(tab: Tab): string | null {
   return tickets.length === 1 && tickets[0] !== "" ? (tickets[0] ?? null) : null;
 }
 
-/** The door's sign-in hop for a tab, coming back to `path`. */
-export const hopPath = (path: string): string => `/sign-in?return=${encodeURIComponent(path)}`;
+/** The door's sign-in hop for a tab, coming back to `path`; `stepUp` when the member chose their recovery key. */
+export const hopPath = (path: string, stepUp = false): string =>
+  `/sign-in?return=${encodeURIComponent(path)}${stepUp ? "&step-up" : ""}`;
 
 /** Renew this long before the token ends, so a running sync never meets a dead token. */
 const RENEW_AHEAD_MS = 60_000;

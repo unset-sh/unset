@@ -4,6 +4,9 @@
   second hides it and asks for its last characters, and only then is the vault written. A browser that is not
   cross-signed is locked: it shows the unlock and no messages (private chat design, fix 1). The key fields follow
   Chromium's documented form shape so a password manager can offer to save and fill them (unverified).
+  A new browser of an account with an unset.cc chat passkey asks for it once: that one prompt signs in and unlocks,
+  with "Use my recovery key instead" beside it. Once the recovery key is in hand (just made, or typed), the page
+  offers to add a chat passkey for this browser; the box, where Safari cannot make one, offers a tab instead.
   In the box framed on unset.sh (`/?dock`, old ADR 0115) the same states show inside the frame, and the box tells the
   shell what it shows (list, one chat, or that chat minimised).
 -->
@@ -11,6 +14,7 @@
   import { onMount } from "svelte";
   import { type Box, bootDock, bootTab } from "./boot.ts";
   import type { ChatState, UnlockOutcome } from "./core/chat.ts";
+  import type { AddOutcome } from "./core/passkey-unlock.ts";
   import { type ConversationId, unreadChats } from "./core/conversations.ts";
   import type { DockLayout } from "./core/dock.ts";
   import { CHECK_LENGTH, KEY_FILE_NAME, keyFileText, matchesEnd } from "./core/recovery-key.ts";
@@ -30,6 +34,8 @@
   let typedKey = $state("");
   let unlockProblem: Exclude<UnlockOutcome, "unlocked"> | null = $state(null);
   let unlocking = $state(false);
+  let adding = $state(false);
+  let added: AddOutcome | null = $state(null);
   /** A Message link the shell sent while the box was open: bumped so the list opens it. */
   let asked = $state<{ chatId: string; at: number } | null>(null);
   let layout: DockLayout = $state("list");
@@ -43,11 +49,19 @@
     setting_up: { title: "Protecting your messages", text: "One moment." },
     save_key: {
       title: "Save your recovery key",
-      text: "A new browser needs your passkey and this key to read your messages. Nobody else has the key, and we cannot get it back for you.",
+      text: "Save it in your password manager. A new browser opens your messages with your passkey, or with this key if you have no passkey there. Nobody else has the key, and we cannot get it back for you.",
     },
     setup_elsewhere: {
       title: "Finish in your other browser",
       text: "Your messages are being set up in another browser. Finish there, or try again here in a few minutes.",
+    },
+    passkey: {
+      title: "Unlock your messages",
+      text: "Use your passkey for unset.cc to sign in to your messages and unlock them in this browser.",
+    },
+    offer_passkey: {
+      title: "Unlock with a passkey next time",
+      text: "Add a passkey for unset.cc, and this browser's passkey opens your messages without your recovery key. Keep the key saved anyway.",
     },
     locked: {
       title: "Unlock your messages",
@@ -71,6 +85,7 @@
   } as const;
   const ERRORS: Record<Extract<ChatState, { kind: "error" }>["code"], string> = {
     ticket_refused: "Your sign-in link has expired.",
+    passkey_refused: "Your passkey did not sign you in. Try again, or use your recovery key.",
     busy: "This browser is signing in already.",
     rate_limited: "Too many tries, wait a minute.",
     unavailable: "Messages are not available right now.",
@@ -80,6 +95,14 @@
     session_refused: "Your session was ended.",
     tab_lock_unavailable: "This browser cannot keep messages to one tab.",
     no_shell: "The chat box could not reach unset.sh.",
+  };
+
+  const ADDED: Record<AddOutcome, string> = {
+    added: "Your passkey is added. Next time it opens your messages here.",
+    no_prf:
+      "Your passkey is added, but it cannot unlock your messages on its own. Keep your recovery key: it is how you unlock them here.",
+    failed: "No passkey was added.",
+    sign_in_again: "This sign-in is too old to add a passkey. Sign in again to add one.",
   };
 
   const words = $derived(view.kind === "save_key" && checking ? CHECK_WORDS : WORDS[view.kind]);
@@ -117,6 +140,19 @@
     unlocking = false;
     unlockProblem = outcome === "unlocked" ? null : outcome;
     if (outcome === "unlocked") typedKey = "";
+  }
+
+  async function addPasskey() {
+    if (view.kind !== "offer_passkey" || adding) return;
+    adding = true;
+    added = await view.add();
+    adding = false;
+  }
+
+  function skipPasskey() {
+    if (view.kind !== "offer_passkey") return;
+    added = null;
+    view.skip();
   }
 
   function show(next: DockLayout) {
@@ -216,6 +252,31 @@
               <Button type="submit">Continue</Button>
               <Button type="button" variant="outline" onclick={() => (checking = false)}>Show my key again</Button>
             </form>
+          {:else if view.kind === "passkey"}
+            <div class="flex flex-col gap-4">
+              <Button onclick={() => view.kind === "passkey" && view.use()}>Use my passkey</Button>
+              <Button variant="outline" onclick={() => view.kind === "passkey" && view.recover()}>
+                Use my recovery key instead
+              </Button>
+            </div>
+          {:else if view.kind === "offer_passkey"}
+            <div class="flex flex-col gap-4">
+              {#if added !== null}
+                <Alert.Root>
+                  <Alert.Description>{ADDED[added]}</Alert.Description>
+                </Alert.Root>
+              {/if}
+              {#if added === "failed" && dock}
+                <p class="text-sm">Some browsers add a passkey only outside this box.</p>
+                <Button href="/" target="_blank" rel="noopener" variant="outline">Open messages in a tab</Button>
+              {/if}
+              {#if added === null || added === "failed"}
+                <Button onclick={addPasskey} disabled={adding}>{adding ? "Adding…" : "Add a passkey"}</Button>
+              {/if}
+              <Button variant={added === null ? "outline" : "default"} onclick={skipPasskey}>
+                {added === null || added === "failed" ? "Not now" : "Continue"}
+              </Button>
+            </div>
           {:else if view.kind === "locked"}
             <form class="flex flex-col gap-4" onsubmit={tryKey}>
               <input class="hidden" name="username" autocomplete="username" value={KEY_NAME} readonly tabindex="-1" />

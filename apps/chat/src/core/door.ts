@@ -2,6 +2,7 @@
 // door's answers become our own outcomes; nothing it says is shown as is. Only the ticket, the device id and a DID or
 // chat id are ever sent; the token and lock key come back once, at redeem, and stay in this page's memory.
 import type { ChatSession, ErrorCode } from "./chat.ts";
+import { fromBase64url, type PasskeyAnswer } from "./passkey-unlock.ts";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Answer = { readonly status: number; readonly body: Record<string, unknown> } | null;
@@ -29,22 +30,41 @@ async function post(fetchFn: Fetch, path: string, body: unknown): Promise<Answer
 }
 
 export type Redeemed =
-  | { readonly kind: "signed_in"; readonly session: ChatSession; readonly returnTo: string }
+  | {
+      readonly kind: "signed_in";
+      readonly session: ChatSession;
+      readonly returnTo: string;
+      /** The challenge this browser may add a chat passkey with, and the asserted passkey's wrapped recovery key. */
+      readonly passkey: { readonly challenge: Uint8Array; readonly wrappedKey: string | null };
+    }
   | { readonly kind: "refused"; readonly code: ErrorCode };
 
 const USER_ID = /^@[a-z0-9]{24}:[a-z0-9.-]+$/;
 const DEVICE_ID = /^[A-Z0-9]{16}$/;
 const RETURN_TO = /^\/(?![/\\])/;
 
-/** POST /sign-in/redeem (with `?dock` for the box): the session the door minted, or a fixed refusal. */
-export async function redeem(fetchFn: Fetch, ticket: string, dock: boolean): Promise<Redeemed> {
-  const answer = await post(fetchFn, dock ? "/sign-in/redeem?dock" : "/sign-in/redeem", { ticket });
+/**
+ * POST /sign-in/redeem (with `?dock` for the box): the session the door minted, or a fixed refusal. A ticket whose
+ * gate is `door` goes with `assertion`, a chat passkey's answer over its challenge.
+ */
+export async function redeem(
+  fetchFn: Fetch,
+  ticket: string,
+  dock: boolean,
+  assertion?: PasskeyAnswer["response"],
+): Promise<Redeemed> {
+  const path = dock ? "/sign-in/redeem?dock" : "/sign-in/redeem";
+  const answer = await post(fetchFn, path, assertion === undefined ? { ticket } : { ticket, assertion });
+  if (answer?.status === 401 && answer.body.code === "passkey_refused")
+    return { kind: "refused", code: "passkey_refused" };
   if (answer?.status === 401) return { kind: "refused", code: "ticket_refused" };
   if (answer?.status === 409) return { kind: "refused", code: "busy" };
   if (answer?.status === 429) return { kind: "refused", code: "rate_limited" };
-  const { token, userId, deviceId, lockKey, expiresAt, newDevice, returnTo } = answer?.body ?? {};
+  const { token, userId, deviceId, lockKey, expiresAt, newDevice, returnTo, passkeyChallenge, wrappedKey } =
+    answer?.body ?? {};
   const expiresAtMs = typeof expiresAt === "string" ? Date.parse(expiresAt) : Number.NaN;
   const storageKey = typeof lockKey === "string" ? fromBase64url(lockKey) : null;
+  const challenge = typeof passkeyChallenge === "string" ? fromBase64url(passkeyChallenge) : null;
   if (
     answer?.status !== 200 ||
     typeof token !== "string" ||
@@ -57,7 +77,9 @@ export async function redeem(fetchFn: Fetch, ticket: string, dock: boolean): Pro
     storageKey?.length !== 32 ||
     typeof newDevice !== "boolean" ||
     typeof returnTo !== "string" ||
-    !RETURN_TO.test(returnTo)
+    !RETURN_TO.test(returnTo) ||
+    challenge?.length !== 32 ||
+    (wrappedKey !== null && typeof wrappedKey !== "string")
   ) {
     return { kind: "refused", code: "unavailable" };
   }
@@ -65,17 +87,25 @@ export async function redeem(fetchFn: Fetch, ticket: string, dock: boolean): Pro
     kind: "signed_in",
     returnTo,
     session: { accessToken: token, userId, deviceId, expiresAtMs, storageKey, newDevice },
+    passkey: { challenge, wrappedKey },
   };
 }
 
-/** Unpadded base64url's bytes; null for anything else (atob refuses a length no encoding has). */
-function fromBase64url(text: string): Uint8Array | null {
-  if (!/^[A-Za-z0-9_-]*$/.test(text)) return null;
-  try {
-    return Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
-  } catch {
-    return null;
-  }
+/** POST /passkeys: keeps a new chat passkey and its wrapped key; `sign_in_again` once the sign-in's challenge ran out. */
+export async function keepPasskey(
+  fetchFn: Fetch,
+  deviceId: string,
+  response: PasskeyAnswer["response"],
+  wrappedKey: string | null,
+): Promise<"added" | "sign_in_again" | "failed"> {
+  const answer = await post(fetchFn, "/passkeys", { deviceId, response, wrappedKey });
+  if (answer?.status === 200 && answer.body.added === true) return "added";
+  return answer?.status === 403 ? "sign_in_again" : "failed";
+}
+
+/** POST /passkeys/forget: every chat passkey of the account goes, after a new recovery key made their copies stale. */
+export async function forgetPasskeys(fetchFn: Fetch, deviceId: string): Promise<boolean> {
+  return (await post(fetchFn, "/passkeys/forget", { deviceId }))?.body.forgotten === true;
 }
 
 /** POST /sign-in/dock: the box's one-time value, which the door also keeps in the box's partitioned cookie. */

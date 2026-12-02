@@ -57,6 +57,11 @@ export type ChatOptions = {
   readonly openWith: string | null;
   /** Whether the member sees the page now, for read receipts. */
   readonly seen: () => boolean;
+  /**
+   * The recovery key is in hand: `made` just now by setup (its vault is stored), or typed into an unlock that worked.
+   * The page may forget stale chat passkeys and offer a new one before the chat shows; trust events wait meanwhile.
+   */
+  readonly afterKey?: (key: string, made: boolean) => Promise<void>;
 };
 
 export type Chat = {
@@ -156,6 +161,7 @@ export async function openChat(
     if (outcome !== "unlocked") return outcome;
     // History that arrived while locked: read it from the backup, as Element does after an unlock.
     void crypto.restoreKeyBackup().catch(() => undefined);
+    await withKey(typed, false);
     await report();
     return outcome;
   };
@@ -176,8 +182,14 @@ export async function openChat(
     if (claimed !== "claimed") return claimed === "elsewhere" ? tell({ kind: "setup_elsewhere" }) : fail("unavailable");
     if (!(await storeKey(keys, key).catch(() => false))) return fail("setup_failed");
     await options.door.release();
+    if (key.encodedPrivateKey !== undefined) await withKey(key.encodedPrivateKey, true);
     busy = false;
     await report();
+  };
+  const withKey = async (key: string, made: boolean) => {
+    busy = true;
+    await options.afterKey?.(key, made).catch(() => undefined);
+    busy = false;
   };
   // This device's own signature, made by an unlock, arrives with the next /keys/query for us (old ADR 0100 d5).
   client.on(CryptoEvent.UserTrustStatusChanged, (userId) => userId === session.userId && void report());

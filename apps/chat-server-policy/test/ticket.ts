@@ -13,7 +13,8 @@ const keyOf = (fill: number) =>
   );
 /** The API's local-only ticket key, for the API's own adapter in server-ops.test.ts. */
 export const API_KEY = await keyOf(1);
-const DOOR_KEY = await keyOf(2);
+/** The door's local-only key, for a real door in apps/chat's passkey end-to-end test. */
+export const DOOR_KEY = await keyOf(2);
 
 const value = (bytes: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
 const claims = (aud: string, lifetime = 60) => ({ aud, jti: value(16), exp: Math.floor(Date.now() / 1000) + lifetime });

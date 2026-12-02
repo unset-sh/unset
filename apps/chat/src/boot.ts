@@ -2,19 +2,33 @@
 // starts the hop: a tab through the door's GET /sign-in, the box by asking the shell to send its frame to unset.sh.
 // Back with a ticket, the page redeems it, opens a Message link's conversation, and opens the chat on the session it
 // holds in memory. Renewal is the hop again, a minute before the token ends or when the server stops taking it (not
-// within a minute of signing in, which would only loop). Before any of it, the page takes the one-tab lock.
+// within a minute of signing in, which would only loop). Before any of it, the page takes the one-tab lock. A ticket
+// whose gate is `door` asks for the account's unset.cc chat passkey first: the door verifies its assertion (the gate)
+// and hands back the recovery key it wraps, which only the PRF output from that same prompt opens (the decryption), so
+// a new browser unlocks with one prompt. "Use my recovery key instead" hops again for an unset.sh step-up ticket.
 import type { ChatSession, ChatState } from "./core/chat.ts";
 import { type BoxMessage, type DockLayout, shellMessage, type Theme, webOriginOf } from "./core/dock.ts";
 import {
   chatIdFor,
   claimSetup,
   dockState,
+  forgetPasskeys,
+  keepPasskey,
   logOutDevice,
   publicNames,
   pushKey,
   redeem,
   releaseSetup,
 } from "./core/door.ts";
+import {
+  addPasskey,
+  type PasskeyAnswer,
+  passkeySignIn,
+  ticketGate,
+  unlockWith,
+  unwrapKey,
+} from "./core/passkey-unlock.ts";
+import { browserAuthenticator } from "./core/webauthn.ts";
 import { hopPath, messageTarget, renewDelayMs, takeTicket } from "./core/sign-in.ts";
 import { holdTabLock } from "./core/tab-lock.ts";
 import { type Chat, openChat } from "./matrix/client.ts";
@@ -24,6 +38,7 @@ const TOO_SOON_MS = 60_000;
 const DOCK_WAIT_MS = 15_000;
 
 const door = window.fetch.bind(window);
+const authenticator = browserAuthenticator(navigator.credentials, window.location.hostname);
 const here = () => `${window.location.pathname}${window.location.search}`;
 
 /** unset.sh's light, dark or device choice, as brand's tokens read it. */
@@ -32,8 +47,8 @@ const applyTheme = (theme: Theme) => document.documentElement.setAttribute("data
 type Start = {
   readonly onState: (state: ChatState) => void;
   readonly dock: boolean;
-  /** Starts sign-in again: the tab hops, the box asks the shell. */
-  readonly renew: () => void;
+  /** Starts sign-in again: the tab hops, the box asks the shell; `stepUp` for the recovery key over the passkey. */
+  readonly renew: (stepUp?: boolean) => void;
   readonly seen: () => boolean;
   readonly onChat?: (chat: Chat, session: ChatSession) => void;
 };
@@ -58,9 +73,40 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
   if (outcome === "elsewhere") return lost();
   if (ticket === null) return noTicket();
 
-  const redeemed = await redeem(door, ticket, start.dock);
+  const gate = ticketGate(ticket);
+  let answer: PasskeyAnswer | null = null;
+  if (gate?.gate === "door") {
+    const usePasskey = await new Promise<boolean>((choose) =>
+      onState({ kind: "passkey", use: () => choose(true), recover: () => choose(false) }),
+    );
+    if (!usePasskey) return start.renew(true);
+    onState({ kind: "signing_in" });
+    answer = await passkeySignIn(authenticator, gate.jti);
+    if (answer === null) return onState({ kind: "error", code: "passkey_refused" });
+  }
+  const redeemed = await redeem(door, ticket, start.dock, answer?.response);
   if (redeemed.kind === "refused") return onState({ kind: "error", code: redeemed.code });
-  const { session } = redeemed;
+  const { session, passkey } = redeemed;
+  const { wrappedKey } = passkey;
+  const unwrapped =
+    answer?.prf != null && wrappedKey !== null
+      ? await unwrapKey(answer.prf, answer.response.id, session.userId, wrappedKey)
+      : null;
+  const fed = unlockWith(unwrapped, onState);
+  /** After a setup (which makes every wrapped copy stale) or a typed unlock: offer a chat passkey for this browser. */
+  const afterKey = async (key: string, made: boolean) => {
+    if (made) await forgetPasskeys(door, session.deviceId);
+    if (fed.unlocking() || typeof PublicKeyCredential === "undefined") return;
+    const keep = (response: PasskeyAnswer["response"], wrapped: string | null) =>
+      keepPasskey(door, session.deviceId, response, wrapped);
+    await new Promise<void>((done) =>
+      onState({
+        kind: "offer_passkey",
+        add: () => addPasskey(authenticator, keep, passkey.challenge, session.userId, key),
+        skip: done,
+      }),
+    );
+  };
   const signedInAt = Date.now();
   if (!start.dock) window.history.replaceState(null, "", redeemed.returnTo);
   const did = messageTarget(redeemed.returnTo);
@@ -69,7 +115,7 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
   const chat = await openChat(session, {
     baseUrl: window.location.origin,
     takenOver: elsewhere.signal,
-    onState,
+    onState: (state) => fed.onState(state),
     onSignedOut: () => {
       if (elsewhere.signal.aborted) return;
       if (Date.now() - signedInAt < TOO_SOON_MS) return onState({ kind: "error", code: "session_refused" });
@@ -84,6 +130,7 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
     },
     openWith,
     seen: start.seen,
+    afterKey,
   });
   start.onChat?.(chat, session);
 }
@@ -91,8 +138,10 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
 /** A unset.cc tab: back from the hop at `/#ticket=…`, or with no ticket, off to the hop. */
 export function bootTab(onState: (state: ChatState) => void): Promise<void> {
   const ticket = takeTicket(window);
-  const hop = () => window.location.replace(hopPath(here()));
-  return run({ onState, dock: false, renew: hop, seen: () => document.visibilityState === "visible" }, ticket, hop);
+  const hop = (stepUp = false) => window.location.replace(hopPath(here(), stepUp));
+  return run({ onState, dock: false, renew: hop, seen: () => document.visibilityState === "visible" }, ticket, () =>
+    hop(),
+  );
 }
 
 export type Box = {
@@ -142,11 +191,11 @@ export function bootDock(
     }
   });
   const ticket = takeTicket(window);
-  const signIn = async () => {
+  const signIn = async (stepUp = false) => {
     tell({ type: "unset.dock.count", unread: null });
     const state = await dockState(door);
     if (state === null) return onState({ kind: "error", code: "unavailable" });
-    tell({ type: "unset.dock.sign_in", state });
+    tell({ type: "unset.dock.sign_in", state, stepUp });
     window.setTimeout(() => onState({ kind: "error", code: "no_shell" }), DOCK_WAIT_MS);
   };
   const report = (state: ChatState) => {
@@ -157,7 +206,7 @@ export function bootDock(
     {
       onState: report,
       dock: true,
-      renew: () => void signIn(),
+      renew: (stepUp) => void signIn(stepUp),
       seen: () => shown && document.visibilityState === "visible",
       onChat: (opened, signedIn) => {
         chat = opened;

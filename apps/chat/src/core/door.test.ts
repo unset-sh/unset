@@ -17,6 +17,8 @@ const signedIn = {
   expiresAt: "2026-12-02T12:00:00.000Z",
   newDevice: true,
   returnTo: "/dm/did:plc:aaaa",
+  passkeyChallenge: "A".repeat(43),
+  wrappedKey: null,
 };
 
 describe("redeem", () => {
@@ -28,6 +30,7 @@ describe("redeem", () => {
     expect(out.session.newDevice).toBe(true);
     expect(out.session.expiresAtMs).toBe(Date.parse(signedIn.expiresAt));
     expect(out.returnTo).toBe("/dm/did:plc:aaaa");
+    expect(out.passkey).toEqual({ challenge: new Uint8Array(32), wrappedKey: null });
   });
 
   test("the box redeems at ?dock", async () => {
@@ -46,7 +49,18 @@ describe("redeem", () => {
       kind: "refused",
       code: "rate_limited",
     });
-    for (const bad of [{ lockKey: "short" }, { newDevice: "yes" }, { returnTo: "//evil.example" }, { deviceId: "x" }]) {
+    expect(await redeem(answer(401, { code: "passkey_refused" }), "t", false)).toEqual({
+      kind: "refused",
+      code: "passkey_refused",
+    });
+    for (const bad of [
+      { lockKey: "short" },
+      { newDevice: "yes" },
+      { returnTo: "//evil.example" },
+      { deviceId: "x" },
+      { passkeyChallenge: "short" },
+      { wrappedKey: 7 },
+    ]) {
       expect(await redeem(answer(200, { ...signedIn, ...bad }), "t", false)).toEqual({
         kind: "refused",
         code: "unavailable",

@@ -4,9 +4,10 @@
 // check origin and source). Nothing secret is ever posted: the ticket reaches the box by web's redirect, never through
 // the shell's script.
 //
-//   box -> shell  unset.dock.sign_in { state }        the box's one-time value; the shell sets the frame's src to
+//   box -> shell  unset.dock.sign_in { state, stepUp } the box's one-time value; the shell sets the frame's src to
 //                                                     WEB_ORIGIN/chat/sign-in?state=<state>&dock, which comes back
-//                                                     to /?dock#ticket=…
+//                                                     to /?dock#ticket=…; stepUp (the recovery key chosen over the
+//                                                     chat passkey) adds &step-up
 //   box -> shell  unset.dock.layout { kind }          "list" | "chat" | "minimised": the shell sizes and places the frame
 //   box -> shell  unset.dock.count { unread }         a number for the chat icon, or null when the box stops counting
 //   box -> shell  unset.dock.close                    the box's Close: the shell hides the frame
@@ -31,7 +32,7 @@ export type ShellMessage =
   | { readonly kind: "log_out" };
 
 export type BoxMessage =
-  | { readonly type: "unset.dock.sign_in"; readonly state: string }
+  | { readonly type: "unset.dock.sign_in"; readonly state: string; readonly stepUp: boolean }
   | { readonly type: "unset.dock.layout"; readonly kind: DockLayout }
   | { readonly type: "unset.dock.count"; readonly unread: number | null }
   | { readonly type: "unset.dock.close" }
