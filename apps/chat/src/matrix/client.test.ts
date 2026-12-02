@@ -26,6 +26,7 @@ type Account = {
   crossSigned: boolean;
   storedReady?: boolean;
   backupVersion?: string | null;
+  restoreFails?: boolean;
 };
 
 /** A client and crypto that answer as an account in the state `account` describes, and record what they were asked. */
@@ -60,6 +61,10 @@ function standIn(account: Account) {
     ),
     bootstrapCrossSigning: record("bootstrapCrossSigning", Promise.resolve()),
     bootstrapSecretStorage: record("bootstrapSecretStorage", Promise.resolve()),
+    restoreKeyBackup: (...args: unknown[]) => {
+      calls.push({ name: "restoreKeyBackup", args });
+      return account.restoreFails ? Promise.reject(new Error("no backup key")) : Promise.resolve({});
+    },
     isSecretStorageReady: () => Promise.resolve(account.storedReady ?? true),
     getActiveSessionBackupVersion: () =>
       Promise.resolve(account.backupVersion === undefined ? "1" : account.backupVersion),
@@ -95,6 +100,7 @@ function options(states: ChatState[], door: Partial<ChatOptions["door"]> = {}): 
     door: {
       claim: () => Promise.resolve<ClaimOutcome>("claimed"),
       release: () => Promise.resolve(),
+      interrupted: () => Promise.resolve(),
       pushKey: () => Promise.resolve(null),
       logOut: () => Promise.resolve(true),
       names: () => Promise.resolve(null),
@@ -211,5 +217,108 @@ describe("recovery-key setup", () => {
       expect(run.states.at(-1)?.kind).toBe(done ? "ready" : "error");
       expect(run.released()).toBe(done ? 1 : 0);
     }
+  });
+});
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+describe("setup and unlock states", () => {
+  const fresh: Account = { identity: false, holdsKeys: false, vault: false, crossSigned: false };
+
+  test("nothing reaches the server before the key is confirmed: the identity is uploaded at save, before the vault", async () => {
+    const states: ChatState[] = [];
+    const { client, calls } = standIn({ ...fresh });
+    await openChat(session, options(states), () => client);
+    const shown = states.at(-1);
+    if (shown?.kind !== "save_key") throw new Error("no key shown");
+    expect(shown.cancel).toBeUndefined();
+    expect(calls.some((c) => c.name === "bootstrapCrossSigning")).toBe(false);
+    shown.save();
+    await tick();
+    const names = calls.map((c) => c.name);
+    expect(names.indexOf("bootstrapCrossSigning")).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf("bootstrapCrossSigning")).toBeLessThan(names.indexOf("bootstrapSecretStorage"));
+  });
+
+  test("an account that already has an identity gets no new one at save", async () => {
+    const states: ChatState[] = [];
+    const { client, calls } = standIn({ identity: true, holdsKeys: true, vault: false, crossSigned: true });
+    await openChat(session, options(states), () => client);
+    const shown = states.at(-1);
+    if (shown?.kind !== "save_key") throw new Error("no key shown");
+    shown.save();
+    await tick();
+    expect(calls.some((c) => c.name === "bootstrapCrossSigning")).toBe(false);
+    expect(calls.some((c) => c.name === "bootstrapSecretStorage")).toBe(true);
+  });
+
+  test("the box never makes a key: it sends the member to the setup tab", async () => {
+    const states: ChatState[] = [];
+    let claims = 0;
+    const { client, calls } = standIn({ ...fresh });
+    await openChat(
+      session,
+      { ...options(states, { claim: () => (claims++, Promise.resolve("claimed")) }), box: true },
+      () => client,
+    );
+    expect(states.at(-1)?.kind).toBe("setup_prompt");
+    expect(claims).toBe(0);
+    expect(calls.some((c) => c.name === "createRecoveryKeyFromPassphrase")).toBe(false);
+  });
+
+  test("a setup stopped in a browser that is gone: interrupted, reported, no key offered", async () => {
+    for (const box of [false, true]) {
+      const states: ChatState[] = [];
+      let reported = 0;
+      const { client, calls } = standIn({ identity: true, holdsKeys: false, vault: false, crossSigned: false });
+      const opened = options(states, { interrupted: () => (reported++, Promise.resolve()) });
+      await openChat(session, { ...opened, box }, () => client);
+      expect(states.at(-1)?.kind).toBe("interrupted");
+      expect(reported).toBe(1);
+      expect(calls.some((c) => c.name === "createRecoveryKeyFromPassphrase")).toBe(false);
+    }
+  });
+
+  async function ready(account: Account = { ...signed }) {
+    const states: ChatState[] = [];
+    let released = 0;
+    const run = standIn(account);
+    await openChat(session, options(states, { release: () => (released++, Promise.resolve()) }), () => run.client);
+    const shown = states.at(-1);
+    if (shown?.kind !== "ready") throw new Error("not ready");
+    shown.newKey();
+    await tick();
+    const key = states.at(-1);
+    if (key?.kind !== "save_key") throw new Error("no new key shown");
+    return { ...run, states, key, released: () => released };
+  }
+
+  test("a new key can be cancelled: the old one stays, and the chat comes back", async () => {
+    const run = await ready();
+    expect(run.key.cancel).toBeDefined();
+    run.key.cancel?.();
+    await tick();
+    expect(run.states.at(-1)?.kind).toBe("ready");
+    expect(run.released()).toBe(1);
+    expect(run.calls.some((c) => c.name === "bootstrapSecretStorage")).toBe(false);
+  });
+
+  test("a new key first brings the old backup's history here, then replaces vault and backup", async () => {
+    const run = await ready();
+    run.key.save();
+    await tick();
+    const names = run.calls.map((c) => c.name);
+    expect(names.indexOf("restoreKeyBackup")).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf("restoreKeyBackup")).toBeLessThan(names.indexOf("bootstrapSecretStorage"));
+    expect(names).not.toContain("bootstrapCrossSigning");
+    expect(run.states.at(-1)?.kind).toBe("ready");
+  });
+
+  test("when the history cannot be brought here, nothing is replaced", async () => {
+    const run = await ready({ ...signed, restoreFails: true });
+    run.key.save();
+    await tick();
+    expect(run.calls.some((c) => c.name === "bootstrapSecretStorage")).toBe(false);
+    expect(run.states.at(-1)).toEqual({ kind: "error", code: "setup_failed" });
   });
 });

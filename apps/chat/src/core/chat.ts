@@ -21,28 +21,36 @@ export type UnlockOutcome = "unlocked" | "wrong_key" | "unfinished" | "failed";
 /**
  * - signing_in: the hop, the redeem or the first sync is under way.
  * - setting_up: the account's keys are being made or stored (old ADR 0100).
- * - save_key: the new recovery key, to save and check; `save` stores it once the check has passed.
+ * - save_key: the new recovery key, shown once. `save` stores it: the member saying it is saved is the confirmation,
+ *   and copying it is not. `cancel`, only when a new key would replace a working one, keeps the old key.
+ * - setup_prompt: the box, where setup never runs: it sends the member to a unset.cc tab to finish.
+ * - interrupted: a setup stopped half-way in a browser that is gone; this one cannot finish it.
  * - setup_elsewhere: another browser of the account is setting up right now.
  * - passkey: the ticket asks for the account's unset.cc chat passkey, which also unlocks; `use` asks for it,
  *   `recover` signs in with the unset.sh passkey instead, for the recovery key.
- * - offer_passkey: the recovery key is in hand (just made, or typed): `add` makes a chat passkey for this browser and
- *   wraps the key for it; `skip` goes on without.
+ * - offer_passkey: the recovery key is in hand (`made` just now, or typed): `add` makes a chat passkey for this
+ *   browser and wraps the key for it; `skip` goes on without. `tabOnly`: this browser makes passkeys only in a
+ *   top-level tab (Safari in the box), so the page offers the tab before it tries.
  * - locked: this browser is not cross-signed, so it receives no message keys and shows no messages; `unlock` tries a
  *   typed recovery key.
  * - ready: `conversations` is what the screens use; `names` looks up a partner's public name (old ADR 0107);
  *   `openWith` is the chat id a Message link asked for, "not_found" when the door had none,
- *   "rate_limited" when the door refused to look it up for now, or null.
+ *   "rate_limited" when the door refused to look it up for now, or null; `newKey` replaces the recovery key.
  * - open_elsewhere: another tab of this browser holds chat; `useHere` takes it over.
  * - error: a fixed code, never a message from elsewhere.
  */
 export type ChatState =
   | { readonly kind: "signing_in" }
   | { readonly kind: "setting_up" }
-  | { readonly kind: "save_key"; readonly key: string; readonly save: () => void }
+  | { readonly kind: "save_key"; readonly key: string; readonly save: () => void; readonly cancel?: () => void }
+  | { readonly kind: "setup_prompt" }
+  | { readonly kind: "interrupted" }
   | { readonly kind: "setup_elsewhere" }
   | { readonly kind: "passkey"; readonly use: () => void; readonly recover: () => void }
   | {
       readonly kind: "offer_passkey";
+      readonly made: boolean;
+      readonly tabOnly: boolean;
       readonly add: () => Promise<AddOutcome>;
       readonly skip: () => void;
     }
@@ -52,6 +60,7 @@ export type ChatState =
       readonly conversations: Conversations;
       readonly names: (chatId: string) => Promise<string | null>;
       readonly openWith: string | null;
+      readonly newKey: () => void;
     }
   | { readonly kind: "open_elsewhere"; readonly useHere: () => void }
   | { readonly kind: "error"; readonly code: ErrorCode };

@@ -71,6 +71,7 @@ async function open(browser: Browser): Promise<void> {
       door: {
         claim: () => Promise.resolve("claimed"),
         release: () => Promise.resolve(),
+        interrupted: () => Promise.resolve(),
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

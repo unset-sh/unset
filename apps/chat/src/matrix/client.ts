@@ -23,7 +23,7 @@ import {
 import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
 import type { ClaimOutcome, PushTarget } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
-import { createKeyHolder, type Keys, makeKey, phaseOf, readFacts, storeKey, unlock } from "./recovery.ts";
+import { createKeyHolder, keepHistory, type Keys, makeKey, phaseOf, readFacts, storeKey, unlock } from "./recovery.ts";
 
 /** The account's own key store: another account in this browser opens other databases (old ADR 0095 decision 4). */
 export const storePrefix = (userId: string): string => `unset-chat:${userId}`;
@@ -48,7 +48,10 @@ export type ChatOptions = {
   readonly onSignedOut: () => void;
   readonly door: {
     readonly claim: () => Promise<ClaimOutcome>;
+    /** Ends the claim once the vault is written; the door then reports the key saved. */
     readonly release: () => Promise<void>;
+    /** Reports a setup this browser cannot finish (phase `interrupted`). */
+    readonly interrupted: () => Promise<void>;
     readonly pushKey: () => Promise<PushTarget | null>;
     readonly logOut: () => Promise<boolean>;
     readonly names: (chatId: string) => Promise<string | null>;
@@ -57,6 +60,8 @@ export type ChatOptions = {
   readonly openWith: string | null;
   /** Whether the member sees the page now, for read receipts. */
   readonly seen: () => boolean;
+  /** The chat box: it never makes a key (setup runs only in a unset.cc tab), so it shows `setup_prompt` instead. */
+  readonly box?: boolean;
   /**
    * The recovery key is in hand: `made` just now by setup (its vault is stored), or typed into an unlock that worked.
    * The page may forget stale chat passkeys and offer a new one before the chat shows; trust events wait meanwhile.
@@ -149,11 +154,21 @@ export async function openChat(
     // A read that fails never leads to setup, which could replace a vault that exists (fail closed).
     if (facts === null) return void fail("unavailable");
     const phase = phaseOf(facts);
-    if (phase === "setup") return setUp(facts.hasIdentity);
+    if (phase === "setup") return options.box ? tell({ kind: "setup_prompt" }) : setUp(facts.hasIdentity, false);
+    if (phase === "interrupted") {
+      void options.door.interrupted().catch(() => undefined);
+      return tell({ kind: "interrupted" });
+    }
     if (phase === "locked") return tell({ kind: "locked", unlock: tryKey });
     pusher ??= options.door.pushKey().then((target) => target && registerPusher(client, target));
     retrying ??= setInterval(() => retryFailed(client, crypto), RETRY_MS);
-    tell({ kind: "ready", conversations, names: options.door.names, openWith: options.openWith });
+    tell({
+      kind: "ready",
+      conversations,
+      names: options.door.names,
+      openWith: options.openWith,
+      newKey: () => void setUp(true, true),
+    });
   };
   const tryKey = async (typed: string): Promise<UnlockOutcome> => {
     busy = true;
@@ -165,22 +180,38 @@ export async function openChat(
     await report();
     return outcome;
   };
-  /** Old ADR 0100 decision 3: claim, make the key (and the signing keys), show it; `save` stores it once checked. */
-  const setUp = async (hasIdentity: boolean) => {
+  /**
+   * Old ADR 0100 decision 3, without its typed check: claim, make the key, show it; `save` stores it once the member
+   * says it is saved. A restart before that makes and shows a fresh key: the unconfirmed one never reached the server.
+   * `replacing`: "Get a new recovery key" in an unlocked browser, which the member may still cancel.
+   */
+  const setUp = async (hasIdentity: boolean, replacing: boolean) => {
     busy = true;
     tell({ kind: "setting_up" });
     const claimed = await options.door.claim();
     if (claimed !== "claimed") return claimed === "elsewhere" ? tell({ kind: "setup_elsewhere" }) : fail("unavailable");
-    const key = await makeKey(keys, hasIdentity).catch(() => null);
+    const key = await makeKey(keys).catch(() => null);
     if (key?.encodedPrivateKey === undefined) return fail("setup_failed");
-    tell({ kind: "save_key", key: key.encodedPrivateKey, save: () => void store(key) });
+    const cancel = async () => {
+      await options.door.release();
+      busy = false;
+      await report();
+    };
+    tell({
+      kind: "save_key",
+      key: key.encodedPrivateKey,
+      save: () => void store(key, hasIdentity, replacing),
+      ...(replacing ? { cancel: () => void cancel() } : {}),
+    });
   };
-  const store = async (key: Parameters<typeof storeKey>[1]) => {
+  const store = async (key: Parameters<typeof storeKey>[1], hasIdentity: boolean, replacing: boolean) => {
     tell({ kind: "setting_up" });
     // The claim may have run out while the key was being saved; it is taken again before the vault is written.
     const claimed = await options.door.claim();
     if (claimed !== "claimed") return claimed === "elsewhere" ? tell({ kind: "setup_elsewhere" }) : fail("unavailable");
-    if (!(await storeKey(keys, key).catch(() => false))) return fail("setup_failed");
+    // A new key replaces the backup: history it alone holds comes here first, or nothing is replaced.
+    if (replacing && !(await keepHistory(keys))) return fail("setup_failed");
+    if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return fail("setup_failed");
     await options.door.release();
     if (key.encodedPrivateKey !== undefined) await withKey(key.encodedPrivateKey, true);
     busy = false;

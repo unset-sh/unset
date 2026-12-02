@@ -1,87 +1,72 @@
 <!--
-  The chat page (old ADR 0099): one card for where the page stands, then the conversations. A new account saves its
-  recovery key before anything else (old ADRs 0095 and 0100): the first card shows the key to save or download; the
-  second hides it and asks for its last characters, and only then is the vault written. A browser that is not
-  cross-signed is locked: it shows the unlock and no messages (private chat design, fix 1). The key fields follow
-  Chromium's documented form shape so a password manager can offer to save and fill them (unverified).
-  A new browser of an account with an unset.cc chat passkey asks for it once: that one prompt signs in and unlocks,
-  with "Use my recovery key instead" beside it. Once the recovery key is in hand (just made, or typed), the page
-  offers to add a chat passkey for this browser; the box, where Safari cannot make one, offers a tab instead.
-  In the box framed on unset.sh (`/?dock`, old ADR 0115) the same states show inside the frame, and the box tells the
-  shell what it shows (list, one chat, or that chat minimised).
+  The chat page (old ADR 0099): one setup or unlock screen for where the page stands (Figma file 9G0LXS0SDN24Rt2r9TzvEW,
+  page 01; .agents/artifacts/private-chat/figma-gap.md), then the conversations. Setup runs only in a unset.cc tab,
+  at `/setup?return=<path>` when onboarding sends the member: the key is shown once, and "I've saved my recovery key"
+  is the confirmation (copying it is not). Leaving an unconfirmed key asks first. Then a chat passkey is offered: on
+  Safari in the box, a tab is offered before WebAuthn runs, since Safari makes no passkey in a frame. A cancelled or
+  failed passkey stays on the form with the reason inline. The key fields follow Chromium's documented form shape so a
+  password manager can offer to save and fill them (unverified). A browser that is not cross-signed is locked: the
+  chat passkey, or the recovery key beside it, unlocks it (private chat design, fix 1).
+  In the box framed on unset.sh (`/?dock`, old ADR 0115) only the locked, unlock, setup-prompt and ready states show;
+  the box tells the shell what it shows (figma-gap §4 contract).
 -->
 <script lang="ts">
   import { onMount } from "svelte";
   import { type Box, bootDock, bootTab } from "./boot.ts";
   import type { ChatState, UnlockOutcome } from "./core/chat.ts";
   import type { AddOutcome } from "./core/passkey-unlock.ts";
-  import { type ConversationId, unreadChats } from "./core/conversations.ts";
-  import type { DockLayout } from "./core/dock.ts";
-  import { CHECK_LENGTH, KEY_FILE_NAME, keyFileText, matchesEnd } from "./core/recovery-key.ts";
+  import { unreadChats } from "./core/conversations.ts";
+  import { type DockLayout, webOriginOf } from "./core/dock.ts";
+  import { setupReturn, wantsNewKey } from "./core/sign-in.ts";
   import Conversations from "#lib/components/chat/conversations.svelte";
-  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import DockMenu from "#lib/components/chat/dock-menu.svelte";
+  import DockWindow from "#lib/components/chat/dock-window.svelte";
+  import Feedback from "#lib/components/setup/feedback.svelte";
+  import SetupScreen from "#lib/components/setup/setup-screen.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
-  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
 
   const dock = new URLSearchParams(window.location.search).has("dock") && window.parent !== window;
+  const webOrigin = webOriginOf(document.querySelector('meta[name="unset-web-origin"]')?.getAttribute("content"));
+  /** The box opens setup in a tab; its own path on unset.sh is not the box's to know, so the way back is home. */
+  const SETUP_TAB = "/setup?return=%2F";
 
   let view = $state<ChatState>({ kind: "signing_in" });
-  let ending = $state("");
-  let endWrong = $state(false);
-  let checking = $state(false);
+  let copied = $state(false);
+  let leaving = $state(false);
+  let left = false;
+  let explaining = $state(false);
+  let askingNewKey = $state(false);
   let typedKey = $state("");
+  let typing = $state(false);
   let unlockProblem: Exclude<UnlockOutcome, "unlocked"> | null = $state(null);
   let unlocking = $state(false);
   let adding = $state(false);
   let added: AddOutcome | null = $state(null);
+  let empty = $state(false);
+  /** The box's chrome while it is not ready: the shell's chat icon opens the menu, "Unlock messages" the window. */
+  let menuOpen = $state(false);
+  let windowOpen = $state(false);
+  let newKeyOffered = false;
   /** A Message link the shell sent while the box was open: bumped so the list opens it. */
   let asked = $state<{ chatId: string; at: number } | null>(null);
-  let layout: DockLayout = $state("list");
-  let box: Box | null = null;
+  let box: Box | null = $state(null);
+
+  /** "Back to Unset" for a tab onboarding opened; read again once the hop has put the way back in the address bar. */
+  const back = $derived(view.kind === "signing_in" ? null : setupReturn(window.location, webOrigin));
+  const home = $derived(back ?? (webOrigin === null ? null : `${webOrigin}/`));
 
   /** What a password manager files the key under. */
   const KEY_NAME = "unset.cc messages recovery key";
 
-  const WORDS = {
-    signing_in: { title: "Opening your messages", text: "One moment." },
-    setting_up: { title: "Protecting your messages", text: "One moment." },
-    save_key: {
-      title: "Save your recovery key",
-      text: "Save it in your password manager. A new browser opens your messages with your passkey, or with this key if you have no passkey there. Nobody else has the key, and we cannot get it back for you.",
-    },
-    setup_elsewhere: {
-      title: "Finish in your other browser",
-      text: "Your messages are being set up in another browser. Finish there, or try again here in a few minutes.",
-    },
-    passkey: {
-      title: "Unlock your messages",
-      text: "Use your passkey for unset.cc to sign in to your messages and unlock them in this browser.",
-    },
-    offer_passkey: {
-      title: "Unlock with a passkey next time",
-      text: "Add a passkey for unset.cc, and this browser's passkey opens your messages without your recovery key. Keep the key saved anyway.",
-    },
-    locked: {
-      title: "Unlock your messages",
-      text: "You signed in to this browser with your passkey. To read and send messages here, also enter your recovery key.",
-    },
-    ready: { title: "Messages", text: "" },
-    open_elsewhere: {
-      title: "Your messages are open in another tab",
-      text: "Messages open in one tab at a time. Go back to that tab, or use them here, which closes them there.",
-    },
-    error: { title: "Messages could not open", text: "Try again in a moment." },
-  } as const;
-  const CHECK_WORDS = {
-    title: "Check your recovery key",
-    text: `To check you have saved it, type the last ${CHECK_LENGTH} characters of your recovery key.`,
-  } as const;
   const UNLOCK_PROBLEMS = {
-    wrong_key: "That is not your recovery key. Check it and try again.",
-    unfinished: "Setting up is not finished yet. Finish it in the browser where you started.",
-    failed: "Your messages could not be unlocked. Try again in a moment.",
+    wrong_key: { title: "That key didn't work", text: "Check your recovery key and try again." },
+    unfinished: {
+      title: "Messages setup is incomplete",
+      text: "Your recovery key was not confirmed as saved. Finish setup first.",
+    },
+    failed: { title: "Your messages are still locked", text: "Something went wrong. Try again in a moment." },
   } as const;
   const ERRORS: Record<Extract<ChatState, { kind: "error" }>["code"], string> = {
     ticket_refused: "Your sign-in link has expired.",
@@ -97,39 +82,27 @@
     no_shell: "The chat box could not reach unset.sh.",
   };
 
-  const ADDED: Record<AddOutcome, string> = {
-    added: "Your passkey is added. Next time it opens your messages here.",
-    no_prf:
-      "Your passkey is added, but it cannot unlock your messages on its own. Keep your recovery key: it is how you unlock them here.",
-    failed: "No passkey was added.",
-    sign_in_again: "This sign-in is too old to add a passkey. Sign in again to add one.",
-  };
-
-  const words = $derived(view.kind === "save_key" && checking ? CHECK_WORDS : WORDS[view.kind]);
-
-  function download(key: string) {
-    const url = URL.createObjectURL(new Blob([keyFileText(key)], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = KEY_FILE_NAME;
-    link.click();
-    URL.revokeObjectURL(url);
+  async function copyKey() {
+    if (view.kind !== "save_key") return;
+    await navigator.clipboard.writeText(view.key).then(
+      () => (copied = true),
+      () => (copied = false),
+    );
   }
 
   function saved(event: SubmitEvent) {
     event.preventDefault();
-    ending = "";
-    endWrong = false;
-    checking = true;
+    if (view.kind !== "save_key") return;
+    copied = false;
+    view.save();
   }
 
-  function checkEnd(event: SubmitEvent) {
-    event.preventDefault();
+  /** Back, "Setup" or "Back to Unset" on a key not yet confirmed: leave_key first. A new key's Back cancels it. */
+  function leave(event: MouseEvent) {
     if (view.kind !== "save_key") return;
-    endWrong = !matchesEnd(ending, view.key);
-    if (endWrong) return;
-    checking = false;
-    view.save();
+    event.preventDefault();
+    if (view.cancel === undefined) leaving = true;
+    else view.cancel();
   }
 
   async function tryKey(event: SubmitEvent) {
@@ -147,179 +120,440 @@
     adding = true;
     added = await view.add();
     adding = false;
+    // Added with an unlocking copy: nothing more to say, the chat opens.
+    if (added === "added") skipPasskey();
   }
 
   function skipPasskey() {
     if (view.kind !== "offer_passkey") return;
     added = null;
+    explaining = false;
     view.skip();
-  }
-
-  function show(next: DockLayout) {
-    layout = next;
-    box?.layout(next);
   }
 
   function retry() {
     window.location.replace(dock ? "/?dock" : "/");
   }
 
+  /** The box's layout while it is not ready; once ready, the conversations report their own. */
+  function report(next: DockLayout) {
+    if (view.kind !== "ready") box?.layout(next);
+  }
+
+  function closeMenu() {
+    menuOpen = false;
+    report({ menu: false, window: windowOpen ? "open" : "none" });
+  }
+
+  function openWindow() {
+    menuOpen = false;
+    windowOpen = true;
+    report({ menu: false, window: "open" });
+  }
+
+  function closeWindow() {
+    windowOpen = false;
+    report({ menu: menuOpen, window: "none" });
+  }
+
   onMount(() => {
-    if (!dock) return void bootTab((next) => (view = next));
+    if (!dock) {
+      return void bootTab((next) => {
+        // Security settings' "Get a new recovery key" lands at /setup?step=new-key: asked once, when the chat is ready.
+        if (next.kind === "ready" && !newKeyOffered) {
+          newKeyOffered = true;
+          askingNewKey = wantsNewKey(window.location);
+        }
+        view = next;
+      });
+    }
     box = bootDock(
       (next) => (view = next),
       (chatId) => {
         asked = { chatId: chatId ?? "not_found", at: Date.now() };
-        show("chat");
+        if (view.kind !== "ready") openWindow();
       },
-      () => show("list"),
+      (open) => {
+        menuOpen = open;
+        report({ menu: open, window: windowOpen ? "open" : "none" });
+      },
     );
   });
 
-  // The chat icon's number, while the box is ready.
+  // The tab may close while the key is shown and not yet confirmed: the browser asks first.
   $effect(() => {
-    if (!dock || view.kind !== "ready") return;
+    if (dock || view.kind !== "save_key" || view.cancel !== undefined) return;
+    const ask = (event: BeforeUnloadEvent) => left || event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  });
+
+  // The chat icon's number, while the box is ready; in a setup tab, whether there is anything to show yet.
+  $effect(() => {
+    if (view.kind !== "ready") return;
+    if (!dock) return view.conversations.watchList((list) => (empty = list.length === 0));
     return view.conversations.watchList((list) => box?.count(unreadChats(list)));
   });
 
   // Primitives, so a state reported again does not open the link again.
   const openWith = $derived(asked?.chatId ?? (view.kind === "ready" ? view.openWith : null));
   const openAt = $derived(asked?.at ?? 0);
-  const opened = (id: ConversationId | null) => dock && show(id === null ? "list" : "chat");
 </script>
 
-<main class={dock ? "flex h-dvh flex-col" : "mx-auto flex min-h-dvh max-w-3xl flex-col p-4"} data-state={view.kind}>
-  {#if view.kind === "ready"}
+<main class={dock ? "relative flex h-dvh flex-col" : "flex min-h-dvh flex-col"} data-state={view.kind}>
+  {#if view.kind === "ready" && !askingNewKey && !(back !== null && empty)}
     <Conversations
       conversations={view.conversations}
       names={view.names}
       {openWith}
       {openAt}
       {dock}
-      {layout}
-      onOpened={opened}
-      onMinimise={() => show("minimised")}
-      onRestore={() => show("chat")}
-      onClose={() => box?.close()}
+      {box}
+      bind:menu={menuOpen}
     />
-  {:else}
-    <div class="flex flex-1 flex-col justify-center" aria-live="polite">
-      <Card.Root class={dock ? "border-0 shadow-none" : undefined}>
-        <Card.Header>
-          <Card.Title><h1>{words.title}</h1></Card.Title>
-          <Card.Description>{words.text}</Card.Description>
-        </Card.Header>
-        <Card.Content>
-          {#if view.kind === "save_key" && !checking}
-            <form class="flex flex-col gap-4" onsubmit={saved}>
-              <input class="hidden" name="username" autocomplete="username" value={KEY_NAME} readonly tabindex="-1" />
-              <div class="flex flex-col gap-2">
-                <Label for="recovery-key">Your recovery key</Label>
-                <Input
-                  id="recovery-key"
-                  name="recovery-key"
-                  class="font-mono"
-                  readonly
-                  autocomplete="new-password"
-                  spellcheck="false"
-                  value={view.key}
-                />
-              </div>
-              <Button type="button" variant="outline" onclick={() => view.kind === "save_key" && download(view.key)}>
-                Download
-              </Button>
-              <Button type="submit">I have saved my key</Button>
-            </form>
-          {:else if view.kind === "save_key"}
-            <form class="flex flex-col gap-4" onsubmit={checkEnd}>
-              <div class="flex flex-col gap-2">
-                <Label for="key-end">Last {CHECK_LENGTH} characters of your key</Label>
-                <Input
-                  id="key-end"
-                  class="font-mono"
-                  autocomplete="off"
-                  spellcheck="false"
-                  aria-invalid={endWrong}
-                  aria-describedby={endWrong ? "key-end-wrong" : undefined}
-                  bind:value={ending}
-                />
-                {#if endWrong}
-                  <p id="key-end-wrong" class="text-sm" role="alert">
-                    That does not match the end of your key. Check what you saved and try again.
-                  </p>
-                {/if}
-              </div>
-              <Button type="submit">Continue</Button>
-              <Button type="button" variant="outline" onclick={() => (checking = false)}>Show my key again</Button>
-            </form>
-          {:else if view.kind === "passkey"}
-            <div class="flex flex-col gap-4">
-              <Button onclick={() => view.kind === "passkey" && view.use()}>Use my passkey</Button>
-              <Button variant="outline" onclick={() => view.kind === "passkey" && view.recover()}>
-                Use my recovery key instead
-              </Button>
-            </div>
-          {:else if view.kind === "offer_passkey"}
-            <div class="flex flex-col gap-4">
-              {#if added !== null}
-                <Alert.Root>
-                  <Alert.Description>{ADDED[added]}</Alert.Description>
-                </Alert.Root>
-              {/if}
-              {#if added === "failed" && dock}
-                <p class="text-sm">Some browsers add a passkey only outside this box.</p>
-                <Button href="/" target="_blank" rel="noopener" variant="outline">Open messages in a tab</Button>
-              {/if}
-              {#if added === null || added === "failed"}
-                <Button onclick={addPasskey} disabled={adding}>{adding ? "Adding…" : "Add a passkey"}</Button>
-              {/if}
-              <Button variant={added === null ? "outline" : "default"} onclick={skipPasskey}>
-                {added === null || added === "failed" ? "Not now" : "Continue"}
-              </Button>
-            </div>
-          {:else if view.kind === "locked"}
-            <form class="flex flex-col gap-4" onsubmit={tryKey}>
-              <input class="hidden" name="username" autocomplete="username" value={KEY_NAME} readonly tabindex="-1" />
-              {#if dock}
-                <p class="text-sm">
-                  This chat box counts as its own browser, so it asks for your key once, even if you unlocked messages
-                  on unset.cc.
-                </p>
-              {/if}
-              <div class="flex flex-col gap-2">
-                <Label for="unlock-key">Recovery key</Label>
-                <Input
-                  id="unlock-key"
-                  name="recovery-key"
-                  type="password"
-                  class="font-mono"
-                  autocomplete="current-password"
-                  spellcheck="false"
-                  required
-                  aria-invalid={unlockProblem === "wrong_key"}
-                  aria-describedby={unlockProblem === null ? undefined : "unlock-problem"}
-                  bind:value={typedKey}
-                />
-              </div>
-              {#if unlockProblem !== null}
-                <Alert.Root id="unlock-problem">
-                  <Alert.Description>{UNLOCK_PROBLEMS[unlockProblem]}</Alert.Description>
-                </Alert.Root>
-              {/if}
-              <Button type="submit" disabled={unlocking}>{unlocking ? "Unlocking…" : "Unlock"}</Button>
-            </form>
-          {:else if view.kind === "open_elsewhere"}
-            <Button onclick={() => view.kind === "open_elsewhere" && view.useHere()}>Use here</Button>
-          {:else if view.kind === "error"}
-            <div class="flex flex-col items-start gap-4">
-              <p>{ERRORS[view.code]}</p>
-              <Button onclick={retry}>Try again</Button>
-            </div>
-          {:else if view.kind === "setup_elsewhere"}
-            <Button onclick={retry}>Try again</Button>
-          {/if}
-        </Card.Content>
-      </Card.Root>
-    </div>
+    {#if !dock}
+      <footer class="mx-auto flex w-full max-w-3xl justify-end p-4">
+        <Button variant="ghost" onclick={() => (askingNewKey = true)}>Get a new recovery key</Button>
+      </footer>
+    {/if}
+  {:else if !dock}
+    {@render screen()}
+  {:else if menuOpen}
+    <DockMenu onClose={closeMenu}>
+      {#if view.kind === "locked" || view.kind === "passkey"}
+        <div class="flex flex-col gap-3 px-3 pt-1 pb-2">
+          <p class="font-medium">Unlock your messages</p>
+          <p class="text-sm text-muted-foreground">Unlock to see your conversations and messages.</p>
+          <Button data-menu-item onclick={openWindow}>Unlock messages</Button>
+        </div>
+      {:else}
+        {@render screen()}
+      {/if}
+    </DockMenu>
+  {:else if windowOpen}
+    <DockWindow title={messagesTitle} onClose={closeWindow} closeLabel="Close Messages">
+      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">{@render screen()}</div>
+    </DockWindow>
   {/if}
 </main>
+
+{#snippet messagesTitle()}Messages{/snippet}
+
+{#snippet screen()}
+  {#if view.kind === "ready" && askingNewKey}
+    <!-- A screen of its own, not ui's alert-dialog: bits-ui sets inline styles, which this page's rules refuse. -->
+    <SetupScreen
+      eyebrow="Messages · New key"
+      title="Get a new recovery key?"
+      text="Your current recovery key and every chat passkey stop unlocking your messages. You'll save the new key and add a chat passkey again on each device."
+    >
+      <Feedback title="Your messages stay" text="Your message history moves to the new key." />
+      {#snippet actions()}
+        <Button
+          size="lg"
+          onclick={() => {
+            askingNewKey = false;
+            if (view.kind === "ready") view.newKey();
+          }}>Get a new key</Button
+        >
+        <Button size="lg" variant="ghost" href={back ?? undefined} onclick={() => (askingNewKey = false)}>Cancel</Button
+        >
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "ready"}
+    <SetupScreen
+      eyebrow="Messages · Ready"
+      title="Your messages"
+      text="Start a conversation when you're ready."
+      setup={back}
+    >
+      <Feedback title="No conversations yet" text="New conversations will appear here." />
+      {#snippet actions()}
+        <Button size="lg" href={back}>Back to home</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "save_key" && leaving}
+    <SetupScreen
+      eyebrow="Messages · Unsaved key"
+      title="Leave messages setup?"
+      text="Your recovery key has not been confirmed as saved."
+    >
+      <Feedback title="Save it before leaving" text="You may not be able to see this key again after leaving setup." />
+      {#snippet actions()}
+        <Button size="lg" onclick={() => (leaving = false)}>Keep setting up</Button>
+        <Button size="lg" variant="ghost" href={back} onclick={() => (left = true)}>Leave for now</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "save_key"}
+    <SetupScreen
+      eyebrow="Messages · Save key"
+      title="Save your recovery key"
+      text="Save this key in your password manager. It is shown only during this setup."
+      setup={back}
+      onsetup={leave}
+    >
+      <form id="save-key" class="flex flex-col gap-4" onsubmit={saved}>
+        <input class="hidden" name="username" autocomplete="username" value={KEY_NAME} readonly tabindex="-1" />
+        <Feedback title="Recovery key">
+          <Input
+            id="recovery-key"
+            name="recovery-key"
+            aria-label="Recovery key"
+            class="col-start-2 min-h-0 border-0 bg-transparent p-0 font-mono shadow-none"
+            readonly
+            autocomplete="new-password"
+            spellcheck="false"
+            value={view.key}
+          />
+        </Feedback>
+        <Button size="lg" variant="outline" onclick={copyKey}>{copied ? "Copied" : "Copy recovery key"}</Button>
+        <p class="text-sm text-muted-foreground">
+          Keep this key private. You'll need it if you can't use a chat passkey.
+        </p>
+      </form>
+      {#snippet actions()}
+        <Button size="lg" type="submit" form="save-key">I've saved my recovery key</Button>
+        {#if view.kind === "save_key" && (view.cancel !== undefined || back !== null)}
+          <Button size="lg" variant="ghost" href={view.cancel === undefined ? back : undefined} onclick={leave}>
+            Back
+          </Button>
+        {/if}
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "offer_passkey" && explaining}
+    <SetupScreen
+      eyebrow="Messages · How it works"
+      title="A key for your messages"
+      text="Your Unset confirmation method protects account actions. Your chat passkey unlocks your encrypted messages."
+      setup={back}
+    >
+      <p class="text-sm text-muted-foreground">
+        An email or authenticator code does not replace your chat recovery key.
+      </p>
+      {#snippet actions()}
+        <Button size="lg" onclick={() => (explaining = false)}>Back to messages setup</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "offer_passkey" && adding}
+    <SetupScreen
+      eyebrow="Messages · Chat passkey"
+      title="Confirm on your device"
+      text="Follow the prompt to add your chat passkey."
+      setup={back}
+      compact={dock}
+    >
+      <Feedback title="Device prompt" text="Your browser or password manager handles this step." />
+      {#snippet actions()}
+        <Button size="lg" disabled>Adding…</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "offer_passkey" && view.tabOnly && added === null}
+    <SetupScreen
+      eyebrow="Messages · Safari"
+      title="Continue in a full tab"
+      text="Open messages in a full browser tab to add your chat passkey."
+      compact
+    >
+      <Feedback title="Your progress stays with you" text="Your saved-key confirmation is kept." />
+      {#snippet actions()}
+        <Button size="lg" href={SETUP_TAB} target="_blank" rel="noopener">Open messages tab</Button>
+        <Button size="lg" variant="ghost" onclick={skipPasskey}>Later</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "offer_passkey" && (added === "no_prf" || added === "sign_in_again")}
+    <SetupScreen eyebrow="Messages · Add passkey" title="Unlock your messages" setup={back} compact={dock}>
+      {#if added === "no_prf"}
+        <Feedback
+          live
+          title="Chat passkey added"
+          text="This passkey can't unlock your messages on its own, so keep your recovery key. You can add another passkey later."
+        />
+      {:else}
+        <Feedback live title="Sign in again to add a passkey" text="This sign-in is too old to add a chat passkey." />
+      {/if}
+      {#snippet actions()}
+        <Button size="lg" onclick={skipPasskey}>Continue</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "offer_passkey" && (view.made || dock || added === "failed")}
+    <SetupScreen
+      eyebrow="Messages · Add passkey"
+      title="Unlock your messages"
+      text="Add a chat passkey to unlock your encrypted messages."
+      setup={back}
+      compact={dock}
+    >
+      {#if added === "failed"}
+        <Feedback live title="Recovery key saved" text="Your chat passkey wasn't added. Try again when you're ready." />
+      {:else}
+        <Feedback title="Recovery key saved" text="You have confirmed it is in your password manager." />
+      {/if}
+      <Button
+        variant="outline"
+        class="h-auto w-full flex-col items-start gap-1 px-4 py-3 text-start"
+        onclick={() => (explaining = true)}
+      >
+        <span class="font-medium">Why a separate passkey?</span>
+        <span class="text-sm font-normal text-muted-foreground">
+          Your Unset method confirms actions. This passkey unlocks messages.
+        </span>
+      </Button>
+      {#snippet actions()}
+        <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
+        {#if added === "failed" && dock}
+          <Button size="lg" variant="outline" href={SETUP_TAB} target="_blank" rel="noopener">
+            Continue in a full tab
+          </Button>
+        {/if}
+        <Button size="lg" variant="ghost" href={back ?? undefined} onclick={back === null ? skipPasskey : undefined}>
+          Later
+        </Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "offer_passkey"}
+    <SetupScreen
+      eyebrow="Messages · Full tab"
+      title="Add your chat passkey"
+      text="Use your device to finish messages setup."
+      setup={back}
+    >
+      <Feedback title="Recovery key saved" text="You do not need to save it again." />
+      {#snippet actions()}
+        <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
+        <Button size="lg" variant="ghost" href={back ?? undefined} onclick={back === null ? skipPasskey : undefined}>
+          Return without adding
+        </Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "setup_prompt"}
+    <SetupScreen
+      eyebrow="Messages"
+      title="Finish setting up messages"
+      text="Save your recovery key and add a chat passkey. You can finish whenever you're ready."
+      compact
+    >
+      {#snippet actions()}
+        <Button size="lg" href={SETUP_TAB} target="_blank" rel="noopener">Continue setup</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "interrupted"}
+    <SetupScreen
+      eyebrow="Messages · Needs attention"
+      title="Messages setup is incomplete"
+      text="Your recovery key was not confirmed as saved."
+      setup={back}
+      compact={dock}
+    >
+      <Feedback
+        title="Your messages remain locked"
+        text="We need to resolve your recovery setup before you can finish."
+      />
+      {#snippet actions()}
+        {#if !dock && home !== null}
+          <Button size="lg" href={home}>Return to Unset</Button>
+        {/if}
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "passkey"}
+    <SetupScreen
+      eyebrow="Messages · Locked"
+      title="Unlock your messages"
+      text="Use your chat passkey to open encrypted messages."
+      setup={back}
+      compact={dock}
+    >
+      <Icon name="private" size={24} class="text-muted-foreground" />
+      {#snippet actions()}
+        <div class="flex flex-wrap gap-2">
+          <Button size="lg" class="flex-1" onclick={() => view.kind === "passkey" && view.use()}>
+            Unlock with passkey
+          </Button>
+          <Button size="lg" variant="ghost" onclick={() => view.kind === "passkey" && view.recover()}>
+            Use recovery key
+          </Button>
+        </div>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "locked"}
+    <SetupScreen
+      eyebrow="Messages · Locked"
+      title="Unlock your messages"
+      text="Enter your recovery key to open your encrypted messages in this browser."
+      setup={back}
+      compact={dock}
+    >
+      <form id="unlock" class="flex flex-col gap-4" onsubmit={tryKey}>
+        <input class="hidden" name="username" autocomplete="username" value={KEY_NAME} readonly tabindex="-1" />
+        <Input
+          id="unlock-key"
+          name="recovery-key"
+          type={typing ? "text" : "password"}
+          aria-label="Recovery key"
+          placeholder="Recovery key"
+          class="font-mono"
+          autocomplete="current-password"
+          spellcheck="false"
+          required
+          aria-invalid={unlockProblem === "wrong_key"}
+          aria-describedby={unlockProblem === null ? undefined : "unlock-problem"}
+          bind:value={typedKey}
+        />
+        <label class="flex items-center gap-2 text-sm text-muted-foreground">
+          <input type="checkbox" bind:checked={typing} /> Show key
+        </label>
+        {#if unlockProblem !== null}
+          <div id="unlock-problem">
+            <Feedback live {...UNLOCK_PROBLEMS[unlockProblem]} />
+          </div>
+        {/if}
+      </form>
+      {#snippet actions()}
+        <Button size="lg" type="submit" form="unlock" disabled={unlocking}>
+          {unlocking ? "Unlocking…" : "Unlock messages"}
+        </Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "open_elsewhere"}
+    <SetupScreen
+      eyebrow="Messages"
+      title="Your messages are open in another tab"
+      text="Messages open in one tab at a time. Go back to that tab, or use them here, which closes them there."
+      compact={dock}
+    >
+      {#snippet actions()}
+        <Button size="lg" onclick={() => view.kind === "open_elsewhere" && view.useHere()}>Use here</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "setup_elsewhere"}
+    <SetupScreen
+      eyebrow="Messages"
+      title="Finish in your other browser"
+      text="Your messages are being set up in another browser. Finish there, or try again here in a few minutes."
+      setup={back}
+      compact={dock}
+    >
+      {#snippet actions()}
+        <Button size="lg" onclick={retry}>Try again</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "error"}
+    <SetupScreen
+      eyebrow="Messages"
+      title="Messages could not open"
+      text={ERRORS[view.code]}
+      setup={back}
+      compact={dock}
+    >
+      {#snippet actions()}
+        <Button size="lg" onclick={retry}>Try again</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else}
+    <SetupScreen
+      eyebrow="Messages"
+      title={view.kind === "setting_up" ? "Protecting your messages" : "Opening your messages"}
+      text="One moment."
+      compact={dock}
+    />
+  {/if}
+{/snippet}

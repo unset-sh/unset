@@ -17,6 +17,8 @@ test("which screen the account's key facts lead to", () => {
   expect(
     phaseOf({ ...none, hasIdentity: true, holdsKeys: true, crossSigningReady: true, deviceCrossSigned: true }),
   ).toBe("setup");
+  // A setup stopped between the identity and the vault, in a browser that is gone: nothing here can finish it.
+  expect(phaseOf({ ...none, hasIdentity: true })).toBe("interrupted");
   // Another browser of the account: locked until the key signs this device.
   expect(phaseOf({ ...none, hasIdentity: true, vaultComplete: true })).toBe("locked");
   expect(phaseOf({ ...none, hasIdentity: true, vaultComplete: true, crossSigningReady: true })).toBe("locked");

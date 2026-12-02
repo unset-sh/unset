@@ -123,8 +123,14 @@ export async function claimSetup(fetchFn: Fetch, deviceId: string): Promise<Clai
   return answer?.status === 409 ? "elsewhere" : "unavailable";
 }
 
+/** POST /setup/release, once the vault is written: the claim ends, and the door reports the key saved. */
 export async function releaseSetup(fetchFn: Fetch, deviceId: string): Promise<void> {
   await post(fetchFn, "/setup/release", { deviceId });
+}
+
+/** POST /setup/interrupted: this account's setup stopped half-way where no browser can finish it. */
+export async function setupInterrupted(fetchFn: Fetch, deviceId: string): Promise<void> {
+  await post(fetchFn, "/setup/interrupted", { deviceId });
 }
 
 /** POST /log-out: true once the door has ended this device and deleted its lock key. */

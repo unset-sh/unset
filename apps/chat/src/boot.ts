@@ -19,6 +19,7 @@ import {
   pushKey,
   redeem,
   releaseSetup,
+  setupInterrupted,
 } from "./core/door.ts";
 import {
   addPasskey,
@@ -39,6 +40,9 @@ const DOCK_WAIT_MS = 15_000;
 
 const door = window.fetch.bind(window);
 const authenticator = browserAuthenticator(navigator.credentials, window.location.hostname);
+// shortcut: a user-agent sniff, since no feature test says a frame may not create a passkey; Safari refuses `create` in
+// a cross-origin frame (spike-prf Q2). Drop it once Safari allows it or exposes a test.
+const SAFARI = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
 const here = () => `${window.location.pathname}${window.location.search}`;
 
 /** unset.sh's light, dark or device choice, as brand's tokens read it. */
@@ -102,6 +106,8 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
     await new Promise<void>((done) =>
       onState({
         kind: "offer_passkey",
+        made,
+        tabOnly: start.dock && SAFARI,
         add: () => addPasskey(authenticator, keep, passkey.challenge, session.userId, key),
         skip: done,
       }),
@@ -124,12 +130,14 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
     door: {
       claim: () => claimSetup(door, session.deviceId),
       release: () => releaseSetup(door, session.deviceId),
+      interrupted: () => setupInterrupted(door, session.deviceId),
       pushKey: () => pushKey(door, session.deviceId),
       logOut: () => logOutDevice(door, session.deviceId),
       names: publicNames(door, session.deviceId),
     },
     openWith,
     seen: start.seen,
+    box: start.dock,
     afterKey,
   });
   start.onChat?.(chat, session);
@@ -145,7 +153,7 @@ export function bootTab(onState: (state: ChatState) => void): Promise<void> {
 }
 
 export type Box = {
-  readonly layout: (kind: DockLayout) => void;
+  readonly layout: (layout: DockLayout) => void;
   readonly close: () => void;
   /** The chat icon's number while the box is ready (core/conversations.ts unreadChats). */
   readonly count: (unread: number) => void;
@@ -153,18 +161,18 @@ export type Box = {
 
 /**
  * The box framed on unset.sh (core/dock.ts has its messages). `onOpen` hears a Message link's chat id once the box is
- * signed in, `onList` the shell's chat icon.
+ * signed in, `onMenu` the shell's chat icon opening or closing the recent-chat menu.
  */
 export function bootDock(
   onState: (state: ChatState) => void,
   onOpen: (chatId: string | null) => void,
-  onList: () => void,
+  onMenu: (open: boolean) => void,
 ): Box {
   const webOrigin = webOriginOf(document.querySelector('meta[name="unset-web-origin"]')?.getAttribute("content"));
   const parent = window.parent;
   const tell = (message: BoxMessage) => webOrigin !== null && parent.postMessage(message, webOrigin);
   const box: Box = {
-    layout: (kind) => tell({ type: "unset.dock.layout", kind }),
+    layout: (layout) => tell({ type: "unset.dock.layout", ...layout }),
     close: () => tell({ type: "unset.dock.close" }),
     count: (unread) => tell({ type: "unset.dock.count", unread }),
   };
@@ -183,7 +191,7 @@ export function bootDock(
   window.addEventListener("message", (event) => {
     const message = shellMessage(event, parent, webOrigin);
     if (message?.kind === "open") void open(message.did);
-    else if (message?.kind === "list") onList();
+    else if (message?.kind === "menu") onMenu(message.open);
     else if (message?.kind === "shown") shown = message.shown;
     else if (message?.kind === "theme") applyTheme(message.theme);
     else if (message?.kind === "log_out") {
@@ -217,6 +225,5 @@ export function bootDock(
     ticket,
     () => void signIn(),
   );
-  box.layout("list");
   return box;
 }

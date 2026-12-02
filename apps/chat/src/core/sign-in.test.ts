@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { messageTarget, renewDelayMs, takeTicket } from "./sign-in.ts";
+import { messageTarget, renewDelayMs, setupReturn, takeTicket, wantsNewKey } from "./sign-in.ts";
 
 test("the ticket leaves the address bar whatever it holds", () => {
   const kept: string[] = [];
@@ -25,4 +25,24 @@ test("a Message link names one DID, as /dm/<did> or ?with=<did>", () => {
 test("renewal comes a minute before the token ends, never below zero", () => {
   expect(renewDelayMs(120_000, 0)).toBe(60_000);
   expect(renewDelayMs(10_000, 0)).toBe(0);
+});
+
+test("Back to Unset only for /setup with one return path on unset.sh", () => {
+  const web = "https://unset.sh";
+  const at = (pathname: string, search: string) => setupReturn({ pathname, search }, web);
+  expect(at("/setup", "?return=%2Fhome%3Fstep%3D2")).toBe("https://unset.sh/home?step=2");
+  expect(at("/setup", "?return=/")).toBe("https://unset.sh/");
+  for (const bad of ["?return=//evil.example", "?return=/%5Cevil", "?return=https://evil.example", "?return=home"])
+    expect(at("/setup", bad)).toBeNull();
+  expect(at("/setup", "?return=/a&return=/b")).toBeNull();
+  expect(at("/setup", "")).toBeNull();
+  expect(at("/", "?return=/home")).toBeNull();
+  expect(setupReturn({ pathname: "/setup", search: "?return=/home" }, null)).toBeNull();
+});
+
+test("a new key is asked for only by /setup?step=new-key", () => {
+  expect(wantsNewKey({ pathname: "/setup", search: "?step=new-key&return=/settings/security" })).toBe(true);
+  expect(wantsNewKey({ pathname: "/", search: "?step=new-key" })).toBe(false);
+  expect(wantsNewKey({ pathname: "/setup", search: "?step=other" })).toBe(false);
+  expect(wantsNewKey({ pathname: "/setup", search: "?step=new-key&step=new-key" })).toBe(false);
 });

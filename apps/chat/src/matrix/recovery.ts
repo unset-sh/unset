@@ -21,12 +21,16 @@ export type KeyFacts = {
 
 /**
  * - setup: no identity yet, or this browser holds the keys but left before the vault and backup were complete;
+ * - interrupted: an identity, no complete vault, and this browser holds none of its keys: a setup stopped between the
+ *   identity upload and the vault, in a browser that is gone. Nothing here can finish or replace it (replacing the
+ *   identity needs an approval the page cannot give), so the page says so and does not offer a key;
  * - ready: cross-signing ready here and this device cross-signed;
  * - locked: anything else. With OnlySignedDevicesIsolationMode nobody shares message keys with this device until the
  *   recovery key signs it, so a locked browser shows no messages.
  */
-export function phaseOf(facts: KeyFacts): "setup" | "locked" | "ready" {
+export function phaseOf(facts: KeyFacts): "setup" | "interrupted" | "locked" | "ready" {
   if (!facts.hasIdentity || (facts.holdsKeys && !facts.vaultComplete)) return "setup";
+  if (!facts.vaultComplete) return "interrupted";
   return facts.crossSigningReady && facts.deviceCrossSigned ? "ready" : "locked";
 }
 
@@ -119,23 +123,29 @@ export type Keys = {
 };
 
 /**
- * Setup up to the key the person saves: a new key and, for an account with no identity, its signing keys
- * (`setupNewCrossSigning` replaces a pair made here but never uploaded). The first upload needs no approval (MSC3967),
- * so a 401 (another identity exists) fails the step.
+ * Setup up to the key the person saves: only the key, made in this page. Nothing reaches the server until the person
+ * says it is saved (storeKey), so a setup left here leaves no identity behind and starts again with a fresh key.
  */
-export async function makeKey({ crypto }: Keys, hasIdentity: boolean): Promise<GeneratedSecretStorageKey> {
-  const key = await crypto.createRecoveryKeyFromPassphrase();
+export const makeKey = ({ crypto }: Keys): Promise<GeneratedSecretStorageKey> =>
+  crypto.createRecoveryKeyFromPassphrase();
+
+/**
+ * Setup once the key is saved. For an account with no identity, its signing keys first (`setupNewCrossSigning`
+ * replaces a pair made here but never uploaded; the first upload needs no approval, MSC3967, so a 401 because another
+ * identity exists fails the step), since the vault stores them. Then a new vault under the key and a new backup; true
+ * only when both are confirmed.
+ */
+export async function storeKey(
+  { crypto, holder }: Keys,
+  key: GeneratedSecretStorageKey,
+  hasIdentity: boolean,
+): Promise<boolean> {
   if (!hasIdentity) {
     await crypto.bootstrapCrossSigning({
       setupNewCrossSigning: true,
       authUploadDeviceSigningKeys: (makeRequest) => makeRequest(null).then(() => undefined),
     });
   }
-  return key;
-}
-
-/** Setup once the key is saved: a new vault under it and a new backup; true only when both are confirmed. */
-export async function storeKey({ crypto, holder }: Keys, key: GeneratedSecretStorageKey): Promise<boolean> {
   await holder.during(null, key.privateKey, () =>
     crypto.bootstrapSecretStorage({
       createSecretStorageKey: () => Promise.resolve(key),
@@ -144,6 +154,20 @@ export async function storeKey({ crypto, holder }: Keys, key: GeneratedSecretSto
     }),
   );
   return (await crypto.isSecretStorageReady()) && (await crypto.getActiveSessionBackupVersion()) !== null;
+}
+
+/**
+ * Before a new key replaces the vault of an unlocked browser: every room key in the current backup into this
+ * browser's store. A new backup deletes every old version (matrix-js-sdk backup.ts setupKeyBackup), and the new one
+ * is filled from this store, so a key held only by the old backup would be lost with it. True once the restore ran.
+ */
+export async function keepHistory({ crypto }: Keys): Promise<boolean> {
+  try {
+    await crypto.restoreKeyBackup();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

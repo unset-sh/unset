@@ -83,6 +83,7 @@ const door = createDoor({
     name: () => Promise.resolve(null),
     endDevice: () => Promise.resolve(true),
     passkeys: (viewer, has) => Promise.resolve(Boolean(hasPasskey.set(viewer.did, has))),
+    setup: () => Promise.resolve(true),
   },
   rp: { origin: PAGE.origin, rpId: PAGE.rpId },
   random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),
@@ -193,6 +194,7 @@ async function open(
       door: {
         claim: () => claimSetup(browser.fetchFn, session.deviceId),
         release: () => releaseSetup(browser.fetchFn, session.deviceId),
+        interrupted: () => Promise.resolve(),
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

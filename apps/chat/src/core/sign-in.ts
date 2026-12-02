@@ -36,3 +36,23 @@ export function messageTarget(path: string): string | null {
   const raw = dm === undefined ? url.searchParams.getAll("with") : [decodeURIComponent(dm)];
   return raw.length === 1 && raw[0] !== undefined && DID.test(raw[0]) ? raw[0] : null;
 }
+
+/** A path on unset.sh, in the door's RETURN_PATH shape: one leading slash, printable ASCII, no backslash. */
+const WEB_PATH = /^\/(?![/\\])[\x21-\x5b\x5d-\x7e]{0,511}$/;
+
+/**
+ * Where "Back to Unset" goes from a `/setup?return=<path>` tab (onboarding's deep link): `webOrigin` and that path,
+ * only for a path on unset.sh itself; null on any other page, or for a `return` that is anything else.
+ */
+export function setupReturn(
+  location: { readonly pathname: string; readonly search: string },
+  webOrigin: string | null,
+): string | null {
+  const back = new URLSearchParams(location.search).getAll("return");
+  if (location.pathname !== "/setup" || webOrigin === null || back.length !== 1) return null;
+  return WEB_PATH.test(back[0] ?? "") ? `${webOrigin}${back[0]}` : null;
+}
+
+/** Security settings' "Get a new recovery key" link: `/setup?step=new-key`. */
+export const wantsNewKey = (location: { readonly pathname: string; readonly search: string }): boolean =>
+  location.pathname === "/setup" && new URLSearchParams(location.search).getAll("step").join() === "new-key";
