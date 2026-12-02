@@ -2,6 +2,7 @@
 import { t } from "elysia";
 import { SURFACES } from "../../domains/profile/card-kinds.ts";
 import { CONTENT_FIELD } from "../../domains/profile/save-content.ts";
+import { VISIBILITIES } from "../../domains/profile/visibility.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed, Layout } from "../../server/schema.ts";
 import {
@@ -16,8 +17,8 @@ import {
   skillsFields,
 } from "../profile/model.ts";
 
-/** The levels sh.unset.actor.page `visibility` knows (lexicons/sh/unset/actor/page.json). */
-const Level = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
+/** The levels sh.unset.actor.page `visibility` knows (lexicons/sh/unset/actor/page.json), earlier ones included. */
+const Level = t.UnionEnum(VISIBILITIES);
 
 /** Who sees the caller's profile, as their main page chooses it. */
 export const PageBody = closed({
@@ -83,7 +84,7 @@ const Content = t.Union([
 
 /** What every owner card carries: its record key, the CID the editor must swap on, and its layout on the page. */
 /** A card's own level; absent follows the page. A card that is not public lives in the member's personal space. */
-const CardLevel = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
+const CardLevel = t.UnionEnum(VISIBILITIES);
 /** Who sees one card from now on: its own level, or null to follow the page's. `cid` is the version the editor shows. */
 export const CardVisibilityBody = closed({ cid: Cid, visibility: t.Nullable(CardLevel) });
 export const CardVisibilityParams = closed({ rkey: Rkey });

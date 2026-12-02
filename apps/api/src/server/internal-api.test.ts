@@ -472,7 +472,7 @@ describe("who sees the caller's profile", () => {
 
   test("a level the lexicon does not know, or none, never reaches the operation", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
-    for (const body of [{}, { visibility: "friends" }, { visibility: null }]) {
+    for (const body of [{}, { visibility: "acquaintances" }, { visibility: null }]) {
       const response = await patch(app, body);
       expect(response.status).toBe(422);
       expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
@@ -1416,6 +1416,7 @@ describe("route access", () => {
     "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
+    "PATCH /me/preferences": { follows: "approval" },
     "PATCH /me/page/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },

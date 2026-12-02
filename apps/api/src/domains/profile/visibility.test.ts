@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import { createProfileVisibility, type PageStore } from "./operations.ts";
-import { cardVisibility, narrows, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
+import { authzLevel, cardVisibility, narrows, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-25T15:00:00.000Z";
@@ -15,7 +15,8 @@ describe("reading the level", () => {
     for (const level of ["public", "signed-in", "owner-only"] as const) {
       expect(readVisibility({ visibility: level })).toBe(level);
     }
-    for (const unknown of ["friends", "", 7, null]) expect(readVisibility({ visibility: unknown })).toBe("owner-only");
+    for (const unknown of ["acquaintances", "", 7, null])
+      expect(readVisibility({ visibility: unknown })).toBe("owner-only");
   });
 });
 
@@ -206,6 +207,32 @@ describe("a card's visibility", () => {
   });
 
   test("a value this version does not know is owner-only", () => {
-    expect(cardVisibility("public", "friends")).toBe("owner-only");
+    expect(cardVisibility("public", "acquaintances")).toBe("owner-only");
+  });
+});
+
+describe("audiences", () => {
+  test("moving between followers, friends and the people chosen may drop someone, so it narrows", () => {
+    expect(narrows("followers", "friends")).toBe(true);
+    expect(narrows("friends", "chosen")).toBe(true);
+    expect(narrows("public", "followers")).toBe(true);
+    expect(narrows("followers", "public")).toBe(false);
+    expect(narrows("owner-only", "only-me")).toBe(false);
+  });
+
+  test("a card for one group on a page for another is for the member alone", () => {
+    expect(cardVisibility("friends", "chosen")).toBe("only-me");
+    expect(cardVisibility("public", "followers")).toBe("followers");
+    expect(cardVisibility("followers", "public")).toBe("followers");
+  });
+
+  test("the authorizer records followers, friends and the people chosen as the member's alone", () => {
+    expect(["followers", "friends", "chosen", "only-me"].map((v) => authzLevel(v as Visibility))).toEqual([
+      "owner-only",
+      "owner-only",
+      "owner-only",
+      "owner-only",
+    ]);
+    expect(authzLevel("public")).toBe("public");
   });
 });

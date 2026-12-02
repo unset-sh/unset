@@ -81,7 +81,8 @@ export type CardActions = {
    * the card has unsaved changes, since a change of level may move the saved card to another store.
    */
   privacy?: {
-    level: CardPrivacy | null;
+    /** A level the menu does not offer (a page audience such as followers) checks no choice. */
+    level: string | null;
     disabled: boolean;
     onprivacy: (level: CardPrivacy | null) => void;
   };

@@ -20,9 +20,17 @@ type Main = {
   cards?: CardRef[]
 
   /**
-   * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+   * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
    */
-  visibility?: 'public' | 'signed-in' | 'owner-only' | l.UnknownString
+  visibility?:
+    | 'public'
+    | 'followers'
+    | 'friends'
+    | 'chosen'
+    | 'only-me'
+    | 'signed-in'
+    | 'owner-only'
+    | l.UnknownString
 
   /**
    * When the page was first created.
@@ -46,7 +54,15 @@ const main = /*#__PURE__*/ l.record<'any', Main>(
     visibility: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
-        knownValues: ['public', 'signed-in', 'owner-only']
+        knownValues: [
+          'public',
+          'followers',
+          'friends',
+          'chosen',
+          'only-me',
+          'signed-in',
+          'owner-only',
+        ]
       }>({ maxLength: 32 }),
     ),
     createdAt: /*#__PURE__*/ l.optional(
@@ -92,7 +108,15 @@ type CardRef = {
   /**
    * Who this card is shown to, within the page's own visibility: readers show it only to viewers both allow, so the stricter one wins. Absent means the same as the page; an unknown value means owner-only.
    */
-  visibility?: 'public' | 'signed-in' | 'owner-only' | l.UnknownString
+  visibility?:
+    | 'public'
+    | 'followers'
+    | 'friends'
+    | 'chosen'
+    | 'only-me'
+    | 'signed-in'
+    | 'owner-only'
+    | l.UnknownString
 }
 
 export type { CardRef }
@@ -109,7 +133,15 @@ const cardRef = /*#__PURE__*/ l.typedObject<CardRef>(
     visibility: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
-        knownValues: ['public', 'signed-in', 'owner-only']
+        knownValues: [
+          'public',
+          'followers',
+          'friends',
+          'chosen',
+          'only-me',
+          'signed-in',
+          'owner-only',
+        ]
       }>({ maxLength: 32 }),
     ),
   }),
