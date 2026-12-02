@@ -84,3 +84,19 @@ describe("OAuth deployment settings", () => {
     expect(parse("http://127.0.0.1:5173/")).toBeUndefined();
   });
 });
+
+describe("internal hosts", () => {
+  test("only_dev_and_test_may_name_private_hosts", () => {
+    const holds = backendConfig.rules.find((entry) => entry.key === "INTERNAL_HOSTS")?.holds;
+    if (holds === undefined) throw new Error("INTERNAL_HOSTS has no rule");
+    const hosts = ["pds.local.unset.sh"];
+    expect(holds({ UNSET_ENV: "dev", INTERNAL_HOSTS: hosts } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "test", INTERNAL_HOSTS: hosts } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: hosts } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: [] } as never)).toBe(true);
+    const parse = backendConfig.fields.INTERNAL_HOSTS.parse;
+    expect(parse("pds.local.unset.sh,plc.local.unset.sh")).toEqual(["pds.local.unset.sh", "plc.local.unset.sh"]);
+    expect(parse("PDS.example")).toBeUndefined();
+    expect(parse("10.0.0.1")).toBeUndefined();
+  });
+});

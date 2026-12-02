@@ -8,6 +8,7 @@ import {
   type Config,
   defineEntrypointConfig,
   int,
+  list,
   optionalSecretFile,
   optionalUrl,
   origin,
@@ -16,6 +17,12 @@ import {
   url,
   withRule,
 } from "./shared/config/index.ts";
+
+const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
+  config.UNSET_ENV === "dev" ||
+  config.UNSET_ENV === "test" ||
+  (config.INTERNAL_HOSTS as readonly string[]).length === 0;
 
 /** Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. */
 const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/;
@@ -98,6 +105,11 @@ export const backendConfig = defineEntrypointConfig({
   /** Private ES256 JWKS, placed by the operator; only API reads it. The adapter validates every key before serving. */
   ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),
   PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
+  /**
+   * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
+   * (deploy/services/pds). Dev and test only; anywhere else it must stay empty.
+   */
+  INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),
   DID_DOC_CACHE_TTL_S: int({ min: 1, max: 3_600, default: 300 }),

@@ -78,11 +78,16 @@ const authDatabase = createAuthDatabase({
 });
 
 const sealer = createSealer(config.SEAL_KEYRING);
-const guard = createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT });
+const guard = createNetGuard({
+  internalHosts: config.INTERNAL_HOSTS,
+  allowLoopback: false,
+  commit: config.UNSET_COMMIT,
+});
 const plcUrl = new URL(config.PLC_URL);
 const network = createIdentityNetwork({
   guard,
   plcUrl,
+  internalHosts: config.INTERNAL_HOSTS,
   httpTimeoutMs: config.IDENTITY_HTTP_TIMEOUT_MS,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
 });

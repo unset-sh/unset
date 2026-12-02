@@ -17,6 +17,8 @@ export type IdentityNetworkOptions = {
   readonly guard: NetGuard;
   /** PLC_URL: the one origin `plc` requests may reach; its host must be one net-guard's `plc` policy allows. */
   readonly plcUrl: URL;
+  /** INTERNAL_HOSTS, the guard's own: a PLC_URL host listed there is the local stack's PLC directory. */
+  readonly internalHosts?: readonly string[];
   /** IDENTITY_HTTP_TIMEOUT_MS */
   readonly httpTimeoutMs: number;
   /** IDENTITY_DNS_TIMEOUT_MS */
@@ -63,10 +65,15 @@ function failure(error: unknown): Failure {
   throw error;
 }
 
-/** Throws (a configuration error) unless PLC_URL is https on a host net-guard's `plc` policy allows. */
+/**
+ * Throws (a configuration error) unless PLC_URL is https on a host net-guard's `plc` policy allows, or on one of the
+ * guard's internal hosts (the local stack's PLC directory, under the `atproto` policy that honours them).
+ */
 export function createIdentityNetwork(options: IdentityNetworkOptions): IdentityNetwork {
   const { plcUrl } = options;
-  if (plc.kind !== "fixed" || plcUrl.protocol !== "https:" || !plc.hosts.includes(plcUrl.hostname)) {
+  const local = plcUrl.protocol === "https:" && (options.internalHosts ?? []).includes(plcUrl.hostname);
+  const plcPolicy = local ? atproto : plc;
+  if (!local && (plc.kind !== "fixed" || plcUrl.protocol !== "https:" || !plc.hosts.includes(plcUrl.hostname))) {
     // A configuration mistake, so the server exits 78 with config.invalid like any other bad key.
     throw new ConfigError([{ key: "PLC_URL", reason: "invalid" }]);
   }
@@ -75,7 +82,7 @@ export function createIdentityNetwork(options: IdentityNetworkOptions): Identity
       if (!allowed(url, request.target, plcUrl)) return { kind: "refused" };
       try {
         const maxBytes = Math.min(request.maxBytes, MAX_BYTES);
-        const response = await options.guard.request(request.target === "plc" ? plc : atproto, {
+        const response = await options.guard.request(request.target === "plc" ? plcPolicy : atproto, {
           url: url.href,
           method: "GET",
           headers: { accept: request.accept },
