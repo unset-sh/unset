@@ -49,6 +49,7 @@ type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["get"]>
   | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
   | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
+type SearchCodes = CodesOf<Api["search"]["web"]["get"]>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
 function documentBody(document: DocumentDraft) {
@@ -191,6 +192,12 @@ const NOTIFICATIONS = {
   invalid_request: "http.bad_request",
   failed: "notifications.unavailable",
 } as const satisfies Record<NotificationCodes, ErrorCode>;
+const SEARCH = {
+  no_session: "login.session_ended",
+  search_unavailable: "search.unavailable",
+  invalid_request: "http.bad_request",
+  failed: "search.unavailable",
+} as const satisfies Record<SearchCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -509,6 +516,13 @@ export function createBackendAccounts(options: {
         const result = await api.me.notifications.dismissals.post({ upTo }, as(token, deadline));
         if (result.error) return mapped(result.error, NOTIFICATIONS);
         return { ok: true };
+      }),
+
+    searchWeb: (token, deadline, query) =>
+      call(async () => {
+        const result = await api.search.web.get({ query: { q: query }, ...as(token, deadline) });
+        if (result.error) return mapped(result.error, SEARCH);
+        return { ok: true, results: result.data.data.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet })) };
       }),
   };
 }

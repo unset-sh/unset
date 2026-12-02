@@ -9,7 +9,7 @@
 // Coming soon (Alex, 2026-11-18: show them inactive, and keep a note so they are not forgotten). Each is drawn
 // disabled: not a link, not focusable, its name read with "coming soon". What each needs when its feature lands:
 // - Search: the palette opens (Alex, 2026-11-26: shadcn's Command on Bits UI) with pages and commands
-//   (#lib/shell/commands.ts); searching people and posts needs a
+//   (#lib/shell/commands.ts), and for a member the web through SearXNG (Alex, 2026-12-02); searching people and posts needs a
 //   server route with its policy and honest results, then the palette lists them.
 // - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.
@@ -47,6 +47,9 @@ export const SHELL_TEXT = {
   search: "Search unset.sh",
   searchSoon: "Search is coming soon. You will search unset.sh here.",
   noMatch: "No page or command matches. Searching people and posts is coming soon.",
+  web: "Web",
+  searchWeb: (words: string) => `Search the web for “${words}”`,
+  webSearching: "Searching the web…",
   prefixHelp: "Start with > for actions or / for pages.",
   back: "Back",
   create: "Create",

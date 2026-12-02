@@ -1,6 +1,6 @@
 // The commands the palette exposes without opening another view.
 import { describe, expect, test } from "vitest";
-import { commandsFor, filterFor, offerPageAction, pageActions, parseSearch } from "./commands.ts";
+import { commandsFor, filterFor, offerPageAction, pageActions, parseSearch, WEB_VALUE, webWords } from "./commands.ts";
 
 describe("commandsFor", () => {
   test("a_visitor_can_only_go_home_or_sign_in", () => {
@@ -77,5 +77,17 @@ describe("offerPageAction", () => {
     expect(ran).toBe(1);
     takeBack();
     expect(pageActions()).toEqual([]);
+  });
+});
+
+describe("web search in the palette", () => {
+  test("web_items_match_any_search_without_a_prefix_and_nothing_else", () => {
+    const filter = filterFor(commandsFor(true));
+    expect(filter(`${WEB_VALUE}0`, "svelte runes")).toBe(1);
+    expect(filter(`${WEB_VALUE}0`, "")).toBe(0);
+    expect(filter(`${WEB_VALUE}0`, "> theme")).toBe(0);
+    expect(filter(`${WEB_VALUE}0`, "?")).toBe(0);
+    expect(webWords("  svelte runes ")).toBe("svelte runes");
+    expect(webWords("/home")).toBe("");
   });
 });

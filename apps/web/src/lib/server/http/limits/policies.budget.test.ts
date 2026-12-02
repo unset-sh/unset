@@ -67,6 +67,12 @@ describe("one member", () => {
     expect(refused("socket", paced(31, 0, save))).toBe(1);
   });
 
+  test("searching_twice_a_query_for_ten_queries_a_minute_passes_and_a_flood_does_not", () => {
+    const search = (at: number): Request => ({ at, policy: "search", address: EDGE, did: member(1) });
+    expect(refused("socket", paced(20, 3000, search))).toBe(0);
+    expect(refused("socket", paced(21, 0, search))).toBe(1);
+  });
+
   test("clicking_four_times_a_second_for_a_minute_passes_with_addresses_seen", () => {
     // When a trusted edge supplies client addresses, the per-address bucket holds (60 at once, 5 a second).
     const click = (at: number): Request => ({ at, policy: "default", address: address(1) });

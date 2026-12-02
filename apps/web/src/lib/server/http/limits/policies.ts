@@ -31,6 +31,13 @@ export const policies = definePolicies({
     SITE_CEILING,
     { capacity: 120, refillPerSec: 120 / 60, scope: "did" },
   ],
+  // Web search: each one reaches SearXNG and the engines behind it, which block an address that asks too often. 20 at
+  // once and 20 a minute for one member (typing pauses about twice a query), and 5 a second for the whole site.
+  search: [
+    { capacity: 60, refillPerSec: 300 / 60, scope: "ip" },
+    { capacity: 300, refillPerSec: 5, scope: "global" },
+    { capacity: 20, refillPerSec: 20 / 60, scope: "did" },
+  ],
 });
 
 export type PolicyName = keyof typeof policies & string;

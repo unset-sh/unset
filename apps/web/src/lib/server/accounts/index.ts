@@ -112,6 +112,9 @@ export type NotificationPage = {
   readonly more: boolean;
 };
 
+/** One web search result. `url` is an http(s) link the API has already checked. */
+export type WebResult = { readonly title: string; readonly url: string; readonly snippet: string };
+
 /** One of the member's signed-in browsers, as the Devices page lists it. */
 export type Device = {
   readonly id: string;
@@ -238,4 +241,6 @@ export type Accounts = {
   dismissNotifications(token: string, deadline: AbortSignal, ids: readonly string[]): Promise<{ ok: true } | Refusal>;
   /** Deletes every visible entry sent no later than `upTo`. */
   dismissNotificationsUpTo(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
+  /** Up to 10 results from the wider web for `query` (1 to 256 characters). */
+  searchWeb(token: string, deadline: AbortSignal, query: string): Promise<{ ok: true; results: WebResult[] } | Refusal>;
 };
