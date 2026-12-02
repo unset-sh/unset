@@ -232,6 +232,21 @@ describe("POST /sign-in/redeem", () => {
     expect(setCookies(response).find((c) => c.startsWith(`${STATE_COOKIE}=`))).toContain("Max-Age=0");
   });
 
+  test("past 10 redeems a minute from one browser it is 429 before the ticket is read; another browser still redeems", async () => {
+    const statuses = [];
+    for (let i = 0; i < 11; i++) statuses.push((await redeemed()).response.status);
+    expect(statuses.slice(0, 10).every((status) => status !== 429)).toBe(true);
+    expect(statuses[10]).toBe(429);
+    const calls = world.calls.length;
+    expect((await redeemed()).body).toEqual({ code: "rate_limited" });
+    expect(world.calls).toHaveLength(calls);
+    // Callers with no cookie at all share one bucket, so they cannot spend another browser's.
+    for (let i = 0; i < 10; i++) await post("/sign-in/redeem", { ticket: await ticket() });
+    expect((await post("/sign-in/redeem", { ticket: await ticket() })).status).toBe(429);
+    const other = "T".repeat(43);
+    expect((await redeemed({ [STATE_COOKIE]: other })).response.status).toBe(401);
+  });
+
   test("a replayed ticket, an expired one and another browser's one-time value are 401, before chat-admin", async () => {
     const used = await ticket();
     expect((await post("/sign-in/redeem", { ticket: used }, { [STATE_COOKIE]: STATE })).status).toBe(200);
@@ -326,6 +341,25 @@ describe("the routes behind the browser cookie", () => {
     expect((await post("/log-out", { deviceId }, stranger)).status).toBe(200);
     expect(world.calls.filter((call) => call.startsWith("revoke"))).toEqual([]);
     expect(world.rows).toHaveLength(1);
+  });
+
+  test("past 120 lookups a minute one browser gets 429 and the API is not asked; another browser still is", async () => {
+    const { browser, deviceId } = await signedIn();
+    const statuses = new Set<number>();
+    for (let i = 0; i < 120; i++) {
+      const path = i % 2 === 0 ? "/chat-id" : "/chat-name";
+      const body = i % 2 === 0 ? { deviceId, did: OTHER } : { deviceId, chatId: `@${LOCAL}:unset.cc` };
+      statuses.add((await post(path, body, browser)).status);
+    }
+    expect([...statuses]).toEqual([200]);
+    const asked = world.asked.length;
+    const limited = await post("/chat-id", { deviceId, did: OTHER }, browser);
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ code: "rate_limited" });
+    expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser)).status).toBe(429);
+    expect(world.asked).toHaveLength(asked);
+    // Another browser's cookie has its own bucket (401 here: it holds no device).
+    expect((await post("/chat-id", { deviceId, did: OTHER }, { [BROWSER_COOKIE]: "B".repeat(43) })).status).toBe(401);
   });
 
   test("the chat id and the partner's name are asked as the member this browser signed in as", async () => {

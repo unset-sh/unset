@@ -21,6 +21,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   row and its lock key go.
 - The page is served at `/` and at `/dm/<did>` (a Message link), with `WEB_ORIGIN` written into its
   `unset-web-origin` meta at start, the one origin the box talks to.
+- `/chat-id` and `/chat-name` (120 a minute together) and `/sign-in/redeem` (10) are limited per browser in memory
+  (`src/domain/limit.ts`); past the limit the answer is 429 `rate_limited`.
 - Every POST must carry this origin. `/?dock` is the one answer unset.sh may frame; every other answer has
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
 - The count routes (`POST /_matrix/push/v1/notify`, and the API's `POST /count`) and the API's `POST /sessions/end` are

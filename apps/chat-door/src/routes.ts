@@ -8,6 +8,7 @@ import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
 import { type Browsers, type ChatAdmin, DEVICE_ID, logOut, redeem } from "./domain/browser.ts";
+import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
 import { claimSetup, releaseSetup, type SetupClaims } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
@@ -71,6 +72,9 @@ const SECURITY = {
 /** A path on this origin to come back to: one leading slash, printable ASCII, no backslash. */
 const RETURN_PATH = /^\/(?![/\\])[\x21-\x5b\x5d-\x7e]{0,511}$/;
 const MAX_DID = 2048;
+/** Per browser and minute: contact and name lookups (a list of chats asks a name each), and sign-in redeems. */
+const LOOKUPS_PER_MINUTE = 120;
+const REDEEMS_PER_MINUTE = 10;
 
 const Device = t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }, { additionalProperties: false });
 
@@ -102,6 +106,10 @@ export function createDoor(deps: DoorDeps) {
   const { origin, webOrigin, serverName, browsers, log } = deps;
   const newValue = () => Buffer.from(deps.random(32)).toString("base64url");
   const userId = (localpart: string) => `@${localpart}:${serverName}`;
+  const lookupLimit = createLimit(LOOKUPS_PER_MINUTE, () => deps.now().getTime());
+  const redeemLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
+  const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
+  const limited = { code: "rate_limited" } as const;
 
   return (
     new Elysia({ name: "chat-door" })
@@ -177,10 +185,15 @@ export function createDoor(deps: DoorDeps) {
         async ({ body, query, cookie, status }) => {
           const dock = query.dock !== undefined;
           const state = cookieValue(cookie[STATE_COOKIE]?.value);
+          const held = cookieValue(cookie[BROWSER_COOKIE]?.value);
+          // A browser by its cookie, a first sign-in by its one-time value; a caller with neither has nothing to
+          // redeem, so all of them share one bucket.
+          const by = held ?? state;
+          if (!redeemLimit(by === null ? "none" : hex(browserHashOf(by)))) return status(429, limited);
           const back = cookie[RETURN_COOKIE]?.value;
           cookie[STATE_COOKIE]?.set({ value: "", ...cookieFor(dock, 0, "lax") });
           if (!dock) cookie[RETURN_COOKIE]?.set({ value: "", ...cookieFor(false, 0, "lax") });
-          const browser = cookieValue(cookie[BROWSER_COOKIE]?.value) ?? newValue();
+          const browser = held ?? newValue();
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
           const outcome = await redeem(deps, {
             token: body.ticket,
@@ -242,7 +255,9 @@ export function createDoor(deps: DoorDeps) {
           ),
         },
         async ({ body, browserHash, status }) => {
-          const row = browserHash === null ? null : await browsers.findDevice(browserHash, body.deviceId);
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!lookupLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
           const localpart = await deps.lookups.contact(row, body.did);
           if (localpart === "unavailable") return status(503, { code: "unavailable" });
@@ -259,7 +274,9 @@ export function createDoor(deps: DoorDeps) {
           ),
         },
         async ({ body, browserHash, status }) => {
-          const row = browserHash === null ? null : await browsers.findDevice(browserHash, body.deviceId);
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!lookupLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
           const suffix = `:${serverName}`;
           const local = body.chatId.endsWith(suffix) ? body.chatId.slice(1, -suffix.length) : "";
