@@ -1,0 +1,33 @@
+name: release brand
+
+# Publishes @unset-sh/brand to GitHub Packages when a raised version in packages/brand/package.json lands on main.
+# Tooling's shared release checks once, waits for the owner's approval on the `release` environment, then attests,
+# publishes that same file and tags brand-v<version> (unset-sh/tooling docs/release-reference.md). Took over from the
+# release workflow of the retired unset-sh/brand repository; the first release from here must raise the version past
+# the last one that repository published, since a published version cannot be published again.
+on:
+  push:
+    branches: [main]
+    paths: [packages/brand/package.json]
+
+permissions: {}
+
+concurrency:
+  group: release-brand
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: unset-sh/tooling/.github/workflows/releases-package.yml@b825cce8f9a41c1097e3c0bd528a4725e27e05a6
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      actions: read
+    with:
+      install: true
+      check: bun run --filter @unset-sh/brand check
+      directory: packages/brand
+      tag-prefix: brand-
+      npm-package: true

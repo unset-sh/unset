@@ -19,7 +19,7 @@ Tool names and profiles refer to [the installed catalog](../../.agents/tools/REA
 - Preserve `tests/boundaries.test.ts`: only `src/render.ts` imports the renderer, `src/brand.ts` reads brand, and `src/fonts.ts` reads a font package. Source contains no hardcoded colours.
 - Every untrusted field has a hard limit in `src/contract/limits.ts` and is read only in `src/contract/parse.ts`.
 - Each template has one owner; keep one template per pull request. Changes to `gallery/expected/` are drawing changes requiring visual review.
-- Preserve project, Fontsource and brand font/mark licences. The old `unset-sh/rendering` repository still publishes the package until an owner-approved release move.
+- Preserve project, Fontsource and brand font/mark licences. The package is no longer published (org-0020 point 8); do not add a release for it without the owner's decision.
 - Follow root Bun/dependency policy and preserve exact renderer/font pins.
 
 ## Completion checks

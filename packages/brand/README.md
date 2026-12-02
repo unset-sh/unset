@@ -4,8 +4,8 @@ The shared visual contract for unset.sh: colours, typography, spacing, component
 styles, icons and the mark. App, chat, renderer and documentation can consume
 `@unset-sh/brand` at an exact version. This folder, `packages/brand` in
 [unset-sh/unset](https://github.com/unset-sh/unset), owns the values and the
-guide that demonstrates them. [unset-sh/brand](https://github.com/unset-sh/brand)
-still publishes the package until that release moves here.
+guide that demonstrates them, and publishes the package through
+[`release-brand.yml`](../../.github/workflows/release-brand.yml).
 
 This source replacement breaks the original sheet-only token shape. See
 [migration](docs/migration.md) and the [Changesets release policy](.changeset/README.md).
@@ -132,8 +132,8 @@ the package folder. The commands below that omit `--filter` run from `packages/b
 The monorepo's [CI workflow](../../.github/workflows/ci.yml) selects affected
 workspaces and runs the brand check in its `brand` job. The aggregate `ci` job
 checks the required results; the separate branch-policy workflow validates PR
-branch relationships. Release and Pages publication remain in `unset-sh/brand`
-with their existing gates until that responsibility moves here.
+branch relationships. Releases run from this repository (see below). The guide
+site is built here with `site:build`; it is not published from this repository yet.
 
 From `packages/brand`, serve `site/public/` for a local preview. `HUGO_BINARY` can name an executable
 outside `PATH`. Test project Pages paths with `BRAND_BASE_PATH=/brand/`;
@@ -155,18 +155,19 @@ files. Regenerate outputs and review that release commit before publication. Do 
 manually edit semver or bypass publication controls with `changeset publish`.
 See the [Changesets version command](https://changesets.dev/guide/cli#version).
 
-Source changes land on `unset-sh/unset`'s `staging`. Publication still runs in
-`unset-sh/brand`; merging source here does not publish it there. In that publisher,
-the package's repository association remains with that publisher. There, a release
-is Alex's merge of `staging` into `main`
+Source changes land on `unset-sh/unset`'s `staging`. A release is Alex's merge of
+`staging` into `main`
 ([org-0010](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0010-staged-delivery-on-main.md));
 after it, an agent may press Approve on the `release` environment
 ([org-0012](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0012-release-approvals-and-lexicon-drafts.md)).
-The publisher's `.github/workflows/release.yml` only calls tooling's shared release
-(`releases-package.yml` at a full commit): when a raised version lands on
-`main`, it checks and packs once with `bun pm pack`, waits for the `release`
-approval, then attests and publishes that same artifact to GitHub Packages and
-tags `v<version>`. Its notes are the `## v<version>` changelog entry, which
+[`.github/workflows/release-brand.yml`](../../.github/workflows/release-brand.yml) only calls
+tooling's shared release (`releases-package.yml` at a full commit) with `directory: packages/brand`: when a
+raised version in `packages/brand/package.json` lands on `main`, it checks and packs this folder once with
+`bun pm pack`, waits for the `release` approval, then attests and publishes that same artifact to GitHub
+Packages and tags `brand-v<version>`
+([org-0025](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0025-brand-and-rendering-repositories-retire.md)).
+Versions up to 0.1.1 were published from the retired `unset-sh/brand` repository, so the first release from
+here must be newer. Its notes are the `## v<version>` changelog entry, which
 `version-packages` writes. CI calls tooling's shared check the same way; change
 how either runs in `unset-sh/tooling`. Existing licences and approval remain.
 

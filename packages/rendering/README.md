@@ -3,14 +3,13 @@
 How [unset.sh](https://unset.sh) looks outside the app. This package, `packages/rendering` in
 [unset-sh/unset](https://github.com/unset-sh/unset), holds the templates and the renderer for everything Unset
 shows on other people's screens: today the preview image a link gets when it is shared, later embeds, share cards
-and the rest of the list below. [unset-sh/rendering](https://github.com/unset-sh/rendering) still publishes the
-package until that release moves here.
+and the rest of the list below. It is no longer published; the versions released before stay in the registry.
 
 The line it draws is simple: **the app decides what is shown, this toolkit decides how it looks.** The app hands
 over plain data it has already decided is public. The toolkit gives back an image. It never fetches, never looks
 anything up and has no opinion on who may see what.
 
-It is published as the package `@unset-sh/rendering`. Its colours, fonts and mark come from
+Its package name is `@unset-sh/rendering`. Its colours, fonts and mark come from
 `@unset-sh/brand`, this workspace's own `packages/brand`, and from nowhere else. A published build names the brand
 version it was built with, exactly.
 
@@ -201,8 +200,10 @@ a time and fails if one is drawn as an empty box without being reported.
 
 ## Releases
 
-Releases of `@unset-sh/rendering` still run from [unset-sh/rendering](https://github.com/unset-sh/rendering) for now.
-That repository publishes the package. This one does not.
+`@unset-sh/rendering` is no longer published
+([org-0020](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0020-product-apps-share-one-repository.md)
+point 8): the apps in this workspace take it through `workspace:*`. The versions released from the retired
+`unset-sh/rendering` repository stay in GitHub Packages.
 
 ## Not here yet
 
@@ -222,5 +223,5 @@ GNU Affero General Public License, version 3 only (AGPL-3.0-only), see [`LICENSE
 Alex (Undefined6799).
 
 The fonts and the mark it draws with are not ours to license here: the brand's fonts and mark keep the licences of
-[`@unset-sh/brand`](https://github.com/unset-sh/brand#licences), and the font packages keep the SIL Open Font
+[`@unset-sh/brand`](../brand/README.md#licences-and-remaining-decisions), and the font packages keep the SIL Open Font
 License.

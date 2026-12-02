@@ -15,8 +15,8 @@ Run `bun run version-packages` from `packages/brand` in a release branch to appl
 and generate the version/changelog, then regenerate and check outputs. Commit
 those changes through a PR before publication.
 
-Publication stays in `unset-sh/brand`'s protected `release` workflow until that
-responsibility moves here. A source merge here does not publish a package. Do not run `changeset
+Publication runs in this repository's protected `release-brand.yml` workflow once a raised version reaches
+`main`. A source merge here does not publish a package. Do not run `changeset
 publish` as a shortcut. The registry remains GitHub Packages; visibility is
 managed there. See [configuration](https://changesets.dev/guide/config) and the
 [version command](https://changesets.dev/guide/cli#version).
