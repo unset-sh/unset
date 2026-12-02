@@ -1,4 +1,4 @@
-// The Postgres connection settings, read through the migrate CLI schema, and the sslmode mapping. P1.11p: the
+// The Postgres connection settings, read through the migrate CLI schema, and the sslmode mapping, the
 // pool fields and the private CA file.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

@@ -20,8 +20,7 @@ async function serve(
   graceMs: number,
 ): Promise<{ child: ChildProcess; port: Promise<number>; exit: Promise<number | null> }> {
   const free = await freePort();
-  // The child wires drain and exitOnSignals around a plain node:http server, as apps/web/server.ts does (the
-  // Hono server that used to stand here went with P1.20k).
+  // The child wires drain and exitOnSignals around a plain node:http server, as apps/web/server.ts does.
   const code = `
     import { createServer } from "node:http";
     import { drain, exitOnSignals } from ${JSON.stringify(SHUTDOWN)};

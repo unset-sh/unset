@@ -2,7 +2,7 @@
 import { ERROR_CODES, type ErrorCode, isErrorCode } from "./catalog.ts";
 
 /**
- * `path` with `error=<code>` appended. `path` must already be a validated same-site path; P1.09's return-path
+ * `path` with `error=<code>` appended. `path` must already be a validated same-site path; the return-path
  * validator produces those, and this function does not check it again.
  */
 export function withErrorParam(path: string, code: ErrorCode): string {

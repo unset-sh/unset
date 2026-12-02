@@ -1,6 +1,6 @@
 // Trusted proxy: the client address comes from the one header the edge sets,
 // only when the request came from the edge, or from the socket where there is no edge (admin, behind Tailscale).
-// Every doubt is null, never a guess: P1.06 limits an unknown client in the strictest shared bucket.
+// Every doubt is null, never a guess: the rate limiter puts an unknown client in the strictest shared bucket.
 import { BlockList, isIPv4, isIPv6 } from "node:net";
 import { ClientIp, unmapV4 } from "./client-ip.ts";
 

@@ -161,7 +161,7 @@ function caresAnswering(v4: string[] | string, v6: string[] | string, delayMs = 
   return { createResolver, seen };
 }
 
-describe("resolveVetted on c-ares (public names, P2.01m)", () => {
+describe("resolveVetted on c-ares (public names)", () => {
   test("public_names_use_both_families", async () => {
     const { createResolver, seen } = caresAnswering(["93.184.215.14"], ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"]);
     expect(await resolveVetted("Example.COM", { allow: "public" }, { createResolver, timeoutMs: 2000 })).toEqual([
@@ -264,7 +264,7 @@ describe("resolveVetted on c-ares (public names, P2.01m)", () => {
   });
 });
 
-describe("default resolvers, no seam (P2.01m)", () => {
+describe("default resolvers, no seam", () => {
   // The seams above could hide a regression to the threadpool path, so these use the package entry with nothing
   // stubbed but the c-ares Resolver's own methods: no network, and dns.lookup still runs for real.
   test("public_mode_calls_only_cares", async () => {

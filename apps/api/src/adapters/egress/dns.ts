@@ -22,7 +22,7 @@ const TRIES = 2;
 const DNS_NAME =
   /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/i;
 
-/** No record (the name does not exist, or has no TXT) is told apart from "could not tell": P2.01 treats them apart. */
+/** No record (the name does not exist, or has no TXT) is told apart from "could not tell": callers treat them apart. */
 function codeFor(error: unknown): NetGuardError {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === NOTFOUND || code === NODATA) return new NetGuardError("egress.dns_no_record");

@@ -1,5 +1,5 @@
-// P2.05a, P2.06 (sign-in.ts): a sign-in started and completed against a stand-in authorization server, through the real library client
-// (@atproto/oauth-client 0.9.8) over our identity resolvers. Only the network and the server are doubles (TE-1), so
+// sign-in.ts: a sign-in started and completed against a stand-in authorization server, through the real library client
+// (@atproto/oauth-client 0.9.8) over our identity resolvers. Only the network and the server are doubles, so
 // each outcome is pinned to the error the library really throws, not to a shape written here. The successful runs
 // start from the issuer (the PDS chooser), so no DID document here claims a handle: reading that claim belongs to
 // the identity files; identity-resolvers.test.ts covers the claimed-handle path.
@@ -402,12 +402,12 @@ describe("completeAuthorization", () => {
     expect(await complete(await started())).toEqual({ ok: false, reason: "failed" });
     expect(sessions.size).toBe(0);
     expect(posts).toEqual(["/oauth/token", "/oauth/revoke"]);
-    // verify-1131 N5: the refusal is logged as a fixed kind, never the DID, handle or host (SE-7).
+    // The refusal is logged as a fixed kind, never the DID, handle or host.
     expect(JSON.stringify(logged)).not.toContain(other);
   });
 
   test("callback_without_app_state_revokes_the_grant", async () => {
-    // P1.36x red: a callback the library completes but that this app cannot use leaves no grant behind. The stored
+    // A callback the library completes but that this app cannot use leaves no grant behind. The stored
     // state loses its appState here, so the library hands back `state: null` after it has stored the token set.
     const { started, complete, states, sessions, posts, logged } = await setup();
     const query = await started();

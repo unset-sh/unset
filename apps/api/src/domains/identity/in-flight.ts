@@ -1,7 +1,5 @@
-// Shares one in-flight lookup between callers asking about the same DID (P1.33r; architecture ruling
-// unset-plan/book-edits/2026-10-14-outside-review-lows.md, item 2). The resolver keeps one, and the handle verifier is
-// to keep its own. The flight runs on its own: the network's timeout bounds it, and no caller's abort cancels it for
-// the others.
+// Shares one in-flight lookup between callers asking about the same DID; the resolver and the handle verifier each
+// keep one. The flight runs on its own: the network's timeout bounds it, and no caller's abort cancels it for the others.
 
 /**
  * Asked by a running task just before it writes its cache: true when no lookup for the DID that started later has
@@ -21,7 +19,7 @@ function run<T>(task: (mayWrite: MayWrite) => Promise<T>, mayWrite: MayWrite): P
 export function createInFlight<K, T>(max: number) {
   const flights = new Map<K, Promise<T>>();
   // Cache writes are ordered by when each lookup started, not by which one holds the map entry: an older lookup's
-  // success still lands when a newer one fails (verify-864-3048c2f B1). Per DID, only while any lookup for it runs:
+  // success still lands when a newer one fails. Per DID, only while any lookup for it runs:
   // how many run, the start number of the latest-started lookup that wrote, and the start number at the last drop.
   const order = new Map<K, { running: number; written: number; dropped: number }>();
   let started = 0;

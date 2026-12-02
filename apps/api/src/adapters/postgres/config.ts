@@ -1,4 +1,4 @@
-// The Postgres connection settings every process that connects merges into its schema (P1.11; moved here in P1.11p so
+// The Postgres connection settings every process that connects merges into its schema (here so
 // the migrate CLI and each pool read the same fields). Each field carries its cross-field rule.
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";

@@ -12,7 +12,7 @@ const ENV = {
 };
 const load = (env: Record<string, string>) =>
   loadConfig(defineConfig({ ...httpKitConfig }), env, { onUnknownKeys: () => undefined });
-/** With UNSET_ENV in the schema, as an entrypoint's schema has it (P1.02 common keys). */
+/** With UNSET_ENV in the schema, as an entrypoint's schema has it. */
 const loadWithEnv = (env: Record<string, string>) =>
   loadConfig(defineConfig({ ...httpKitConfig, UNSET_ENV: oneOf(["dev", "test", "prod"]) }), env, {
     onUnknownKeys: () => undefined,

@@ -21,7 +21,7 @@ export type AuthorizeResult =
 export type AuthorizeOptions = {
   /** Handed back at the callback; the server never sees it (the library sends its own random `state`). */
   readonly appState: string;
-  /** P2.05s: "none" asks the server for no page at all, and it answers with an error when it would need one. */
+  /** "none" asks the server for no page at all, and it answers with an error when it would need one. */
   readonly prompt?: "login" | "create" | "consent" | "none";
   /** The request's deadline; the 10 s limit nests inside it (RE-1). */
   readonly deadline: AbortSignal | null;

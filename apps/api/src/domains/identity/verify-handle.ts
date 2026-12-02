@@ -151,8 +151,8 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
       return hit?.status === "verified" ? hit.handle : null;
     },
     /**
-     * Drops the cached verdict and any check in flight, so the next call resolves again (identity events, P3.05; after
-     * login, P2.06).
+     * Drops the cached verdict and any check in flight, so the next call resolves again (identity events; after
+     * login).
      */
     invalidateHandle(did: Did): void {
       cache.delete(did);

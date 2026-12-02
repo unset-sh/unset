@@ -329,7 +329,7 @@ describe("resolveDid shares in-flight lookups", () => {
     const [a, b, c] = [plcDid("a"), plcDid("b"), plcDid("c")];
     const calls = [a, a, b, b, c, c].map((did) => resolve(did, { consistency: "cached" }));
     await tick();
-    // a and b share a flight each; the map is full, so c's callers each make their own call, as before P1.33r.
+    // a and b share a flight each; the map is full, so c's callers each make their own call, unshared.
     expect(held.map((h) => h.url.slice(-1))).toEqual(["a", "b", "c", "c"]);
     for (const h of held) h.release(ok(doc(`did:plc:${h.url.slice(-1).repeat(24)}`)));
     expect((await Promise.all(calls)).map((r) => r.did)).toEqual([a, a, b, b, c, c]);

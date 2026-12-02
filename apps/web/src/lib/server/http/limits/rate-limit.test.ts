@@ -5,7 +5,7 @@ import { definePolicies, type PolicyTable } from "./policy.ts";
 import { createRateLimiter } from "./rate-limit.ts";
 
 const perMin = (n: number) => n / 60;
-/** The P1.06 values, as P1.06p will set them for `web`, plus a ten-minute window for the idle-gap test. */
+/** The production values for `web`, plus a ten-minute window for the idle-gap test. */
 const TABLE: PolicyTable = {
   default: [
     { capacity: 60, refillPerSec: perMin(300), scope: "ip" },
