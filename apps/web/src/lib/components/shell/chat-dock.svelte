@@ -1,5 +1,5 @@
 <!--
-  The chat box (old ADR 0115; protocol in #lib/shell/dock.ts): on a wider screen, the chat page from unset.cc in a frame
+  The chat box (protocol in #lib/shell/dock.ts): on a wider screen, the chat page from unset.cc in a frame
   at the corner of the shell. The frame is made at the first open, so a page that never opens chat runs none; it stays,
   hidden or shown, while the member moves between pages, since the shell's layout stays. The message listener is on
   the window from the start, before the frame exists. Each message is taken only from the frame's window at

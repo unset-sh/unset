@@ -1,4 +1,4 @@
-// The shell's half of the chat box (old ADR 0115; the box's half is apps/chat src/core/dock.ts). On a wider screen the
+// The shell's half of the chat box (the box's half is apps/chat src/core/dock.ts). On a wider screen the
 // chat icon and a profile's Message link open the chat page from unset.cc in a frame here (`CHAT_ORIGIN/?dock`); on a
 // phone they are plain links to the chat page. The shell takes a message only from that frame's window and only from
 // CHAT_ORIGIN, and posts only to CHAT_ORIGIN (HTML "Cross-document messaging": check origin and source). The ticket

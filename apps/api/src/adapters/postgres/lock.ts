@@ -1,4 +1,4 @@
-// The per-key advisory lock (review 02 SERIOUS-5): work keyed on one DID, above all an OAuth token
+// The per-key advisory lock: work keyed on one DID, above all an OAuth token
 // refresh, runs in at most one place at a time across every backend replica, so two replicas never spend the same
 // refresh token. A transaction-level lock in the two-int4 key space (namespace, hashtext(key)), which never overlaps
 // the migration runner's bigint lock, and which Postgres releases when the transaction ends, however it ends

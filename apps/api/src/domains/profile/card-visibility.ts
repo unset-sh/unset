@@ -1,10 +1,10 @@
 // Changing who sees one card. A card is stored where its level puts it, against the page's own (visibility.ts
 // `cardVisibility`): a public one in the member's repo, any other in their personal space. A change within one store
-// rewrites only the card's page entry. shortcut: a card's pictures (library image records) stay where they were
-// published, so a picture in a card made private stays public on the network; move them with the card once private
-// pictures are read through the owner's grant. A change across stores writes the card and its entry in the new store first,
-// then deletes them from the old one, so a failure part way leaves the card in both places, never in neither; the
-// next change, or a delete, clears the old copy.
+// rewrites only the card's page entry. A change across stores writes the card and its entry in the new store
+// first, then deletes them from the old one, so a failure part way leaves the card in both places, never in neither;
+// the next change, or a delete, clears the old copy.
+// shortcut: a card's pictures (library image records) stay where they were published, so a picture in a card made
+// private stays public on the network; move them with the card once private pictures are read through the owner's grant.
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import type { DocumentWrite } from "./page-commit.ts";

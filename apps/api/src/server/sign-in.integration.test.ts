@@ -1,4 +1,4 @@
-// The first slice's step 7 (sign-in and session) end to end through the internal API, against real Postgres: Better
+// Sign-in and session end to end through the internal API, against real Postgres: Better
 // Auth on its pg pool as `backend_auth`, the sealed OAuth stores as `backend`, migration 0006's links between them;
 // and the passkeys a signed-in member adds, through Better Auth's passkey plugin, answered by a software authenticator.
 // Only the authorization server is a stand-in: `grant` plays the OAuth client's part, replacing the token set in the

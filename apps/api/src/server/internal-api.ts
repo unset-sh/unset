@@ -1,4 +1,4 @@
-// The internal API: the operations only web's server calls, over the private network (proposed).
+// The internal API: the operations only web's server calls, over the private network.
 // Each feature's routes and schemas live in src/modules/<feature>/ (Elysia's feature layout,
 // https://elysiajs.com/essential/best-practice.html); this file adds what every route shares, the problem documents
 // and the origin gate, and mounts them. Its route schemas are the contract; serve.ts adds the official OpenAPI

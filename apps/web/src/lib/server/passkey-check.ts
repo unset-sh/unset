@@ -1,4 +1,4 @@
-// The passkey step (Task 7): before chat opens on a new browser, and before a passkey is added or removed, the API asks
+// The passkey step: before chat opens on a new browser, and before a passkey is added or removed, the API asks
 // for an assertion from one of the member's passkeys made in the last five minutes (`passkey_required`). These two
 // form actions carry WebAuthn's JSON between the browser and the API, as Settings › Security does for adding one: the
 // start's `ceremony` waits in this browser's `__Host-passkey` cookie, never in the page. A page adds them to its own

@@ -1,8 +1,8 @@
-// The one atproto OAuth client (6), on the runtime-neutral
+// The one atproto OAuth client, on the runtime-neutral
 // @atproto/oauth-client 0.9.8. DPoP-bound tokens; state and token sets live in the
 // sealed Postgres stores (src/adapters/postgres/oauth-stores.ts); a refresh is serialised across replicas by the
 // advisory lock; every request goes through the egress guard; identities resolve through the identity domain
-// (identity-resolvers.ts). Constructor options: dist/oauth-client.d.ts `OAuthClientOptions` at 0.9.3.
+// (identity-resolvers.ts). Constructor options: dist/oauth-client.d.ts `OAuthClientOptions`.
 //
 // Localhost uses atproto's loopback exception; HTTPS uses private_key_jwt with an API-only keyset the operator places.
 import { JoseKey } from "@atproto/jwk-jose";

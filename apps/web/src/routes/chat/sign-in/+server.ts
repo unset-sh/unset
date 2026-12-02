@@ -1,8 +1,8 @@
-// GET /chat/sign-in?state=<door value>[&dock][&step-up]: the unset.sh half of the chat door's sign-in hop (old ADRs 0093, 0115).
+// GET /chat/sign-in?state=<door value>[&dock][&step-up]: the unset.sh half of the chat door's sign-in hop.
 // The door on unset.cc set `state` in this browser; for the signed-in member the API signs a 60-second ticket bound to
 // it, and the browser goes back to the door with the ticket in the fragment: `CHAT_ORIGIN/#ticket=…` for a tab,
 // `CHAT_ORIGIN/?dock#ticket=…` for the shell's chat box, whose frame the shell pointed here. Only this redirect's
-// Location carries the ticket: no page, no script of unset.sh's and no log line holds it (old ADR 0115 D1), and a
+// Location carries the ticket: no page, no script of unset.sh's and no log line holds it, and a
 // fragment never reaches a server or a Referer. Every refusal goes to /chat/confirm, which says what to do next
 // (the passkey step included) and can be shown inside the box's frame. `step-up`: the member chose their recovery key
 // over their unset.cc chat passkey, so the API asks for the unset.sh passkey step-up as it does without one.

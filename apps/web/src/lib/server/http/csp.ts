@@ -29,7 +29,7 @@ const FILE_DIRECTIVES: Readonly<Record<string, string>> = {
 /**
  * SvelteKit's header with 'self' in the file directives replaced by `${origin}<path>`; every other source kept. With
  * `chatOrigin`, the shell's chat box may be framed: its page on unset.cc, and web's own sign-in hop that the box's frame
- * is sent to (old ADR 0115). Kit's `default-src 'none'` frames nothing else.
+ * is sent to. Kit's `default-src 'none'` frames nothing else.
  */
 export function narrowed(header: string, origin: string, chatOrigin?: string): string {
   const policy = header
