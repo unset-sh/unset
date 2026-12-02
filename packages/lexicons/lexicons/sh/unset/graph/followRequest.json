@@ -1,0 +1,27 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.followRequest",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "A request to follow the owner of an inbox, written by the requester into their own part of that owner's inbox space (sh.unset.space.inbox). Only the inbox owner can read it. One per requester and inbox: writing it again replaces it, and deleting it withdraws the request.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The account asked: the inbox's owner."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was written."
+          }
+        }
+      }
+    }
+  }
+}

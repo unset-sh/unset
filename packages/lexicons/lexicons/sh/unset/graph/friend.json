@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.friend",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The writer's side of a friendship, kept in the writer's private space. Each friend keeps their own record on their own PDS; a friendship holds while both do. `pending` is a request the writer sent and is waiting on. The record key is the subject's DID, so there is at most one per account.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "state", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The other account."
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["pending", "accepted"],
+            "description": "`pending`: the writer asked and is waiting. `accepted`: both agreed. An unknown value is treated as pending."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was written."
+          }
+        }
+      }
+    }
+  }
+}

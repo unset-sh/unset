@@ -1,0 +1,70 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.actor.preferences",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "The account's choices that every app acting for it should honour. Kept in the account's private space. A field left out means its default.",
+      "record": {
+        "type": "object",
+        "properties": {
+          "follows": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["anyone", "approval"],
+            "description": "Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent means anyone; an unknown value means approval."
+          },
+          "friendRequests": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["anyone", "followers", "nobody"],
+            "description": "Who may send a friend request, as chat.bsky.actor.declaration words who may start a chat. Absent means anyone; an unknown value means nobody."
+          },
+          "publicFollowerCount": {
+            "type": "boolean",
+            "description": "Whether apps may show how many followers the account has. Absent means no."
+          },
+          "theme": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["system", "light", "dark"],
+            "description": "The account's appearance in unset.sh. Absent means dark."
+          },
+          "mutedWords": {
+            "type": "array",
+            "maxLength": 1000,
+            "items": {
+              "type": "ref",
+              "ref": "#mutedWord"
+            },
+            "description": "Words hidden from what apps show the account, as app.bsky.actor.defs#mutedWord."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was last written."
+          }
+        }
+      }
+    },
+    "mutedWord": {
+      "type": "object",
+      "required": ["value"],
+      "description": "A word or phrase the account does not want to see.",
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 10000,
+          "maxGraphemes": 1000,
+          "description": "The word itself."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the mute ends. Absent means never."
+        }
+      }
+    }
+  }
+}

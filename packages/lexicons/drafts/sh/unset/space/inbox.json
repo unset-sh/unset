@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.space.inbox",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "title": "Requests and notices sent to you",
+      "collections": ["sh.unset.graph.followRequest", "sh.unset.graph.friendRequest", "sh.unset.graph.notice"],
+      "description": "A member space where anyone signed in may write (publicWrite) and only the owner reads (publicRead off). Each writer's records stay in their own repo in the space. Blocked accounts are listed as members with neither read nor write, which shuts them out."
+    }
+  }
+}

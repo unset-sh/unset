@@ -1,0 +1,27 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.follow",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. The record key is the subject's DID, so there is at most one per account.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The account followed."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was written."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.notice",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A notice about a relationship, written by the sender into their own part of the recipient's inbox space so the recipient's side can catch up: a request accepted, or a relationship ended. Only the recipient can read it. A notice that matches nothing the recipient expects (an acceptance of a request they never sent) is ignored.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "kind", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The recipient: the inbox's owner."
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": ["follow-accepted", "friend-accepted", "friend-ended", "follower-removed"],
+            "description": "What happened. An unknown value is ignored."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was written."
+          }
+        }
+      }
+    }
+  }
+}

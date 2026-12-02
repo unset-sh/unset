@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.space.followers",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "title": "Pages for your followers",
+      "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+      "description": "A member space whose member list is the owner's accepted followers, each with read only. Holds the owner's followers-only page."
+    }
+  }
+}
