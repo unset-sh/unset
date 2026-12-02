@@ -9,7 +9,7 @@ import { layoutField } from "#lib/card-board/layout.ts";
 import type { DocumentSave } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
-import { profileName, profilePath } from "../../@[actor=actor]/path.ts";
+import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";

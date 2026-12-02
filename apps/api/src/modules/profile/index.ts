@@ -5,6 +5,8 @@ import { authz } from "../../server/authz.ts";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { cardVisibility } from "../../domains/profile/visibility.ts";
+import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
+import type { DiscoverabilityPort } from "../discoverability/service.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -29,10 +31,19 @@ export type ProfileDeps = {
   readonly publicProfiles: PublicProfilesPort;
   /** The private cards in a member's personal space, read with their own grant. */
   readonly privatePages: PrivatePagesPort;
+  /** The member's Search and AI choices, for whether the public page may be indexed. */
+  readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
 };
 
-export function profileRoutes({ sessions, profiles, publicProfiles, privatePages, authorizer }: ProfileDeps) {
+export function profileRoutes({
+  sessions,
+  profiles,
+  publicProfiles,
+  privatePages,
+  discoverability,
+  authorizer,
+}: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -158,7 +169,9 @@ export function profileRoutes({ sessions, profiles, publicProfiles, privatePages
             "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
             "Each carries its grid `layout` when the page gives one; the reader places a " +
             "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
-            "has no name or description. An unknown actor, or one with neither record, is not_found. A lookup that could not finish is pds_unreachable.",
+            "has no name or description. An unknown actor, or one with neither record, is not_found. A lookup that could not finish is pds_unreachable. " +
+            "`search` says whether the page may be indexed and carries the member's search title and description " +
+            "(app data, `GET /me/discoverability`); only a public page whose member opted in has either.",
           tags: ["profile"],
         },
       },
@@ -166,15 +179,22 @@ export function profileRoutes({ sessions, profiles, publicProfiles, privatePages
         const result = await publicProfiles.read(params.actor);
         if (result.ok) {
           const { profile, visibility } = result;
+          const owner = profile.did as Did;
+          // A choice that cannot be read is no choice: the page stays out of search, and still shows.
+          const choices =
+            visibility === "public"
+              ? await discoverability.get(owner).catch(() => DISCOVERABILITY_OFF)
+              : DISCOVERABILITY_OFF;
+          const search = searchPresence(visibility, choices);
           const shown = {
             did: profile.did,
             handle: profile.handle,
             ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
             ...(profile.description === undefined ? {} : { description: profile.description }),
             ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
+            search: { ...search },
           };
           const viewer = await sessions.current(request.headers);
-          const owner = profile.did as Did;
           const isOwner = viewer?.did === owner;
           const principal = principalOf(viewer === null ? null : { did: viewer.did });
           // A page that is not public is the authorizer's to show; an unavailable decision shows nothing.

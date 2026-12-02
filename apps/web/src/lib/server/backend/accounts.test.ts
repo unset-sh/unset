@@ -330,8 +330,9 @@ describe("backend accounts", () => {
       { kind: "text", text: "A day on the coast." },
       { kind: "skills", items: ["Svelte"], layout: { x: 0, y: 2, w: 2, h: 1 } },
     ];
-    const { accounts, seen } = over(200, { ...profile, cards });
-    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards });
+    const search = { indexable: true, title: "Ada — notes" };
+    const { accounts, seen } = over(200, { ...profile, cards, search });
+    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards, search });
     expect(seen[0]?.headers.has("authorization")).toBe(false);
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
     await expect(
@@ -349,6 +350,53 @@ describe("backend accounts", () => {
       ok: false,
       code: "service.unavailable",
     });
+  });
+
+  test("search_choices_are_read_and_saved_with_the_session_and_each_refusal_is_mapped", async () => {
+    const choices = { searchEngines: true, aiSearch: false, title: "Ada" };
+    const read = over(200, choices);
+    expect(await read.accounts.searchChoices(TOKEN, deadline())).toEqual({ ok: true, choices });
+    expect(read.seen[0]?.url).toBe("http://backend.internal:3000/me/discoverability");
+    expect(read.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    const saved = over(200, choices);
+    expect(await saved.accounts.setSearchChoices(TOKEN, choices, deadline())).toEqual({ ok: true, choices });
+    expect(saved.seen[0]).toMatchObject({ method: "PUT", body: choices });
+    const tooLong = over(400, { ...problem(400, "text_too_long"), field: "title" });
+    expect(await tooLong.accounts.setSearchChoices(TOKEN, choices, deadline())).toEqual({
+      ok: false,
+      code: "profile.too_long",
+      field: "title",
+    });
+    for (const [status, code, mapped] of [
+      [401, "no_session", "login.session_ended"],
+      [403, "forbidden", "profile.forbidden"],
+      [503, "authorization_unavailable", "discoverability.unavailable"],
+      [400, "text_invalid", "profile.invalid"],
+      [500, "failed", "discoverability.unavailable"],
+    ] as const) {
+      const refused = await over(status, problem(status, code)).accounts.setSearchChoices(TOKEN, choices, deadline());
+      expect(refused).toMatchObject({ ok: false, code: mapped });
+    }
+    await expect(over(409, problem(409, "conflict")).accounts.searchChoices(TOKEN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+  });
+
+  test("the_listing_is_read_with_no_session_and_any_failure_throws", async () => {
+    const members = [{ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "ada.example.com" }];
+    const { accounts, seen } = over(200, { data: members });
+    expect(await accounts.listedMembers("ai-search", deadline())).toEqual(members);
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/discoverable-profiles?for=ai-search");
+    expect(seen[0]?.headers.has("authorization")).toBe(false);
+    for (const [status, code] of [
+      [503, "authorization_unavailable"],
+      [500, "failed"],
+      [404, "not_found"],
+    ] as const) {
+      await expect(
+        over(status, problem(status, code)).accounts.listedMembers("search-engines", deadline()),
+      ).rejects.toThrow(AppError);
+    }
   });
 
   test("a_library_image_is_its_bytes_from_the_address_with_no_session", async () => {

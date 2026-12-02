@@ -1570,6 +1570,7 @@ describe("route access", () => {
     "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
+    "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PATCH /me/page/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
@@ -1672,7 +1673,8 @@ describe("route access", () => {
         .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
-        .concat(route === "GET /search/web" ? "?q=x" : "");
+        .concat(route === "GET /search/web" ? "?q=x" : "")
+        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");
       const response = await app.handle(
         new Request(`http://backend${sample}`, {
           method,

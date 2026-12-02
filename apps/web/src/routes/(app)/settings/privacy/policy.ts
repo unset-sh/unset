@@ -5,6 +5,7 @@ export const policy = definePolicy({
   group: "app",
   limit: "default",
   writeLimit: "profile",
-  maxBody: 1024,
+  // The Search and AI form: two switches and up to 270 characters of text, percent-encoded.
+  maxBody: 8192,
   session: "required",
 });

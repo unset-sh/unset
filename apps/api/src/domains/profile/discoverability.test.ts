@@ -1,0 +1,117 @@
+// The Search and AI rules: parsing and limits, what the public page publishes, and the listing's caps and filters.
+import { describe, expect, test } from "bun:test";
+import type { Did } from "../identity/index.ts";
+import {
+  createDiscoverability,
+  DISCOVERABILITY_OFF,
+  isAllOff,
+  LISTING_CAPS,
+  parseDiscoverability,
+  searchPresence,
+} from "./discoverability.ts";
+
+const OFF = { searchEngines: false, aiSearch: false };
+
+describe("parseDiscoverability", () => {
+  test("texts are trimmed and absent or blank is none", () => {
+    expect(parseDiscoverability({ ...OFF, title: "  Ada ", description: " " })).toEqual({
+      ok: true,
+      value: { ...OFF, title: "Ada", description: "" },
+    });
+    expect(parseDiscoverability(OFF)).toEqual({ ok: true, value: DISCOVERABILITY_OFF });
+  });
+
+  test("lengths count code points, as Postgres char_length does", () => {
+    expect(parseDiscoverability({ ...OFF, title: "😀".repeat(70) }).ok).toBe(true);
+    expect(parseDiscoverability({ ...OFF, title: "😀".repeat(71) })).toMatchObject({
+      ok: false,
+      field: "title",
+      code: "text_too_long",
+    });
+    expect(parseDiscoverability({ ...OFF, description: "é".repeat(200) }).ok).toBe(true);
+    expect(parseDiscoverability({ ...OFF, description: "é".repeat(201) })).toMatchObject({
+      field: "description",
+      code: "text_too_long",
+    });
+  });
+
+  test("control characters, lone surrogates and, in a title, invisible or bidirectional ones are refused", () => {
+    for (const title of ["a\nb", "a\u0000", "a\u0085", "\uD800", "a​b", "a‮b"])
+      expect(parseDiscoverability({ ...OFF, title })).toMatchObject({ field: "title", code: "text_invalid" });
+    expect(parseDiscoverability({ ...OFF, description: "tab\there" })).toMatchObject({ code: "text_invalid" });
+    // Joiners stay: emoji sequences and several scripts need them.
+    expect(parseDiscoverability({ ...OFF, title: "👩‍💻 Ada" }).ok).toBe(true);
+  });
+
+  test("all off means both switches off and no texts", () => {
+    expect(isAllOff(DISCOVERABILITY_OFF)).toBe(true);
+    expect(isAllOff({ ...DISCOVERABILITY_OFF, title: "kept" })).toBe(false);
+    expect(isAllOff({ ...DISCOVERABILITY_OFF, aiSearch: true })).toBe(false);
+  });
+});
+
+describe("searchPresence", () => {
+  const CHOSEN = { searchEngines: true, aiSearch: true, title: "T", description: "D" };
+  test("only a public page counts", () => {
+    expect(searchPresence("public", CHOSEN)).toEqual({ indexable: true, title: "T", description: "D" });
+    expect(searchPresence("signed-in", CHOSEN)).toEqual({ indexable: false });
+    expect(searchPresence("owner-only", CHOSEN)).toEqual({ indexable: false });
+  });
+  test("the override waits for an opt-in, and AI search alone does not index", () => {
+    expect(searchPresence("public", { ...CHOSEN, searchEngines: false, aiSearch: false })).toEqual({
+      indexable: false,
+    });
+    expect(searchPresence("public", { ...CHOSEN, searchEngines: false })).toEqual({
+      indexable: false,
+      title: "T",
+      description: "D",
+    });
+  });
+});
+
+describe("listed", () => {
+  test("asks the store for at most each listing's cap", async () => {
+    const asked: [string, number][] = [];
+    const operations = createDiscoverability({
+      store: {
+        get: async () => DISCOVERABILITY_OFF,
+        save: async () => undefined,
+        optedIn: async (kind, limit) => {
+          asked.push([kind, limit]);
+          return [];
+        },
+      },
+      recordPageLevel: async () => true,
+      readableBySignedOut: async () => "allow",
+      handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
+    });
+    await operations.listed("search-engines");
+    await operations.listed("ai-search");
+    expect(asked).toEqual([
+      ["search-engines", 50_000],
+      ["ai-search", 10_000],
+    ]);
+    expect(LISTING_CAPS).toEqual({ "search-engines": 50_000, "ai-search": 10_000 });
+  });
+
+  test("checks every member, in groups, keeping the store's order", async () => {
+    const dids = Array.from({ length: 40 }, (_, i) => `did:plc:${String(i).padStart(24, "a")}` as Did);
+    let inFlight = 0;
+    let most = 0;
+    const operations = createDiscoverability({
+      store: { get: async () => DISCOVERABILITY_OFF, save: async () => undefined, optedIn: async () => dids },
+      recordPageLevel: async () => true,
+      readableBySignedOut: async (did) => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await Promise.resolve();
+        inFlight -= 1;
+        return dids.indexOf(did) % 2 === 0 ? "allow" : "deny";
+      },
+      handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
+    });
+    const result = await operations.listed("ai-search");
+    expect(result).toEqual({ ok: true, members: dids.filter((_, i) => i % 2 === 0).map((did) => ({ did })) });
+    expect(most).toBeLessThanOrEqual(16);
+  });
+});

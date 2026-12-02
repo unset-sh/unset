@@ -183,6 +183,16 @@ export const PublicProfileBody = closed({
   cards: t.Array(PublicCard, { maxItems: 200 }),
   /** The member keeps their page from this caller: the name, avatar and description show, and no cards. */
   restricted: t.Optional(t.Literal(true)),
+  /**
+   * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
+   * whose member let search engines list it, and the member's search title and description once they opted into
+   * search engines or AI search. A read of the choices that fails answers not indexable and no override.
+   */
+  search: closed({
+    indexable: t.Boolean(),
+    title: t.Optional(t.String({ minLength: 1, maxLength: 280 })),
+    description: t.Optional(t.String({ minLength: 1, maxLength: 800 })),
+  }),
 });
 /**
  * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too

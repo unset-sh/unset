@@ -1,6 +1,6 @@
 import type { PageSeo, PublicPage } from "../seo.ts";
 
-type SearchConfig = Readonly<{ PUBLIC_ORIGIN: string; SEARCH_LISTING: "on" | "off" }>;
+export type SearchConfig = Readonly<{ PUBLIC_ORIGIN: string; SEARCH_LISTING: "on" | "off" }>;
 export const DEFAULT_SHARE_IMAGE_PATH = "/sharing/unset.png";
 
 /** Fixed public routes that actually exist. Dynamic content must supply its own authorized public records. */
@@ -14,7 +14,7 @@ export const HOME: PublicPage = Object.freeze({
 export const PUBLIC_PAGES: readonly PublicPage[] = [HOME];
 
 /** Local canonical paths only: never request hosts, tracking queries, fragments or external URLs. */
-function absolutePath(origin: string, path: string): string {
+export function absolutePath(origin: string, path: string): string {
   if (
     !path.startsWith("/") ||
     path.startsWith("//") ||
@@ -92,21 +92,4 @@ export function homeSeo(config: SearchConfig): PageSeo {
       inLanguage: "en",
     },
   };
-}
-
-const escapeXml = (text: string): string =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
-
-export function sitemap(config: SearchConfig): string {
-  const entries = PUBLIC_PAGES.filter((page) => isSearchVisible(page, config))
-    .map((page) => `<url><loc>${escapeXml(absolutePath(config.PUBLIC_ORIGIN, page.path))}</loc></url>`)
-    .join("");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>\n`;
-}
-
-export function robots(config: SearchConfig): string {
-  // Let crawlers read noindex on excluded pages once launched. Authentication, never robots, protects private data.
-  return config.SEARCH_LISTING === "on"
-    ? `User-agent: *\nAllow: /\n\nSitemap: ${absolutePath(config.PUBLIC_ORIGIN, "/sitemap.xml")}\n`
-    : "User-agent: *\nDisallow: /\n";
 }

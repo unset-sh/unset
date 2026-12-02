@@ -3,14 +3,18 @@ import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
+import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
 import type { PublicProfilesPort } from "./service.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
+/** No member has made a Search and AI choice unless a test says so. */
+const noChoices = { get: async () => DISCOVERABILITY_OFF };
+
 const get = (actor: string, read: PublicProfilesPort["read"]) =>
-  internalApi(testDeps({ publicProfiles: { read }, sessions: { current: async () => null } })).handle(
-    new Request(`http://backend/users/${actor}/profile`),
-  );
+  internalApi(
+    testDeps({ publicProfiles: { read }, discoverability: noChoices, sessions: { current: async () => null } }),
+  ).handle(new Request(`http://backend/users/${actor}/profile`));
 
 describe("GET /users/:actor/profile", () => {
   test("returns the resolver profile with no session", async () => {
@@ -26,6 +30,7 @@ describe("GET /users/:actor/profile", () => {
       handle: "handle.invalid",
       displayName: "Ada",
       cards: [],
+      search: { indexable: false },
     });
   });
 
@@ -48,6 +53,7 @@ describe("GET /users/:actor/profile", () => {
         { kind: "text", text: "# First" },
         { kind: "text", text: "Second, with *emphasis*." },
       ],
+      search: { indexable: false },
     });
   });
 
@@ -157,6 +163,7 @@ describe("who sees the page and its private cards", () => {
     const app = internalApi(
       testDeps({
         publicProfiles: { read: read(visibility) },
+        discoverability: noChoices,
         privatePages: space(asked),
         sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
         authorizer: {
@@ -189,5 +196,74 @@ describe("who sees the page and its private cards", () => {
   test("a page kept from the caller shows its profile and no cards", async () => {
     expect(await as(null, "signed-in")).toMatchObject({ cards: [], restricted: true });
     expect(await as(BOB, "owner-only")).toMatchObject({ cards: [], restricted: true });
+  });
+});
+
+describe("how the public page meets search", () => {
+  const CHOSEN: Discoverability = {
+    searchEngines: true,
+    aiSearch: false,
+    title: "Ada — coastal notes",
+    description: "Notes on coasts.",
+  };
+  const page = async (
+    visibility: "public" | "signed-in" | "owner-only",
+    choices: () => Promise<Discoverability>,
+    asked: string[] = [],
+  ) => {
+    const app = internalApi(
+      testDeps({
+        publicProfiles: {
+          read: async () => ({ ok: true, profile: { did: DID, handle: "ada.example.com" }, cards: [], visibility }),
+        },
+        discoverability: {
+          get: async (did) => {
+            asked.push(did);
+            return choices();
+          },
+        },
+        sessions: { current: async () => null },
+        authorizer: { may: async () => "deny" },
+      }),
+    );
+    const response = await app.handle(new Request(`http://backend/users/${DID}/profile`));
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { search: unknown }).search;
+  };
+
+  test("a public page whose member let search engines list it is indexable, with their override", async () => {
+    expect(await page("public", async () => CHOSEN)).toEqual({
+      indexable: true,
+      title: CHOSEN.title,
+      description: CHOSEN.description,
+    });
+  });
+
+  test("AI search alone publishes the override and keeps the page out of search engines", async () => {
+    expect(await page("public", async () => ({ ...CHOSEN, searchEngines: false, aiSearch: true }))).toEqual({
+      indexable: false,
+      title: CHOSEN.title,
+      description: CHOSEN.description,
+    });
+  });
+
+  test("an override is not published before the member opts in", async () => {
+    expect(await page("public", async () => ({ ...CHOSEN, searchEngines: false }))).toEqual({ indexable: false });
+  });
+
+  test("a page that is not public is never indexable, and its choices are not read", async () => {
+    for (const visibility of ["signed-in", "owner-only"] as const) {
+      const asked: string[] = [];
+      expect(await page(visibility, async () => CHOSEN, asked)).toEqual({ indexable: false });
+      expect(asked).toEqual([]);
+    }
+  });
+
+  test("choices that cannot be read keep the page out of search and still show it", async () => {
+    expect(
+      await page("public", async () => {
+        throw new Error("database down");
+      }),
+    ).toEqual({ indexable: false });
   });
 });

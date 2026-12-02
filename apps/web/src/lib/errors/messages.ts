@@ -58,6 +58,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
+  // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
+  "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
   "security.sign_in_again":
     "To add a passkey, you need to have signed in within the last day. Sign out, sign in again, then add it.",
   "security.expired": "That took too long, or the page was used twice. Start adding the passkey again.",

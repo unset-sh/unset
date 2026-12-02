@@ -22,8 +22,11 @@ receive `noindex` by default.
    `policy.ts` only when the route is intended for public search. The hook also requires a successful HTML response;
    a missing flag, error or data request remains excluded. See `src/routes/+page.server.ts` for the current example.
 4. Include eligible canonical pages in the sitemap using the same `isSearchVisible` predicate. `PUBLIC_PAGES`
-   currently contains only the fixed homepage. Dynamic content must be queried from authorized public records;
-   do not enumerate account routes or assume a public page permits search listing.
+   contains the fixed homepage; `src/lib/server/crawlers.ts` adds the members' pages from the API's listing of
+   public pages whose members opted in (Settings › Privacy › Search and AI). Dynamic content must be queried from
+   authorized public records; do not enumerate account routes or assume a public page permits search listing. The
+   member page (`src/routes/(app)/@[actor=actor]`) is the example of content-level consent: its load takes
+   `searchVisible` and the search title and description from the API's `search` answer.
 5. Add response tests to `src/seo.test.ts` for listing off/on, private or removed content, canonical variants,
    error statuses, metadata and image availability. After installing the workspace dependencies at the repository
    root, run `bun run check` and `bun run test` from `apps/web`.
@@ -51,7 +54,8 @@ The homepage emits only accurate `WebSite` data. Future pages can supply `struct
 it safely as JSON-LD. Use the matching schema and actual visible fields: `ProfilePage` for a public creator,
 `Article` or `BlogPosting` for an article, and `DiscussionForumPosting` for a genuine discussion. A community
 collection links to its public entries. Do not invent dates, replies, counts, ratings or content to qualify for a
-search feature. Blog feeds, public profiles, communities and their schemas arrive with those features.
+search feature. Blog feeds, communities and their schemas arrive with those features. Public profiles emit no `ProfilePage`
+JSON-LD yet.
 
 Google selects result presentation. Markup establishes eligibility, not a guaranteed result or ranking. Read its
 [structured data policies](https://developers.google.com/search/docs/appearance/structured-data/sd-policies),
