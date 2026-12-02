@@ -183,7 +183,7 @@ describe("role passwords against Postgres", () => {
     const first = newPasswords(secrets);
     expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).toEqual({
       ok: true,
-      roles: ["backend", "backend_auth"],
+      roles: ["backend", "backend_auth", "door"],
     });
     for (const role of ROSTER) expect(await holds(role.name, first[role.name] as string)).toBe(true);
     const second = newPasswords(secrets);

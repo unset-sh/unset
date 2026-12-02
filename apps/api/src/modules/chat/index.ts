@@ -1,11 +1,13 @@
 // Chat on unset.cc, unset.sh's side: the caller's sign-in ticket for the door, another member's chat contact, and the
 // caller's count of conversations with new messages. The contact lookup asks the authorizer whether the caller may
 // read the member's profile, and answers one 404 for every way it can fail (Undefined6799/unset ADR 0003), so it never
-// tells a private member from a stranger or from a member without chat.
+// tells a private member from a stranger or from a member without chat. The door on unset.cc asks the same two
+// questions (a contact, and a partner's public name) with an envelope it signs, naming the member its browser signed
+// in as; those get the same read and the same 404 as that member would.
 import { Elysia } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import { type Authorizer, ownProfile, type Principal, principalOf } from "../../domains/authz/index.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
-import { parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -14,9 +16,13 @@ import {
   Contact,
   Count,
   DidParam,
+  DoorEnvelope,
+  DoorRefused,
+  DoorUnavailable,
   NoContact,
   NoDecision,
   NoSession,
+  PartnerName,
   Ticket,
   TicketForbidden,
   TicketRequest,
@@ -30,6 +36,14 @@ export type ChatDeps = {
 };
 
 export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
+  /** What `viewer` may learn of `did`: `found` only when it may read their profile; every other no is `null`. */
+  const readable = async <T>(viewer: Principal, did: Did, found: () => Promise<T | null>) => {
+    const decision = await authorizer.may(viewer, "read", ownProfile(did));
+    if (decision === "unavailable") return "unavailable" as const;
+    return decision === "allow" ? found() : null;
+  };
+  const contactFor = (viewer: Principal, did: Did) => readable(viewer, did, () => chat.contact(did));
+
   return new Elysia({ name: "chat" })
     .use(authz({ sessions, authorizer }))
     .post(
@@ -91,11 +105,64 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
       },
       async ({ params, session, status }) => {
         const did = parseDid(params.did);
-        if (did === null) return status(404, problem(404, "not_found"));
-        const decision = await authorizer.may(principalOf(session), "read", ownProfile(did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        const localpart = decision === "allow" ? await chat.contact(did) : null;
+        const localpart = did === null ? null : await contactFor(principalOf(session), did);
+        if (localpart === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         return localpart === null ? status(404, problem(404, "not_found")) : { localpart };
+      },
+    )
+    .post(
+      "/chat-door/contacts",
+      {
+        // No session: the door's signed envelope names the viewer, and the authorizer is asked for them.
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: Contact, 401: DoorRefused, 404: NoContact, 503: DoorUnavailable, ...ALWAYS },
+        detail: {
+          summary: "A member's chat localpart, asked by the chat door for the member its browser signed in as",
+          description:
+            "The envelope is signed by the door's key (kid `door`, audience `api`), lives at most 60 seconds and is " +
+            "accepted once; its fields are exactly `cmd: contact`, `viewer` and `did`. The answer is the one " +
+            "`GET /users/:did/chat-contact` gives `viewer`, the same 404 included. A refused envelope is " +
+            "`door_refused`; chat not configured is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const ask = await chat.doorAsk("contact", body.envelope);
+        if (ask === "unavailable") return status(503, problem(503, "chat_unavailable"));
+        if (ask?.cmd !== "contact") return status(401, problem(401, "door_refused"));
+        const localpart = await contactFor(principalOf({ did: ask.viewer }), ask.did);
+        if (localpart === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        return localpart === null ? status(404, problem(404, "not_found")) : { localpart };
+      },
+    )
+    .post(
+      "/chat-door/names",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: PartnerName, 401: DoorRefused, 404: NoContact, 503: DoorUnavailable, ...ALWAYS },
+        detail: {
+          summary: "A chat partner's public name, asked by the chat door (Undefined6799/unset ADR 0107)",
+          description:
+            "The envelope's fields are exactly `cmd: name`, `viewer` and `localpart`. The answer is the member's " +
+            "profile display name, else their handle, when `viewer` may read their profile and their chat account " +
+            "is ready; an unknown localpart, a profile `viewer` may not read and a member with no name are the same " +
+            "`not_found`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const ask = await chat.doorAsk("name", body.envelope);
+        if (ask === "unavailable") return status(503, problem(503, "chat_unavailable"));
+        if (ask?.cmd !== "name") return status(401, problem(401, "door_refused"));
+        const owner = await chat.owner(ask.localpart);
+        const name =
+          owner === null ? null : await readable(principalOf({ did: ask.viewer }), owner, () => chat.name(owner));
+        if (name === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        return name === null ? status(404, problem(404, "not_found")) : { name };
       },
     )
     .get(

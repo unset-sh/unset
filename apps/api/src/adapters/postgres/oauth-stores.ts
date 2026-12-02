@@ -8,7 +8,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { SealError, type Sealer } from "../seal/index.ts";
+import { SealError, type Sealer } from "@unset-sh/seal";
 import { compile, createDb, type Db, oauthSession, oauthState } from "@unset-sh/db";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";

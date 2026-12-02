@@ -1,0 +1,357 @@
+// The door's public listener against in-memory ports: what each refusal is, which cookie a redeem reads and sets, and
+// the page's CSP. test/store.integration.test.ts runs the same flows against Postgres.
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { signEnvelope } from "@unset-sh/chat-envelope";
+import { createCountDoor } from "./count.ts";
+import type { BrowserRow, Browsers, ChatAdmin } from "./domain/browser.ts";
+import type { PushKeys } from "./domain/push.ts";
+import type { SetupClaims } from "./domain/setup.ts";
+import { pageCsp } from "./page.ts";
+import { BROWSER_COOKIE, createDoor, createLogger, type Lookups, STATE_COOKIE } from "./routes.ts";
+
+const ORIGIN = "https://unset.cc";
+const WEB = "https://unset.sh";
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const LOCAL = "a".repeat(24);
+const STATE = "S".repeat(43);
+const SESSION_REF = "R".repeat(43);
+const NOW = Date.parse("2026-12-02T12:00:00Z");
+const ULID = (n: number) => `01JDXQ7Y3Z8K4M2N6P9R0S1T${String(n).padStart(2, "0")}`;
+
+const api = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
+const silent = createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined });
+
+const done = <T>(value: T) => Promise.resolve(value);
+
+/** The ports in memory, and what chat-admin was asked. */
+function memory() {
+  const rows: BrowserRow[] = [];
+  const burnt = new Set<string>();
+  const calls: string[] = [];
+  const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+  let minted = 0;
+  const browsers: Browsers = {
+    find: (hash, did) => done(rows.find((r) => hex(r.browserHash) === hex(hash) && r.did === did) ?? null),
+    findDevice: (hash, device) =>
+      done(rows.find((r) => hex(r.browserHash) === hex(hash) && r.deviceId === device) ?? null),
+    add: (row) => {
+      if (rows.some((r) => hex(r.browserHash) === hex(row.browserHash) && r.did === row.did)) return done("taken");
+      rows.push(row);
+      return done("added");
+    },
+    renew: (row, sessionId) => {
+      const at = rows.findIndex((r) => r.id === row.id);
+      if (at !== -1) rows[at] = { ...row, sessionId };
+      return done(at !== -1);
+    },
+    remove: (row) => {
+      rows.splice(
+        rows.findIndex((r) => r.id === row.id),
+        1,
+      );
+      return done(undefined);
+    },
+    burn: (jti) => done(!burnt.has(jti) && Boolean(burnt.add(jti))),
+  };
+  let adminDown = false;
+  const chatAdmin: ChatAdmin = {
+    mint: (user, device) => {
+      calls.push(`mint ${user} ${device}`);
+      if (adminDown) return done("unavailable" as const);
+      minted += 1;
+      return done({ token: `token-${minted}`, sessionId: ULID(minted), expiresAt: "2026-12-03T12:00:00.000Z" });
+    },
+    revoke: (user, session) => {
+      calls.push(`revoke ${user} ${session}`);
+      return done(!adminDown);
+    },
+  };
+  const claimed = new Map<string, { id: string; until: number }>();
+  const claims: SetupClaims = {
+    claim: (row, seconds) => {
+      const held = claimed.get(row.localpart);
+      if (held && held.id !== row.id && held.until > NOW) return done("elsewhere" as const);
+      claimed.set(row.localpart, { id: row.id, until: NOW + seconds * 1000 });
+      return done("claimed" as const);
+    },
+    release: (row) => {
+      if (claimed.get(row.localpart)?.id === row.id) claimed.delete(row.localpart);
+      return done(undefined);
+    },
+  };
+  const pushed = new Map<string, { did: string; unread: number | null }>();
+  const pushKeys: PushKeys = {
+    issue: (row, hash) => done(void pushed.set(hex(hash), { did: row.did, unread: null })),
+    record: (hash, unread) => {
+      const entry = pushed.get(hex(hash));
+      if (entry && unread !== null) entry.unread = unread;
+      return done(entry !== undefined);
+    },
+    latest: (did) => done([...pushed.values()].findLast((e) => e.did === did && e.unread !== null)?.unread ?? null),
+  };
+  const asked: string[] = [];
+  const lookups: Lookups = {
+    contact: (viewer, did) => {
+      asked.push(`contact ${viewer} ${did}`);
+      return done(did === OTHER ? { value: LOCAL } : null);
+    },
+    name: (viewer, localpart) => {
+      asked.push(`name ${viewer} ${localpart}`);
+      return done({ value: "Other" });
+    },
+  };
+  return {
+    rows,
+    calls,
+    asked,
+    ports: { browsers, chatAdmin, claims, pushKeys, lookups },
+    down: () => {
+      adminDown = true;
+    },
+  };
+}
+
+let world: ReturnType<typeof memory>;
+let app: ReturnType<typeof createDoor>;
+beforeEach(() => {
+  world = memory();
+  let n = 0;
+  app = createDoor({
+    origin: ORIGIN,
+    webOrigin: WEB,
+    serverName: "unset.cc",
+    notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
+    page: { html: "<!doctype html><title>chat</title>", files: new Map() },
+    apiKeys: new Map([["api", api.publicKey]]),
+    ...world.ports,
+    random: (bytes) => new Uint8Array(bytes).fill(++n),
+    now: () => new Date(NOW),
+    log: silent,
+  });
+});
+
+const ticket = (claims: Record<string, string | number> = {}) =>
+  signEnvelope(api.privateKey, "api", {
+    aud: "chat-door",
+    jti: crypto.randomUUID().replaceAll("-", ""),
+    exp: NOW / 1000 + 60,
+    did: DID,
+    localpart: LOCAL,
+    sessionRef: SESSION_REF,
+    state: STATE,
+    ...claims,
+  });
+const post = (path: string, body: unknown, cookies: Record<string, string> = {}, origin = ORIGIN) =>
+  app.handle(
+    new Request(`${ORIGIN}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        cookie: Object.entries(cookies)
+          .map(([k, v]) => `${k}=${v}`)
+          .join("; "),
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+const setCookies = (response: Response) => response.headers.getSetCookie();
+const browserOf = (response: Response) =>
+  setCookies(response)
+    .find((c) => c.startsWith(`${BROWSER_COOKIE}=`))
+    ?.split(";")[0]
+    ?.slice(BROWSER_COOKIE.length + 1) as string;
+const redeemed = async (cookies: Record<string, string> = { [STATE_COOKIE]: STATE }, path = "/sign-in/redeem") => {
+  const response = await post(path, { ticket: await ticket() }, cookies);
+  return { response, body: (await response.json()) as Record<string, unknown> };
+};
+
+describe("POST /sign-in/redeem", () => {
+  test("signs a new browser in on a fresh device with its own lock key, and sets the browser cookie", async () => {
+    const { response, body } = await redeemed();
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ token: "token-1", userId: `@${LOCAL}:unset.cc`, newDevice: true, returnTo: "/" });
+    expect(String(body.deviceId)).toMatch(/^[A-Z0-9]{16}$/);
+    expect(Buffer.from(String(body.lockKey), "base64url")).toHaveLength(32);
+    expect(world.calls).toEqual([`mint ${LOCAL} ${String(body.deviceId)}`]);
+    expect(world.rows).toHaveLength(1);
+    const cookie = setCookies(response).find((c) => c.startsWith(`${BROWSER_COOKIE}=`)) ?? "";
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("SameSite=Strict");
+    expect(setCookies(response).find((c) => c.startsWith(`${STATE_COOKIE}=`))).toContain("Max-Age=0");
+  });
+
+  test("a replayed ticket, an expired one and another browser's one-time value are 401, before chat-admin", async () => {
+    const used = await ticket();
+    expect((await post("/sign-in/redeem", { ticket: used }, { [STATE_COOKIE]: STATE })).status).toBe(200);
+    world.calls.length = 0;
+    const refusals = [
+      await post("/sign-in/redeem", { ticket: used }, { [STATE_COOKIE]: STATE }),
+      await post("/sign-in/redeem", { ticket: await ticket({ exp: NOW / 1000 - 1 }) }, { [STATE_COOKIE]: STATE }),
+      await post("/sign-in/redeem", { ticket: await ticket() }, { [STATE_COOKIE]: "T".repeat(43) }),
+      await post("/sign-in/redeem", { ticket: await ticket() }),
+      await post("/sign-in/redeem", { ticket: await ticket({ aud: "chat-admin" }) }, { [STATE_COOKIE]: STATE }),
+    ];
+    for (const refused of refusals) {
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ code: "ticket_refused" });
+    }
+    expect(world.calls).toEqual([]);
+  });
+
+  test("the same browser signs in again on its own device, and its old session ends", async () => {
+    const first = await redeemed();
+    const browser = browserOf(first.response);
+    const again = await redeemed({ [STATE_COOKIE]: STATE, [BROWSER_COOKIE]: browser });
+    expect(again.body).toMatchObject({ deviceId: first.body.deviceId, lockKey: first.body.lockKey, newDevice: false });
+    expect(world.calls.slice(1)).toEqual([
+      `mint ${LOCAL} ${String(first.body.deviceId)}`,
+      `revoke ${LOCAL} ${ULID(1)}`,
+    ]);
+  });
+
+  test("the box's redeem keeps its cookies partitioned to unset.sh's frame", async () => {
+    const { response } = await redeemed({ [STATE_COOKIE]: STATE }, "/sign-in/redeem?dock");
+    const cookie = setCookies(response).find((c) => c.startsWith(`${BROWSER_COOKIE}=`)) ?? "";
+    expect(cookie).toContain("SameSite=None");
+    expect(cookie).toContain("Partitioned");
+  });
+
+  test("chat-admin down is 503 and keeps nothing", async () => {
+    world.down();
+    expect((await redeemed()).response.status).toBe(503);
+    expect(world.rows).toEqual([]);
+  });
+
+  test("a POST from another origin, or with none, is refused before it runs", async () => {
+    const response = await post("/sign-in/redeem", { ticket: await ticket() }, { [STATE_COOKIE]: STATE }, WEB);
+    expect(response.status).toBe(403);
+    expect(world.calls).toEqual([]);
+  });
+});
+
+describe("the routes behind the browser cookie", () => {
+  const signedIn = async () => {
+    const { response, body } = await redeemed();
+    return { browser: { [BROWSER_COOKIE]: browserOf(response) }, deviceId: String(body.deviceId) };
+  };
+
+  test("log-out revokes the session, then forgets the row and its lock key", async () => {
+    const { browser, deviceId } = await signedIn();
+    const response = await post("/log-out", { deviceId }, browser);
+    expect(await response.json()).toEqual({ signedOut: true });
+    expect(world.calls.at(-1)).toBe(`revoke ${LOCAL} ${ULID(1)}`);
+    expect(world.rows).toEqual([]);
+  });
+
+  test("log-out keeps the row when chat-admin cannot revoke", async () => {
+    const { browser, deviceId } = await signedIn();
+    world.down();
+    expect((await post("/log-out", { deviceId }, browser)).status).toBe(503);
+    expect(world.rows).toHaveLength(1);
+  });
+
+  test("a second browser of the account cannot claim setup while the first holds it", async () => {
+    const first = await signedIn();
+    const second = await signedIn();
+    expect(await (await post("/setup/claim", { deviceId: first.deviceId }, first.browser)).json()).toEqual({
+      claimed: true,
+    });
+    const refused = await post("/setup/claim", { deviceId: second.deviceId }, second.browser);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ code: "setup_elsewhere" });
+    await post("/setup/release", { deviceId: first.deviceId }, first.browser);
+    expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(200);
+  });
+
+  test("a device the browser does not hold is 401, and another browser's log-out ends nothing", async () => {
+    const { deviceId } = await signedIn();
+    const stranger = { [BROWSER_COOKIE]: "Z".repeat(43) };
+    for (const path of ["/setup/claim", "/setup/release", "/push/key"]) {
+      expect((await post(path, { deviceId }, stranger)).status).toBe(401);
+    }
+    expect((await post("/chat-id", { deviceId, did: OTHER }, stranger)).status).toBe(401);
+    expect((await post("/log-out", { deviceId }, {})).status).toBe(401);
+    expect((await post("/log-out", { deviceId }, stranger)).status).toBe(200);
+    expect(world.calls.filter((call) => call.startsWith("revoke"))).toEqual([]);
+    expect(world.rows).toHaveLength(1);
+  });
+
+  test("the chat id and the partner's name are asked as the member this browser signed in as", async () => {
+    const { browser, deviceId } = await signedIn();
+    expect(await (await post("/chat-id", { deviceId, did: OTHER }, browser)).json()).toEqual({
+      chatId: `@${LOCAL}:unset.cc`,
+    });
+    expect((await post("/chat-id", { deviceId, did: DID }, browser)).status).toBe(404);
+    const named = await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser);
+    expect(await named.json()).toEqual({ name: "Other" });
+    expect(world.asked).toEqual([`contact ${DID} ${OTHER}`, `contact ${DID} ${DID}`, `name ${DID} ${LOCAL}`]);
+    expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
+  });
+
+  test("a pushkey is counted; a key the door never issued is rejected", async () => {
+    const { browser, deviceId } = await signedIn();
+    const { pushkey, url } = (await (await post("/push/key", { deviceId }, browser)).json()) as Record<string, string>;
+    expect(url).toBe("http://10.250.38.19:8090/_matrix/push/v1/notify");
+    const count = createCountDoor({ keys: world.ports.pushKeys, log: silent });
+    const notify = (keys: string[], unread: number) =>
+      count.handle(
+        new Request("http://10.250.38.19:8090/_matrix/push/v1/notify", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            notification: { counts: { unread }, devices: keys.map((key) => ({ app_id: "cc.unset", pushkey: key })) },
+          }),
+        }),
+      );
+    const unknown = "U".repeat(43);
+    expect(await (await notify([pushkey as string, unknown], 3)).json()).toEqual({ rejected: [unknown] });
+    const read = await count.handle(new Request(`http://10.250.38.19:8090/count?did=${DID}`));
+    expect(await read.json()).toEqual({ unread: 3 });
+    expect(
+      createHash("sha256")
+        .update(pushkey as string)
+        .digest(),
+    ).toHaveLength(32);
+  });
+});
+
+describe("what the public listener serves", () => {
+  test("the count routes are not on it", async () => {
+    expect((await app.handle(new Request(`${ORIGIN}/count?did=${DID}`))).status).toBe(404);
+    const notify = await post("/_matrix/push/v1/notify", { notification: { devices: [] } });
+    expect(notify.status).toBe(404);
+  });
+
+  test("the page carries ADR 0099's CSP, framable by unset.sh only at /?dock", async () => {
+    const page = await app.handle(new Request(`${ORIGIN}/`));
+    expect(page.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; script-src https://unset.cc/assets/ 'wasm-unsafe-eval'; style-src https://unset.cc/assets/; " +
+        "font-src https://unset.cc/assets/; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
+        "form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types svelte-trusted-html",
+    );
+    expect(page.headers.get("x-frame-options")).toBe("DENY");
+    const dock = await app.handle(new Request(`${ORIGIN}/?dock`));
+    expect(dock.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN, WEB));
+    expect(dock.headers.get("content-security-policy")).toContain(`frame-ancestors ${WEB};`);
+    expect(dock.headers.get("x-frame-options")).toBeNull();
+    for (const path of ["/sign-in", "/assets/missing.js", "/nowhere"]) {
+      const answer = await app.handle(new Request(`${ORIGIN}${path}`));
+      expect(answer.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");
+      expect(answer.headers.get("x-frame-options")).toBe("DENY");
+    }
+  });
+
+  test("GET /sign-in sets the one-time value and sends the tab to unset.sh's hop", async () => {
+    const response = await app.handle(new Request(`${ORIGIN}/sign-in?return=/somewhere`));
+    expect(response.status).toBe(303);
+    const state = setCookies(response).find((c) => c.startsWith(`${STATE_COOKIE}=`)) ?? "";
+    const value = state.split(";")[0]?.slice(STATE_COOKIE.length + 1);
+    expect(response.headers.get("location")).toBe(`${WEB}/chat/sign-in?state=${value}`);
+    expect(state).toContain("SameSite=Lax");
+    expect((await app.handle(new Request(`${ORIGIN}/sign-in?return=//evil.example`))).status).toBe(400);
+  });
+});

@@ -3,6 +3,7 @@
 export { compile, createDb, type Db, type Pool, ping } from "./db.ts";
 export {
   chatAccount,
+  chatJti,
   notification,
   notificationAccountSeen,
   notificationSessionSeen,

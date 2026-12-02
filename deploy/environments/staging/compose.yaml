@@ -66,7 +66,7 @@ services:
       UNSET_COMMIT: ${UNSET_COMMIT:?Set the full source commit used by both app images}
       PG_USER: migrator
       PG_PASSWORD_FILE: /run/secrets/pg_migrator_password
-    secrets: [pg_migrator_password, pg_backend_password, pg_backend_auth_password]
+    secrets: [pg_migrator_password, pg_backend_password, pg_backend_auth_password, pg_door_password]
     networks: [data]
     depends_on:
       postgres:
@@ -249,6 +249,9 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-backend-password
   pg_backend_auth_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-backend-auth-password
+  # The chat door's role (apps/chat-door); migrate sets it, as for every roster role.
+  pg_door_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-door-password
   openfga_config:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-config.yaml
   openfga_key:

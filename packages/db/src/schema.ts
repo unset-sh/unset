@@ -1,7 +1,21 @@
-// The `app` schema's tables, as migrations 0005 and later create them. Drizzle Kit reads this file through
+// The `app` schema's tables, as migrations 0005 and later create them, and the chat door's `door` schema. Drizzle Kit reads this file through
 // apps/api/drizzle.config.ts and writes each change's migration into apps/api, which still applies them.
 import { sql } from "drizzle-orm";
-import { boolean, check, customType, index, pgSchema, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  bytea,
+  check,
+  customType,
+  foreignKey,
+  index,
+  integer,
+  pgSchema,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 const app = pgSchema("app");
 
@@ -86,4 +100,105 @@ export const chatAccount = app.table(
     check("chat_account_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
     check("chat_account_state", sql`${table.state} IN ('pending', 'ready', 'locked', 'deleted')`),
   ],
+);
+
+/**
+ * The jtis of the chat door's signed lookups (contact and name) the API has accepted, so each envelope is used once.
+ * A row is only kept until its envelope could no longer pass the time check; the burn deletes those as it goes.
+ */
+export const chatJti = app.table(
+  "chat_jti",
+  {
+    jti: text().primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    index("chat_jti_expires").on(table.expiresAt),
+    check("chat_jti_form", sql`${table.jti} ~ '^[A-Za-z0-9_-]{16,64}$'`),
+  ],
+);
+
+/** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
+const door = pgSchema("door");
+
+/**
+ * One member signed in on one browser (Undefined6799/unset ADRs 0093 and 0095): the browser as sha256 of the door
+ * cookie's random bytes, so a row is not a cookie; the chat device the door drew for it, never given to another row;
+ * the MAS session that device holds now, which Log out revokes; the unset.sh session reference that signed it in, so
+ * unset.sh's Log out can name it; and the storage lock key of the device's local key store, sealed to this row.
+ */
+export const doorBrowser = door.table(
+  "browser",
+  {
+    id: uuid()
+      .primaryKey()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    browserHash: bytea("browser_hash").notNull(),
+    did: did().notNull(),
+    localpart: text().notNull(),
+    deviceId: text("device_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    sessionRef: text("session_ref").notNull(),
+    lockKey: sealed("lock_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    // DID first, so the member's rows (the count, a later erasure) are found through this constraint's index.
+    unique("browser_member").on(table.did, table.browserHash),
+    unique("browser_device").on(table.deviceId),
+    check("browser_hash_length", sql`octet_length(${table.browserHash}) = 32`),
+    check("browser_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("browser_device_form", sql`${table.deviceId} ~ '^[A-Z0-9]{16}$'`),
+    check("browser_session_form", sql`${table.sessionId} ~ '^[0-9A-HJKMNP-TV-Z]{26}$'`),
+    check("browser_session_ref_form", sql`${table.sessionRef} ~ '^[A-Za-z0-9_-]{43}$'`),
+  ],
+);
+
+/** Which browser runs an account's recovery-key setup, until when (ADR 0100): at most one at a time. */
+export const doorChatSetup = door.table(
+  "chat_setup",
+  {
+    localpart: text().primaryKey(),
+    browserId: uuid("browser_id").notNull(),
+    claimedUntil: timestamp("claimed_until", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    foreignKey({ name: "chat_setup_browser", columns: [table.browserId], foreignColumns: [doorBrowser.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * A browser's pushkey, kept as its sha256, and the last count of conversations with new messages Synapse pushed for
+ * it (ADRs 0094 and 0101). No message, sender or room: Synapse sends counts only (`include_content: false`).
+ */
+export const doorPush = door.table(
+  "push",
+  {
+    browserId: uuid("browser_id").primaryKey(),
+    keySha256: bytea("key_sha256").notNull(),
+    unread: integer(),
+    at: timestamp({ withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    foreignKey({ name: "push_browser", columns: [table.browserId], foreignColumns: [doorBrowser.id] }).onDelete(
+      "cascade",
+    ),
+    unique("push_key").on(table.keySha256),
+    check("push_key_length", sql`octet_length(${table.keySha256}) = 32`),
+    check("push_unread", sql`${table.unread} IS NULL OR ${table.unread} >= 0`),
+  ],
+);
+
+/** The jtis of the sign-in tickets the door redeemed, kept until the ticket could no longer pass anyway. */
+export const doorJti = door.table(
+  "jti",
+  {
+    jti: text().primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [check("jti_form", sql`${table.jti} ~ '^[A-Za-z0-9_-]{16,64}$'`)],
 );

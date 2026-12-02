@@ -1,0 +1,677 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ffaa10ba-cf5a-4a60-a340-10b6c39f2ac6",
+  "prevIds": [
+    "c57d9f50-e23b-4719-83a7-1c73e954b074"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "browser"
+      ],
+      "writes": [
+        "s|tbl|door.browser",
+        "n|tbl|door.browser",
+        "e|tbl|door.browser",
+        "n|rel|door.browser",
+        "n|type|door.browser",
+        "n|rel|door.browser_pkey",
+        "n|rel|door.browser_member",
+        "n|rel|door.browser_device"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "chat_setup"
+      ],
+      "writes": [
+        "s|tbl|door.chat_setup",
+        "n|tbl|door.chat_setup",
+        "e|tbl|door.chat_setup",
+        "n|rel|door.chat_setup",
+        "n|type|door.chat_setup",
+        "n|rel|door.chat_setup_pkey"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "jti"
+      ],
+      "writes": [
+        "s|tbl|door.jti",
+        "n|tbl|door.jti",
+        "e|tbl|door.jti",
+        "n|rel|door.jti",
+        "n|type|door.jti",
+        "n|rel|door.jti_pkey"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "push"
+      ],
+      "writes": [
+        "s|tbl|door.push",
+        "n|tbl|door.push",
+        "e|tbl|door.push",
+        "n|rel|door.push",
+        "n|type|door.push",
+        "n|rel|door.push_pkey",
+        "n|rel|door.push_key"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "door",
+        "chat_setup"
+      ],
+      "writes": [
+        "s|fk|door.chat_setup.chat_setup_browser",
+        "n|fk|door.chat_setup.chat_setup_browser",
+        "e|fk|door.chat_setup.chat_setup_browser",
+        "n|con|door.chat_setup.chat_setup_browser"
+      ],
+      "reads": [
+        "n|tbl|door.chat_setup",
+        "n|sch|door",
+        "n|tbl|door.browser",
+        "n|sch|door",
+        "n|col|door.chat_setup.browser_id",
+        "n|col|door.browser.id",
+        "e|uniqueness|door.browser.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "door",
+        "push"
+      ],
+      "writes": [
+        "s|fk|door.push.push_browser",
+        "n|fk|door.push.push_browser",
+        "e|fk|door.push.push_browser",
+        "n|con|door.push.push_browser"
+      ],
+      "reads": [
+        "n|tbl|door.push",
+        "n|sch|door",
+        "n|tbl|door.browser",
+        "n|sch|door",
+        "n|col|door.push.browser_id",
+        "n|col|door.browser.id",
+        "e|uniqueness|door.browser.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "browser",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "chat_setup",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "jti",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "push",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "pg_catalog.gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_hash",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "localpart",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "device_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "session_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "session_ref",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "lock_key",
+        "type": "types.sealed",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "chat_setup",
+        "name": "localpart",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "chat_setup",
+        "name": "browser_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "chat_setup",
+        "name": "claimed_until",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "jti",
+        "name": "jti",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "jti",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "browser_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "key_sha256",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "unread",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "chat_setup",
+        "name": "chat_setup_browser",
+        "nameExplicit": true,
+        "columns": [
+          "browser_id"
+        ],
+        "schemaTo": "door",
+        "tableTo": "browser",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "push_browser",
+        "nameExplicit": true,
+        "columns": [
+          "browser_id"
+        ],
+        "schemaTo": "door",
+        "tableTo": "browser",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "chat_setup",
+        "name": "chat_setup_pkey",
+        "columns": [
+          "localpart"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "jti",
+        "name": "jti_pkey",
+        "columns": [
+          "jti"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "push_pkey",
+        "columns": [
+          "browser_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_member",
+        "nameExplicit": true,
+        "columns": [
+          "did",
+          "browser_hash"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_device",
+        "nameExplicit": true,
+        "columns": [
+          "device_id"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "push_key",
+        "nameExplicit": true,
+        "columns": [
+          "key_sha256"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_hash_length",
+        "value": "octet_length(\"browser_hash\") = 32",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_localpart_form",
+        "value": "\"localpart\" ~ '^[a-z0-9]{24}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_device_form",
+        "value": "\"device_id\" ~ '^[A-Z0-9]{16}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_session_form",
+        "value": "\"session_id\" ~ '^[0-9A-HJKMNP-TV-Z]{26}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_session_ref_form",
+        "value": "\"session_ref\" ~ '^[A-Za-z0-9_-]{43}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "jti",
+        "name": "jti_form",
+        "value": "\"jti\" ~ '^[A-Za-z0-9_-]{16,64}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "push_key_length",
+        "value": "octet_length(\"key_sha256\") = 32",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "push",
+        "name": "push_unread",
+        "value": "\"unread\" IS NULL OR \"unread\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

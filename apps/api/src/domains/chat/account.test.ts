@@ -43,6 +43,7 @@ function store(initial: ChatAccount | null) {
       if (row?.state === "pending") row = { ...row, state: "ready" };
     },
     readyLocalpart: async () => (row?.state === "ready" ? row.localpart : null),
+    readyOwner: async () => null,
   };
   return { port, calls, row: () => row };
 }

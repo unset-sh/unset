@@ -3,7 +3,7 @@
 // open is deleted and reads as missing.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
-import { createSealer, parseKeyring } from "../seal/index.ts";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";

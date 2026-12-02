@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Localpart, newLocalpart } from "../../domains/chat/account.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createChatAccountStore } from "./chat-account-store.ts";
+import { createChatJtiStore } from "./chat-jti-store.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -35,6 +36,7 @@ describe("chat account store", () => {
     await store.markReady(did);
     expect(await store.find(did)).toEqual({ localpart, state: "ready" });
     expect(await store.readyLocalpart(did)).toBe(localpart);
+    expect(await store.readyOwner(localpart)).toBe(did);
   });
 
   test("racing first tickets keep one localpart", async () => {
@@ -52,6 +54,7 @@ describe("chat account store", () => {
     await store.markReady(did);
     expect((await store.find(did))?.state).toBe("locked");
     expect(await store.readyLocalpart(did)).toBeNull();
+    expect(await store.readyOwner((await store.find(did))?.localpart as Localpart)).toBeNull();
   });
 
   test("the table refuses a malformed localpart, a taken one, an unknown state and a bad DID", async () => {
@@ -73,5 +76,16 @@ describe("chat account store", () => {
     await expect(
       backend`UPDATE app.chat_account SET localpart = ${newLocalpart()} WHERE did = ${did}`,
     ).rejects.toThrow();
+  });
+
+  test("a door lookup's jti is accepted once, and expired ones are dropped", async () => {
+    const burn = createChatJtiStore(backend);
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    expect(await burn("j".repeat(22), exp)).toBe(true);
+    expect(await burn("j".repeat(22), exp)).toBe(false);
+    await postgres.sql(database, `INSERT INTO app.chat_jti VALUES ('${"o".repeat(22)}', now() - interval '1 hour')`);
+    await burn("k".repeat(22), exp);
+    expect(await postgres.sql(database, `SELECT count(*) FROM app.chat_jti WHERE jti = '${"o".repeat(22)}'`)).toBe("0");
+    await expect(burn("short", exp)).rejects.toThrow();
   });
 });

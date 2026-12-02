@@ -3,7 +3,7 @@
 // type `types.sealed` (migration 0004) has a row; a row with a `form` registers a text or bytea column that names a
 // stream-sealed object or holds a public-key record. The catalog query is
 // what the registry test compares against.
-import { type SealContext, sealContext } from "../seal/index.ts";
+import { type SealContext, sealContext } from "@unset-sh/seal";
 import type { Pool } from "./pool.ts";
 import registry from "./sealed-columns.json" with { type: "json" };
 

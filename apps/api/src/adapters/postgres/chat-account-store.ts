@@ -1,6 +1,7 @@
 // A member's chat account row (migration 20261202154912_chat_account), as `backend`. Drawing keeps whichever row came
 // first, so two first tickets at once agree on one localpart.
 import type { ChatAccount, ChatAccountState, ChatAccountStore, Localpart } from "../../domains/chat/account.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { localpart: string; state: string };
@@ -31,6 +32,12 @@ export function createChatAccountStore(pool: Pool): ChatAccountStore {
         SELECT localpart FROM app.chat_account WHERE did = ${did} AND state = 'ready'
       `) as { localpart: string }[];
       return row === undefined ? null : (row.localpart as Localpart);
+    },
+    async readyOwner(localpart) {
+      const [row] = (await pool`
+        SELECT did FROM app.chat_account WHERE localpart = ${localpart} AND state = 'ready'
+      `) as { did: string }[];
+      return row === undefined ? null : (row.did as Did);
     },
   };
 }

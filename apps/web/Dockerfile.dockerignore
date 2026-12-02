@@ -6,6 +6,7 @@
 !bunfig.toml
 !apps/api/package.json
 !apps/chat-admin/package.json
+!apps/chat-door/package.json
 !apps/image-worker/package.json
 !apps/web/package.json
 !packages/authz/package.json
@@ -17,6 +18,7 @@
 !packages/lexicons/package.json
 !packages/picture-metadata/package.json
 !packages/rendering/package.json
+!packages/seal/package.json
 !packages/server-kit/package.json
 !apps/web/tsconfig.json
 !apps/web/vite.config.ts

@@ -37,6 +37,8 @@ export type ChatAccountStore = {
   markReady(did: Did): Promise<void>;
   /** The localpart of a ready account, or null. */
   readyLocalpart(did: Did): Promise<Localpart | null>;
+  /** The member whose account with this localpart is ready, or null. */
+  readyOwner(localpart: Localpart): Promise<Did | null>;
 };
 
 /** chat-admin's `create_account`: true once the account exists in MAS, false when chat-admin did not say so. */

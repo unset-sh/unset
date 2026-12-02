@@ -16,7 +16,7 @@ import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
-import { createSealer, parseKeyring } from "../adapters/seal/index.ts";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../shared/log/index.ts";

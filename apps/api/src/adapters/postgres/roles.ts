@@ -22,10 +22,11 @@ const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/]+={0,2}\$[A-Za-z0-9+/]{43}=:[
 
 export type RosterEntry = { readonly name: string; readonly passwordFrom: string };
 
-/** The login roles migration 0002 creates, each with the secret file deployment mounts for it. */
+/** The login roles migration 0002 (and chat_door, for `door`) creates, each with the secret file deployment mounts for it. */
 export const ROSTER: readonly RosterEntry[] = [
   { name: "backend", passwordFrom: "pg_backend_password" },
   { name: "backend_auth", passwordFrom: "pg_backend_auth_password" },
+  { name: "door", passwordFrom: "pg_door_password" },
 ];
 
 export type PasswordSyncResult =

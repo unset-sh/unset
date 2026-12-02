@@ -139,7 +139,7 @@ describe("the Drizzle schemas describe the migrated database", () => {
     }
   }
 
-  test("every table in the app and auth schemas is declared", async () => {
+  test("every table in the app, door and auth schemas is declared", async () => {
     const declared = [...tablesOf(appSchema), ...tablesOf(authSchema)].map((t) => {
       const { schema, name } = getTableConfig(t);
       return `${schema}.${name}`;
@@ -148,7 +148,7 @@ describe("the Drizzle schemas describe the migrated database", () => {
       await postgres.sql(
         database,
         `SELECT table_schema || '.' || table_name FROM information_schema.tables
-          WHERE table_schema IN ('app', 'auth') AND table_type = 'BASE TABLE' ORDER BY table_schema || '.' || table_name COLLATE "C"`,
+          WHERE table_schema IN ('app', 'auth', 'door') AND table_type = 'BASE TABLE' ORDER BY table_schema || '.' || table_name COLLATE "C"`,
       )
     ).split("\n");
     expect(declared.sort((a, b) => (a < b ? -1 : 1))).toEqual(real);

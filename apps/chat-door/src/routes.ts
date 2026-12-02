@@ -1,0 +1,269 @@
+// The door's public listener on unset.cc (Undefined6799/unset ADRs 0093 decision 4, 0095, 0099, 0100, 0101, 0107 and
+// 0115). Every answer carries the security headers and no-store, except the page's content-hashed files; the page
+// itself carries ADR 0099's CSP, framable by unset.sh only at `/?dock`. Every POST must come from the door's own
+// origin. A refusal is `{ code }` with a fixed word; none carries a ticket, token, key, DID or chat id, and the log
+// line is the route template, method and status only.
+import { createHash } from "node:crypto";
+import type { KeyMap } from "@unset-sh/chat-envelope";
+import { defineLogger } from "@unset-sh/server-kit";
+import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
+import {
+  type Browsers,
+  type ChatAdmin,
+  DEVICE_ID,
+  LOCALPART,
+  logOut,
+  readTicket,
+  redeem,
+  VALUE_43,
+} from "./domain/browser.ts";
+import { issuePushKey, type PushKeys } from "./domain/push.ts";
+import { claimSetup, releaseSetup, type SetupClaims } from "./domain/setup.ts";
+import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
+
+export const createLogger = defineLogger(["http.request", "http.failed"], (error) =>
+  error instanceof Error ? error.name : "unknown",
+);
+export type Logger = ReturnType<typeof createLogger>;
+
+/** One answer of the API: a value, none (its one 404), or no answer at all. */
+export type Lookup = { readonly value: string } | null | "unavailable";
+/** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names). */
+export type Lookups = {
+  contact(viewer: string, did: string): Promise<Lookup>;
+  name(viewer: string, localpart: string): Promise<Lookup>;
+};
+
+export type DoorDeps = {
+  /** PUBLIC_ORIGIN, the door's own origin: the CSP's and the POST origin check's. */
+  readonly origin: string;
+  /** WEB_ORIGIN, unset.sh: where the hop signs its ticket, and the only framer of `/?dock`. */
+  readonly webOrigin: string;
+  /** The homeserver's server_name, the part after the colon in a chat id. */
+  readonly serverName: string;
+  /** Where the page's pusher sends counts: the internal count listener, the one address Synapse may push to. */
+  readonly notifyUrl: string;
+  readonly page: ChatPage;
+  /** The API's ticket key, as kid `api`. */
+  readonly apiKeys: KeyMap;
+  readonly browsers: Browsers;
+  readonly chatAdmin: ChatAdmin;
+  readonly claims: SetupClaims;
+  readonly pushKeys: PushKeys;
+  readonly lookups: Lookups;
+  readonly random: (bytes: number) => Uint8Array;
+  readonly now: () => Date;
+  readonly log: Logger;
+};
+
+/** Host-only, Secure, HttpOnly cookies (RFC 6265bis `__Host-`): the hop's one-time value and return path, and the browser. */
+export const STATE_COOKIE = "__Host-chat-state";
+export const RETURN_COOKIE = "__Host-chat-return";
+export const BROWSER_COOKIE = "__Host-chat-browser";
+const HOP_S = 600;
+/** 400 days, the longest a browser keeps a cookie, so an expired chat session finds its device and lock key again. */
+const BROWSER_S = 400 * 86_400;
+
+const SECURITY = {
+  "cache-control": "no-store",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
+  "referrer-policy": "no-referrer",
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+} as const;
+
+/** A path on this origin to come back to: one leading slash, printable ASCII, no backslash. */
+const RETURN_PATH = /^\/(?![/\\])[\x21-\x5b\x5d-\x7e]{0,511}$/;
+const MAX_DID = 2048;
+
+const Device = t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }, { additionalProperties: false });
+
+/** A cookie as the box (framed on unset.sh, ADR 0115) or a unset.cc tab keeps it. */
+const cookieFor = (dock: boolean, maxAge: number, tab: "lax" | "strict") => ({
+  path: "/",
+  secure: true,
+  httpOnly: true,
+  maxAge,
+  sameSite: dock ? ("none" as const) : tab,
+  partitioned: dock,
+});
+
+/** The browser's name in the list: sha256 of its cookie's bytes, so a row is never a cookie. */
+const browserHashOf = (value: string) =>
+  new Uint8Array(createHash("sha256").update(Buffer.from(value, "base64url")).digest());
+const cookieValue = (raw: unknown) => (typeof raw === "string" && VALUE_43.test(raw) ? raw : null);
+/** The return cookie's path, or `/` for one that is absent or does not decode to a path on this origin. */
+function returnPath(raw: unknown): string {
+  try {
+    const decoded = typeof raw === "string" ? decodeURIComponent(raw) : "/";
+    return RETURN_PATH.test(decoded) ? decoded : "/";
+  } catch {
+    return "/";
+  }
+}
+
+export function createDoor(deps: DoorDeps) {
+  const { origin, webOrigin, serverName, browsers, log } = deps;
+  const newValue = () => Buffer.from(deps.random(32)).toString("base64url");
+  const userId = (localpart: string) => `@${localpart}:${serverName}`;
+
+  return (
+    new Elysia({ name: "chat-door" })
+      .onRequest(({ set }) => {
+        Object.assign(set.headers, SECURITY);
+      })
+      .onError("global", ValidationError, ({ status }) => status(400, { code: "malformed" }))
+      .onError("global", ParseError, ({ status }) => status(400, { code: "malformed" }))
+      .onError("global", NotFound, ({ status }) => status(404, { code: "not_found" }))
+      .onError("global", ({ error, status }) => {
+        log.logError(error);
+        return status(503, { code: "unavailable" });
+      })
+      // A cookie rides along on any cross-site POST, so every POST must name this origin.
+      .onBeforeHandle(({ request, status }) => {
+        if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("origin") !== origin) {
+          return status(403, { code: "origin" });
+        }
+      })
+      .onAfterResponse(({ route, set }) => {
+        log.info("http.request", {
+          route: route ?? "/unmatched",
+          status: typeof set.status === "number" ? set.status : 200,
+        });
+      })
+      .get("/", ({ query, set }) => {
+        const dock = Object.hasOwn(query, "dock");
+        set.headers["content-type"] = "text/html; charset=utf-8";
+        set.headers["content-security-policy"] = pageCsp(origin, dock ? webOrigin : undefined);
+        // The box alone may be framed, by unset.sh alone: X-Frame-Options has no allow-list, so it goes.
+        if (dock) delete set.headers["x-frame-options"];
+        return deps.page.html;
+      })
+      .get(`${ASSETS}*`, ({ params, set, status }) => {
+        const file = deps.page.files.get(`${ASSETS}${params["*"]}`);
+        if (file === undefined) return status(404, { code: "not_found" });
+        set.headers["content-type"] = file.type;
+        set.headers["cache-control"] = "public, max-age=31536000, immutable";
+        return file.body;
+      })
+      // The hop from a unset.cc tab: the one-time value and the way back in cookies, then unset.sh signs the ticket.
+      .get(
+        "/sign-in",
+        { query: t.Object({ return: t.Optional(t.String({ maxLength: 512 })) }) },
+        ({ query, cookie, redirect, status }) => {
+          const back = query.return ?? "/";
+          if (!RETURN_PATH.test(back) || back.startsWith("/sign-in")) return status(400, { code: "bad_return" });
+          const state = newValue();
+          cookie[STATE_COOKIE]?.set({ value: state, ...cookieFor(false, HOP_S, "lax") });
+          cookie[RETURN_COOKIE]?.set({ value: encodeURIComponent(back), ...cookieFor(false, HOP_S, "lax") });
+          return redirect(`${webOrigin}/chat/sign-in?state=${state}`, 303);
+        },
+      )
+      // The hop from the box (ADR 0115 decision 2): its one-time value, partitioned to the box, which the box hands
+      // the shell; the shell's own navigation of the frame then reaches unset.sh with its cookies.
+      .post("/sign-in/dock", ({ cookie }) => {
+        const state = newValue();
+        cookie[STATE_COOKIE]?.set({ value: state, ...cookieFor(true, HOP_S, "lax") });
+        return { state };
+      })
+      .post(
+        "/sign-in/redeem",
+        {
+          body: t.Object({ ticket: t.String({ minLength: 1, maxLength: 4096 }) }, { additionalProperties: false }),
+          query: t.Object({ dock: t.Optional(t.String({ maxLength: 0 })) }),
+        },
+        async ({ body, query, cookie, status }) => {
+          const dock = query.dock !== undefined;
+          const state = cookieValue(cookie[STATE_COOKIE]?.value);
+          const back = cookie[RETURN_COOKIE]?.value;
+          cookie[STATE_COOKIE]?.set({ value: "", ...cookieFor(dock, 0, "lax") });
+          if (!dock) cookie[RETURN_COOKIE]?.set({ value: "", ...cookieFor(false, 0, "lax") });
+          const browser = cookieValue(cookie[BROWSER_COOKIE]?.value) ?? newValue();
+          const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
+          const outcome = await redeem(deps, { ticket, state, browserHash: browserHashOf(browser) });
+          if (outcome.kind === "refused") return status(401, { code: "ticket_refused" });
+          if (outcome.kind === "busy") return status(409, { code: "busy" });
+          if (outcome.kind !== "signed_in") return status(503, { code: "unavailable" });
+          cookie[BROWSER_COOKIE]?.set({ value: browser, ...cookieFor(dock, BROWSER_S, "strict") });
+          const { row, minted, newDevice } = outcome;
+          return {
+            token: minted.token,
+            deviceId: row.deviceId,
+            userId: userId(row.localpart),
+            lockKey: Buffer.from(row.lockKey).toString("base64url"),
+            expiresAt: minted.expiresAt,
+            newDevice,
+            returnTo: returnPath(back),
+          };
+        },
+      )
+      // The routes below act for the device the browser cookie holds; a browser without that device is 401.
+      .derive(({ cookie }) => {
+        const value = cookieValue(cookie[BROWSER_COOKIE]?.value);
+        return { browserHash: value === null ? null : browserHashOf(value) };
+      })
+      .post("/log-out", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        const outcome = await logOut(deps, browserHash, body.deviceId);
+        return outcome === "signed_out" ? { signedOut: true } : status(503, { code: "unavailable" });
+      })
+      .post("/setup/claim", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        const outcome = await claimSetup(deps, browserHash, body.deviceId);
+        if (outcome === "no_session") return status(401, { code: "no_session" });
+        if (outcome === "elsewhere") return status(409, { code: "setup_elsewhere" });
+        return { claimed: true };
+      })
+      .post("/setup/release", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        const outcome = await releaseSetup(deps, browserHash, body.deviceId);
+        return outcome === "no_session" ? status(401, { code: "no_session" }) : { released: true };
+      })
+      .post("/push/key", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        const keys = { browsers, keys: deps.pushKeys };
+        const pushkey = await issuePushKey(keys, deps.random, browserHash, body.deviceId);
+        return pushkey === null ? status(401, { code: "no_session" }) : { pushkey, url: deps.notifyUrl };
+      })
+      // The chat id behind a profile's Message link, asked as the member this browser signed in as (ADR 0101 d3).
+      .post(
+        "/chat-id",
+        {
+          body: t.Object(
+            { deviceId: t.String({ pattern: DEVICE_ID.source }), did: t.String({ maxLength: MAX_DID }) },
+            { additionalProperties: false },
+          ),
+        },
+        async ({ body, browserHash, status }) => {
+          const row = browserHash === null ? null : await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const localpart = await deps.lookups.contact(row.did, body.did);
+          if (localpart === "unavailable") return status(503, { code: "unavailable" });
+          return localpart === null ? status(404, { code: "not_found" }) : { chatId: userId(localpart.value) };
+        },
+      )
+      // A chat partner's public name (ADR 0107), asked the same way.
+      .post(
+        "/chat-name",
+        {
+          body: t.Object(
+            { deviceId: t.String({ pattern: DEVICE_ID.source }), chatId: t.String({ maxLength: 256 }) },
+            { additionalProperties: false },
+          ),
+        },
+        async ({ body, browserHash, status }) => {
+          const row = browserHash === null ? null : await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const suffix = `:${serverName}`;
+          const local = body.chatId.endsWith(suffix) ? body.chatId.slice(1, -suffix.length) : "";
+          if (!body.chatId.startsWith("@") || !LOCALPART.test(local)) return status(404, { code: "not_found" });
+          const name = await deps.lookups.name(row.did, local);
+          if (name === "unavailable") return status(503, { code: "unavailable" });
+          return name === null ? status(404, { code: "not_found" }) : { name: name.value };
+        },
+      )
+  );
+}

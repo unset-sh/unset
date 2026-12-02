@@ -99,6 +99,17 @@ export default defineConfig(
     rules: { "no-restricted-globals": ["error", { name: "fetch", message: "Call MAS from src/mas.ts only." }] },
   },
   {
+    // The door calls chat-admin and the API only from src/upstream.ts.
+    files: ["apps/chat-door/**"],
+    ignores: ["apps/chat-door/src/upstream.ts", "apps/chat-door/**/*.test.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { name: "fetch", message: "Call chat-admin and the API from src/upstream.ts." },
+      ],
+    },
+  },
+  {
     // A route's load, actions and handlers take the types SvelteKit generates for that route (./$types: params, parent
     // data and the page's props follow the route), not the generic ones (kit 3.2.0 src/core/sync/write_types).
     files: ["apps/web/src/routes/**"],

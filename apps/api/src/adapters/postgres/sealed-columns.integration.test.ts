@@ -1,7 +1,7 @@
 // Every `types.sealed` column has a registry row, and
 // every row with a `form` names a real non-sealed text or bytea column. The catalog is the list.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createSealer, type Keyring, parseKeyring, sealContext } from "../seal/index.ts";
+import { createSealer, type Keyring, parseKeyring, sealContext } from "@unset-sh/seal";
 import type { Pool } from "./pool.ts";
 import { sqlstateOf } from "./pool.ts";
 import { SEALED_COLUMNS, type SealedRegistry, sealedColumns } from "./sealed-columns.ts";

@@ -26,6 +26,8 @@ const memoryStore = (rows: Map<string, ChatAccount>): ChatAccountStore => ({
     if (row?.state === "pending") rows.set(did, { ...row, state: "ready" });
   },
   readyLocalpart: async (did) => (rows.get(did)?.state === "ready" ? (rows.get(did)?.localpart ?? null) : null),
+  readyOwner: async (localpart) =>
+    ([...rows].find(([, row]) => row.localpart === localpart && row.state === "ready")?.[0] as Did | undefined) ?? null,
 });
 
 const ticketRequest = (state = STATE) =>

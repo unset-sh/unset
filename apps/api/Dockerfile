@@ -20,6 +20,7 @@ COPY package.json bun.lock bunfig.toml ./
 # lifecycle scripts (bunfig.toml).
 COPY apps/api/package.json apps/api/
 COPY apps/chat-admin/package.json apps/chat-admin/
+COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
@@ -31,6 +32,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
+COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
@@ -64,6 +66,9 @@ COPY packages/card-grid/src /app/packages/card-grid/src
 COPY packages/server-kit/src /app/packages/server-kit/src
 # The app schema and Drizzle helpers (@unset-sh/db).
 COPY packages/db/src /app/packages/db/src
+# The chat envelopes the API signs and checks (@unset-sh/chat-envelope), and seal for stored secrets (@unset-sh/seal).
+COPY packages/chat-envelope/src /app/packages/chat-envelope/src
+COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
 COPY packages/lexicons/src /app/packages/lexicons/src
 # The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and

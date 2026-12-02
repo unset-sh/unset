@@ -1,0 +1,47 @@
+# The chat door (apps/chat-door), unset.cc's public origin for chat. Include it with deploy/services/synapse (network
+# `chat`, where it must hold 10.250.38.19: Synapse's pusher may push only there) and deploy/services/mas (network
+# `chat-admin`, where chat-admin listens). The environment adds the edge network that routes unset.cc to port 8080,
+# the network it shares with the API and Postgres, and these:
+# - config: PUBLIC_ORIGIN, WEB_ORIGIN, CHAT_SERVER_NAME, CHAT_TICKET_PUBLIC_KEY (the API's ticket key, raw Ed25519
+#   base64url), CHAT_ADMIN_URL, API_URL and the PG_* connection keys;
+# - secrets: chat_door_signing_key (Ed25519 PKCS #8 PEM; chat-admin's CHAT_ADMIN_DOOR_KEY and the API's
+#   CHAT_DOOR_PUBLIC_KEY are its public half), chat_door_seal_keyring, pg_door_password, and for mutual TLS
+#   chat_door_tls_cert, chat_door_tls_key (a client certificate both chat-admin's and the API's client CAs accept),
+#   chat_admin_ca and api_ca.
+services:
+  chat-door:
+    build:
+      context: ../../..
+      dockerfile: apps/chat-door/Dockerfile
+    image: unset-local-chat-door:dev
+    environment:
+      UNSET_ENV: ${UNSET_ENV:?Set the environment name}
+      LISTEN_PORT: "8080"
+      COUNT_HOST: 10.250.38.19
+      COUNT_PORT: "8090"
+      DOOR_SIGNING_KEY_FILE: /run/secrets/chat_door_signing_key
+      SEAL_KEYRING_FILE: /run/secrets/chat_door_seal_keyring
+      PG_USER: door
+      PG_PASSWORD_FILE: /run/secrets/pg_door_password
+      INTERNAL_TLS_CERT_FILE: /run/secrets/chat_door_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/chat_door_tls_key
+      CHAT_ADMIN_CA_FILE: /run/secrets/chat_admin_ca
+      API_CA_FILE: /run/secrets/api_ca
+    secrets:
+      - chat_door_signing_key
+      - chat_door_seal_keyring
+      - pg_door_password
+      - chat_door_tls_cert
+      - chat_door_tls_key
+      - chat_admin_ca
+      - api_ca
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    restart: unless-stopped
+    networks:
+      chat:
+        ipv4_address: 10.250.38.19
+      chat-admin: {}

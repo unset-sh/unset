@@ -102,14 +102,20 @@ describe("internal hosts", () => {
 });
 
 describe("chat settings", () => {
-  const KEYS: string[] = ["CHAT_ADMIN_URL", "CHAT_ADMIN_CA", "CHAT_ADMIN_SIGNING_KEY", "CHAT_TICKET_SIGNING_KEY"];
+  const KEYS: string[] = [
+    "CHAT_ADMIN_URL",
+    "CHAT_ADMIN_CA",
+    "CHAT_ADMIN_SIGNING_KEY",
+    "CHAT_TICKET_SIGNING_KEY",
+    "CHAT_DOOR_PUBLIC_KEY",
+  ];
   const refusedChat = (config: Record<string, unknown>) =>
     backendConfig.rules
       .filter((rule) => KEYS.includes(rule.key))
       .filter((rule) => !rule.holds(config as never))
       .map((rule): string => rule.key);
   const pem = { reveal: () => "pem" };
-  const keys = { CHAT_ADMIN_SIGNING_KEY: pem, CHAT_TICKET_SIGNING_KEY: pem };
+  const keys = { CHAT_ADMIN_SIGNING_KEY: pem, CHAT_TICKET_SIGNING_KEY: pem, CHAT_DOOR_PUBLIC_KEY: "d".repeat(43) };
 
   test("none at all is chat off, anywhere", () => {
     expect(refusedChat({ UNSET_ENV: "prod" })).toEqual([]);

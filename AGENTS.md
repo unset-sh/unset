@@ -28,6 +28,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [apps/web](apps/web/AGENTS.md)                                   | SvelteKit screens, SSR, web sessions and browser/device integrations  |
 | [apps/api](apps/api/AGENTS.md)                                   | Product operations, Elysia contracts, adapters and migrations         |
 | [apps/chat-admin](apps/chat-admin/AGENTS.md)                     | The MAS admin credential and the signed chat account commands         |
+| [apps/chat-door](apps/chat-door/AGENTS.md)                       | unset.cc's sign-in, browser list, lock keys, chat page and count      |
 | [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
 | [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
 | [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |
@@ -38,6 +39,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload            |
 | [packages/brand](packages/brand/AGENTS.md)                       | Visual contract, assets, guide and component gallery                  |
 | [packages/rendering](packages/rendering/AGENTS.md)               | Deterministic images and embeds                                       |
+| [packages/seal](packages/seal/AGENTS.md)                         | Sealing stored secrets to their column and row                        |
 | [packages/server-kit](packages/server-kit/AGENTS.md)             | Config loader and structured logger the API and web share             |
 | [deploy](deploy/AGENTS.md)                                       | Services, environment topology and rollout                            |
 | [.github/workflows](.github/workflows/AGENTS.md)                 | Project CI callers; shared implementation belongs to tooling          |

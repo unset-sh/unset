@@ -1,0 +1,147 @@
+// The door's store (src/store.ts) against real Postgres, as role `door`: a redeemed browser's row holds its lock key
+// sealed to the row, Log out deletes it with its claim and pushkey, the jti and the setup claim hold under a race, and
+// `door` reaches nothing outside its schema.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { signEnvelope } from "@unset-sh/chat-envelope";
+import { createSealer, type Keyring, parseKeyring, sealContext } from "@unset-sh/seal";
+import { createLogger, createDoor, BROWSER_COOKIE, STATE_COOKIE } from "../src/routes.ts";
+import { pushKeyHash } from "../src/domain/push.ts";
+import { createStore } from "../src/store.ts";
+import { startDoorDatabase } from "./postgres.ts";
+
+let db: Awaited<ReturnType<typeof startDoorDatabase>>;
+beforeAll(async () => {
+  db = await startDoorDatabase();
+});
+afterAll(() => db.stop());
+
+const ORIGIN = "https://unset.cc";
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const LOCAL = "a".repeat(24);
+const STATE = "S".repeat(43);
+const keyring = parseKeyring(
+  JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }),
+) as Keyring;
+const api = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
+let minted = 0;
+const revoked: string[] = [];
+
+function door() {
+  const store = createStore(db.pool, createSealer(keyring));
+  const app = createDoor({
+    origin: ORIGIN,
+    webOrigin: "https://unset.sh",
+    serverName: "unset.cc",
+    notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
+    page: { html: "", files: new Map() },
+    apiKeys: new Map([["api", api.publicKey]]),
+    ...store,
+    chatAdmin: {
+      mint: () => {
+        minted += 1;
+        const sessionId = `01JDXQ7Y3Z8K4M2N6P9R0S1T${String(minted).padStart(2, "0")}`;
+        return Promise.resolve({ token: "t", sessionId, expiresAt: "x" });
+      },
+      revoke: (_user, session) => Promise.resolve(Boolean(revoked.push(session))),
+    },
+    lookups: { contact: () => Promise.resolve(null), name: () => Promise.resolve(null) },
+    random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),
+    now: () => new Date(),
+    log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
+  });
+  return { app, store };
+}
+
+const post = (app: ReturnType<typeof door>["app"], path: string, body: unknown, cookie: string) =>
+  app.handle(
+    new Request(`${ORIGIN}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, cookie },
+      body: JSON.stringify(body),
+    }),
+  );
+const redeem = async (app: ReturnType<typeof door>["app"], browser?: string) => {
+  const ticket = await signEnvelope(api.privateKey, "api", {
+    aud: "chat-door",
+    jti: crypto.randomUUID().replaceAll("-", ""),
+    exp: Math.floor(Date.now() / 1000) + 60,
+    did: DID,
+    localpart: LOCAL,
+    sessionRef: "R".repeat(43),
+    state: STATE,
+  });
+  const cookie = `${STATE_COOKIE}=${STATE}${browser ? `; ${BROWSER_COOKIE}=${browser}` : ""}`;
+  const response = await post(app, "/sign-in/redeem", { ticket }, cookie);
+  const set = response.headers.getSetCookie().find((c) => c.startsWith(`${BROWSER_COOKIE}=`)) ?? "";
+  return {
+    status: response.status,
+    body: (await response.json()) as Record<string, string>,
+    ticket,
+    browser: `${BROWSER_COOKIE}=${set.split(";")[0]?.slice(BROWSER_COOKIE.length + 1)}`,
+  };
+};
+
+describe("the door's store", () => {
+  test("redeem binds a new browser row whose lock key is sealed to it, and a replayed ticket is refused", async () => {
+    const { app } = door();
+    const first = await redeem(app);
+    expect(first.status).toBe(200);
+    const [row = {}] = await db.asSuperuser(`SELECT id, lock_key, device_id FROM door.browser`);
+    expect(row.device_id).toBe(first.body.deviceId);
+    const sealed = row.lock_key ?? "";
+    expect(sealed).toMatch(/^s1\.k1\./);
+    expect(sealed).not.toContain(String(first.body.lockKey));
+    const opened = createSealer(keyring).unseal(sealed, sealContext("door.browser.lock_key", String(row.id)));
+    expect(Buffer.from(opened).toString("base64url")).toBe(String(first.body.lockKey));
+    const replay = await post(app, "/sign-in/redeem", { ticket: first.ticket }, `${STATE_COOKIE}=${STATE}`);
+    expect(replay.status).toBe(401);
+  });
+
+  test("log-out revokes the session and deletes the row, its lock key, claim and pushkey", async () => {
+    const { app } = door();
+    const signed = await redeem(app);
+    const deviceId = signed.body.deviceId;
+    expect((await post(app, "/setup/claim", { deviceId }, signed.browser)).status).toBe(200);
+    expect((await post(app, "/push/key", { deviceId }, signed.browser)).status).toBe(200);
+    const [{ id, session_id } = {}] = await db.asSuperuser(
+      `SELECT id, session_id FROM door.browser WHERE device_id = '${deviceId}'`,
+    );
+    expect(await (await post(app, "/log-out", { deviceId }, signed.browser)).json()).toEqual({ signedOut: true });
+    expect(revoked).toContain(session_id ?? "missing");
+    for (const table of ["browser WHERE id", "chat_setup WHERE browser_id", "push WHERE browser_id"]) {
+      expect(await db.asSuperuser(`SELECT 1 FROM door.${table} = '${id ?? ""}'`)).toHaveLength(0);
+    }
+  });
+
+  test("two browsers of one account: the second's claim is a conflict while the first holds it", async () => {
+    const { app } = door();
+    const one = await redeem(app);
+    const two = await redeem(app);
+    expect((await post(app, "/setup/claim", { deviceId: one.body.deviceId }, one.browser)).status).toBe(200);
+    expect((await post(app, "/setup/claim", { deviceId: two.body.deviceId }, two.browser)).status).toBe(409);
+  });
+
+  test("a pushed count is the member's; an unknown pushkey is rejected", async () => {
+    const { app, store } = door();
+    const signed = await redeem(app);
+    const { pushkey } = (await (
+      await post(app, "/push/key", { deviceId: signed.body.deviceId }, signed.browser)
+    ).json()) as {
+      pushkey: string;
+    };
+    expect(await store.pushKeys.record(pushKeyHash(pushkey), 5)).toBe(true);
+    expect(await store.pushKeys.record(pushKeyHash("U".repeat(43)), 5)).toBe(false);
+    expect(await store.pushKeys.latest(DID)).toBe(5);
+  });
+
+  test("door cannot read the API's tables or rewrite whose row it is", async () => {
+    const refused = (query: Promise<unknown>) =>
+      query.then(
+        () => "ran",
+        () => "refused",
+      );
+    expect(await refused(db.pool`SELECT 1 FROM app.chat_account`)).toBe("refused");
+    expect(await refused(db.pool`UPDATE door.browser SET did = ${DID}`)).toBe("refused");
+    expect(await refused(db.pool`UPDATE door.browser SET lock_key = lock_key`)).toBe("refused");
+  });
+});

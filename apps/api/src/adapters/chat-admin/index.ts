@@ -4,9 +4,10 @@
 // outside dev and test as the image worker is (adapters/image-worker); the egress guard has no client certificate, so
 // it does not carry this hop. Nothing here logs a localpart, DID or token.
 import { createPrivateKey } from "node:crypto";
-import { type EnvelopeBody, signEnvelope } from "@unset-sh/chat-envelope";
+import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { type Field, Secret } from "@unset-sh/server-kit";
 import type { CreateChatAccount } from "../../domains/chat/account.ts";
+import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import type { TicketSigner } from "../../domains/chat/ticket.ts";
 
 /** The key id chat-admin and the door know the API's public keys by. */
@@ -84,5 +85,31 @@ export function createChatAdmin(options: {
     } catch {
       return false;
     }
+  };
+}
+
+/** The door's raw Ed25519 public key (CHAT_DOOR_PUBLIC_KEY), as the key map its envelopes are checked with. */
+export const doorKeys = async (raw: string): Promise<KeyMap> =>
+  new Map([
+    ["door", await crypto.subtle.importKey("raw", Buffer.from(raw, "base64url"), "Ed25519", false, ["verify"])],
+  ]);
+
+/** The door's lookups: signature, audience, time and fields first, then the jti, burnt only for a well-formed ask. */
+export function createDoorAskReader(options: {
+  readonly keys: KeyMap;
+  readonly burn: BurnJti;
+  readonly now?: () => Date;
+}): ReadDoorAsk {
+  const now = options.now ?? (() => new Date());
+  return async (cmd, token) => {
+    let body;
+    try {
+      body = await verifyEnvelope(options.keys, token, DOOR_ASK_AUDIENCE, now());
+    } catch (error) {
+      if (error instanceof EnvelopeError) return null;
+      throw error;
+    }
+    const ask = parseDoorAsk(body, cmd);
+    return ask !== null && (await options.burn(body.jti, body.exp)) ? ask : null;
   };
 }

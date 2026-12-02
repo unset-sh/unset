@@ -21,7 +21,13 @@ import {
   createSessionSweep,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
-import { createChatAdmin, createTicketSigner, importSigningKey } from "./adapters/chat-admin/index.ts";
+import {
+  createChatAdmin,
+  createDoorAskReader,
+  createTicketSigner,
+  doorKeys,
+  importSigningKey,
+} from "./adapters/chat-admin/index.ts";
 import { createChatCount } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
@@ -36,9 +42,10 @@ import {
   oauthSessionExists,
 } from "./adapters/postgres/oauth-stores.ts";
 import { createChatAccountStore } from "./adapters/postgres/chat-account-store.ts";
+import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
-import { createSealer } from "./adapters/seal/index.ts";
+import { createSealer } from "@unset-sh/seal";
 import { createWebSearch } from "./adapters/searxng/index.ts";
 import { createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
@@ -254,7 +261,17 @@ const searchWeb: WebSearchPort =
       });
 // Chat: chat-admin and both keys are configured together or not at all (config.ts); the count is the door's, and
 // without its URL, or past 2 s, it is null.
-const { CHAT_ADMIN_URL: chatAdmin, CHAT_ADMIN_SIGNING_KEY: envelopeKey, CHAT_TICKET_SIGNING_KEY: ticketKey } = config;
+const {
+  CHAT_ADMIN_URL: chatAdmin,
+  CHAT_ADMIN_SIGNING_KEY: envelopeKey,
+  CHAT_TICKET_SIGNING_KEY: ticketKey,
+  CHAT_DOOR_PUBLIC_KEY: doorKey,
+} = config;
+const publicProfiles = createPublicProfiles({
+  fetch: libraryFetch(guard),
+  plcUrl,
+  dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+});
 const chatAdminTls =
   config.CHAT_ADMIN_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
     ? {
@@ -279,6 +296,16 @@ const chat = createChat({
         },
       }
     : {}),
+  ...(doorKey
+    ? { doorAsk: createDoorAskReader({ keys: await doorKeys(doorKey), burn: createChatJtiStore(pool) }) }
+    : {}),
+  // A chat partner's name is their public one (ADR 0107): the display name, else a handle that verifies.
+  name: async (did) => {
+    const read = await publicProfiles.read(did);
+    if (!read.ok) return null;
+    const { displayName, handle } = read.profile;
+    return displayName ?? (handle === "handle.invalid" ? null : handle);
+  },
   count:
     doorCount === undefined
       ? async () => null
@@ -325,11 +352,7 @@ serve(
     },
     passkeys: createPasskeys(auth),
     profiles,
-    publicProfiles: createPublicProfiles({
-      fetch: libraryFetch(guard),
-      plcUrl,
-      dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
-    }),
+    publicProfiles,
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages,

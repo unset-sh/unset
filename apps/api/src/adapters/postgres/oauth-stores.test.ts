@@ -2,7 +2,7 @@
 // or delete past the caller's deadline is refused before its query runs, so it takes no connection.
 import { describe, expect, test } from "bun:test";
 import type { Logger } from "../../shared/log/index.ts";
-import { createSealer, parseKeyring } from "../seal/index.ts";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { createOAuthSessionStore, createOAuthStateStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";

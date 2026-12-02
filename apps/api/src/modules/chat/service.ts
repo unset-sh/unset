@@ -6,6 +6,7 @@ import {
   ensureAccount,
   type Localpart,
 } from "../../domains/chat/account.ts";
+import type { DoorAsk, ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import { type DoorState, sessionRef, type TicketSigner, ticketBody } from "../../domains/chat/ticket.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
@@ -23,6 +24,12 @@ export type ChatPort = {
   /** The localpart of a member's ready chat account, or null; the caller has already been allowed to read them. */
   contact(did: Did): Promise<Localpart | null>;
   count(did: Did): Promise<number | null>;
+  /** The door's signed lookup, verified and its jti burnt; null when refused, "unavailable" when chat is off. */
+  doorAsk(cmd: DoorAsk["cmd"], token: string): Promise<DoorAsk | null | "unavailable">;
+  /** The member whose ready chat account has this localpart, or null. */
+  owner(localpart: Localpart): Promise<Did | null>;
+  /** The member's public name for a chat partner (ADR 0107): their display name, else their handle; null when neither. */
+  name(did: Did): Promise<string | null>;
 };
 
 export function createChat(deps: {
@@ -31,6 +38,10 @@ export function createChat(deps: {
   /** chat-admin and the ticket key; absent where chat is not configured, and then every ticket is unavailable. */
   readonly ticketing?: { readonly create: CreateChatAccount; readonly sign: TicketSigner };
   readonly count: ChatCountPort;
+  /** The door's lookups; absent where chat is not configured. */
+  readonly doorAsk?: ReadDoorAsk;
+  /** A member's public name; absent, no name is answered. */
+  readonly name?: (did: Did) => Promise<string | null>;
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
@@ -50,5 +61,8 @@ export function createChat(deps: {
     },
     contact: (did) => deps.accounts.readyLocalpart(did),
     count: (did) => deps.count(did),
+    doorAsk: async (cmd, token) => (deps.doorAsk === undefined ? "unavailable" : deps.doorAsk(cmd, token)),
+    owner: (localpart) => deps.accounts.readyOwner(localpart),
+    name: async (did) => (deps.name === undefined ? null : deps.name(did)),
   };
 }

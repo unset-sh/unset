@@ -29,7 +29,8 @@ export function createSealer(keyring: Keyring, random: (bytes: number) => Buffer
     seal: (plaintext, context) => seal(keys, plaintext, checked(context)),
     unseal: (sealed, context) => unseal(keys, sealed, checked(context)),
     sealJson: (value, context) => seal(keys, Buffer.from(JSON.stringify(value), "utf8"), checked(context)),
-    unsealJson: (sealed, context) => JSON.parse(Buffer.from(unseal(keys, sealed, checked(context))).toString("utf8")),
+    unsealJson: (sealed, context) =>
+      JSON.parse(Buffer.from(unseal(keys, sealed, checked(context))).toString("utf8")) as unknown,
     rewrap: (sealed) => rewrap(keys, sealed),
     countByKid: () => new Map(keys.wraps),
   };

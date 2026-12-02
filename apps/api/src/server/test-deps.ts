@@ -138,6 +138,9 @@ export function testDeps(
     ticket: unused("chat.ticket"),
     contact: unused("chat.contact"),
     count: unused("chat.count"),
+    doorAsk: unused("chat.doorAsk"),
+    owner: unused("chat.owner"),
+    name: unused("chat.name"),
     ...overrides.chat,
   };
   const authorizer: Authorizer = {
