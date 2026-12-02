@@ -26,6 +26,10 @@ import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts"
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
+import { createOzoneCheck } from "./adapters/ozone/index.ts";
+import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
+import { PROFILE_COLLECTION } from "./domains/profile/profile.ts";
+import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
@@ -256,9 +260,24 @@ const discoverability = createDiscoverability({
 });
 
 // Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
-// configured together (config.ts); without them, or without a check (any origin with real members, until a provider
-// is chosen), uploads answer `uploads_off` (domains/image/upload.ts).
-const pictureCheck = uploadsAllowed(config.WEB_ORIGIN) ? skipCheckForTestAccounts : undefined;
+// configured together (config.ts); without them, or without a check, uploads answer `uploads_off`
+// (domains/image/upload.ts). The check is our Ozone's labels (adapters/ozone), capped at 2 s and 1 MiB; without Ozone
+// configured, only test origins skip it.
+const ozone = config.OZONE_URL === undefined ? undefined : new URL(config.OZONE_URL).origin;
+const pictureCheck =
+  ozone !== undefined && config.OZONE_DID !== undefined
+    ? createOzoneCheck({
+        origin: ozone,
+        source: config.OZONE_DID,
+        fetch: guardedFetch(guard, internalPolicy("ozone", [ozone]), {
+          timeoutMs: 2_000,
+          maxBytes: 1024 * 1024,
+          accept: ["application/json"],
+        }),
+      })
+    : uploadsAllowed(config.WEB_ORIGIN)
+      ? skipCheckForTestAccounts
+      : undefined;
 const valkey =
   config.VALKEY_URL === undefined
     ? undefined
@@ -539,8 +558,19 @@ serve(
     privateCards: createSpaceCardRepo(pdsCall),
     images,
     libraryImages: {
-      read: checkedRead(publicImages.read, pictureCheck, verdicts),
-      readAvatar: checkedRead(publicImages.readAvatar, pictureCheck, verdicts),
+      // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
+      read: checkedRead(
+        publicImages.read,
+        pictureCheck,
+        verdicts,
+        (did, rkey) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`,
+      ),
+      readAvatar: checkedRead(
+        publicImages.readAvatar,
+        pictureCheck,
+        verdicts,
+        (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
+      ),
     },
     notifications,
     searchWeb,

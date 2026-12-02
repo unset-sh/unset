@@ -101,6 +101,16 @@ const chatHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
+/** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
+const ozoneHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.OZONE_URL === undefined) === (config.OZONE_DID === undefined);
+const ozoneFields = {
+  /** Ozone inside the stack (deploy/services/ozone), http://ozone:3000. Unset, pictures are checked only on test origins. */
+  OZONE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), ozoneHolds),
+  /** The moderation account's DID (OZONE_SERVER_DID): the only source of labels the picture check believes. */
+  OZONE_DID: withRule({ ...str({ pattern: /did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]+)/ }), optional: true }, ozoneHolds),
+};
+
 const chatFields = {
   /** Synapse's client listener, http://synapse:8008 on network `chat`. */
   CHAT_SERVER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
@@ -149,6 +159,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...tlsFields,
   ...uploadFields,
   ...chatFields,
+  ...ozoneFields,
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */

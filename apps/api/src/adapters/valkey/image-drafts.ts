@@ -58,9 +58,10 @@ export function createDraftStore(options: ValkeyOptions): DraftStore {
 }
 
 /** How long a picture check's verdict is kept: a week, so a file is checked again after the check's lists change. */
-const VERDICT_S = 7 * DAY_S;
+// Short, so a label or takedown applied in Ozone stops a picture within minutes.
+const VERDICT_S = 300;
 
-/** Picture check verdicts by file hash (domains/image/served.ts `CheckVerdicts`), expiring after a week. */
+/** Picture check verdicts by record and file hash (domains/image/served.ts `CheckVerdicts`), kept five minutes. */
 export function createCheckVerdicts(options: ValkeyOptions): CheckVerdicts {
   const client = clientOf(options);
   const key = (hash: string) => `picture-check:${hash}`;

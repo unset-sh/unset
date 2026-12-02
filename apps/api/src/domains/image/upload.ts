@@ -3,10 +3,10 @@
 // their PDS (sh.unset.embed.image) or it expires. Nothing reaches the PDS here: a blob no record uses is never removed
 // by the PDS, so an abandoned upload must stay on our side.
 //
-// Every picture passes a check (`PictureCheck`: hash matching against known abuse, and the like) before the worker sees
-// it. The check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses.
-// Until a provider is chosen, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web
-// origins whose accounts are all test accounts; that list never grows by configuration.
+// Every picture passes a check (`PictureCheck`: our Ozone's labels, adapters/ozone) before the worker sees it. The check
+// fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
+// configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
+// accounts are all test accounts; that list never grows by configuration.
 import type { Did } from "../identity/index.ts";
 
 /** sh.unset.embed.image `image.maxSize`: no draft is ever larger. */
@@ -42,8 +42,15 @@ export type DraftStore = {
   take(did: Did, id: DraftId): Promise<ConvertedImage | undefined>;
 };
 
-/** The moderation port: whether this member may upload these bytes. `unavailable` and a throw both refuse. */
-export type PictureCheck = (did: Did, bytes: Uint8Array) => Promise<"clear" | "refused" | "unavailable">;
+/**
+ * The moderation port: whether this account's picture may be added or served. `record` is the AT URI of the record
+ * that holds a served picture (none for a new upload). `unavailable` and a throw both refuse.
+ */
+export type PictureCheck = (
+  did: Did,
+  bytes: Uint8Array,
+  record?: string,
+) => Promise<"clear" | "refused" | "unavailable">;
 
 /** Origins whose accounts are all test accounts: the local machine, `.test` hosts, and staging. */
 export function uploadsAllowed(webOrigin: string): boolean {
