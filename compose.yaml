@@ -25,20 +25,20 @@ services:
     command:
       ["valkey-server", "--requirepass", "local-only-valkey-password-for-tests", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:6379:6379"]
-  # unset.cc chat's Synapse and MAS with the room policy, for apps/chat-server-policy/test. Only with
-  # `--profile chat`. Each extends its deploy/services definition: the same image, homeserver.yaml and mas.yaml, on
-  # this file's one network, with local-only values below in place of secrets and in-memory databases.
-  # For the tests: SYNAPSE_URL=http://127.0.0.1:8008 MAS_ADMIN_URL=http://127.0.0.1:8081
-  # MAS_CLIENT_ID=01M7XSE66CYPNSDBAK0KZR45NM MAS_CLIENT_SECRET=local-only-mas-client-secret
+  # unset.cc chat's Synapse with its module, for apps/chat-server-policy/test and apps/chat/test. Only with
+  # `--profile chat`. Each extends its deploy/services definition: the same image and homeserver.yaml, on this file's
+  # one network, with local-only values below in place of secrets and keys and an in-memory database.
+  # For the tests: SYNAPSE_URL=http://127.0.0.1:8008
   synapse:
     extends: { file: deploy/services/synapse/compose.yaml, service: synapse }
     profiles: [chat]
     configs:
       - { source: synapse_environment, target: /config/environment.yaml }
+      - { source: chat_ticket_public_key, target: /config/chat_ticket_public_key }
+      - { source: chat_door_public_key, target: /config/chat_door_public_key }
       - { source: synapse_signing_key, target: /run/secrets/synapse_signing_key }
       - { source: synapse_macaroon_secret_key, target: /run/secrets/synapse_macaroon_secret_key }
       - { source: synapse_form_secret, target: /run/secrets/synapse_form_secret }
-      - { source: synapse_mas_secret, target: /run/secrets/synapse_mas_secret }
       - { source: synapse_database, target: /run/secrets/synapse_database.yaml }
     secrets: !reset []
     # Compose copies inline configs into a container, which a read-only root refuses.
@@ -55,35 +55,10 @@ services:
     volumes: !reset []
     tmpfs: [/var/lib/postgresql]
     networks: !reset [default]
-  mas:
-    extends: { file: deploy/services/mas/compose.yaml, service: mas }
-    profiles: [chat]
-    configs:
-      - { source: mas_environment, target: /config/environment.yaml }
-      - { source: mas_db_password, target: /run/secrets/mas_db_password }
-      - { source: mas_encryption, target: /run/secrets/mas_encryption }
-      - { source: mas_signing_key, target: /run/secrets/mas_signing_key }
-      - { source: mas_chat_admin_client_secret, target: /run/secrets/mas_chat_admin_client_secret }
-      - { source: synapse_mas_secret, target: /run/secrets/synapse_mas_secret }
-    secrets: !reset []
-    read_only: false
-    networks: !override
-      default:
-        aliases: [mas-admin]
-    ports: ["127.0.0.1:8081:8081"]
-  mas-db:
-    extends: { file: deploy/services/mas/compose.yaml, service: mas-db }
-    profiles: [chat]
-    environment:
-      POSTGRES_PASSWORD_FILE: !reset null
-      POSTGRES_PASSWORD: local-only
-    secrets: !reset []
-    volumes: !reset []
-    tmpfs: [/var/lib/postgresql]
-    networks: !reset [default]
 
-# Local-only values for the chat profile; nothing here protects anything. The signing keys are deliberately
-# worthless: Synapse's ed25519 seed is 32 zero bytes, MAS's P-256 key is the scalar 1.
+# Local-only values for the chat profile; nothing here protects anything. The keys are deliberately worthless:
+# Synapse's ed25519 seed is 32 zero bytes, the API's ticket key seed 32 bytes of 0x01 and the chat door's 32 of 0x02
+# (apps/chat-server-policy/test/ticket.ts signs with them).
 configs:
   synapse_environment:
     content: |
@@ -97,33 +72,22 @@ configs:
         per_issuer: { per_second: 100, burst_count: 100 }
       rc_joins: { local: { per_second: 100, burst_count: 100 } }
       rc_message: { per_second: 100, burst_count: 100 }
+      rc_login:
+        address: { per_second: 100, burst_count: 100 }
+        account: { per_second: 100, burst_count: 100 }
+        failed_attempts: { per_second: 100, burst_count: 100 }
+  chat_ticket_public_key:
+    content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
+  chat_door_public_key:
+    content: gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q
   synapse_signing_key:
     content: "ed25519 test AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
   synapse_macaroon_secret_key:
     content: local-only-macaroon
   synapse_form_secret:
     content: local-only-form
-  synapse_mas_secret:
-    content: local-only-synapse-mas-secret
   synapse_database:
     content: |
       database:
         name: psycopg2
         args: { host: synapse-db, dbname: synapse, user: synapse, password: local-only, sslmode: disable }
-  mas_environment:
-    content: |
-      matrix:
-        homeserver: unset.test
-  mas_db_password:
-    content: local-only
-  mas_encryption:
-    content: "0000000000000000000000000000000000000000000000000000000000000000"
-  mas_signing_key:
-    content: |
-      -----BEGIN EC PRIVATE KEY-----
-      MHcCAQEEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABoAoGCCqGSM49
-      AwEHoUQDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/
-      m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q==
-      -----END EC PRIVATE KEY-----
-  mas_chat_admin_client_secret:
-    content: local-only-mas-client-secret

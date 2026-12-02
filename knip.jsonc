@@ -45,11 +45,6 @@
       // depcruise's swc parser and svelte-check --tsgo's TypeScript 7 checker are loaded by name.
       "ignoreDependencies": ["@swc/core", "@typescript/native"],
     },
-    "apps/chat-admin": {
-      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
-      "ignoreDependencies": ["@swc/core"],
-      "entry": ["src/**/*.test.ts", "scripts/**/*.test.ts", "test/**/*.test.ts"],
-    },
     "apps/chat-door": {
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
       "ignoreDependencies": ["@swc/core"],

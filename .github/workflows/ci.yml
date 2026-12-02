@@ -37,7 +37,6 @@ jobs:
       brand: ${{ steps.affected.outputs.brand }}
       card-grid: ${{ steps.affected.outputs.card-grid }}
       chat: ${{ steps.affected.outputs.chat }}
-      chat-admin: ${{ steps.affected.outputs.chat-admin }}
       chat-door: ${{ steps.affected.outputs.chat-door }}
       chat-envelope: ${{ steps.affected.outputs.chat-envelope }}
       db: ${{ steps.affected.outputs.db }}
@@ -192,17 +191,6 @@ jobs:
       # tests, and the page's Vite build that the door serves.
       command: bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check
 
-  chat-admin:
-    needs: changes
-    if: needs.changes.outputs.chat-admin == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/chat-admin check
-
   chat-door:
     needs: changes
     if: needs.changes.outputs.chat-door == 'true'
@@ -329,7 +317,6 @@ jobs:
         brand,
         card-grid,
         chat,
-        chat-admin,
         chat-door,
         chat-envelope,
         db,
@@ -375,8 +362,6 @@ jobs:
           CARD_GRID_AFFECTED: ${{ needs.changes.outputs.card-grid }}
           CHAT: ${{ needs.chat.result }}
           CHAT_AFFECTED: ${{ needs.changes.outputs.chat }}
-          CHAT_ADMIN: ${{ needs.chat-admin.result }}
-          CHAT_ADMIN_AFFECTED: ${{ needs.changes.outputs.chat-admin }}
           CHAT_DOOR: ${{ needs.chat-door.result }}
           CHAT_DOOR_AFFECTED: ${{ needs.changes.outputs.chat-door }}
           CHAT_ENVELOPE: ${{ needs.chat-envelope.result }}

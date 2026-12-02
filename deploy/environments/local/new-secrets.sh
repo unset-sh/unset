@@ -89,12 +89,11 @@ create ozone-signing-key k256
 create ozone-admin-password random
 create ozone-db-password random
 
-# unset.cc chat (deploy/services/synapse, deploy/services/mas). Synapse's signing key is "ed25519 <key id> <seed>",
+# unset.cc chat (deploy/services/synapse). Synapse's signing key is "ed25519 <key id> <seed>",
 # the seed 32 random bytes as unpadded Base64; its database password reaches it inside a config file, as OpenFGA's does.
 create synapse-signing-key bash -c 'printf "ed25519 a_local %s\n" "$(openssl rand 32 | base64 | tr -d =)"'
 create synapse-macaroon-secret-key random
 create synapse-form-secret random
-create synapse-mas-secret random
 create synapse-db-password random
 synapse_database() {
   cat <<YAML
@@ -104,10 +103,18 @@ database:
 YAML
 }
 create synapse-database.yaml synapse_database
-create mas-db-password random
-create mas-encryption random
-create mas-signing-key openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
-create mas-chat-admin-client-secret random
+# The API's chat ticket key and the chat door's key (Ed25519, PKCS #8 PEM), and their raw public halves as base64url,
+# which Synapse's ticket login reads. Bun's node:crypto, since macOS's LibreSSL has no Ed25519.
+ed25519_key() {
+  bun -e 'process.stdout.write(require("node:crypto").generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }))'
+}
+raw_public() {
+  bun -e 'const c = require("node:crypto"); process.stdout.write(c.createPublicKey(require("node:fs").readFileSync(process.argv[1])).export({ format: "jwk" }).x)' "secrets/$1"
+}
+create chat-ticket-signing-key ed25519_key
+create chat-door-signing-key ed25519_key
+create chat-ticket-public-key raw_public chat-ticket-signing-key
+create chat-door-public-key raw_public chat-door-signing-key
 
 # Compose bind-mounts each file with its host mode, and each service reads its files as its own user, so the files
 # are world-readable while secrets/ itself (0700) keeps other users on this machine out.

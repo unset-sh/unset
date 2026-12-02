@@ -67,7 +67,7 @@ export default defineConfig(
   },
   {
     // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
-    files: ["apps/chat-admin/scripts/boundary-fixtures/**", "apps/chat/scripts/boundary-fixtures/**"],
+    files: ["apps/chat/scripts/boundary-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -93,20 +93,11 @@ export default defineConfig(
     rules: { "no-restricted-syntax": ["error", ...focusedOrSkipped, hexColour] },
   },
   {
-    // chat-admin reaches MAS only from src/mas.ts; its .dependency-cruiser.cjs keeps every other import there.
-    files: ["apps/chat-admin/**"],
-    ignores: ["apps/chat-admin/src/mas.ts", "apps/chat-admin/**/*.test.ts"],
-    rules: { "no-restricted-globals": ["error", { name: "fetch", message: "Call MAS from src/mas.ts only." }] },
-  },
-  {
-    // The door calls chat-admin and the API only from src/upstream.ts.
+    // The door calls Synapse and the API only from src/upstream.ts.
     files: ["apps/chat-door/**"],
     ignores: ["apps/chat-door/src/upstream.ts", "apps/chat-door/**/*.test.ts"],
     rules: {
-      "no-restricted-globals": [
-        "error",
-        { name: "fetch", message: "Call chat-admin and the API from src/upstream.ts." },
-      ],
+      "no-restricted-globals": ["error", { name: "fetch", message: "Call Synapse and the API from src/upstream.ts." }],
     },
   },
   {

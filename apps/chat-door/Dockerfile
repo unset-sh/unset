@@ -2,7 +2,7 @@
 # lockfile applies:
 #   docker build -f apps/chat-door/Dockerfile .
 # The context is limited by Dockerfile.dockerignore beside this file. Both stages use the official Bun 1.4.5 images
-# (.bun-version), pinned by the same multi-arch index digests as apps/chat-admin/Dockerfile.
+# (.bun-version), pinned by the same multi-arch index digests as apps/api/Dockerfile.
 # The chat page (apps/chat) is built in its own stage, and only its dist/ reaches the image (src/page.ts reads it).
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
 WORKDIR /app
@@ -10,7 +10,6 @@ COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the door's production tree is installed.
 COPY apps/api/package.json apps/api/
 COPY apps/chat/package.json apps/chat/
-COPY apps/chat-admin/package.json apps/chat-admin/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/web/package.json apps/web/

@@ -10,7 +10,6 @@ include:
   - path: ../../services/pds/compose.yaml
   - path: ../../services/ozone/compose.yaml
   - path: ../../services/synapse/compose.yaml
-  - path: ../../services/mas/compose.yaml
 
 services:
   openfga:
@@ -43,16 +42,17 @@ services:
   pds-tls:
     ports: ["127.0.0.1:8444:443"]
 
-# unset.cc chat's server name here; nothing publishes Synapse or MAS on this machine yet.
+# unset.cc chat's server name here, and the public halves of the API's ticket key and the chat door's key, which
+# new-secrets.sh draws with their private halves; nothing publishes Synapse on this machine yet.
 configs:
   synapse_environment:
     content: |
       server_name: local.unset.cc
       public_baseurl: https://local.unset.cc/
-  mas_environment:
-    content: |
-      matrix:
-        homeserver: local.unset.cc
+  chat_ticket_public_key:
+    file: ./secrets/chat-ticket-public-key
+  chat_door_public_key:
+    file: ./secrets/chat-door-public-key
 
 secrets:
   postgres_password:
@@ -93,17 +93,7 @@ secrets:
     file: ./secrets/synapse-macaroon-secret-key
   synapse_form_secret:
     file: ./secrets/synapse-form-secret
-  synapse_mas_secret:
-    file: ./secrets/synapse-mas-secret
   synapse_db_password:
     file: ./secrets/synapse-db-password
   synapse_database.yaml:
     file: ./secrets/synapse-database.yaml
-  mas_db_password:
-    file: ./secrets/mas-db-password
-  mas_encryption:
-    file: ./secrets/mas-encryption
-  mas_signing_key:
-    file: ./secrets/mas-signing-key
-  mas_chat_admin_client_secret:
-    file: ./secrets/mas-chat-admin-client-secret
