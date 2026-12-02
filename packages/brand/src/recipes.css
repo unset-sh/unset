@@ -140,12 +140,17 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* Prose: the words of a page or card in markdown, one scale for the editor (Milkdown Crepe 7.23.0) and the page that shows them
    (a container marked data-prose, whose headings carry data-level: the markdown depth, since the page sets its headings one
    element level below the profile name). Body 1rem/1.65 in a 68ch measure; markdown level 1 is 1.5rem, 2 is 1.25rem, 3 is
-   1.125rem and 4 to 6 are body size, all weight 600 in the heading face. A quote keeps a visible bar. */
+   1.125rem and 4 to 6 are body size, all weight 600 in the heading face. In the editor a heading sits .75rem below what comes
+   before it, the same as the .75rem gap between blocks on the page that shows it, and flush at the top when it opens the card
+   (Crepe's own 16 to 32px gaps do not apply).
+   A quote keeps a visible bar. */
 [data-recipes="true"] :is(.milkdown .ProseMirror, [data-prose]) {font-size:1rem;line-height:1.65;max-width:68ch}
 [data-recipes="true"] :is(.milkdown .ProseMirror :is(h1,h2,h3,h4,h5,h6), [data-prose] [data-level]) {font-family:var(--font-heading);font-weight:600;line-height:1.3;font-size:1rem}
 [data-recipes="true"] :is(.milkdown .ProseMirror h1, [data-prose] [data-level="1"]) {font-size:1.5rem}
 [data-recipes="true"] :is(.milkdown .ProseMirror h2, [data-prose] [data-level="2"]) {font-size:1.25rem}
 [data-recipes="true"] :is(.milkdown .ProseMirror h3, [data-prose] [data-level="3"]) {font-size:1.125rem}
+[data-recipes="true"] .milkdown .ProseMirror :is(h1,h2,h3,h4,h5,h6) {margin-block:.75rem .25rem;padding-block:0}
+[data-recipes="true"] .milkdown .ProseMirror > :is(h1,h2,h3,h4,h5,h6):first-child {margin-block-start:0}
 [data-recipes="true"] :is(.milkdown .ProseMirror blockquote, [data-prose] blockquote) {border-inline-start:3px solid var(--muted-foreground);padding-inline-start:1rem;margin-inline:0}
 /* A row that scrolls sideways shows a soft edge on each side that has more to scroll to (a row of tabs wider than a phone),
    with no script: the edges are scroll shadows, drawn by background-attachment (the page colour covers a shadow once the row
