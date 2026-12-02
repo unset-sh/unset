@@ -1,14 +1,13 @@
 // Two members chatting end to end, headless: the page's own matrix/ adapter (openChat, the conversations) on
-// matrix-js-sdk's real Rust crypto, against Synapse and MAS from the root compose.yaml's `chat` profile. Sessions are
-// minted by chat-admin's own commands on MAS; the door is a stand-in that always lets setup go ahead. Needs
-// SYNAPSE_URL, MAS_ADMIN_URL, MAS_TOKEN_URL, MAS_CLIENT_ID and MAS_CLIENT_SECRET (deploy/services/synapse/README.md,
-// "Run it"); it fails, not skips, without them. Not part of `bun run check`.
+// matrix-js-sdk's real Rust crypto, against Synapse from the root compose.yaml's `chat` profile. Each browser signs in
+// as the door signs it in, with the API's ticket inside the door's envelope (apps/chat-server-policy/test/ticket.ts);
+// the door is otherwise a stand-in that always lets setup go ahead. Needs SYNAPSE_URL (deploy/services/synapse/
+// README.md, "Run it"); it fails, not skips, without it. Not part of `bun run check`.
 //
 // The one change to the page's code: the Rust crypto store is in memory, since Bun has no IndexedDB
 // (initRustCrypto's own `useIndexedDB: false`). Every other call is the code the page ships.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { run } from "../../chat-admin/src/commands.ts";
-import { createMas } from "../../chat-admin/src/mas.ts";
+import { newLocalpart, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
@@ -19,12 +18,6 @@ const env = (key: string) => {
   return value;
 };
 const SYNAPSE = env("SYNAPSE_URL");
-const mas = createMas({
-  adminUrl: env("MAS_ADMIN_URL"),
-  tokenUrl: env("MAS_TOKEN_URL"),
-  clientId: env("MAS_CLIENT_ID"),
-  clientSecret: env("MAS_CLIENT_SECRET"),
-});
 /** The root compose server_name. */
 const SERVER = process.env.SERVER_NAME ?? "unset.test";
 const ROUNDS = 20;
@@ -81,23 +74,22 @@ globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) 
 
 const devices: Device[] = [];
 
-async function newMember(): Promise<Member> {
-  const localpart = random("abcdefghijklmnopqrstuvwxyz0123456789", 24);
-  expect(await run(mas, { cmd: "create_account", user: localpart }, 600, Date.now)).toMatchObject({ kind: "ok" });
+/** A member; their account is made by their first sign-in. */
+function newMember(): Member {
+  const localpart = newLocalpart();
   return { localpart, userId: `@${localpart}:${SERVER}` };
 }
 
-/** A new browser for `member`: chat-admin mints its session, then the page's openChat runs on it. */
+/** A new browser for `member`: the ticket sign-in on a fresh device, then the page's openChat runs on it. */
 async function signIn(member: Member): Promise<Device> {
   const id = random("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 16);
-  const minted = await run(mas, { cmd: "mint_session", user: member.localpart, deviceId: id }, 600, Date.now);
-  if (minted.kind !== "ok") throw new Error(`mint_session: ${minted.kind}`);
-  const token = String(minted.body.token);
+  const signedIn = await ticketSignIn(SYNAPSE, member.localpart, id);
+  const token = signedIn.token;
   const session: ChatSession = {
     accessToken: token,
     userId: member.userId,
     deviceId: id,
-    expiresAtMs: Date.parse(String(minted.body.expiresAt)),
+    expiresAtMs: Date.now() + (signedIn.expiresInMs ?? 0),
     storageKey: crypto.getRandomValues(new Uint8Array(32)),
     newDevice: true,
   };
@@ -198,8 +190,8 @@ let bChat: Conversations;
 let bobKey: string;
 let firstRoom: ConversationId;
 
-beforeAll(async () => {
-  [alice, bob] = await Promise.all([newMember(), newMember()]);
+beforeAll(() => {
+  [alice, bob] = [newMember(), newMember()];
 });
 
 afterAll(() => {
