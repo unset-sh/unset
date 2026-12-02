@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   release:
-    uses: unset-sh/tooling/.github/workflows/releases-package.yml@b825cce8f9a41c1097e3c0bd528a4725e27e05a6
+    uses: unset-sh/tooling/.github/workflows/releases-package.yml@c6f399d368646947c1b08a85013e048012fee790
     permissions:
       contents: write
       packages: write
