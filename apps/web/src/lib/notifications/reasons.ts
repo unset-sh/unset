@@ -8,7 +8,6 @@ export type ReasonScreen = {
   readonly title: string;
   readonly hint: string;
   readonly body: string;
-  readonly kind: string;
   readonly action: string;
   readonly icon: IconName;
   readonly href: StaticRoute;
@@ -19,7 +18,6 @@ export const REASON_SCREENS = {
     title: "New sign-in to your account",
     hint: "Not you? Sign that browser out in Devices.",
     body: "Your account was signed in to from another browser. If it was you, there is nothing to do. If not, sign that browser out in Devices.",
-    kind: "Account",
     action: "Review devices",
     icon: "devices",
     href: "/(app)/settings/devices",

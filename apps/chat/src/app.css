@@ -9,19 +9,6 @@
 /* The @unset-sh/ui components this page imports: Tailwind does not scan a workspace package on its own. */
 @source "../../../packages/ui/src/lib/components/ui/{alert,bubble,button,card,input,label}";
 
-/* Brand's README: dark, and the system theme on a device that prefers dark. The page starts on "system" (index.html);
-   the box takes unset.sh's choice (core/dock.ts theme). */
-@custom-variant dark {
-  &:where([data-theme="dark"], [data-theme="dark"] *) {
-    @slot;
-  }
-  @media (prefers-color-scheme: dark) {
-    &:where([data-theme="system"], [data-theme="system"] *) {
-      @slot;
-    }
-  }
-}
-
 @layer base {
   html {
     background: var(--ground);

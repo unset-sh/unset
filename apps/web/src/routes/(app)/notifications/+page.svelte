@@ -82,7 +82,9 @@
           <div class="flex flex-wrap gap-2">
             <Button type="submit" variant="outline" size="sm" disabled={selected === 0}>Dismiss selected</Button>
             {#if newest !== undefined}
-              <Button type="submit" variant="outline" size="sm" form="dismiss-all">Dismiss all</Button>
+              <!-- Dismiss all asks first, in a popover that needs no script; its confirm button submits #dismiss-all. -->
+              <Button type="button" variant="outline" size="sm" popovertarget="dismiss-all-confirm">Dismiss all…</Button
+              >
             {/if}
           </div>
         </form>
@@ -90,6 +92,28 @@
           <form id="dismiss-all" method="POST" action="?/dismissAll">
             <input type="hidden" name="upTo" value={newest.id} />
           </form>
+          <div
+            id="dismiss-all-confirm"
+            popover="auto"
+            role="dialog"
+            aria-labelledby="dismiss-all-title"
+            class="m-auto w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-xl border bg-popover p-5 text-popover-foreground shadow-md open:flex"
+          >
+            <h2 id="dismiss-all-title" class="text-base font-medium">Dismiss all notifications?</h2>
+            <p class="text-sm text-muted-foreground">
+              Every notification is removed, older ones included. This cannot be undone.
+            </p>
+            <div class="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                popovertarget="dismiss-all-confirm"
+                popovertargetaction="hide">Keep notifications</Button
+              >
+              <Button type="submit" variant="destructive" size="sm" form="dismiss-all">Dismiss all</Button>
+            </div>
+          </div>
         {/if}
         {#if inbox.more}
           <p class="mt-3 text-xs text-muted-foreground">
@@ -110,15 +134,16 @@
 {/if}
 
 {#snippet detail(entry: NotificationView)}
-  <p class="text-xs tracking-wider text-muted-foreground uppercase">{entry.kind}</p>
-  <h2 id="notification-detail-title" class="mt-1 text-lg font-medium">{entry.title}</h2>
+  <h2 id="notification-detail-title" class="flex items-center gap-2 text-lg font-medium">
+    <Icon name={entry.icon} size={20} />{entry.title}
+  </h2>
   <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap gap-2">
-    <Button href={resolve(entry.href)} variant="outline" size="sm">{entry.action}</Button>
+    <Button href={resolve(entry.href)} size="sm">{entry.action}</Button>
     <form method="POST" action="?/dismiss">
       <input type="hidden" name="id" value={entry.id} />
-      <Button type="submit" size="sm">Dismiss</Button>
+      <Button type="submit" variant="outline" size="sm">Dismiss</Button>
     </form>
     <a class="self-center text-sm underline md:hidden" href={resolve("/(app)/notifications")}>Back to the list</a>
   </div>
