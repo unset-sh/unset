@@ -8,6 +8,7 @@
   // removing one first need a passkey assertion: on `stepUp` the page runs it (#lib/passkey/confirm.ts) and sends the
   // same form once more.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -170,10 +171,19 @@
                   />
                 </Field.Field>
                 <div class="flex gap-2">
-                  <Button type="submit" variant="outline"><Icon name="edit" size={16} />Rename</Button>
-                  <Button
+                  <IconButton
                     type="submit"
                     variant="outline"
+                    size="icon"
+                    icon="edit"
+                    label="Rename {passkey.name ?? passkey.provider ?? 'passkey'}"
+                  />
+                  <IconButton
+                    type="submit"
+                    variant="outline"
+                    size="icon"
+                    icon="delete"
+                    label="Remove {passkey.name ?? passkey.provider ?? 'passkey'}"
                     formaction="?/remove"
                     formnovalidate
                     onclick={(event: MouseEvent) => {
@@ -181,9 +191,7 @@
                       removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
                       removeId = passkey.id;
                     }}
-                  >
-                    <Icon name="delete" size={16} />Remove
-                  </Button>
+                  />
                 </div>
               </form>
             </li>
@@ -255,9 +263,12 @@
                 </div>
                 <form method="POST" action="?/removeChat">
                   <input type="hidden" name="id" value={passkey.id} />
-                  <Button
+                  <IconButton
                     type="submit"
                     variant="outline"
+                    size="icon"
+                    icon="delete"
+                    label="Remove the chat passkey added {day(passkey.createdAt)}"
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removing = {
@@ -267,11 +278,7 @@
                       };
                       removeId = passkey.id;
                     }}
-                  >
-                    <Icon name="delete" size={16} />Remove<span class="sr-only">
-                      the chat passkey added {day(passkey.createdAt)}</span
-                    >
-                  </Button>
+                  />
                 </form>
               </li>
             {/each}
@@ -324,14 +331,18 @@
             </div>
             {#if device.current}
               <form method="POST" action="/logout">
-                <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out</Button>
+                <IconButton type="submit" variant="outline" size="icon" icon="signout" label="Sign out this browser" />
               </form>
             {:else}
               <form method="POST" action="?/end">
                 <input type="hidden" name="id" value={device.id} />
-                <Button type="submit" variant="outline">
-                  <Icon name="signout" size={16} />Sign out<span class="sr-only"> {device.label}</span>
-                </Button>
+                <IconButton
+                  type="submit"
+                  variant="outline"
+                  size="icon"
+                  icon="signout"
+                  label="Sign out {device.label}"
+                />
               </form>
             {/if}
           </li>

@@ -8,6 +8,7 @@
   buttons open a plain panel that says search is coming instead.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -128,13 +129,26 @@
     <h2 id="{id}-title" class="font-semibold">{title}</h2>
     {#if focusClose}
       <!-- Nothing in this panel runs yet, so focus lands on its close button. -->
-      <Button variant="ghost" size="icon-sm" autofocus popovertarget={id} popovertargetaction="hide" class={control}>
-        <Icon name="close" size={20} label="{T.close} {title}" />
-      </Button>
+      <IconButton
+        variant="ghost"
+        autofocus
+        popovertarget={id}
+        popovertargetaction="hide"
+        class={control}
+        icon="close"
+        iconSize={20}
+        label="{T.close} {title}"
+      />
     {:else}
-      <Button variant="ghost" size="icon-sm" popovertarget={id} popovertargetaction="hide" class={control}>
-        <Icon name="close" size={20} label="{T.close} {title}" />
-      </Button>
+      <IconButton
+        variant="ghost"
+        popovertarget={id}
+        popovertargetaction="hide"
+        class={control}
+        icon="close"
+        iconSize={20}
+        label="{T.close} {title}"
+      />
     {/if}
   </div>
 {/snippet}
@@ -167,16 +181,16 @@
       <Kbd class="ml-auto" aria-hidden="true">Ctrl K</Kbd>
     </button>
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
-      <Button
+      <IconButton
         variant="outline"
-        size="icon-sm"
         popovertarget={SEARCH}
         popovertargetaction="toggle"
         onclick={openSearch}
         class="{control} sm:hidden"
-      >
-        <Icon name="search" size={20} label={T.search} />
-      </Button>
+        icon="search"
+        iconSize={20}
+        label={T.search}
+      />
       {#if shell.signedIn}
         <Button
           variant="outline"
@@ -189,50 +203,52 @@
         </Button>
         {#if shell.chat !== null}
           <!-- A link to the chat page; with script on a wider screen it opens the chat box instead (chat-dock.svelte). -->
-          <Button
+          <IconButton
             variant="outline"
-            size="icon-sm"
             href="{shell.chat}/"
             onclick={(event: MouseEvent) => dock?.toggle(event)}
             aria-expanded={dock?.isShown() ?? false}
             class="{control} relative max-sm:hidden"
+            icon="comment"
+            iconSize={20}
+            label={chatLabel}
           >
-            <Icon name="comment" size={20} label={chatLabel} />
             {#if chatCount !== null && chatCount > 0}
               <span
                 class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
                 aria-hidden="true">{badgeText(chatCount)}</span
               >
             {/if}
-          </Button>
+          </IconButton>
         {/if}
         {#each shell.panels as button (button.id)}
-          <Button
+          <IconButton
             variant="outline"
-            size="icon-sm"
             popovertarget={button.id}
             popovertargetaction="toggle"
             class="{control} relative max-sm:hidden"
+            icon={button.icon}
+            iconSize={20}
+            label={button.id === "notifications-menu" ? bellLabel : button.label}
           >
-            <Icon name={button.icon} size={20} label={button.id === "notifications-menu" ? bellLabel : button.label} />
             {#if button.id === "notifications-menu" && waiting > 0}
               <span
                 class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
                 aria-hidden="true">{badgeText(waiting)}</span
               >
             {/if}
-          </Button>
+          </IconButton>
         {/each}
         <!-- On a phone, Create, Messages and Notifications fold into one menu. -->
-        <Button
+        <IconButton
           variant="outline"
-          size="icon-sm"
           popovertarget={ACTIONS}
           popovertargetaction="toggle"
           class="{control} sm:hidden"
-        >
-          <Icon name="more" size={20} label={T.moreActions} />
-        </Button>
+          icon="more"
+          iconSize={20}
+          label={T.moreActions}
+        />
         <Button
           variant="outline"
           size="icon-sm"

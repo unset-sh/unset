@@ -10,6 +10,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import IconButton from "#lib/components/icon-button.svelte";
   import { timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
@@ -60,8 +61,8 @@
             <form method="POST" action="?/answer" class="flex gap-2">
               <input type="hidden" name="did" value={request.did} />
               <input type="hidden" name="kind" value={request.kind} />
-              <Button type="submit" name="answer" value="approve" size="sm">Approve</Button>
-              <Button type="submit" name="answer" value="deny" variant="outline" size="sm">Deny</Button>
+              <IconButton type="submit" name="answer" value="approve" icon="done" label="Approve {name}" />
+              <IconButton type="submit" name="answer" value="deny" variant="outline" icon="close" label="Deny {name}" />
             </form>
           {/if}
         </li>
@@ -185,7 +186,7 @@
     <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     <form method="POST" action="?/dismiss">
       <input type="hidden" name="id" value={entry.id} />
-      <Button type="submit" variant="outline" size="sm">Dismiss</Button>
+      <IconButton type="submit" variant="outline" icon="close" label="Dismiss this notification" />
     </form>
     <a class="self-center text-sm underline md:hidden" href={resolve("/(app)/notifications")}>Back to the list</a>
   </div>

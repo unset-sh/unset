@@ -25,6 +25,7 @@
   the picture: nothing is written to a card that is no longer there.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import type { CardSize } from "@unset-sh/card-grid";
   import { SvelteSet } from "svelte/reactivity";
   import type { CardOf, Crop } from "#lib/card-board/cards.ts";
@@ -192,19 +193,22 @@
 <!-- The carousel's arrows, for readers and in the editor, where they join the tab order only while the card is selected. -->
 {#snippet arrows(tabindex?: 0 | -1)}
   <span data-carousel-arrows>
-    <Button
+    <IconButton
       type="button"
       variant="outline"
-      size="icon-sm"
       {tabindex}
-      aria-label="Previous picture"
+      icon="tabler:chevron-left"
+      label="Previous picture"
       onclick={() => turn(-1)}
-    >
-      <Icon name="tabler:chevron-left" size={16} />
-    </Button>
-    <Button type="button" variant="outline" size="icon-sm" {tabindex} aria-label="Next picture" onclick={() => turn(1)}>
-      <Icon name="tabler:chevron-right" size={16} />
-    </Button>
+    />
+    <IconButton
+      type="button"
+      variant="outline"
+      {tabindex}
+      icon="tabler:chevron-right"
+      label="Next picture"
+      onclick={() => turn(1)}
+    />
   </span>
 {/snippet}
 

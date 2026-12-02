@@ -6,11 +6,11 @@
   is the one that save sent: under the field when the save named it, else above the field (a picture listed twice).
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import { type ComponentProps, tick, untrack } from "svelte";
   import type { Crop } from "#lib/card-board/cards.ts";
   import { altError, PICTURES_LIMITS } from "#lib/card-board/content.ts";
   import CropField from "../../image-library/crop-field.svelte";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
@@ -85,8 +85,8 @@
   {/if}
   <div class="flex justify-end gap-2">
     <Popover.Close>
-      {#snippet child({ props })}<Button {...props} variant="outline" size="sm">Cancel</Button>{/snippet}
+      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
     </Popover.Close>
-    <Button type="submit" size="sm">Done</Button>
+    <IconButton type="submit" icon="done" label="Done" />
   </div>
 </form>

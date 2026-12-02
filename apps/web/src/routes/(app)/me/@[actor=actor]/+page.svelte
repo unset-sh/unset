@@ -29,6 +29,7 @@
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
@@ -1241,11 +1242,23 @@
             <Alert.Action>
               <!-- A card deleted after the failure can still come back. -->
               {#if canUndo}
-                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+                <IconButton
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  icon="tabler:arrow-back-up"
+                  label="Undo"
+                  onclick={undo}
+                />
               {/if}
-              <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
-                >Discard</Button
-              >
+              <IconButton
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                icon="delete"
+                label="Discard changes"
+                onclick={() => (confirmingDiscard = true)}
+              />
               {@render saveButton(changed.length === 0 || saving !== null)}
             </Alert.Action>
           </Alert.Root>
@@ -1266,12 +1279,24 @@
             </Alert.Description>
             <Alert.Action>
               {#if canUndo}
-                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+                <IconButton
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  icon="tabler:arrow-back-up"
+                  label="Undo"
+                  onclick={undo}
+                />
               {/if}
               {#if unsaved}
-                <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
-                  >Discard</Button
-                >
+                <IconButton
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  icon="delete"
+                  label="Discard changes"
+                  onclick={() => (confirmingDiscard = true)}
+                />
                 {@render saveButton(saving !== null)}
               {/if}
             </Alert.Action>
@@ -1281,7 +1306,14 @@
             <Alert.Title>Nothing to save</Alert.Title>
             <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
             <Alert.Action>
-              <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
+              <IconButton
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                icon="delete"
+                label="Discard changes"
+                onclick={discard}
+              />
             </Alert.Action>
           </Alert.Root>
         {:else if saved}

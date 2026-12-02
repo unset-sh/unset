@@ -49,7 +49,7 @@ describe("PicturesBody in the editor", () => {
     expect(body).toContain('data-layout="carousel"');
     expect(tiles(body)).toEqual(["Edit picture 1 of 3: Picture 1"]);
     expect(body).toContain("1 / 3");
-    expect(body).toContain('aria-label="Next picture"');
+    expect(body).toContain(">Next picture<");
     expect(body).toMatch(/<div data-carousel-controls[^>]*>[\s\S]*data-role="add-item"[\s\S]*Add picture/);
   });
 
@@ -59,14 +59,14 @@ describe("PicturesBody in the editor", () => {
     expect(tiles(body)).toEqual(["Edit picture 1 of 4: Picture 1", "Edit picture 2 of 4: no description"]);
     expect(body).toMatch(/<button[^>]*data-more[^>]*aria-label="Show the next picture, 2 more"/);
     expect(body).toContain('data-role="missing-alt"');
-    expect(body).not.toContain('aria-label="Next picture"');
+    expect(body).not.toContain(">Next picture<");
   });
 
   test("one picture of several keeps the arrows, so every picture can be reached", () => {
     const body = edited(pictures(3, "one"));
     expect(body).toContain('data-layout="one"');
     expect(tiles(body)).toEqual(["Edit picture 1 of 3: Picture 1"]);
-    expect(body).toContain('aria-label="Previous picture"');
+    expect(body).toContain(">Previous picture<");
   });
 
   test("unselected, the card shows no add tile and its controls leave the tab order", () => {

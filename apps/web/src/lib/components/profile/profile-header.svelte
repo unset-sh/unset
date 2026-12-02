@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import { resolve } from "$app/paths";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -118,19 +119,16 @@
       <h2 id={titleId} class="text-muted-foreground font-mono text-xs tracking-wider uppercase">About</h2>
       <div class="-me-2 flex items-center gap-1">
         {#if editHref !== undefined}
-          <Button href={editHref} variant="ghost" size="icon-sm" class="text-muted-foreground">
-            <Icon name="edit" size={16} label="Edit profile" />
-          </Button>
+          <IconButton href={editHref} variant="ghost" class="text-muted-foreground" icon="edit" label="Edit profile" />
         {/if}
-        <Button
+        <IconButton
           variant="ghost"
-          size="icon-sm"
           popovertarget={panelId}
           popovertargetaction="hide"
           class="text-muted-foreground"
-        >
-          <Icon name="close" size={16} label="Close" />
-        </Button>
+          icon="close"
+          label="Close"
+        />
       </div>
     </div>
     {#if editHref !== undefined}

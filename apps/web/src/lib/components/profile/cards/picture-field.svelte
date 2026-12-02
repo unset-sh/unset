@@ -10,6 +10,7 @@
   shows (crop-field.svelte), when the picture can be drawn: a draft added on this page, or a saved library image.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import { untrack } from "svelte";
   import {
     altError,
@@ -21,8 +22,6 @@
   } from "#lib/card-board/content.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded, type UploadedFile } from "#lib/image-library/upload.ts";
-  import { Icon } from "@unset-sh/ui/components/icon/index.js";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
@@ -114,13 +113,13 @@
     <div data-picture-now>
       <PicturePlaceholder alt={use.alt} src={drawingOf(use, owner)} crop={use.crop} {label} />
       <p id="{id}-now"><span>{now[0]}</span><span>{now[1]}</span></p>
-      <Button
+      <IconButton
         type="button"
         variant="ghost"
-        size="icon-sm"
-        aria-label="Remove {label.toLowerCase()}"
-        onclick={() => (use = undefined)}><Icon name="tabler:trash" /></Button
-      >
+        icon="delete"
+        label="Remove {label.toLowerCase()}"
+        onclick={() => (use = undefined)}
+      />
     </div>
   {/if}
   <Field.Field data-invalid={failure !== null || stillRefused !== undefined || undefined}>

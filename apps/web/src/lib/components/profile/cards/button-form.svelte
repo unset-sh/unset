@@ -7,10 +7,10 @@
   member's own check says something else.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import { tick, untrack } from "svelte";
   import type { ContactButton } from "#lib/card-board/cards.ts";
   import { buttonErrors, buttonFields, buttonOf, CONTACT_LIMITS, CONTACT_PRESETS } from "#lib/card-board/content.ts";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
@@ -150,8 +150,8 @@
   </Field.Group>
   <div class="flex justify-end gap-2">
     <Popover.Close>
-      {#snippet child({ props })}<Button {...props} variant="outline" size="sm">Cancel</Button>{/snippet}
+      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
     </Popover.Close>
-    <Button type="submit" size="sm">Done</Button>
+    <IconButton type="submit" icon="done" label="Done" />
   </div>
 </form>
