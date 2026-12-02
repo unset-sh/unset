@@ -213,16 +213,21 @@ describe("cardContribution", () => {
     expect(opened).toEqual(["words", "file"]);
   });
 
-  test("inside the words, their rows come first, then the Markdown rows, and the block types fold into a Turn into submenu", () => {
+  test("inside the words, their rows come first, then the Markdown rows, adding a line, and the block types fold into a Turn into submenu", () => {
+    const added: string[] = [];
     const words = {
       hasSelection: () => false,
       selectAll: () => undefined,
       block: () => undefined,
+      addLine: (side: string) => void added.push(side),
     } as unknown as WordsActions;
     const inside = { closest: () => ({}) } as unknown as Element;
-    const [edit, markdown, turnInto, moves] = cardContribution(card({ words }), inside).groups;
+    const [edit, markdown, line, turnInto, moves] = cardContribution(card({ words }), inside).groups;
     expect(edit?.actions.map((a) => a.label)).toEqual(["Cut", "Copy", "Paste", "Select all"]);
     expect(markdown?.actions.map((a) => a.label)).toEqual(["Edit as Markdown…", "Import Markdown file…"]);
+    expect(line?.actions.map((a) => a.label)).toEqual(["Add line above", "Add line below"]);
+    for (const action of line?.actions ?? []) void action.onSelect();
+    expect(added).toEqual(["above", "below"]);
     expect(turnInto).toMatchObject({ heading: "Turn into", submenu: true });
     expect(moves).toMatchObject({ heading: "Move", submenu: true });
     expect(moves?.actions[0]?.label).toBe("Move left");

@@ -257,6 +257,13 @@ function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
       ],
     },
     ...markdownGroups(card),
+    // Crepe's "+" beside a block, which the editor does not draw (markdown-editor.svelte).
+    {
+      actions: [
+        { label: "Add line above", icon: "add", onSelect: () => live.addLine("above") },
+        { label: "Add line below", icon: "add", onSelect: () => live.addLine("below") },
+      ],
+    },
     {
       heading: "Turn into",
       submenu: true,
