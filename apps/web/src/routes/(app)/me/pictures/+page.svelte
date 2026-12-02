@@ -15,6 +15,7 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
+  import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import type { PageProps } from "./$types";
 
@@ -168,9 +169,13 @@
           </div>
           <div class="flex flex-col gap-2">
             <AvatarPicker chosen={data.avatar !== null} picture={fileOf(selected)} />
-            <Button href={fileOf(selected)} download="picture.webp" variant="outline" size="sm" class="w-fit"
-              ><Icon name="download" size={16} />Download</Button
-            >
+            <IconButton
+              href={fileOf(selected)}
+              download="picture.webp"
+              variant="outline"
+              icon="download"
+              label="Download this picture"
+            />
           </div>
           <form method="POST" action="?/delete" use:enhance class="flex flex-col gap-3 border-t pt-4">
             <input type="hidden" name="file" value={selected.file} />
@@ -192,9 +197,13 @@
                 <Button href="{here}?open={selected.file}" variant="outline" size="sm">Keep it</Button>
               </div>
             {:else}
-              <Button type="submit" variant="ghost" size="sm" class="w-fit text-destructive">
-                <Icon name="delete" size={16} />Delete picture
-              </Button>
+              <IconButton
+                type="submit"
+                variant="ghost"
+                class="text-destructive"
+                icon="delete"
+                label="Delete this picture"
+              />
             {/if}
           </form>
         {:else}
