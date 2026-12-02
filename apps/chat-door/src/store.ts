@@ -4,6 +4,7 @@
 import { type Sealer, sealContext } from "@unset-sh/seal";
 import type { SQL } from "bun";
 import type { BrowserRow, Browsers } from "./domain/browser.ts";
+import type { Passkeys, StoredPasskey } from "./domain/passkey.ts";
 import type { PushKeys } from "./domain/push.ts";
 import type { SetupClaims } from "./domain/setup.ts";
 
@@ -126,5 +127,62 @@ export function createStore(pool: SQL, sealer: Sealer) {
     },
   };
 
-  return { browsers, claims, pushKeys };
+  type PasskeyRow = {
+    credential_id: string;
+    localpart: string;
+    public_key: Uint8Array;
+    sign_count: string | number;
+    wrapped_key: Uint8Array | null;
+  };
+  const passkeyOf = (row: PasskeyRow): StoredPasskey => ({
+    credentialId: row.credential_id,
+    localpart: row.localpart,
+    publicKey: new Uint8Array(row.public_key),
+    signCount: Number(row.sign_count),
+    wrappedKey: row.wrapped_key === null ? null : new Uint8Array(row.wrapped_key),
+  });
+  const passkeys: Passkeys = {
+    async find(credentialId) {
+      const [row] = (await pool`
+        SELECT credential_id, localpart, public_key, sign_count, wrapped_key FROM door.passkey
+         WHERE credential_id = ${credentialId}`) as PasskeyRow[];
+      return row === undefined ? null : passkeyOf(row);
+    },
+    async add(passkey) {
+      const wrapped = passkey.wrappedKey === null ? null : bytes(passkey.wrappedKey);
+      const added: unknown[] = await pool`
+        INSERT INTO door.passkey (credential_id, localpart, public_key, sign_count, wrapped_key)
+        VALUES (${passkey.credentialId}, ${passkey.localpart}, ${bytes(passkey.publicKey)}, ${passkey.signCount},
+                ${wrapped})
+        ON CONFLICT (credential_id) DO NOTHING RETURNING credential_id`;
+      return added.length === 1 ? "added" : "taken";
+    },
+    async count(credentialId, from, to) {
+      const moved: unknown[] = await pool`
+        UPDATE door.passkey SET sign_count = ${to}
+         WHERE credential_id = ${credentialId} AND sign_count = ${from} RETURNING credential_id`;
+      return moved.length === 1;
+    },
+    // shortcut: no index on localpart, so a reset scans door.passkey (only a setup forgets); add one, with a `-- query:`
+    // the API's migration lint can reach, once the table holds many thousands of rows.
+    async forget(localpart) {
+      await pool`DELETE FROM door.passkey WHERE localpart = ${localpart}`;
+    },
+    async offer(row, challenge, seconds) {
+      await pool`
+        INSERT INTO door.passkey_challenge (browser_id, challenge, expires_at)
+        VALUES (${row.id}, ${bytes(challenge)}, now() + make_interval(secs => ${seconds}::int))
+        ON CONFLICT (browser_id) DO UPDATE SET challenge = EXCLUDED.challenge, expires_at = EXCLUDED.expires_at`;
+    },
+    async take(row) {
+      const [taken] = (await pool`
+        DELETE FROM door.passkey_challenge WHERE browser_id = ${row.id} RETURNING challenge, expires_at > now() AS live`) as {
+        challenge: Uint8Array;
+        live: boolean;
+      }[];
+      return taken?.live === true ? new Uint8Array(taken.challenge) : null;
+    },
+  };
+
+  return { browsers, claims, pushKeys, passkeys };
 }

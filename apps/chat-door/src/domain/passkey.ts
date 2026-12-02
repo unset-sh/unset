@@ -1,0 +1,147 @@
+// A member's unset.cc chat passkeys (private chat passkey unlock, Alex 2026-12-02; .agents/artifacts/private-chat
+// spike-prf.md). Each is the door's own WebAuthn credential (rpId = this origin's host, never unset.sh's), kept with
+// the member's recovery key wrapped by the browser under that passkey's PRF output. What gates and what decrypts:
+// - At sign-in, a ticket whose gate is `door` (the API checked only the unset.sh session, because the member has a chat
+//   passkey) is redeemed only after an assertion of one of this member's passkeys verifies here (verifySignIn). Its
+//   challenge is derived from the ticket's jti, which the redeem burns, so an assertion opens one ticket once.
+// - That assertion also releases the passkey's wrapped key. The door never sees the PRF output, which stays in the
+//   page, so neither the door nor its database can open it: only the passkey decrypts.
+// - Adding a passkey needs the challenge the browser's sign-in drew (15 minutes), so it follows a fresh gate; the API
+//   is told the member has one only after it is kept, and told they have none before the last one goes, so a failure
+//   between the two leaves the unset.sh step-up in force.
+// Verification is @simplewebauthn/server 13.3.3's, with user verification required.
+import { createHash } from "node:crypto";
+import {
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+} from "@simplewebauthn/server";
+import type { Ticket } from "@unset-sh/chat-envelope";
+import type { BrowserRow } from "./browser.ts";
+
+/** How long the challenge a sign-in draws may add a passkey: the setup claim's time, so a key being saved still fits. */
+export const REGISTER_S = 900;
+
+export type StoredPasskey = {
+  readonly credentialId: string;
+  readonly localpart: string;
+  /** The COSE public key. */
+  readonly publicKey: Uint8Array;
+  readonly signCount: number;
+  /** IV and AES-GCM ciphertext of the recovery key, made in the browser; null for a passkey without PRF. */
+  readonly wrappedKey: Uint8Array | null;
+};
+
+export type Passkeys = {
+  find(credentialId: string): Promise<StoredPasskey | null>;
+  /** "taken" when the credential id is kept already. */
+  add(passkey: StoredPasskey): Promise<"added" | "taken">;
+  /** Moves the counter from `from` to `to`; false when another sign-in moved it first. */
+  count(credentialId: string, from: number, to: number): Promise<boolean>;
+  /** Deletes every passkey of the member. */
+  forget(localpart: string): Promise<void>;
+  /** The browser's one registration challenge, replacing any before, until `seconds` pass. */
+  offer(row: BrowserRow, challenge: Uint8Array, seconds: number): Promise<void>;
+  /** Takes the browser's challenge, once, if it has not run out. */
+  take(row: BrowserRow): Promise<Uint8Array | null>;
+};
+
+/** This door as a WebAuthn relying party: its own origin and that origin's host. */
+export type RelyingParty = { readonly origin: string; readonly rpId: string };
+
+/** Tells the API whether the row's member has a chat passkey (apps/api POST /chat-door/passkeys); true once kept. */
+export type TellPasskeys = (row: BrowserRow, has: boolean) => Promise<boolean>;
+
+export type PasskeyPorts = {
+  readonly passkeys: Passkeys;
+  readonly rp: RelyingParty;
+  readonly tellPasskeys: TellPasskeys;
+};
+
+const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+
+/** The sign-in assertion's challenge: bound to one ticket by its jti, which the page reads from the ticket too. */
+export const signInChallenge = (jti: string): string =>
+  b64url(createHash("sha256").update(`unset.cc chat sign-in v1\0${jti}`).digest());
+
+/** The member's wrapped key once `assertion` verifies for one of the ticket member's passkeys; null otherwise. */
+export async function verifySignIn(
+  ports: Pick<PasskeyPorts, "passkeys" | "rp">,
+  ticket: Ticket,
+  assertion: AuthenticationResponseJSON,
+): Promise<{ readonly wrappedKey: Uint8Array | null } | null> {
+  const stored = await ports.passkeys.find(assertion.id);
+  if (stored === null || stored.localpart !== ticket.localpart) return null;
+  let verified;
+  try {
+    verified = await verifyAuthenticationResponse({
+      response: assertion,
+      expectedChallenge: signInChallenge(ticket.jti),
+      expectedOrigin: ports.rp.origin,
+      expectedRPID: ports.rp.rpId,
+      credential: { id: stored.credentialId, publicKey: new Uint8Array(stored.publicKey), counter: stored.signCount },
+      requireUserVerification: true,
+    });
+  } catch {
+    return null;
+  }
+  if (!verified.verified) return null;
+  const moved = await ports.passkeys.count(
+    stored.credentialId,
+    stored.signCount,
+    verified.authenticationInfo.newCounter,
+  );
+  return moved ? { wrappedKey: stored.wrappedKey } : null;
+}
+
+export type RegisterOutcome = "added" | "expired" | "refused";
+
+/** Keeps a new passkey for the row's member with its wrapped key, then tells the API they have one. */
+export async function registerPasskey(
+  ports: PasskeyPorts,
+  row: BrowserRow,
+  response: RegistrationResponseJSON,
+  wrappedKey: Uint8Array | null,
+): Promise<RegisterOutcome> {
+  const challenge = await ports.passkeys.take(row);
+  if (challenge === null) return "expired";
+  let verified;
+  try {
+    verified = await verifyRegistrationResponse({
+      response,
+      expectedChallenge: b64url(challenge),
+      expectedOrigin: ports.rp.origin,
+      expectedRPID: ports.rp.rpId,
+      requireUserVerification: true,
+    });
+  } catch {
+    return "refused";
+  }
+  const credential = verified.registrationInfo?.credential;
+  if (!verified.verified || credential === undefined) return "refused";
+  const added = await ports.passkeys.add({
+    credentialId: credential.id,
+    localpart: row.localpart,
+    publicKey: credential.publicKey,
+    signCount: credential.counter,
+    wrappedKey,
+  });
+  if (added === "taken") return "refused";
+  // Kept either way: when the API does not hear it, the member's tickets still ask for the step-up, which is safe.
+  await ports.tellPasskeys(row, true);
+  return "added";
+}
+
+/**
+ * Forgets every passkey of the row's member, after a new recovery key made their wrapped keys stale. The API hears
+ * "none" first: if it cannot, nothing is deleted, and a stale wrapped key only fails to unlock.
+ */
+export async function forgetPasskeys(
+  ports: Pick<PasskeyPorts, "passkeys" | "tellPasskeys">,
+  row: BrowserRow,
+): Promise<"forgotten" | "unavailable"> {
+  if (!(await ports.tellPasskeys(row, false))) return "unavailable";
+  await ports.passkeys.forget(row.localpart);
+  return "forgotten";
+}

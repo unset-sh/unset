@@ -5,7 +5,10 @@ import { createHash } from "node:crypto";
 import { signEnvelope } from "@unset-sh/chat-envelope";
 import { createCountDoor } from "./count.ts";
 import type { BrowserRow, Browsers, ChatServer } from "./domain/browser.ts";
+import type { Passkeys, StoredPasskey } from "./domain/passkey.ts";
+import { signInChallenge } from "./domain/passkey.ts";
 import type { PushKeys } from "./domain/push.ts";
+import { softPasskey } from "../test/authenticator.ts";
 import type { SetupClaims } from "./domain/setup.ts";
 import { pageCsp } from "./page.ts";
 import { BROWSER_COOKIE, createDoor, createLogger, type Lookups, STATE_COOKIE } from "./routes.ts";
@@ -111,12 +114,36 @@ function memory() {
       return done({ value: "Other" });
     },
     endDevice: () => expect.unreachable(),
+    passkeys: (viewer, has) => {
+      asked.push(`passkeys ${viewer.did} ${has}`);
+      return done(true);
+    },
+  };
+  const kept = new Map<string, StoredPasskey>();
+  const challenges = new Map<string, Uint8Array>();
+  const passkeys: Passkeys = {
+    find: (id) => done(kept.get(id) ?? null),
+    add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
+    count: (id, from, to) => {
+      const p = kept.get(id);
+      if (p?.signCount !== from) return done(false);
+      kept.set(id, { ...p, signCount: to });
+      return done(true);
+    },
+    forget: (localpart) => done(kept.forEach((p, id) => p.localpart === localpart && kept.delete(id))),
+    offer: (row, challenge) => done(void challenges.set(row.id, challenge)),
+    take: (row) => {
+      const challenge = challenges.get(row.id) ?? null;
+      challenges.delete(row.id);
+      return done(challenge);
+    },
   };
   return {
     rows,
     calls,
     asked,
-    ports: { browsers, chat, claims, pushKeys, lookups },
+    kept,
+    ports: { browsers, chat, claims, pushKeys, lookups, passkeys },
     down: () => {
       serverDown = true;
     },
@@ -136,6 +163,7 @@ beforeEach(() => {
     page: { html: "<!doctype html><title>chat</title>", files: new Map() },
     apiKeys: new Map([["api", api.publicKey]]),
     ...world.ports,
+    rp: { origin: ORIGIN, rpId: "unset.cc" },
     random: (bytes) => new Uint8Array(bytes).fill(++n),
     now: () => new Date(NOW),
     log: silent,
@@ -194,6 +222,7 @@ const ticket = (claims: Record<string, string | number> = {}) =>
     localpart: LOCAL,
     sessionRef: SESSION_REF,
     state: STATE,
+    gate: "passkey",
     ...claims,
   });
 const post = (path: string, body: unknown, cookies: Record<string, string> = {}, origin = ORIGIN) =>
@@ -316,6 +345,63 @@ describe("POST /sign-in/redeem", () => {
     const response = await post("/sign-in/redeem", { ticket: await ticket() }, { [STATE_COOKIE]: STATE }, WEB);
     expect(response.status).toBe(403);
     expect(world.calls).toEqual([]);
+  });
+});
+
+describe("chat passkeys", () => {
+  const PAGE = { origin: ORIGIN, rpId: "unset.cc" };
+  const SALT = new Uint8Array(32).fill(3);
+  const WRAPPED = Buffer.alloc(48, 5).toString("base64url");
+  const jtiOf = (token: string) =>
+    String(JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()).jti);
+
+  /** A browser signed in with a step-up ticket that then adds a passkey with the challenge its sign-in drew. */
+  const withPasskey = async () => {
+    const { response, body } = await redeemed();
+    const browser = { [BROWSER_COOKIE]: browserOf(response) };
+    const key = softPasskey(new TextEncoder().encode(LOCAL));
+    const made = key.create(PAGE, String(body.passkeyChallenge), SALT);
+    const added = await post(
+      "/passkeys",
+      { deviceId: body.deviceId, response: made.response, wrappedKey: WRAPPED },
+      browser,
+    );
+    expect([added.status, await added.json()]).toEqual([200, { added: true }]);
+    return { key, browser, deviceId: String(body.deviceId) };
+  };
+
+  test("a door-gated ticket redeems only with the member's passkey, and then releases its wrapped key", async () => {
+    const { key } = await withPasskey();
+    expect(world.asked).toEqual([`passkeys ${DID} true`]);
+    const gated = await ticket({ gate: "door" });
+    const bare = await post("/sign-in/redeem", { ticket: gated }, { [STATE_COOKIE]: STATE });
+    expect([bare.status, await bare.json()]).toEqual([401, { code: "passkey_refused" }]);
+    // The refusal came before the ticket was spent: with the assertion the same ticket redeems.
+    const assertion = key.get(PAGE, signInChallenge(jtiOf(gated)), SALT).response;
+    const opened = await post("/sign-in/redeem", { ticket: gated, assertion }, { [STATE_COOKIE]: STATE });
+    expect(opened.status).toBe(200);
+    expect(((await opened.json()) as { wrappedKey: unknown }).wrappedKey).toBe(WRAPPED);
+    // The same assertion for another ticket is stale.
+    const other = await post(
+      "/sign-in/redeem",
+      { ticket: await ticket({ gate: "door" }), assertion },
+      {
+        [STATE_COOKIE]: STATE,
+      },
+    );
+    expect(other.status).toBe(401);
+  });
+
+  test("a registration needs the sign-in's challenge, once; forget tells the API before the passkeys go", async () => {
+    const { key, browser, deviceId } = await withPasskey();
+    const again = key.create(PAGE, Buffer.alloc(32).toString("base64url"), SALT);
+    const late = await post("/passkeys", { deviceId, response: again.response, wrappedKey: null }, browser);
+    expect([late.status, await late.json()]).toEqual([403, { code: "sign_in_again" }]);
+    const forgot = await post("/passkeys/forget", { deviceId }, browser);
+    expect([forgot.status, await forgot.json()]).toEqual([200, { forgotten: true }]);
+    expect(world.asked.at(-1)).toBe(`passkeys ${DID} false`);
+    expect(world.kept.size).toBe(0);
+    expect((await post("/passkeys/forget", { deviceId }, {})).status).toBe(401);
   });
 });
 

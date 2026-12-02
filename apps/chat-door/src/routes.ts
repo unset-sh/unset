@@ -10,6 +10,7 @@ import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-env
 import { type Browsers, type ChatServer, DEVICE_ID, logOut, redeem } from "./domain/browser.ts";
 import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
+import { forgetPasskeys, type Passkeys, registerPasskey, type RelyingParty } from "./domain/passkey.ts";
 import { claimSetup, releaseSetup, type SetupClaims } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
 
@@ -28,6 +29,8 @@ export type Lookups = {
   contact(viewer: Viewer, did: string): Promise<Lookup>;
   name(viewer: Viewer, localpart: string): Promise<Lookup>;
   endDevice(viewer: Viewer, deviceId: string): Promise<boolean>;
+  /** Tells the API whether the viewer has an unset.cc chat passkey (POST /chat-door/passkeys); true once it kept it. */
+  passkeys(viewer: Viewer, has: boolean): Promise<boolean>;
 };
 
 export type DoorDeps = {
@@ -47,6 +50,9 @@ export type DoorDeps = {
   readonly claims: SetupClaims;
   readonly pushKeys: PushKeys;
   readonly lookups: Lookups;
+  readonly passkeys: Passkeys;
+  /** This door as a WebAuthn relying party: PUBLIC_ORIGIN and its host. */
+  readonly rp: RelyingParty;
   readonly random: (bytes: number) => Uint8Array;
   readonly now: () => Date;
   readonly log: Logger;
@@ -80,6 +86,30 @@ const REDEEMS_PER_MINUTE = 10;
 
 const Device = t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }, { additionalProperties: false });
 
+/** WebAuthn's JSON encoding of bytes: base64url, no padding. */
+const B64 = (maxLength: number) => t.String({ pattern: "^[A-Za-z0-9_-]+$", maxLength });
+const closed = <P extends Parameters<typeof t.Object>[0]>(properties: P) =>
+  t.Object(properties, { additionalProperties: false });
+/**
+ * A credential's answer as the page builds it (apps/chat src/webauthn.ts), with `clientExtensionResults` empty: the
+ * PRF output stays in the browser. Elysia's normalize drops any property not named here before it is read.
+ */
+const Answer = <R extends Parameters<typeof t.Object>[0]>(response: R) =>
+  closed({
+    id: B64(1366),
+    rawId: B64(1366),
+    type: t.Literal("public-key"),
+    response: closed(response),
+    clientExtensionResults: closed({}),
+  });
+const Assertion = Answer({
+  clientDataJSON: B64(2048),
+  authenticatorData: B64(2048),
+  signature: B64(1024),
+  userHandle: t.Optional(B64(128)),
+});
+const Registration = Answer({ clientDataJSON: B64(2048), attestationObject: B64(4096) });
+
 /** A cookie as the box (framed on unset.sh, ADR 0115) or a unset.cc tab keeps it. */
 const cookieFor = (dock: boolean, maxAge: number, tab: "lax" | "strict") => ({
   path: "/",
@@ -110,6 +140,8 @@ export function createDoor(deps: DoorDeps) {
   const userId = (localpart: string) => `@${localpart}:${serverName}`;
   const lookupLimit = createLimit(LOOKUPS_PER_MINUTE, () => deps.now().getTime());
   const redeemLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
+  const passkeyLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
+  const passkeyPorts = { ...deps, tellPasskeys: (row: Viewer, has: boolean) => deps.lookups.passkeys(row, has) };
   const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
   const limited = { code: "rate_limited" } as const;
 
@@ -181,7 +213,10 @@ export function createDoor(deps: DoorDeps) {
       .post(
         "/sign-in/redeem",
         {
-          body: t.Object({ ticket: t.String({ minLength: 1, maxLength: 4096 }) }, { additionalProperties: false }),
+          body: t.Object(
+            { ticket: t.String({ minLength: 1, maxLength: 4096 }), assertion: t.Optional(Assertion) },
+            { additionalProperties: false },
+          ),
           query: t.Object({ dock: t.Optional(t.String({ maxLength: 0 })) }),
         },
         async ({ body, query, cookie, status }) => {
@@ -202,12 +237,15 @@ export function createDoor(deps: DoorDeps) {
             ticket,
             state,
             browserHash: browserHashOf(browser),
+            assertion: body.assertion ?? null,
           });
           if (outcome.kind === "refused") return status(401, { code: "ticket_refused" });
+          if (outcome.kind === "passkey_refused") return status(401, { code: "passkey_refused" });
           if (outcome.kind === "busy") return status(409, { code: "busy" });
           if (outcome.kind !== "signed_in") return status(503, { code: "unavailable" });
           cookie[BROWSER_COOKIE]?.set({ value: browser, ...cookieFor(dock, BROWSER_S, "strict") });
-          const { row, minted, newDevice } = outcome;
+          const { row, minted, newDevice, wrappedKey, passkeyChallenge } = outcome;
+          const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
           return {
             token: minted.token,
             deviceId: row.deviceId,
@@ -216,6 +254,8 @@ export function createDoor(deps: DoorDeps) {
             expiresAt: minted.expiresAt,
             newDevice,
             returnTo: returnPath(back),
+            wrappedKey: wrappedKey === null ? null : base64url(wrappedKey),
+            passkeyChallenge: base64url(passkeyChallenge),
           };
         },
       )
@@ -240,6 +280,37 @@ export function createDoor(deps: DoorDeps) {
         if (browserHash === null) return status(401, { code: "no_session" });
         const outcome = await releaseSetup(deps, browserHash, body.deviceId);
         return outcome === "no_session" ? status(401, { code: "no_session" }) : { released: true };
+      })
+      // A chat passkey for this browser's member, made with the challenge its sign-in drew, and its wrapped key.
+      .post(
+        "/passkeys",
+        {
+          body: closed({
+            deviceId: t.String({ pattern: DEVICE_ID.source }),
+            response: Registration,
+            wrappedKey: t.Nullable(B64(1366)),
+          }),
+        },
+        async ({ body, browserHash, status }) => {
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const wrapped = body.wrappedKey === null ? null : new Uint8Array(Buffer.from(body.wrappedKey, "base64url"));
+          const outcome = await registerPasskey(passkeyPorts, row, body.response, wrapped);
+          if (outcome === "expired") return status(403, { code: "sign_in_again" });
+          return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
+        },
+      )
+      // Every chat passkey of this browser's member, after its setup made a new recovery key their wrapped keys miss.
+      .post("/passkeys/forget", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+        const row = await browsers.findDevice(browserHash, body.deviceId);
+        if (row === null) return status(401, { code: "no_session" });
+        return (await forgetPasskeys(passkeyPorts, row)) === "forgotten"
+          ? { forgotten: true }
+          : status(503, { code: "unavailable" });
       })
       .post("/push/key", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });

@@ -59,6 +59,7 @@ const door = createDoor({
   ...store,
   chat,
   lookups,
+  rp: { origin: config.PUBLIC_ORIGIN, rpId: new URL(config.PUBLIC_ORIGIN).hostname },
   random: (bytes) => new Uint8Array(randomBytes(bytes)),
   now,
   log,

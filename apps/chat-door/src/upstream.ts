@@ -1,7 +1,7 @@
 // The door's two internal callers, each signing with the door's Ed25519 key (kid `door`): Synapse's ticket login
 // (apps/chat-server-policy ticket_login.py, `org.unset.door`, the browser's ticket inside the door's envelope) and
 // `/logout` on its client listener, and the API's lookups and device ends for the member a browser signed in as
-// (apps/api `POST /chat-door/contacts`, `/chat-door/names` and `/chat-door/devices/end`). Both are fixed, configured
+// (apps/api `POST /chat-door/contacts`, `/chat-door/names`, `/chat-door/devices/end` and `/chat-door/passkeys`). Both are fixed, configured
 // origins on internal networks, the API's over mutual TLS outside dev and test, each call capped at 5 s. No token,
 // localpart or DID is logged here.
 import { createPrivateKey } from "node:crypto";
@@ -130,6 +130,12 @@ export function createLookups(options: Caller): Lookups {
     async endDevice(viewer, deviceId) {
       const fields = { cmd: "end_device", viewer: viewer.did, sessionRef: viewer.sessionRef, deviceId };
       const response = await post("/chat-door/devices/end", fields);
+      await response?.body?.cancel();
+      return response?.status === 200;
+    },
+    async passkeys(viewer, has) {
+      const fields = { cmd: "passkeys", viewer: viewer.did, sessionRef: viewer.sessionRef, has: has ? "yes" : "no" };
+      const response = await post("/chat-door/passkeys", fields);
       await response?.body?.cancel();
       return response?.status === 200;
     },

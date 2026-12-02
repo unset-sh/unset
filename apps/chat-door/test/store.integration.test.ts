@@ -8,6 +8,7 @@ import { createCountDoor } from "../src/count.ts";
 import { createLogger, createDoor, BROWSER_COOKIE, STATE_COOKIE } from "../src/routes.ts";
 import { pushKeyHash } from "../src/domain/push.ts";
 import { createStore } from "../src/store.ts";
+import { softPasskey } from "./authenticator.ts";
 import { startDoorDatabase } from "./postgres.ts";
 
 let db: Awaited<ReturnType<typeof startDoorDatabase>>;
@@ -46,7 +47,9 @@ function door() {
       contact: () => Promise.resolve(null),
       name: () => Promise.resolve(null),
       endDevice: () => Promise.resolve(false),
+      passkeys: () => Promise.resolve(true),
     },
+    rp: { origin: ORIGIN, rpId: new URL(ORIGIN).hostname },
     random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),
     now: () => new Date(),
     log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
@@ -71,6 +74,7 @@ const redeem = async (app: ReturnType<typeof door>["app"], browser?: string) => 
     localpart: LOCAL,
     sessionRef: "R".repeat(43),
     state: STATE,
+    gate: "passkey",
   });
   const cookie = `${STATE_COOKIE}=${STATE}${browser ? `; ${BROWSER_COOKIE}=${browser}` : ""}`;
   const response = await post(app, "/sign-in/redeem", { ticket }, cookie);
@@ -171,6 +175,30 @@ describe("the door's store", () => {
     expect(await store.pushKeys.latest(DID)).toBe(5);
   });
 
+  test("a passkey is kept with its wrapped key from the sign-in's challenge, once; its counter only moves forward", async () => {
+    const { app, store } = door();
+    const signed = await redeem(app);
+    const key = softPasskey(new TextEncoder().encode(LOCAL));
+    const page = { origin: ORIGIN, rpId: "unset.cc" };
+    const made = key.create(page, signed.body.passkeyChallenge ?? "", new Uint8Array(32));
+    const wrappedKey = Buffer.alloc(60, 1).toString("base64url");
+    const body = { deviceId: signed.body.deviceId, response: made.response, wrappedKey };
+    expect((await post(app, "/passkeys", body, signed.browser)).status).toBe(200);
+    // The challenge was taken: a second registration with it is refused.
+    expect((await post(app, "/passkeys", body, signed.browser)).status).toBe(403);
+    expect(await store.passkeys.find(key.id)).toMatchObject({ localpart: LOCAL, signCount: 0 });
+    expect(Buffer.from((await store.passkeys.find(key.id))?.wrappedKey ?? []).toString("base64url")).toBe(wrappedKey);
+    expect(await store.passkeys.count(key.id, 0, 3)).toBe(true);
+    expect(await store.passkeys.count(key.id, 0, 4)).toBe(false);
+    // A sign-in's challenge runs out: one drawn for no time is not taken.
+    const [row] = await db.asSuperuser(`SELECT id FROM door.browser WHERE device_id = '${signed.body.deviceId}'`);
+    const browserRow = { id: String(row?.id) } as Parameters<typeof store.passkeys.take>[0];
+    await store.passkeys.offer(browserRow, new Uint8Array(32), 0);
+    expect(await store.passkeys.take(browserRow)).toBeNull();
+    expect((await post(app, "/passkeys/forget", { deviceId: signed.body.deviceId }, signed.browser)).status).toBe(200);
+    expect(await store.passkeys.find(key.id)).toBeNull();
+  });
+
   test("door cannot read the API's tables or rewrite whose row it is", async () => {
     const refused = (query: Promise<unknown>) =>
       query.then(
@@ -180,5 +208,7 @@ describe("the door's store", () => {
     expect(await refused(db.pool`SELECT 1 FROM app.chat_account`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.browser SET did = ${DID}`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.browser SET lock_key = lock_key`)).toBe("refused");
+    expect(await refused(db.pool`UPDATE door.passkey SET wrapped_key = wrapped_key`)).toBe("refused");
+    expect(await refused(db.pool`UPDATE door.passkey SET localpart = localpart`)).toBe("refused");
   });
 });

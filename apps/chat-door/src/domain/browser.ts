@@ -7,7 +7,10 @@
 // its keys and the browser's store still open after a session ended; else a new device and lock key the door draws.
 // Log out has the API end the device first (only the API's ticket can sign in to end it) and forgets the row, its lock
 // key with it, only then, so a failure leaves the row for another try. The door holds a token only within the call
-// that minted it.
+// that minted it. A ticket whose gate is `door` also needs an assertion of one of the member's unset.cc chat passkeys
+// (domain/passkey.ts) before its jti is burnt: that assertion is then the sign-in's gate, in place of the unset.sh
+// step-up the API skipped. Every sign-in draws the challenge the browser may add a passkey with.
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { timingSafeEqual } from "node:crypto";
 import {
   DID,
@@ -18,6 +21,7 @@ import {
   VALUE_43,
   verifyEnvelope,
 } from "@unset-sh/chat-envelope";
+import { type PasskeyPorts, REGISTER_S, verifySignIn } from "./passkey.ts";
 
 const API_KID = "api";
 /** A Matrix device id the door draws: 16 upper-case letters and digits. */
@@ -86,23 +90,42 @@ export const newSignInId = (random: (bytes: number) => Uint8Array): string =>
   Array.from(random(26), (byte) => SIGN_IN_ALPHABET[byte % 32]).join("");
 
 export type RedeemOutcome =
-  | { readonly kind: "signed_in"; readonly row: BrowserRow; readonly minted: Minted; readonly newDevice: boolean }
-  | { readonly kind: "refused" | "busy" | "unavailable" };
+  | {
+      readonly kind: "signed_in";
+      readonly row: BrowserRow;
+      readonly minted: Minted;
+      readonly newDevice: boolean;
+      /** The asserted passkey's wrapped recovery key, for a `door` ticket whose passkey has one. */
+      readonly wrappedKey: Uint8Array | null;
+      /** The challenge this browser may add a chat passkey with, for REGISTER_S. */
+      readonly passkeyChallenge: Uint8Array;
+    }
+  | { readonly kind: "refused" | "passkey_refused" | "busy" | "unavailable" };
 
 const sameValue = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 export async function redeem(
-  ports: DoorPorts,
+  ports: DoorPorts & Pick<PasskeyPorts, "passkeys" | "rp">,
   request: {
     /** The ticket as the browser gave it, and its claims once `readTicket` passed it. */
     readonly token: string;
     readonly ticket: Ticket | null;
     readonly state: string | null;
     readonly browserHash: Uint8Array;
+    /** An assertion of an unset.cc chat passkey over signInChallenge(ticket.jti); a `door` ticket needs one. */
+    readonly assertion: AuthenticationResponseJSON | null;
   },
 ): Promise<RedeemOutcome> {
-  const { token, ticket, state, browserHash } = request;
+  const { token, ticket, state, browserHash, assertion } = request;
   if (ticket === null || state === null || !sameValue(state, ticket.state)) return { kind: "refused" };
+  // The gate. `passkey`: the API verified a fresh unset.sh passkey step-up. `door`: the API checked only the session,
+  // and this member's chat passkey, verified here, is the gate. Either way the PRF output alone decrypts.
+  let wrappedKey: Uint8Array | null = null;
+  if (ticket.gate === "door") {
+    const passed = assertion === null ? null : await verifySignIn(ports, ticket, assertion);
+    if (passed === null) return { kind: "passkey_refused" };
+    wrappedKey = passed.wrappedKey;
+  }
   if (!(await ports.browsers.burn(ticket.jti, ticket.exp))) return { kind: "refused" };
   const existing = await ports.browsers.find(browserHash, ticket.did);
   if (existing !== null && existing.localpart !== ticket.localpart) return { kind: "refused" };
@@ -119,7 +142,7 @@ export async function redeem(
       return { kind: "busy" };
     }
     const row = { ...existing, sessionId, sessionRef: ticket.sessionRef };
-    return { kind: "signed_in", row, minted, newDevice: false };
+    return { kind: "signed_in", row, minted, newDevice: false, wrappedKey, passkeyChallenge: await offer(ports, row) };
   }
   const row: BrowserRow = {
     id: crypto.randomUUID(),
@@ -135,7 +158,13 @@ export async function redeem(
     await ports.chat.logOut(minted.token);
     return { kind: "busy" };
   }
-  return { kind: "signed_in", row, minted, newDevice: true };
+  return { kind: "signed_in", row, minted, newDevice: true, wrappedKey, passkeyChallenge: await offer(ports, row) };
+}
+
+async function offer(ports: Pick<DoorPorts, "random"> & Pick<PasskeyPorts, "passkeys">, row: BrowserRow) {
+  const challenge = ports.random(32);
+  await ports.passkeys.offer(row, challenge, REGISTER_S);
+  return challenge;
 }
 
 /** Log out of `deviceId` on this browser: the device ends first, then the row and its lock key go. */
