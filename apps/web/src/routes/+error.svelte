@@ -7,6 +7,7 @@
 
   // The error's message is a catalog code (hooks.server.ts handleError); show its text, never the code alone.
   const text = $derived(messageForString(page.error?.message ?? ""));
+  const ownActor = $derived(page.data.ownActor ?? null);
 </script>
 
 <svelte:head>
@@ -14,8 +15,8 @@
 </svelte:head>
 
 <ShellFrame
-  shell={page.data.shell ?? shellFor(false)}
-  ownActor={page.data.ownActor ?? null}
+  shell={page.data.shell ?? shellFor(ownActor !== null)}
+  {ownActor}
   bell={page.data.bell ?? null}
 >
   <div class="flex flex-col items-center gap-3 py-16 text-center">
@@ -26,7 +27,7 @@
     </p>
     <p class="flex gap-4">
       <a href={resolve("/")}>Go to the home page</a>
-      <a href={resolve("/login")}>Sign in</a>
+      {#if ownActor === null}<a href={resolve("/login")}>Sign in</a>{/if}
     </p>
   </div>
 </ShellFrame>

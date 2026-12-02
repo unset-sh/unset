@@ -906,7 +906,10 @@ describe("the owner's page", () => {
     expect(own.body).toContain("About Ada");
     const handle = await browser.call("/me/@alice.example.com");
     expect(handle.status).toBe(200);
-    expect((await browser.call("/me/@did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")).status).toBe(404);
+    const other = await browser.call("/me/@did:plc:bbbbbbbbbbbbbbbbbbbbbbbb");
+    expect(other.status).toBe(404);
+    // A member's 404 keeps their own bar: no "Sign in" (routes/+layout.server.ts).
+    expect(other.body).not.toContain(">Sign in<");
   });
 
   test("save posts only the changed markdown and stays on the page", async () => {
