@@ -17,6 +17,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   chat-admin, and the `contact` and `name` lookups for the API, with its own key (kid `door`).
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row. Log out revokes the session before the
   row and its lock key go.
+- The page is served at `/` and at `/dm/<did>` (a Message link), with `WEB_ORIGIN` written into its
+  `unset-web-origin` meta at start, the one origin the box talks to.
 - Every POST must carry this origin. `/?dock` is the one answer unset.sh may frame; every other answer has
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
 - The count routes (`POST /_matrix/push/v1/notify`, `GET /count`) are on the count listener only, at `COUNT_HOST`,

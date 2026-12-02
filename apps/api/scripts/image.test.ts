@@ -62,6 +62,7 @@ describe("the build context", () => {
       "!bun.lock",
       "!bunfig.toml",
       `!${APP}/package.json`,
+      "!apps/chat/package.json",
       "!apps/chat-admin/package.json",
       "!apps/chat-door/package.json",
       "!apps/image-worker/package.json",

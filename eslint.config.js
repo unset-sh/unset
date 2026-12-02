@@ -67,7 +67,7 @@ export default defineConfig(
   },
   {
     // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
-    files: ["apps/chat-admin/scripts/boundary-fixtures/**"],
+    files: ["apps/chat-admin/scripts/boundary-fixtures/**", "apps/chat/scripts/boundary-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -159,6 +159,13 @@ export default defineConfig(
       "apps/web/src/lib/components/ui/**/index.ts",
       "apps/web/src/lib/components/icon-placeholder/**",
       "apps/web/src/lib/utils.ts",
+      // The chat page's build and svelte-check's output, named in apps/chat/.gitignore, and its copies of brand's
+      // gallery components, checked byte for byte by apps/chat/src/lib/components/ui/source.test.ts.
+      "apps/chat/dist/**",
+      "apps/chat/.svelte-check/**",
+      "apps/chat/src/lib/components/ui/**/*.svelte",
+      "apps/chat/src/lib/components/ui/**/index.ts",
+      "apps/chat/src/lib/utils.ts",
     ],
   },
 );

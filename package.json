@@ -16,6 +16,7 @@
       "drizzle-orm": "1.0.0-rc.6",
       "elysia": "2.0.0-rc.6",
       "fast-check": "4.10.2",
+      "matrix-js-sdk": "43.0.0",
       "typescript": "6.0.3"
     }
   },

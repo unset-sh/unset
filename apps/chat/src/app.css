@@ -1,0 +1,33 @@
+/* The chat page's styles, mapped as apps/web/src/app.css maps them: brand's README order for Tailwind v4 and
+   shadcn-svelte. No colour or font is written here: every value is brand's. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@unset-sh/brand/tokens.css";
+@import "@unset-sh/brand/shadcn.css";
+@import "@unset-sh/brand/tailwind.css";
+@import "@unset-sh/brand/recipes.css";
+
+/* Brand's README: dark, and the system theme on a device that prefers dark. The page starts on "system" (index.html);
+   the box takes unset.sh's choice (core/dock.ts theme). */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) {
+      @slot;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--ink);
+    font-synthesis: none;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+}

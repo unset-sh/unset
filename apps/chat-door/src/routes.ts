@@ -142,6 +142,12 @@ export function createDoor(deps: DoorDeps) {
         if (dock) delete set.headers["x-frame-options"];
         return deps.page.html;
       })
+      // A profile's Message link: the same page, never framed; it reads the DID from its own path.
+      .get("/dm/:did", ({ set }) => {
+        set.headers["content-type"] = "text/html; charset=utf-8";
+        set.headers["content-security-policy"] = pageCsp(origin);
+        return deps.page.html;
+      })
       .get(`${ASSETS}*`, ({ params, set, status }) => {
         const file = deps.page.files.get(`${ASSETS}${params["*"]}`);
         if (file === undefined) return status(404, { code: "not_found" });

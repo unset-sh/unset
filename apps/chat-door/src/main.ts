@@ -44,7 +44,7 @@ const door = createDoor({
   webOrigin: config.WEB_ORIGIN,
   serverName: config.CHAT_SERVER_NAME,
   notifyUrl: `http://${config.COUNT_HOST}:${config.COUNT_PORT}${NOTIFY_PATH}`,
-  page: loadChatPage(config.CHAT_PAGE_DIR, config.UNSET_ENV === "prod"),
+  page: loadChatPage(config.CHAT_PAGE_DIR, config.UNSET_ENV === "prod", config.WEB_ORIGIN),
   apiKeys: new Map([["api", apiKey]]),
   ...store,
   chatAdmin: createChatAdmin({ origin: new URL(config.CHAT_ADMIN_URL).origin, key, ...tls(adminCa) }),

@@ -338,6 +338,10 @@ describe("what the public listener serves", () => {
     expect(dock.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN, WEB));
     expect(dock.headers.get("content-security-policy")).toContain(`frame-ancestors ${WEB};`);
     expect(dock.headers.get("x-frame-options")).toBeNull();
+    const dm = await app.handle(new Request(`${ORIGIN}/dm/${DID}`));
+    expect(await dm.text()).toContain("<title>chat</title>");
+    expect(dm.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN));
+    expect(dm.headers.get("x-frame-options")).toBe("DENY");
     for (const path of ["/sign-in", "/assets/missing.js", "/nowhere"]) {
       const answer = await app.handle(new Request(`${ORIGIN}${path}`));
       expect(answer.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");

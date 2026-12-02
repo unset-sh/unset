@@ -1,0 +1,56 @@
+// The chat page's own words for where it stands (Undefined6799/unset ADR 0099 decision 3). Screens see only these;
+// matrix/ turns the SDK's objects into them, so no SDK type reaches a screen.
+import type { Conversations } from "./conversations.ts";
+
+/** What the door handed this page at redeem. Held in this page's memory only, never stored. */
+export type ChatSession = {
+  readonly accessToken: string;
+  readonly userId: string;
+  readonly deviceId: string;
+  readonly expiresAtMs: number;
+  /** The 32-byte lock key of this browser's local key store (old ADR 0095 decision 4). */
+  readonly storageKey: Uint8Array;
+  /** The door made this device just now: what the browser kept for the account is an ended device's, and is wiped. */
+  readonly newDevice: boolean;
+};
+
+/** What an unlock with a typed key came to: a wrong key is said plainly and asked again. */
+export type UnlockOutcome = "unlocked" | "wrong_key" | "unfinished" | "failed";
+
+/**
+ * - signing_in: the hop, the redeem or the first sync is under way.
+ * - setting_up: the account's keys are being made or stored (old ADR 0100).
+ * - save_key: the new recovery key, to save and check; `save` stores it once the check has passed.
+ * - setup_elsewhere: another browser of the account is setting up right now.
+ * - locked: this browser is not cross-signed, so it receives no message keys and shows no messages; `unlock` tries a
+ *   typed recovery key.
+ * - ready: `conversations` is what the screens use; `names` looks up a partner's public name (old ADR 0107);
+ *   `openWith` is the chat id a Message link asked for, "not_found" when the door had none, or null.
+ * - open_elsewhere: another tab of this browser holds chat; `useHere` takes it over.
+ * - error: a fixed code, never a message from elsewhere.
+ */
+export type ChatState =
+  | { readonly kind: "signing_in" }
+  | { readonly kind: "setting_up" }
+  | { readonly kind: "save_key"; readonly key: string; readonly save: () => void }
+  | { readonly kind: "setup_elsewhere" }
+  | { readonly kind: "locked"; readonly unlock: (typed: string) => Promise<UnlockOutcome> }
+  | {
+      readonly kind: "ready";
+      readonly conversations: Conversations;
+      readonly names: (chatId: string) => Promise<string | null>;
+      readonly openWith: string | null;
+    }
+  | { readonly kind: "open_elsewhere"; readonly useHere: () => void }
+  | { readonly kind: "error"; readonly code: ErrorCode };
+
+export type ErrorCode =
+  | "ticket_refused"
+  | "busy"
+  | "unavailable"
+  | "keys_unavailable"
+  | "sync_timeout"
+  | "setup_failed"
+  | "session_refused"
+  | "tab_lock_unavailable"
+  | "no_shell";

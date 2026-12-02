@@ -1,0 +1,318 @@
+// The conversations the screens use (core/conversations.ts), run on matrix-js-sdk 43.0.0 as it ships. Nothing
+// SDK-shaped leaves this file. Where Element v1.12.35 does the same:
+// - Direct rooms: the account's m.direct map (spec v1.18 #mdirect), and for a room not in it the `is_direct` invite
+//   (Room.getDMInviter; Element's DMRoomMap).
+// - find: a joined, available room from m.direct with exactly this person (Element's findDMForUser).
+// - start: createRoom with exactly {preset: trusted_private_chat, is_direct: true, invite: [them]} and no
+//   initial_state, the only shape the Synapse policy takes (it adds Megolm itself), then m.direct (Element's
+//   Rooms.setDMRoom). Nothing is sent: the policy refuses every message until both people have joined, so a request
+//   shows "waiting" to its sender (private chat design, fix 3).
+// - accept: joinRoom, then m.direct (RoomView.updateDMState); decline: leave.
+// - watch: re-read on the client's room and event changes, and mark the newest message from the other person read
+//   with a public m.read receipt while the page is seen (TimelinePanel's read marker).
+// - Messages: decrypted in place by the SDK; a failure is "unreadable"; text only.
+import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
+import {
+  ClientEvent,
+  EventType,
+  type MatrixClient,
+  type MatrixEvent,
+  MatrixEventEvent,
+  NotificationCountType,
+  Preset,
+  type Room,
+  RoomEvent,
+  RoomMemberEvent,
+  RoomStateEvent,
+} from "matrix-js-sdk/lib/matrix.js";
+import {
+  availableOf,
+  type Conversation,
+  type ConversationId,
+  type Conversations,
+  type ConversationView,
+  composerOf,
+  type Message,
+} from "../core/conversations.ts";
+
+/** How long a new room may take to arrive from sync. */
+const ARRIVAL_MS = 30_000;
+const OLDER_PAGE = 30;
+
+/** Client events after which a list or a view is read again (each is re-emitted by the client). */
+const CHANGES = [
+  ClientEvent.Room,
+  ClientEvent.DeleteRoom,
+  ClientEvent.AccountData,
+  RoomEvent.Timeline,
+  RoomEvent.MyMembership,
+  RoomEvent.LocalEchoUpdated,
+  RoomEvent.Receipt,
+  RoomStateEvent.Events,
+  RoomMemberEvent.Membership,
+  MatrixEventEvent.Decrypted,
+  CryptoEvent.DevicesUpdated,
+] as const;
+
+/** m.direct content as room id to the other person, keeping only well-formed entries (Element's filterValidMDirect). */
+export function directRooms(content: unknown): Map<string, string> {
+  const map = new Map<string, string>();
+  if (content === null || typeof content !== "object" || Array.isArray(content)) return map;
+  for (const [userId, roomIds] of Object.entries(content)) {
+    if (!Array.isArray(roomIds)) continue;
+    for (const roomId of roomIds) if (typeof roomId === "string") map.set(roomId, userId);
+  }
+  return map;
+}
+
+/** m.direct with `roomId` recorded for `userId` alone, as Element's setDMRoom writes it. */
+export function withDirect(content: unknown, roomId: string, userId: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [id, other] of directRooms(content)) if (id !== roomId) out[other] = [...(out[other] ?? []), id];
+  out[userId] = [...(out[userId] ?? []), roomId];
+  return out;
+}
+
+const otherPerson = (room: Room, direct: ReadonlyMap<string, string>): string | undefined =>
+  direct.get(room.roomId) ?? room.getDMInviter();
+
+/** One-to-one, invite-only and Megolm, read from the state events themselves, never from the SDK's defaults. */
+export function isAvailable(room: Room): boolean {
+  return availableOf({
+    joinRule: room.currentState.getStateEvents(EventType.RoomJoinRules, "")?.getContent().join_rule,
+    people: room.getInvitedAndJoinedMemberCount(),
+    algorithm: room.currentState.getStateEvents(EventType.RoomEncryption, "")?.getContent().algorithm,
+  });
+}
+
+/** An available direct room this member is in or invited to; null for any other room. */
+export function toConversation(room: Room, direct: ReadonlyMap<string, string>): Conversation | null {
+  const mine = room.getMyMembership();
+  if (mine !== "join" && mine !== "invite") return null;
+  const other = otherPerson(room, direct);
+  // An invite carries only stripped state, so its encryption is not yet seen: the request is listed, never trusted.
+  if (other === undefined || (mine === "join" && !isAvailable(room))) return null;
+  return {
+    id: room.roomId as ConversationId,
+    with: other,
+    request: mine === "invite",
+    unread: room.getUnreadNotificationCount(NotificationCountType.Total),
+    lastActiveAt: room.getLastActiveTimestamp(),
+  };
+}
+
+/** The timeline's text and unreadable messages, in order; anything else is left out. */
+export function toMessages(events: readonly MatrixEvent[], me: string): Message[] {
+  const messages: Message[] = [];
+  for (const event of events) {
+    const id = event.getId();
+    if (id === undefined || event.isState() || event.isRedacted()) continue;
+    const base = { id, mine: event.getSender() === me, at: event.getTs() };
+    if (event.isDecryptionFailure()) messages.push({ ...base, kind: "unreadable" });
+    else if (event.getType() === "m.room.message" && event.getContent().msgtype === "m.text") {
+      const body: unknown = event.getContent().body;
+      if (typeof body === "string" && body !== "") messages.push({ ...base, kind: "text", text: body });
+    }
+  }
+  return messages;
+}
+
+function otherMembership(room: Room, other: string): "join" | "invite" | "out" {
+  const membership = room.getMember(other)?.membership;
+  if (membership === "join") return "join";
+  return membership === "invite" ? "invite" : "out";
+}
+
+/** No older messages once the room's first event is loaded, or once scrollback has found no more. */
+const hasOlder = (room: Room): boolean =>
+  room.oldState.paginationToken !== null &&
+  !room
+    .getLiveTimeline()
+    .getEvents()
+    .some((e) => e.getType() === "m.room.create");
+
+export function createConversations(
+  client: MatrixClient,
+  crypto: CryptoApi,
+  me: string,
+  /** Whether the member sees the page now, for read receipts. */
+  seen: () => boolean,
+): Conversations {
+  const direct = () => directRooms(client.getAccountData(EventType.Direct)?.getContent());
+  const changes = changeFeed(client);
+  const readSent = new Map<string, string>();
+
+  const list = (): Conversation[] =>
+    client
+      .getVisibleRooms()
+      .map((room) => toConversation(room, direct()))
+      .filter((c): c is Conversation => c !== null)
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+
+  /** The room, its other person and its composer; null for a room that is not an available conversation. */
+  const facts = async (id: string) => {
+    const room = client.getRoom(id);
+    const conversation = room === null ? null : toConversation(room, direct());
+    if (room === null || conversation === null) return null;
+    const mine = room.getMyMembership() === "join" ? "join" : "invite";
+    // Lazy loading leaves out members who have sent nothing; loaded once, as Element's RoomView does.
+    if (mine === "join") await room.loadMembersIfNeeded().catch(() => undefined);
+    const composer = composerOf({
+      mine,
+      other: otherMembership(room, conversation.with),
+      encryptionOn: await crypto.isEncryptionEnabledInRoom(room.roomId),
+    });
+    return { room, conversation, composer };
+  };
+
+  const viewOf = async (id: ConversationId): Promise<ConversationView | null> => {
+    const found = await facts(id);
+    if (found === null) return null;
+    const { room, conversation, composer } = found;
+    return {
+      conversation,
+      messages: composer === "request" ? [] : toMessages(room.getLiveTimeline().getEvents(), me),
+      composer,
+      hasOlder: hasOlder(room),
+    };
+  };
+
+  const markRead = (room: Room) => {
+    const last = room
+      .getLiveTimeline()
+      .getEvents()
+      .findLast((e) => e.getSender() !== me && e.getId()?.startsWith("$"));
+    const id = last?.getId();
+    if (last === undefined || id === undefined || readSent.get(room.roomId) === id || room.hasUserReadEvent(me, id)) {
+      return;
+    }
+    readSent.set(room.roomId, id);
+    client.sendReadReceipt(last).catch(() => readSent.delete(room.roomId));
+  };
+
+  const recordDirect = (roomId: string, other: string) =>
+    client.setAccountData(
+      EventType.Direct,
+      withDirect(client.getAccountData(EventType.Direct)?.getContent(), roomId, other),
+    );
+
+  return {
+    watchList: (onList) => changes.watch(() => onList(list())),
+    watch(id, onView) {
+      let latest = 0;
+      return changes.watch(async () => {
+        const mine = ++latest;
+        const view = await viewOf(id);
+        if (mine !== latest) return;
+        onView(view);
+        const room = client.getRoom(id);
+        if (view?.composer !== "request" && room !== null && seen()) markRead(room);
+      });
+    },
+    async find(chatId) {
+      const rooms = [...direct()]
+        .filter(([, other]) => other === chatId)
+        .map(([roomId]) => client.getRoom(roomId))
+        .filter((room): room is Room => room !== null && room.getMyMembership() === "join");
+      await Promise.all(rooms.map((room) => room.loadMembersIfNeeded().catch(() => undefined)));
+      const found = rooms
+        .filter(isAvailable)
+        .filter((room) => otherMembership(room, chatId) !== "out")
+        .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp())[0];
+      return found === undefined ? null : (found.roomId as ConversationId);
+    },
+    async start(chatId) {
+      try {
+        const { room_id: roomId } = await client.createRoom({
+          preset: Preset.TrustedPrivateChat,
+          is_direct: true,
+          invite: [chatId],
+        });
+        await recordDirect(roomId, chatId);
+        return (await arrived(client, roomId)) ? (roomId as ConversationId) : null;
+      } catch {
+        return null;
+      }
+    },
+    async accept(id) {
+      const room = client.getRoom(id);
+      const inviter = room?.getDMInviter();
+      if (room?.getMyMembership() !== "invite" || inviter === undefined) return false;
+      try {
+        await client.joinRoom(id);
+        await recordDirect(id, inviter);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async decline(id) {
+      try {
+        await client.leave(id);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async send(id, text) {
+      const found = await facts(id);
+      if (text.trim() === "" || found?.composer !== "on" || !isAvailable(found.room)) return false;
+      try {
+        await client.sendTextMessage(id, text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async older(id) {
+      const room = client.getRoom(id);
+      if (room !== null) await client.scrollback(room, OLDER_PAGE).catch(() => undefined);
+    },
+  };
+}
+
+/** One set of client listeners for every watcher, attached while any watches; a burst of changes is read once. */
+function changeFeed(client: MatrixClient) {
+  // Every name in CHANGES is one of the client's own events; the SDK types each listener by its name.
+  const emitter = client as unknown as {
+    on(name: string, f: () => void): void;
+    off(name: string, f: () => void): void;
+  };
+  const watchers = new Set<() => void>();
+  let queued = false;
+  const changed = () => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      for (const watcher of watchers) watcher();
+    });
+  };
+  return {
+    watch(watcher: () => unknown): () => void {
+      const run = () => void watcher();
+      if (watchers.size === 0) for (const name of CHANGES) emitter.on(name, changed);
+      watchers.add(run);
+      run();
+      return () => {
+        watchers.delete(run);
+        if (watchers.size === 0) for (const name of CHANGES) emitter.off(name, changed);
+      };
+    },
+  };
+}
+
+/** Resolves true once sync has brought the room (Element's createRoom waits the same way), false at the deadline. */
+function arrived(client: MatrixClient, roomId: string): Promise<boolean> {
+  if (client.getRoom(roomId) !== null) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const onRoom = (room: Room) => room.roomId === roomId && done(true);
+    const timer = setTimeout(() => done(false), ARRIVAL_MS);
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      client.off(ClientEvent.Room, onRoom);
+      resolve(ok);
+    };
+    client.on(ClientEvent.Room, onRoom);
+  });
+}

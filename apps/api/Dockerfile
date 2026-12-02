@@ -19,6 +19,7 @@ COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the server's production tree is installed, with no
 # lifecycle scripts (bunfig.toml).
 COPY apps/api/package.json apps/api/
+COPY apps/chat/package.json apps/chat/
 COPY apps/chat-admin/package.json apps/chat-admin/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/

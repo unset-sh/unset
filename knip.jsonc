@@ -44,6 +44,13 @@
         "src/adapters/auth/cli-config.ts",
       ],
     },
+    "apps/chat": {
+      // Vite finds the page from index.html. The shadcn-svelte copies and utils.ts are checked against
+      // brand's gallery (ui/source.test.ts) and offer every part of a component, used or not, as in apps/web.
+      "entry": ["src/**/*.test.ts", "scripts/**/*.test.ts", "src/lib/components/ui/**", "src/lib/utils.ts"],
+      // depcruise's swc parser and svelte-check --tsgo's TypeScript 7 checker are loaded by name.
+      "ignoreDependencies": ["@swc/core", "@typescript/native"],
+    },
     "apps/chat-admin": {
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
       "ignoreDependencies": ["@swc/core"],

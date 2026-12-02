@@ -1,0 +1,114 @@
+// The conversation service on stand-in rooms: what it asks the homeserver to make, and what it lets through before
+// both people have joined (private chat design, fix 3).
+import { expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import type { CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
+import { ClientEvent, type MatrixClient, type MatrixEvent } from "matrix-js-sdk/lib/matrix.js";
+import type { ConversationId, ConversationView } from "../core/conversations.ts";
+import { createConversations, directRooms, toMessages, withDirect } from "./conversations.ts";
+
+const ME = "@aaaaaaaaaaaaaaaaaaaaaaaa:unset.cc";
+const THEM = "@bbbbbbbbbbbbbbbbbbbbbbbb:unset.cc";
+const ROOM = "!room:unset.cc";
+
+const event = (fields: { id: string; sender: string; type?: string; body?: string; failed?: boolean }) =>
+  ({
+    getId: () => fields.id,
+    getSender: () => fields.sender,
+    getTs: () => 1,
+    isState: () => false,
+    isRedacted: () => false,
+    isDecryptionFailure: () => fields.failed === true,
+    getType: () => fields.type ?? "m.room.message",
+    getContent: () => ({ msgtype: "m.text", body: fields.body }),
+  }) as unknown as MatrixEvent;
+
+function standIn(mine: "join" | "invite", other: "join" | "invite") {
+  const sent: unknown[] = [];
+  const created: unknown[] = [];
+  const emitter = new EventEmitter();
+  const state = (type: string) =>
+    ({
+      "m.room.join_rules": { getContent: () => ({ join_rule: "invite" }) },
+      "m.room.encryption": { getContent: () => ({ algorithm: "m.megolm.v1.aes-sha2" }) },
+    })[type];
+  const room = {
+    roomId: ROOM,
+    getMyMembership: () => mine,
+    getDMInviter: () => THEM,
+    getMember: (id: string) => ({ membership: id === THEM ? other : mine }),
+    currentState: { getStateEvents: state },
+    getInvitedAndJoinedMemberCount: () => 2,
+    getUnreadNotificationCount: () => 0,
+    getLastActiveTimestamp: () => 0,
+    loadMembersIfNeeded: () => Promise.resolve(true),
+    getLiveTimeline: () => ({ getEvents: () => [event({ id: "$1", sender: THEM, body: "hello" })] }),
+    oldState: { paginationToken: null },
+    hasUserReadEvent: () => true,
+  };
+  const client = Object.assign(emitter, {
+    getAccountData: () => undefined,
+    getVisibleRooms: () => [room],
+    getRoom: (id: string) => (id === ROOM ? room : null),
+    createRoom: (body: unknown) => {
+      created.push(body);
+      setTimeout(() => emitter.emit(ClientEvent.Room, room), 0);
+      return Promise.resolve({ room_id: ROOM });
+    },
+    setAccountData: () => Promise.resolve({}),
+    sendTextMessage: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
+  }) as unknown as MatrixClient;
+  const crypto = { isEncryptionEnabledInRoom: () => Promise.resolve(true) } as unknown as CryptoApi;
+  return { conversations: createConversations(client, crypto, ME, () => true), sent, created };
+}
+
+const viewOf = (conversations: ReturnType<typeof standIn>["conversations"]) =>
+  new Promise<ConversationView | null>((resolve) => {
+    const stop = conversations.watch(ROOM as ConversationId, (view) => {
+      resolve(view);
+      queueMicrotask(stop);
+    });
+  });
+
+test("a request makes exactly the room the server takes, and sends nothing", async () => {
+  const { conversations, created, sent } = standIn("join", "invite");
+  expect(await conversations.start(THEM)).toBe(ROOM as ConversationId);
+  expect(created).toEqual([{ preset: "trusted_private_chat", is_direct: true, invite: [THEM] }]);
+  expect(sent).toEqual([]);
+});
+
+test("the inviter waits, with nothing to send, until the other person joins", async () => {
+  const { conversations, sent } = standIn("join", "invite");
+  expect((await viewOf(conversations))?.composer).toBe("waiting");
+  expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(false);
+  expect(sent).toEqual([]);
+});
+
+test("the invitee sees accept or decline before any text", async () => {
+  const { conversations } = standIn("invite", "join");
+  const view = await viewOf(conversations);
+  expect(view?.composer).toBe("request");
+  expect(view?.messages).toEqual([]);
+});
+
+test("once both have joined, text goes", async () => {
+  const { conversations, sent } = standIn("join", "join");
+  const view = await viewOf(conversations);
+  expect(view?.composer).toBe("on");
+  expect(view?.messages).toEqual([{ id: "$1", mine: false, at: 1, kind: "text", text: "hello" }]);
+  expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(true);
+  expect(sent).toEqual([[ROOM, "hi"]]);
+});
+
+test("a message this browser cannot decrypt is shown as unreadable, other events not at all", () => {
+  const events = [event({ id: "$1", sender: ME, failed: true }), event({ id: "$2", sender: THEM, type: "m.reaction" })];
+  expect(toMessages(events, ME)).toEqual([{ id: "$1", mine: true, at: 1, kind: "unreadable" }]);
+});
+
+test("m.direct records a room for one person only", () => {
+  expect(directRooms({ [THEM]: [ROOM, 7], bad: "x" })).toEqual(new Map([[ROOM, THEM]]));
+  expect(withDirect({ "@c:unset.cc": [ROOM, "!other"] }, ROOM, THEM)).toEqual({
+    "@c:unset.cc": ["!other"],
+    [THEM]: [ROOM],
+  });
+});

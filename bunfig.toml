@@ -36,7 +36,8 @@ pathIgnorePatterns = [
 [fmt]
 printWidth = 120
 # Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
-# files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json; and the generated API
+# files; shadcn-svelte files copied from brand and pinned by hash in web's ui/source.json (and chat's, checked against
+# brand's gallery); and the generated API
 # declaration, which its generator writes and `--check` compares byte for byte
 # (the lexicon code: packages/lexicons/scripts/generate.ts); and Better Auth's Drizzle schema, which `auth generate`
 # writes (`bun run auth:generate` in apps/api); and Drizzle Kit's generated snapshots, which
@@ -61,6 +62,10 @@ ignorePatterns = [
   "apps/web/src/lib/components/ui/UPSTREAM-LICENSE.md",
   "apps/web/src/lib/components/icon-placeholder/",
   "apps/web/src/lib/utils.ts",
+  "apps/chat/src/lib/components/ui/**/*.svelte",
+  "apps/chat/src/lib/components/ui/**/index.ts",
+  "apps/chat/src/lib/components/ui/UPSTREAM-LICENSE.md",
+  "apps/chat/src/lib/utils.ts",
   "apps/api/internal/",
   "apps/api/src/adapters/auth/schema.ts",
   "apps/api/src/adapters/postgres/migrations/*/snapshot.json",

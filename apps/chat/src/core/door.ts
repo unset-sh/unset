@@ -1,0 +1,154 @@
+// The page's calls to its own door (apps/chat-door src/routes.ts): same-origin POSTs, uncached, never redirected. The
+// door's answers become our own outcomes; nothing it says is shown as is. Only the ticket, the device id and a DID or
+// chat id are ever sent; the token and lock key come back once, at redeem, and stay in this page's memory.
+import type { ChatSession, ErrorCode } from "./chat.ts";
+
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+type Answer = { readonly status: number; readonly body: Record<string, unknown> } | null;
+
+/** How long any door call may take. */
+export const DOOR_DEADLINE_MS = 10_000;
+
+async function post(fetchFn: Fetch, path: string, body: unknown): Promise<Answer> {
+  try {
+    const response = await fetchFn(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(DOOR_DEADLINE_MS),
+    });
+    const json: unknown = await response.json();
+    return { status: response.status, body: typeof json === "object" && json !== null ? { ...json } : {} };
+  } catch {
+    return null;
+  }
+}
+
+export type Redeemed =
+  | { readonly kind: "signed_in"; readonly session: ChatSession; readonly returnTo: string }
+  | { readonly kind: "refused"; readonly code: ErrorCode };
+
+const USER_ID = /^@[a-z0-9]{24}:[a-z0-9.-]+$/;
+const DEVICE_ID = /^[A-Z0-9]{16}$/;
+const RETURN_TO = /^\/(?![/\\])/;
+
+/** POST /sign-in/redeem (with `?dock` for the box): the session the door minted, or a fixed refusal. */
+export async function redeem(fetchFn: Fetch, ticket: string, dock: boolean): Promise<Redeemed> {
+  const answer = await post(fetchFn, dock ? "/sign-in/redeem?dock" : "/sign-in/redeem", { ticket });
+  if (answer?.status === 401) return { kind: "refused", code: "ticket_refused" };
+  if (answer?.status === 409) return { kind: "refused", code: "busy" };
+  const { token, userId, deviceId, lockKey, expiresAt, newDevice, returnTo } = answer?.body ?? {};
+  const expiresAtMs = typeof expiresAt === "string" ? Date.parse(expiresAt) : Number.NaN;
+  const storageKey = typeof lockKey === "string" ? fromBase64url(lockKey) : null;
+  if (
+    answer?.status !== 200 ||
+    typeof token !== "string" ||
+    token === "" ||
+    typeof userId !== "string" ||
+    !USER_ID.test(userId) ||
+    typeof deviceId !== "string" ||
+    !DEVICE_ID.test(deviceId) ||
+    Number.isNaN(expiresAtMs) ||
+    storageKey?.length !== 32 ||
+    typeof newDevice !== "boolean" ||
+    typeof returnTo !== "string" ||
+    !RETURN_TO.test(returnTo)
+  ) {
+    return { kind: "refused", code: "unavailable" };
+  }
+  return {
+    kind: "signed_in",
+    returnTo,
+    session: { accessToken: token, userId, deviceId, expiresAtMs, storageKey, newDevice },
+  };
+}
+
+/** Unpadded base64url's bytes; null for anything else (atob refuses a length no encoding has). */
+function fromBase64url(text: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]*$/.test(text)) return null;
+  try {
+    return Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+/** POST /sign-in/dock: the box's one-time value, which the door also keeps in the box's partitioned cookie. */
+export async function dockState(fetchFn: Fetch): Promise<string | null> {
+  const state = (await post(fetchFn, "/sign-in/dock", {}))?.body.state;
+  return typeof state === "string" && /^[A-Za-z0-9_-]{43}$/.test(state) ? state : null;
+}
+
+export type ClaimOutcome = "claimed" | "elsewhere" | "unavailable";
+
+/** POST /setup/claim: this browser alone runs the account's recovery-key setup (old ADR 0100). */
+export async function claimSetup(fetchFn: Fetch, deviceId: string): Promise<ClaimOutcome> {
+  const answer = await post(fetchFn, "/setup/claim", { deviceId });
+  if (answer?.status === 200 && answer.body.claimed === true) return "claimed";
+  return answer?.status === 409 ? "elsewhere" : "unavailable";
+}
+
+export async function releaseSetup(fetchFn: Fetch, deviceId: string): Promise<void> {
+  await post(fetchFn, "/setup/release", { deviceId });
+}
+
+/** POST /log-out: true once the door has ended this device and deleted its lock key. */
+export async function logOutDevice(fetchFn: Fetch, deviceId: string): Promise<boolean> {
+  const answer = await post(fetchFn, "/log-out", { deviceId });
+  return answer?.status === 200 && answer.body.signedOut === true;
+}
+
+/** Where the homeserver sends this device's count: the door's key for it and its internal notify address. */
+export type PushTarget = { readonly pushkey: string; readonly url: string };
+
+export async function pushKey(fetchFn: Fetch, deviceId: string): Promise<PushTarget | null> {
+  const { pushkey, url } = (await post(fetchFn, "/push/key", { deviceId }))?.body ?? {};
+  if (typeof pushkey !== "string" || !/^[A-Za-z0-9_-]{20,128}$/.test(pushkey)) return null;
+  return typeof url === "string" && /^https?:\/\/[^/]+\/_matrix\/push\/v1\/notify$/.test(url) ? { pushkey, url } : null;
+}
+
+/** POST /chat-id: the chat id behind a profile's Message link; null for a member the door does not answer for. */
+export async function chatIdFor(fetchFn: Fetch, deviceId: string, did: string): Promise<string | null> {
+  const chatId = (await post(fetchFn, "/chat-id", { deviceId, did }))?.body.chatId;
+  return typeof chatId === "string" && USER_ID.test(chatId) ? chatId : null;
+}
+
+/** POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. */
+export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) => Promise<string | null> {
+  const asked = new Map<string, Promise<string | null>>();
+  return (chatId) => {
+    let answer = asked.get(chatId);
+    if (answer === undefined) {
+      answer = post(fetchFn, "/chat-name", { deviceId, chatId }).then((a) => shownName(a?.body.name));
+      asked.set(chatId, answer);
+    }
+    return answer;
+  };
+}
+
+/** sh.unset.profile `displayName` maxGraphemes. */
+const MAX_GRAPHEMES = 64;
+/** The bidi controls (UAX #9) and every control character but tab, newline and return, which fold as spaces. */
+const HIDDEN = /[؜‎‏‪-‮⁦-⁩]|(?![\t\n\r])\p{Cc}/gu;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** `raw` as it may be shown: no bidi or control characters, spaces folded, cut to 64 graphemes; null when empty. */
+export function shownName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const clean = raw
+    .replace(HIDDEN, "")
+    .replace(/[\s\p{Zs}]+/gu, " ")
+    .trim();
+  if (clean === "") return null;
+  const parts = Array.from(graphemes.segment(clean), (s) => s.segment);
+  return parts.length <= MAX_GRAPHEMES
+    ? clean
+    : `${parts
+        .slice(0, MAX_GRAPHEMES - 1)
+        .join("")
+        .trimEnd()}…`;
+}

@@ -5,6 +5,7 @@
 !bun.lock
 !bunfig.toml
 !apps/api/package.json
+!apps/chat/package.json
 !apps/chat-admin/package.json
 !apps/chat-door/package.json
 !apps/image-worker/package.json
@@ -21,6 +22,11 @@
 !packages/seal/package.json
 !packages/server-kit/package.json
 !apps/chat-door/src/
+!apps/chat/index.html
+!apps/chat/vite.config.ts
+!apps/chat/src/
+!packages/brand/dist/
+!packages/brand/fonts/
 !packages/chat-envelope/src/
 !packages/seal/src/
 !packages/server-kit/src/

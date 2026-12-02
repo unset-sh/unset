@@ -3,12 +3,13 @@
 #   docker build -f apps/chat-door/Dockerfile .
 # The context is limited by Dockerfile.dockerignore beside this file. Both stages use the official Bun 1.4.5 images
 # (.bun-version), pinned by the same multi-arch index digests as apps/chat-admin/Dockerfile.
-# The chat page (apps/chat, Task 5) is not copied yet: until its build is, a production start refuses (src/page.ts).
+# The chat page (apps/chat) is built in its own stage, and only its dist/ reaches the image (src/page.ts reads it).
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the door's production tree is installed.
 COPY apps/api/package.json apps/api/
+COPY apps/chat/package.json apps/chat/
 COPY apps/chat-admin/package.json apps/chat-admin/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
@@ -26,6 +27,20 @@ COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/chat-door
 
+# The page's build: its full tree (Vite and its plugins are dev dependencies) and brand's built styles and fonts.
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS page
+WORKDIR /app
+COPY --from=deps /app/package.json /app/bun.lock /app/bunfig.toml ./
+COPY --from=deps /app/apps apps
+COPY --from=deps /app/packages packages
+RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
+  && bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/chat
+COPY packages/brand/dist packages/brand/dist
+COPY packages/brand/fonts packages/brand/fonts
+COPY apps/chat/index.html apps/chat/vite.config.ts apps/chat/
+COPY apps/chat/src apps/chat/src
+RUN cd apps/chat && bun run build
+
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
@@ -38,6 +53,7 @@ COPY packages/server-kit/src /app/packages/server-kit/src
 WORKDIR /app/apps/chat-door
 # The sources; Dockerfile.dockerignore keeps the tests out.
 COPY apps/chat-door/src src
+COPY --from=page /app/apps/chat/dist /app/apps/chat/dist
 USER 65532:65532
 EXPOSE 8080 8090
 # GET /health on the plain loopback probe (src/main.ts, PROBE_PORT, default 8092).

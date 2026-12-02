@@ -1,0 +1,246 @@
+// The chat client on the session the door handed over, as matrix-js-sdk 43.0.0 ships it, in Element's order
+// (element-web v1.12.35 MatrixClientPeg.ts):
+//   createClient({ baseUrl, accessToken, userId, deviceId, cryptoCallbacks })
+//   initRustCrypto({ storageKey, cryptoDatabasePrefix: "unset-chat:<chat id>" })
+//   setDeviceIsolationMode(new OnlySignedDevicesIsolationMode())
+//   startClient({ lazyLoadMembers: true }), with the default in-memory sync store
+// OnlySignedDevicesIsolationMode (private chat design, fix 1; replaces old ADR 0104's AllDevicesIsolationMode): room
+// keys go only to devices their owner cross-signed, and only messages from such devices decrypt. A browser that has not
+// entered the recovery key is not cross-signed, so it gets no keys and the page shows it locked, with no messages; so
+// does any device our servers mint. The import is lib/matrix.js, not the browser entry, which would also open a legacy
+// crypto store for every account (old ADR 0099).
+import { CryptoEvent, OnlySignedDevicesIsolationMode } from "matrix-js-sdk/lib/crypto-api/index.js";
+import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
+import {
+  ClientEvent,
+  createClient,
+  HttpApiEvent,
+  type MatrixClient,
+  RoomEvent,
+  SyncState,
+} from "matrix-js-sdk/lib/matrix.js";
+import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
+import type { ClaimOutcome, PushTarget } from "../core/door.ts";
+import { createConversations } from "./conversations.ts";
+import { createKeyHolder, type Keys, makeKey, phaseOf, readFacts, storeKey, unlock } from "./recovery.ts";
+
+/** The account's own key store: another account in this browser opens other databases (old ADR 0095 decision 4). */
+export const storePrefix = (userId: string): string => `unset-chat:${userId}`;
+
+/** How long the first sync may take before the page says so. */
+const FIRST_SYNC_MS = 30_000;
+/** How long Log out waits for the key backup to catch up (old ADR 0095 decision 5). */
+const BACKUP_WAIT_MS = 15_000;
+/** Every request the SDK makes without its own timeout. */
+const REQUEST_DEADLINE_MS = 30_000;
+
+export type ChatOptions = {
+  /** The page's own origin: the edge sends /_matrix/client/* to the homeserver. */
+  readonly baseUrl: string;
+  /** Aborted when another tab takes chat over: the client stops, and the store is left alone. */
+  readonly takenOver: AbortSignal;
+  readonly onState: (state: ChatState) => void;
+  /** The server stopped taking the token. */
+  readonly onSignedOut: () => void;
+  readonly door: {
+    readonly claim: () => Promise<ClaimOutcome>;
+    readonly release: () => Promise<void>;
+    readonly pushKey: () => Promise<PushTarget | null>;
+    readonly logOut: () => Promise<boolean>;
+    readonly names: (chatId: string) => Promise<string | null>;
+  };
+  /** A Message link's chat id, "not_found", or null; handed to the ready state. */
+  readonly openWith: string | null;
+  /** Whether the member sees the page now, for read receipts. */
+  readonly seen: () => boolean;
+};
+
+export type Chat = {
+  readonly stop: () => void;
+  /** The backup catches up, the door ends the device, then this account's stores go; false when the door could not. */
+  readonly logOut: () => Promise<boolean>;
+};
+
+export const chatClient = (session: ChatSession, baseUrl: string, cryptoCallbacks: CryptoCallbacks): MatrixClient =>
+  createClient({
+    baseUrl,
+    accessToken: session.accessToken,
+    userId: session.userId,
+    deviceId: session.deviceId,
+    cryptoCallbacks,
+    localTimeoutMs: REQUEST_DEADLINE_MS,
+  });
+
+/** Starts the client for this session. Every outcome reaches `onState` until it is stopped; nothing is thrown. */
+export async function openChat(
+  session: ChatSession,
+  options: ChatOptions,
+  makeClient: typeof chatClient = chatClient,
+): Promise<Chat> {
+  const holder = createKeyHolder();
+  const client = makeClient(session, options.baseUrl, holder.callbacks);
+  const prefix = storePrefix(session.userId);
+  let stopped = false;
+  // While a setup or an unlock runs its own steps, the trust events it causes do not repaint the page.
+  let busy = false;
+  const backupPending = followBackup(client);
+  const chat: Chat = {
+    stop: () => {
+      stopped = true;
+      client.stopClient();
+    },
+    logOut: async () => {
+      busy = true;
+      await backupPending.settled(BACKUP_WAIT_MS);
+      chat.stop();
+      if (!(await options.door.logOut())) return false;
+      await client.clearStores({ cryptoDatabasePrefix: prefix });
+      return true;
+    },
+  };
+  const tell = (state: ChatState) => stopped || options.onState(state);
+  const fail = (code: ErrorCode) => {
+    tell({ kind: "error", code });
+    chat.stop();
+    return chat;
+  };
+  options.takenOver.addEventListener("abort", () => chat.stop(), { once: true });
+  client.on(HttpApiEvent.SessionLoggedOut, () => {
+    chat.stop();
+    options.onSignedOut();
+  });
+
+  if (options.takenOver.aborted) return chat;
+  // A device new to this browser cannot open a store an ended device left (its lock key is gone): wipe it first.
+  if (session.newDevice) await client.clearStores({ cryptoDatabasePrefix: prefix });
+  if (options.takenOver.aborted) return chat;
+  try {
+    await client.initRustCrypto({ storageKey: session.storageKey, cryptoDatabasePrefix: prefix });
+  } catch {
+    return fail("keys_unavailable");
+  }
+  const crypto = client.getCrypto();
+  if (crypto === undefined) return fail("keys_unavailable");
+  crypto.setDeviceIsolationMode(new OnlySignedDevicesIsolationMode());
+  await client.startClient({ lazyLoadMembers: true });
+  if (!(await firstSync(client))) return fail("sync_timeout");
+
+  const keys: Keys = { client, crypto, holder };
+  const conversations = createConversations(client, crypto, session.userId, options.seen);
+  let pusher: Promise<unknown> | undefined;
+  // Each report makes earlier ones stale, so trust events arriving together start one setup, never a second key.
+  let latest = 0;
+  const report = async () => {
+    const mine = ++latest;
+    if (busy) return;
+    const facts = await readFacts(client, crypto, session.userId).catch(() => null);
+    if (mine !== latest || busy) return;
+    // A read that fails never leads to setup, which could replace a vault that exists (fail closed).
+    if (facts === null) return void fail("unavailable");
+    const phase = phaseOf(facts);
+    if (phase === "setup") return setUp(facts.hasIdentity);
+    if (phase === "locked") return tell({ kind: "locked", unlock: tryKey });
+    pusher ??= options.door.pushKey().then((target) => target && registerPusher(client, target));
+    tell({ kind: "ready", conversations, names: options.door.names, openWith: options.openWith });
+  };
+  const tryKey = async (typed: string): Promise<UnlockOutcome> => {
+    busy = true;
+    const outcome = await unlock(keys, session.userId, typed).finally(() => (busy = false));
+    if (outcome !== "unlocked") return outcome;
+    // History that arrived while locked: read it from the backup, as Element does after an unlock.
+    void crypto.restoreKeyBackup().catch(() => undefined);
+    await report();
+    return outcome;
+  };
+  /** Old ADR 0100 decision 3: claim, make the key (and the signing keys), show it; `save` stores it once checked. */
+  const setUp = async (hasIdentity: boolean) => {
+    busy = true;
+    tell({ kind: "setting_up" });
+    const claimed = await options.door.claim();
+    if (claimed !== "claimed") return claimed === "elsewhere" ? tell({ kind: "setup_elsewhere" }) : fail("unavailable");
+    const key = await makeKey(keys, hasIdentity).catch(() => null);
+    if (key?.encodedPrivateKey === undefined) return fail("setup_failed");
+    tell({ kind: "save_key", key: key.encodedPrivateKey, save: () => void store(key) });
+  };
+  const store = async (key: Parameters<typeof storeKey>[1]) => {
+    tell({ kind: "setting_up" });
+    // The claim may have run out while the key was being saved; it is taken again before the vault is written.
+    const claimed = await options.door.claim();
+    if (claimed !== "claimed") return claimed === "elsewhere" ? tell({ kind: "setup_elsewhere" }) : fail("unavailable");
+    if (!(await storeKey(keys, key).catch(() => false))) return fail("setup_failed");
+    await options.door.release();
+    busy = false;
+    await report();
+  };
+  // This device's own signature, made by an unlock, arrives with the next /keys/query for us (old ADR 0100 d5).
+  client.on(CryptoEvent.UserTrustStatusChanged, (userId) => userId === session.userId && void report());
+  client.on(CryptoEvent.KeysChanged, () => void report());
+  client.on(CryptoEvent.DevicesUpdated, (users) => users.includes(session.userId) && void report());
+  await report();
+  return chat;
+}
+
+/**
+ * This device's pusher, so the door counts unread conversations (old ADRs 0094 and 0101): `event_id_only`, so the
+ * door is sent ids and counts, never a sender or a message.
+ */
+async function registerPusher(client: MatrixClient, target: PushTarget): Promise<void> {
+  await client
+    .setPusher({
+      kind: "http",
+      app_id: "sh.unset.count",
+      app_display_name: "unset.sh",
+      device_display_name: "unset.sh count",
+      lang: "en",
+      pushkey: target.pushkey,
+      data: { url: target.url, format: "event_id_only" },
+      append: false,
+    })
+    .catch(() => undefined);
+}
+
+/**
+ * Whether the key backup may still have keys to upload, from the SDK's own events: KeyBackupStatus, and
+ * KeyBackupSessionsRemaining, whose 0 means the upload loop has nothing left (src/rust-crypto/backup.ts). A loop that
+ * keeps failing never says 0, so Log out's wait is bounded; a key made in its last seconds is then lost.
+ */
+function followBackup(client: MatrixClient) {
+  let pending = false;
+  const waiting = new Set<() => void>();
+  const set = (next: boolean) => {
+    pending = next;
+    if (!pending) for (const wake of waiting) wake();
+  };
+  client.on(CryptoEvent.KeyBackupStatus, set);
+  client.on(CryptoEvent.KeyBackupSessionsRemaining, (count) => set(count > 0));
+  // A room key made here (a send) or received restarts the upload loop, which waits up to 10 s before it reports.
+  client.on(RoomEvent.LocalEchoUpdated, () => set(true));
+  client.on(ClientEvent.ReceivedToDeviceMessage, ({ message }) => message.type.includes("room_key") && set(true));
+  return {
+    settled: (ms: number) =>
+      new Promise<void>((resolve) => {
+        if (!pending) return resolve();
+        const done = () => {
+          clearTimeout(timer);
+          waiting.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, ms);
+        waiting.add(done);
+      }),
+  };
+}
+
+/** Resolves true on the first PREPARED or SYNCING, false at the deadline. */
+function firstSync(client: MatrixClient): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => done(false), FIRST_SYNC_MS);
+    const onSync = (state: SyncState) => (state === SyncState.Prepared || state === SyncState.Syncing) && done(true);
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      client.off(ClientEvent.Sync, onSync);
+      resolve(ok);
+    };
+    client.on(ClientEvent.Sync, onSync);
+  });
+}

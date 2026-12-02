@@ -1,0 +1,75 @@
+import { describe, expect, test } from "bun:test";
+import { chatIdFor, claimSetup, type Fetch, redeem, shownName } from "./door.ts";
+
+const LOCAL = "abcdefghijklmnopqrstuvwx";
+const answer =
+  (status: number, body: unknown): Fetch =>
+  () =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+const signedIn = {
+  token: "token-1",
+  deviceId: "ABCDEFGHIJKLMNOP",
+  userId: `@${LOCAL}:unset.cc`,
+  lockKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, ""),
+  expiresAt: "2026-12-02T12:00:00.000Z",
+  newDevice: true,
+  returnTo: "/dm/did:plc:aaaa",
+};
+
+describe("redeem", () => {
+  test("the door's answer becomes the session, newDevice and the way back", async () => {
+    const out = await redeem(answer(200, signedIn), "t", false);
+    expect(out.kind).toBe("signed_in");
+    if (out.kind !== "signed_in") return;
+    expect(out.session.storageKey).toEqual(new Uint8Array(32).fill(7));
+    expect(out.session.newDevice).toBe(true);
+    expect(out.session.expiresAtMs).toBe(Date.parse(signedIn.expiresAt));
+    expect(out.returnTo).toBe("/dm/did:plc:aaaa");
+  });
+
+  test("the box redeems at ?dock", async () => {
+    let path = "";
+    await redeem((url) => ((path = url), Promise.resolve(new Response("{}"))), "t", true);
+    expect(path).toBe("/sign-in/redeem?dock");
+  });
+
+  test("refusals are fixed codes, and a malformed answer is unavailable", async () => {
+    expect(await redeem(answer(401, { code: "ticket_refused" }), "t", false)).toEqual({
+      kind: "refused",
+      code: "ticket_refused",
+    });
+    expect(await redeem(answer(409, {}), "t", false)).toEqual({ kind: "refused", code: "busy" });
+    for (const bad of [{ lockKey: "short" }, { newDevice: "yes" }, { returnTo: "//evil.example" }, { deviceId: "x" }]) {
+      expect(await redeem(answer(200, { ...signedIn, ...bad }), "t", false)).toEqual({
+        kind: "refused",
+        code: "unavailable",
+      });
+    }
+    expect(await redeem(() => Promise.reject(new Error("offline")), "t", false)).toEqual({
+      kind: "refused",
+      code: "unavailable",
+    });
+  });
+});
+
+test("the setup claim is claimed, elsewhere or unavailable", async () => {
+  expect(await claimSetup(answer(200, { claimed: true }), "D")).toBe("claimed");
+  expect(await claimSetup(answer(409, { code: "setup_elsewhere" }), "D")).toBe("elsewhere");
+  expect(await claimSetup(answer(503, {}), "D")).toBe("unavailable");
+});
+
+test("a chat id is taken only in its own shape", async () => {
+  expect(await chatIdFor(answer(200, { chatId: `@${LOCAL}:unset.cc` }), "D", "did:plc:a")).toBe(`@${LOCAL}:unset.cc`);
+  expect(await chatIdFor(answer(200, { chatId: "@admin:unset.cc" }), "D", "did:plc:a")).toBeNull();
+  expect(await chatIdFor(answer(404, { code: "not_found" }), "D", "did:plc:a")).toBeNull();
+});
+
+test("a shown name has no bidi or control characters and at most 64 graphemes", () => {
+  expect(shownName("  Ada‮  Love\u0007lace ")).toBe("Ada Lovelace");
+  expect(shownName("‏")).toBeNull();
+  expect(shownName(42)).toBeNull();
+  expect([...new Intl.Segmenter().segment(shownName("👍".repeat(80)) ?? "")]).toHaveLength(64);
+});
