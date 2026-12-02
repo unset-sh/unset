@@ -2,7 +2,10 @@
 // key" setup, so two browsers never each make a signing identity and a vault. A browser claims only through the device
 // it holds, so the claim is always for its own account. A claim lasts long enough for a person to save their key; the
 // holder claims again before the last step and releases when done, and a holder that never comes back blocks others
-// only until its time has passed.
+// only until its time has passed. Its release follows a written vault, so the door then tells the API the member's
+// key is saved; a setup the page finds stopped half-way where no browser can finish it is told as `needs_attention`
+// (apps/api POST /chat-door/setup). Either word only changes what unset.sh reminds the member of, so a failure to tell
+// is not the page's problem.
 import type { BrowserRow, Browsers } from "./browser.ts";
 
 /** How long a claim holds: the page's own calls take seconds; the rest is the person saving their key. */
@@ -15,7 +18,16 @@ export type SetupClaims = {
   release(row: BrowserRow): Promise<void>;
 };
 
-type Ports = { readonly browsers: Pick<Browsers, "findDevice">; readonly claims: SetupClaims };
+/** What the API hears about a member's setup; ready is the API's own sum of a saved key and a chat passkey. */
+export type SetupReport = "key_saved" | "needs_attention";
+/** Tells the API (apps/api POST /chat-door/setup); true once it kept it. */
+export type TellSetup = (row: BrowserRow, state: SetupReport) => Promise<boolean>;
+
+type Ports = {
+  readonly browsers: Pick<Browsers, "findDevice">;
+  readonly claims: SetupClaims;
+  readonly tellSetup: TellSetup;
+};
 
 export async function claimSetup(
   ports: Ports,
@@ -34,5 +46,17 @@ export async function releaseSetup(
   const row = await ports.browsers.findDevice(browserHash, deviceId);
   if (row === null) return "no_session";
   await ports.claims.release(row);
+  await ports.tellSetup(row, "key_saved");
   return "released";
+}
+
+export async function reportInterrupted(
+  ports: Pick<Ports, "browsers" | "tellSetup">,
+  browserHash: Uint8Array,
+  deviceId: string,
+): Promise<"reported" | "no_session"> {
+  const row = await ports.browsers.findDevice(browserHash, deviceId);
+  if (row === null) return "no_session";
+  await ports.tellSetup(row, "needs_attention");
+  return "reported";
 }

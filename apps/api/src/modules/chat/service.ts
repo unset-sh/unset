@@ -3,9 +3,12 @@
 import {
   type ChatAccountStore,
   type ChatServer,
+  type ChatSetups,
+  type ChatSetupState,
   type DoorPasskeyFlags,
   ensureAccount,
   type Localpart,
+  setupState,
 } from "../../domains/chat/account.ts";
 import { askedAsSignedIn, type DoorAsk, type LiveSessions, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import {
@@ -52,6 +55,10 @@ export type ChatPort = {
   name(did: Did): Promise<string | null>;
   /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
   doorPasskeys(token: string): Promise<true | null | "unavailable">;
+  /** Where the member's chat setup stands; `not_started` where chat is not configured or they have no account. */
+  setup(did: Did): Promise<ChatSetupState>;
+  /** The door's report on a member's setup: true once kept, null when the envelope is refused. */
+  doorSetup(token: string): Promise<true | null | "unavailable">;
 };
 
 export function createChat(deps: {
@@ -70,6 +77,8 @@ export function createChat(deps: {
   readonly name?: (did: Did) => Promise<string | null>;
   /** Absent, no member has a chat passkey, and every ticket needs the step-up. */
   readonly doorPasskeys?: DoorPasskeyFlags;
+  /** Absent, every member's setup is `not_started`. */
+  readonly setups?: ChatSetups;
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
@@ -125,6 +134,15 @@ export function createChat(deps: {
       // session ended); "yes" lowers it, so only the live session that signed the browser in can say it.
       if (ask.has && !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
       await deps.doorPasskeys.set(ask.viewer, ask.has);
+      return true;
+    },
+    setup: async (did) => (deps.setups === undefined ? "not_started" : setupState(await deps.setups.read(did))),
+    async doorSetup(token) {
+      if (deps.doorAsk === undefined || deps.setups === undefined) return "unavailable";
+      const ask = await deps.doorAsk.read("setup", token);
+      // Only the live session that signed the browser in may report, as for the lookups: it changes what unset.sh shows.
+      if (ask?.cmd !== "setup" || !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
+      await deps.setups.report(ask.viewer, ask.state);
       return true;
     },
   };

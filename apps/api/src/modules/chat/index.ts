@@ -27,6 +27,8 @@ import {
   NoSession,
   PartnerName,
   PasskeysRecorded,
+  SetupRecorded,
+  SetupState,
   Ticket,
   TicketForbidden,
   TicketRequest,
@@ -236,6 +238,46 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
         if (recorded === null) return status(401, problem(401, "door_refused"));
         return recorded === true ? { recorded: true as const } : status(503, problem(503, "chat_unavailable"));
       },
+    )
+    .post(
+      "/chat-door/setup",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: SetupRecorded, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Where a member's chat setup stands, told by the chat door",
+          description:
+            "The envelope is signed as for contacts; its fields are exactly `cmd: setup`, `viewer`, `sessionRef` " +
+            "and `state`: `key_saved` once the member's browser wrote their recovery-key vault, or " +
+            "`needs_attention` for a setup that stopped where no browser can finish it, which never replaces a saved " +
+            "key. `sessionRef` must be one of `viewer`'s live unset.sh sessions. A refused envelope is " +
+            "`door_refused`; chat not configured is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const recorded = await chat.doorSetup(body.envelope);
+        if (recorded === null) return status(401, problem(401, "door_refused"));
+        return recorded === true ? { recorded: true as const } : status(503, problem(503, "chat_unavailable"));
+      },
+    )
+    .get(
+      "/me/chat/setup",
+      {
+        caller: true,
+        response: { 200: SetupState, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "Where the caller's chat setup stands, for unset.sh's Messages reminder",
+          description:
+            "`key_saved` once their recovery key is saved, `ready` once they also have a chat passkey (one that " +
+            "cannot unlock on its own counts), `needs_attention` when a setup stopped where no browser can finish " +
+            "it, else `not_started`, which is also the answer where chat is not configured.",
+          tags: ["chat"],
+        },
+      },
+      async ({ session }) => ({ state: await chat.setup(session.did) }),
     )
     .get(
       "/me/chat/count",

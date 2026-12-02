@@ -1,0 +1,79 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6f8ea90b-d2f0-453d-a836-30fc316bdb74",
+  "prevIds": [
+    "802367be-f2b1-4aa2-b48f-7defd815eef3",
+    "850e5226-69db-48e6-974a-6a88b8f7f948",
+    "6adb74d7-bed5-421c-8be7-d2b5a8179ca9",
+    "4eff00f2-7544-47b7-859b-d2d06f3b752e"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "chat_account",
+        "chat_setup"
+      ],
+      "writes": [
+        "s|col|app.chat_account.chat_setup",
+        "n|col|app.chat_account.chat_setup",
+        "e|col|app.chat_account.chat_setup"
+      ],
+      "reads": [
+        "n|tbl|app.chat_account",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "chat_account"
+      ],
+      "writes": [
+        "s|ck|app.chat_account.chat_account_setup",
+        "n|ck|app.chat_account.chat_account_setup",
+        "e|ck|app.chat_account.chat_account_setup",
+        "n|con|app.chat_account.chat_account_setup"
+      ],
+      "reads": [
+        "n|tbl|app.chat_account",
+        "n|sch|app",
+        "n|col|app.chat_account.chat_setup"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "chat_setup",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'not_started'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "chat_account_setup",
+        "value": "\"chat_setup\" IN ('not_started', 'key_saved', 'needs_attention')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

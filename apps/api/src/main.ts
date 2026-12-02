@@ -61,7 +61,11 @@ import {
   oauthSessionExists,
 } from "./adapters/postgres/oauth-stores.ts";
 import { createLiveSessions } from "./adapters/auth/live-sessions.ts";
-import { createChatAccountStore, createDoorPasskeyFlags } from "./adapters/postgres/chat-account-store.ts";
+import {
+  createChatAccountStore,
+  createChatSetups,
+  createDoorPasskeyFlags,
+} from "./adapters/postgres/chat-account-store.ts";
 import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
 import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
@@ -415,6 +419,7 @@ const chat = createChat({
           liveSessions: createLiveSessions(authDatabase),
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
+        setups: createChatSetups(pool),
       }
     : {}),
   // A chat partner's name is their public one (ADR 0107): the display name, else a handle that verifies.

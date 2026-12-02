@@ -24,12 +24,14 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   challenge bound to the ticket's jti, `@simplewebauthn/server`) before the jti is burnt, and releases that passkey's
   wrapped recovery key, which only its PRF output in the page opens. A sign-in draws the 15-minute challenge
   `POST /passkeys` adds one with, and `/passkeys/forget` needs it live too (it does not take it); the API hears
-  `passkeys yes` after one is kept and `no` before a forget.
+  `passkeys yes` after one is kept and `no` before a forget. Setup's `/setup/release` follows a written vault, so the
+  API then hears `setup key_saved`; `/setup/interrupted` tells it `needs_attention`. The API adds a chat passkey to
+  a saved key to answer `ready`. The door keeps no setup state of its own beyond the claim.
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row; a browser's next sign-in for the same
   member reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours). Log out has the API
   end the device (only its ticket can sign in to do that) before the row and its lock key go. The door holds a token
   only within the call that minted it.
-- The page is served at `/` and at `/dm/<did>` (a Message link), with `WEB_ORIGIN` written into its
+- The page is served at `/`, at `/dm/<did>` (a Message link) and at `/setup` (onboarding's setup tab), with `WEB_ORIGIN` written into its
   `unset-web-origin` meta at start, the one origin the box talks to.
 - `/chat-id` and `/chat-name` (120 a minute together) and `/sign-in/redeem` (10) are limited per browser in memory
   (`src/domain/limit.ts`); past the limit the answer is 429 `rate_limited`.

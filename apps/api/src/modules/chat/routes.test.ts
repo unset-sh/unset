@@ -267,3 +267,47 @@ describe("GET /me/chat/count", () => {
     }
   });
 });
+
+describe("GET /me/chat/setup", () => {
+  const app = (setups?: Parameters<typeof createChat>[0]["setups"], sessions = signedIn) =>
+    internalApi(
+      testDeps({
+        sessions,
+        chat: createChat({
+          viewerOf: async () => null,
+          stepUp: async () => "no_session",
+          accounts: memoryStore(new Map()),
+          count: async () => null,
+          ...(setups ? { setups } : {}),
+        }),
+      }),
+    );
+  const ask = async (target: ReturnType<typeof app>) => {
+    const response = await target.handle(new Request("http://backend/me/chat/setup"));
+    return { status: response.status, body: await response.json() };
+  };
+
+  test("a saved key with a chat passkey is ready; the door's own words otherwise", async () => {
+    for (const [row, state] of [
+      [null, "not_started"],
+      [{ reported: "not_started", passkey: false }, "not_started"],
+      [{ reported: "key_saved", passkey: false }, "key_saved"],
+      [{ reported: "key_saved", passkey: true }, "ready"],
+      [{ reported: "needs_attention", passkey: false }, "needs_attention"],
+      // A passkey from before a new key was saved does not make a setup ready.
+      [{ reported: "not_started", passkey: true }, "not_started"],
+    ] as const) {
+      const asked: string[] = [];
+      const answer = await ask(app({ read: async (did) => (asked.push(did), row), report: expect.unreachable }));
+      expect(answer).toEqual({ status: 200, body: { state } });
+      expect(asked).toEqual([ME]);
+    }
+  });
+
+  test("chat not configured is not_started, and no session 401 no_session", async () => {
+    expect(await ask(app())).toEqual({ status: 200, body: { state: "not_started" } });
+    const anonymous = await ask(app(undefined, { current: async () => null } as unknown as typeof signedIn));
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body.code).toBe("no_session");
+  });
+});

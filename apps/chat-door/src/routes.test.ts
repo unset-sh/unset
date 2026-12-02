@@ -123,6 +123,10 @@ function memory() {
       asked.push(`passkeys ${viewer.did} ${has}`);
       return done(true);
     },
+    setup: (viewer, state) => {
+      asked.push(`setup ${viewer.did} ${state}`);
+      return done(true);
+    },
   };
   const kept = new Map<string, StoredPasskey>();
   const challenges = new Map<string, Uint8Array>();
@@ -452,10 +456,20 @@ describe("the routes behind the browser cookie", () => {
     expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(200);
   });
 
+  test("a release follows a written vault: the API hears the key is saved; a stuck setup is told as such", async () => {
+    const { browser, deviceId } = await signedIn();
+    world.asked.length = 0;
+    await post("/setup/claim", { deviceId }, browser);
+    expect(world.asked).toEqual([]);
+    expect(await (await post("/setup/release", { deviceId }, browser)).json()).toEqual({ released: true });
+    expect(await (await post("/setup/interrupted", { deviceId }, browser)).json()).toEqual({ reported: true });
+    expect(world.asked).toEqual([`setup ${DID} key_saved`, `setup ${DID} needs_attention`]);
+  });
+
   test("a device the browser does not hold is 401, and another browser's log-out ends nothing", async () => {
     const { deviceId } = await signedIn();
     const stranger = { [BROWSER_COOKIE]: "Z".repeat(43) };
-    for (const path of ["/setup/claim", "/setup/release", "/push/key"]) {
+    for (const path of ["/setup/claim", "/setup/release", "/setup/interrupted", "/push/key"]) {
       expect((await post(path, { deviceId }, stranger)).status).toBe(401);
     }
     expect((await post("/chat-id", { deviceId, did: OTHER }, stranger)).status).toBe(401);
@@ -692,6 +706,10 @@ describe("what the public listener serves", () => {
     expect(await dm.text()).toContain("<title>chat</title>");
     expect(dm.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN));
     expect(dm.headers.get("x-frame-options")).toBe("DENY");
+    const setup = await app.handle(new Request(`${ORIGIN}/setup?return=%2Fhome`));
+    expect(await setup.text()).toContain("<title>chat</title>");
+    expect(setup.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN));
+    expect(setup.headers.get("x-frame-options")).toBe("DENY");
     for (const path of ["/sign-in", "/assets/missing.js", "/nowhere"]) {
       const answer = await app.handle(new Request(`${ORIGIN}${path}`));
       expect(answer.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");

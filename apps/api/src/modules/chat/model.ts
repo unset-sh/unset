@@ -14,6 +14,9 @@ export const TicketRequest = closed({
 export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });
 export const Contact = closed({ localpart: t.String({ pattern: LOCALPART.source }) });
 export const Count = closed({ unread: t.Nullable(t.Integer({ minimum: 0 })) });
+export const SetupState = closed({
+  state: t.Union([t.Literal("not_started"), t.Literal("key_saved"), t.Literal("ready"), t.Literal("needs_attention")]),
+});
 /** The path's member, named `actor` as on every `/users/:actor` route, but only a full DID. */
 export const ActorDidParam = t.Object({ actor: t.String({ maxLength: 2048 }) });
 
@@ -33,4 +36,5 @@ export const DoorRefused = Problem(401, ["door_refused"]);
 export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_unavailable"]);
 export const DeviceEnded = closed({ ended: t.Literal(true) });
 export const PasskeysRecorded = closed({ recorded: t.Literal(true) });
+export const SetupRecorded = closed({ recorded: t.Literal(true) });
 export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);

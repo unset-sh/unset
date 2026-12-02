@@ -7,9 +7,10 @@
 // while that unset.sh session lasts; it cannot name any other viewer. `end_device` asks the API to end one chat device
 // of the member when their browser logs out; it is signed the same way, and the module answers it without the
 // live-session check (modules/chat/service.ts). `passkeys` tells the API whether the member has an unset.cc chat
-// passkey at the door (`has`: yes or no), which decides the ticket's gate (modules/chat/service.ts).
+// passkey at the door (`has`: yes or no), which decides the ticket's gate (modules/chat/service.ts). `setup` reports
+// where the member's chat setup stands (`state`: key_saved or needs_attention), for unset.sh's reminders.
 import { type Did, parseDid } from "../identity/index.ts";
-import { LOCALPART, type Localpart } from "./account.ts";
+import { type ChatSetupReport, LOCALPART, type Localpart } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
 
 export const DOOR_ASK_AUDIENCE = "api";
@@ -20,7 +21,8 @@ export type DoorAsk =
   | (Viewer & { readonly cmd: "contact"; readonly did: Did })
   | (Viewer & { readonly cmd: "name"; readonly localpart: Localpart })
   | (Viewer & { readonly cmd: "end_device"; readonly deviceId: string })
-  | (Viewer & { readonly cmd: "passkeys"; readonly has: boolean });
+  | (Viewer & { readonly cmd: "passkeys"; readonly has: boolean })
+  | (Viewer & { readonly cmd: "setup"; readonly state: ChatSetupReport });
 
 /** Records `jti` until `exp` (epoch seconds); false when it was already recorded. */
 export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
@@ -28,7 +30,7 @@ export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
 /** Verifies a door envelope for `cmd` and burns its jti: the question, or null for any refusal. */
 export type ReadDoorAsk = (cmd: DoorAsk["cmd"], token: string) => Promise<DoorAsk | null>;
 
-const FIELDS = { contact: "did", name: "localpart", end_device: "deviceId", passkeys: "has" } as const;
+const FIELDS = { contact: "did", name: "localpart", end_device: "deviceId", passkeys: "has", setup: "state" } as const;
 const SESSION_REF = /^[A-Za-z0-9_-]{43}$/;
 /** A device id as the door draws one (apps/chat-door domain/browser.ts). */
 const DEVICE_ID = /^[A-Z0-9]{16}$/;
@@ -51,6 +53,10 @@ export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cm
   }
   if (cmd === "passkeys") {
     return body.has === "yes" || body.has === "no" ? { cmd, viewer, sessionRef: ref, has: body.has === "yes" } : null;
+  }
+  if (cmd === "setup") {
+    const state = body.state;
+    return state === "key_saved" || state === "needs_attention" ? { cmd, viewer, sessionRef: ref, state } : null;
   }
   const localpart = String(body.localpart);
   return LOCALPART.test(localpart) ? { cmd, viewer, sessionRef: ref, localpart: localpart as Localpart } : null;

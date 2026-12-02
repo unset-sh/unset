@@ -55,6 +55,24 @@ export type PendingChatAccounts = {
   pending(limit: number): Promise<{ readonly did: Did; readonly localpart: Localpart }[]>;
 };
 
+/**
+ * Where a member's chat setup stands, for unset.sh's reminders (GET /me/chat/setup). The door reports a saved key
+ * (after the vault is written) or a setup no browser can finish; `ready` is a saved key plus a chat passkey, whether or
+ * not that passkey can unlock on its own (a passkey without PRF still counts, Alex 2026-12-02).
+ */
+export type ChatSetupState = "not_started" | "key_saved" | "ready" | "needs_attention";
+export type ChatSetupReport = "key_saved" | "needs_attention";
+
+/** The door's reports (app.chat_account.chat_setup) beside its passkey flag; null for a member without a chat account. */
+export type ChatSetups = {
+  read(did: Did): Promise<{ readonly reported: ChatSetupReport | "not_started"; readonly passkey: boolean } | null>;
+  /** `needs_attention` never replaces a saved key: a browser that read the account mid-setup must not undo it. */
+  report(did: Did, state: ChatSetupReport): Promise<void>;
+};
+
+export const setupState = (row: Awaited<ReturnType<ChatSetups["read"]>>): ChatSetupState =>
+  row === null ? "not_started" : row.reported === "key_saved" && row.passkey ? "ready" : row.reported;
+
 /** Whether a member has an unset.cc chat passkey at the door, as the door last said (app.chat_account.door_passkey). */
 export type DoorPasskeyFlags = {
   has(did: Did): Promise<boolean>;
