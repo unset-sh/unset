@@ -50,16 +50,21 @@ async function xrpc(agent: Agent, nsid: string, input: { readonly query: Json } 
   });
 }
 
-/** The member's private space, or undefined when they have none yet. */
-async function findSpace(agent: Agent): Promise<string | undefined> {
-  const listed = await xrpc(agent, "com.atproto.space.listSpaces", { query: { type: PRIVATE_SPACE } });
+/**
+ * The member's private space, or undefined when they have none yet. An OAuth grant lists only the spaces it names, so
+ * the query names the type and the authority (@atproto/pds 0.6.0 listSpaces: an unfiltered listing needs a wildcard).
+ */
+async function findSpace(agent: Agent, did: Did): Promise<string | undefined> {
+  const listed = await xrpc(agent, "com.atproto.space.listSpaces", {
+    query: { spaceType: PRIVATE_SPACE, spaceDid: did },
+  });
   const spaces = Array.isArray(listed.spaces) ? (listed.spaces as { space?: unknown }[]) : [];
   const found = spaces.map((entry) => entry.space).find((space) => typeof space === "string");
   return typeof found === "string" ? found : undefined;
 }
 
-async function ensureSpace(agent: Agent): Promise<string> {
-  const found = await findSpace(agent);
+async function ensureSpace(agent: Agent, did: Did): Promise<string> {
+  const found = await findSpace(agent, did);
   if (found !== undefined) return found;
   const created = await xrpc(agent, "com.atproto.space.createSpace", {
     body: { spaceType: PRIVATE_SPACE, policy: { $type: "com.atproto.personalspace.policy" } },
@@ -92,7 +97,7 @@ const isNotFound = (error: unknown) =>
 
 /** One record of the member's own repo in their space, or null when it, or the space, is not there. */
 async function getRecord(agent: Agent, did: Did, collection: string, rkey: string) {
-  const space = await findSpace(agent);
+  const space = await findSpace(agent, did);
   if (space === undefined) return null;
   try {
     const data = await xrpc(agent, "com.atproto.space.getRecord", { query: { space, repo: did, collection, rkey } });
@@ -114,7 +119,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall): CardRepo {
       const result = await call(
         did,
         async (agent) => {
-          const space = await findSpace(agent);
+          const space = await findSpace(agent, did);
           if (space === undefined) return "none";
           try {
             const data = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
@@ -148,7 +153,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall): CardRepo {
       const result = await call(
         did,
         async (agent) => {
-          const space = await ensureSpace(agent);
+          const space = await ensureSpace(agent, did);
           let rev = "none";
           try {
             const head = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
@@ -209,7 +214,7 @@ export function createPrivatePages(pdsCall: PdsCall) {
         context(),
         did,
         async (agent) => {
-          const space = await findSpace(agent);
+          const space = await findSpace(agent, did);
           if (space === undefined) return [];
           const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
             try {
@@ -251,7 +256,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
         context(),
         did,
         async (agent) => {
-          const space = await findSpace(agent);
+          const space = await findSpace(agent, did);
           if (space === undefined) return null;
           const record = await getRecord(agent, did, IMAGE_COLLECTION, rkey);
           if (record === null || record.cid !== cid) return null;

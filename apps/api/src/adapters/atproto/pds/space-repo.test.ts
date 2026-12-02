@@ -18,6 +18,9 @@ function pds() {
     const body = init.body === undefined ? {} : (JSON.parse(String(init.body)) as Record<string, unknown>);
     switch (nsid) {
       case "com.atproto.space.listSpaces":
+        // An OAuth grant for one space type lists only that type's spaces of its own authority.
+        if (url.searchParams.get("spaceType") !== "sh.unset.space.private" || url.searchParams.get("spaceDid") !== DID)
+          return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
         return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
       case "com.atproto.space.createSpace":
         state.created += 1;
