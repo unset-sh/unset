@@ -146,6 +146,21 @@ describe("no message before the request is accepted", () => {
   });
 });
 
+describe("a membership event carries no text", () => {
+  test("a reason or an extra key is refused on invite and leave, a plain invite, leave and join taken", async () => {
+    const id = await request();
+    const member = (content: unknown) => call(alice, "PUT", `${room(id)}/state/m.room.member/${bob.userId}`, content);
+    expect(outcome(await call(bob, "POST", `${room(id)}/leave`, { reason: "meet at 6" }))).toEqual(refused);
+    expect((await call(bob, "POST", `${room(id)}/leave`, {})).status).toBe(200);
+    const invite = (body: object) => call(alice, "POST", `${room(id)}/invite`, { user_id: bob.userId, ...body });
+    expect(outcome(await invite({ reason: "meet at 6" }))).toEqual(refused);
+    expect(outcome(await member({ membership: "invite", note: "meet at 6" }))).toEqual(refused);
+    expect(outcome(await member({ membership: "invite", is_direct: "meet at 6" }))).toEqual(refused);
+    expect((await invite({})).status).toBe(200);
+    expect((await join(bob, id)).status).toBe(200);
+  });
+});
+
 describe("an accepted DM takes only ciphertext, quick reactions and own redactions", () => {
   let id: string;
   let fromAlice: string;

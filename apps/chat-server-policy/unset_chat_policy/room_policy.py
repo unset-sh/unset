@@ -11,6 +11,10 @@ An allowlist, failing closed: an exception in a callback rejects the request too
   once two people have one. Leave and ban count, so a room one person left never takes a newcomer.
 - `user_may_invite` also throttles message requests from new accounts: an account younger than YOUNG_ACCOUNT_SECONDS
   sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_invites` limits everyone else.
+- `check_event_allowed` sees every event built for a local client, membership included:
+  _local_membership_update calls event_creation_handler.create_event (synapse/handlers/room_member.py:482), which runs
+  this callback (synapse/handlers/message.py:1435), in the 1.165.0 image. It takes an m.room.member event only with
+  keys from MEMBER_KEYS, so no `reason` or other text reaches an invitee before they accept.
 - `check_event_for_spam` runs for every non-member event a local client sends (/send, /state but m.room.member,
   /redact). It refuses every state event after creation and, while the room does not have both people joined,
   every message and reaction: a request carries no text until it is accepted. Then it takes only:
@@ -19,8 +23,7 @@ An allowlist, failing closed: an exception in a callback rejects the request too
     would be text in the clear;
   - a redaction, with no reason, of the sender's own encrypted message or reaction here.
 
-Not covered, by Synapse's design: the content of membership events (an invite `reason`) reaches no callback, and a
-server admin skips the invite, join and create checks. No chat account is an admin.
+Not covered, by Synapse's design: a server admin skips the invite, join and create checks. No chat account is an admin.
 """
 
 from collections.abc import Mapping, Sequence
@@ -34,6 +37,9 @@ MEGOLM_REQUIRED = frozenset({"algorithm", "ciphertext", "session_id"})
 MEGOLM_OPTIONAL = frozenset({"sender_key", "device_id"})
 CREATE_ROOM_KEYS = frozenset({"preset", "is_direct", "invite"})
 MEMBER = "m.room.member"
+# displayname and avatar_url are the global profile: with allow_per_room_profiles off Synapse drops a client's own and
+# adds the profile's (synapse/handlers/room_member.py:806-812, 850-865). is_direct comes from /createRoom (room.py:1345).
+MEMBER_KEYS = frozenset({"membership", "is_direct", "displayname", "avatar_url"})
 ENCRYPTION = "m.room.encryption"
 ENCRYPTED = "m.room.encrypted"
 REACTION = "m.reaction"
@@ -133,7 +139,9 @@ class RoomPolicy:
         if config:
             raise ValueError("unset_chat_policy.RoomPolicy takes no config")
         self.api = api
-        api.register_third_party_rules_callbacks(on_create_room=self.on_create_room)
+        api.register_third_party_rules_callbacks(
+            check_event_allowed=self.check_event_allowed, on_create_room=self.on_create_room
+        )
         api.register_spam_checker_callbacks(
             check_event_for_spam=self.check_event_for_spam,
             user_may_create_room=self.user_may_create_room,
@@ -151,6 +159,14 @@ class RoomPolicy:
         invite = request_content["invite"]
         if not isinstance(invite, list) or len(invite) != 1 or not isinstance(invite[0], str):
             raise refuse("a room starts with exactly one invitee")
+
+    async def check_event_allowed(
+        self, event: EventBase, state_events: Mapping[tuple[str, str], EventBase]
+    ) -> tuple[bool, None]:
+        if event.type != MEMBER:
+            return True, None
+        content = event.content
+        return frozenset(content) <= MEMBER_KEYS and content.get("is_direct", True) is True, None
 
     async def user_may_create_room(self, user_id: str, room_config: JsonDict) -> Verdict:
         return NOT_SPAM if frozenset(room_config) <= CREATE_ROOM_KEYS else Codes.FORBIDDEN
