@@ -117,6 +117,15 @@ you type after the first Done, and puts focus on the field that is wrong. Limits
 A card of a kind this version doesn't know, or one that breaks Unset's rules, shows as "A card from another app". You
 can move, resize or delete it, but not change what it holds.
 
+### Editing pictures
+
+A pictures card is drawn in the editor as readers see it: one picture, a carousel or a mosaic. Each picture it shows is
+a button: click it, or press Enter or Space, to edit its description, or right-click it (Shift+F10) to move or remove
+it. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
+or one picture of several, keeps its count and arrows, and a mosaic's **+N** tile turns its second tile to the next
+picture. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
+**Add picture** button sits along the bottom with the arrows.
+
 ### Adding pictures
 
 A picture is added from the pictures card's **Add picture** tile or its menu row, or from the **Picture** field of a
@@ -188,9 +197,9 @@ A save can fail in these ways; in each, your changes stay on the page.
 ### Drawing pictures
 
 Every picture is brand's picture tile (`data-picture`, `cards/picture-placeholder.svelte`, or the editor's tile button
-in `pictures-body.svelte`): the photo icon, then an `<img>` of its library image with `loading="lazy"` and
-`decoding="async"`, which brand lays over the tile. The `<img>` carries the description; while it is there the tile
-drops its own `role="img"` and name. A draft, a reference to anything but an `sh.unset.embed.image` record, or one in
+in `pictures-body.svelte`, in the layout readers see): the photo icon, then an `<img>` of its library image with
+`loading="lazy"` and `decoding="async"`, which brand lays over the tile. The `<img>` carries the description; while it
+is there the tile drops its own `role="img"` and name. A draft, a reference to anything but an `sh.unset.embed.image` record, or one in
 another DID's repository than the profile's own (compared exactly, as DIDs are case-sensitive) has no drawing: a card
 another client wrote to the PDS could name someone else's picture, and web keeps the placeholder for it. The page's
 `img-src 'self'` allows the same-origin `/images/` route, so no CSP change was needed.

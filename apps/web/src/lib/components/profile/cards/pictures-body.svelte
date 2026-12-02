@@ -4,17 +4,20 @@
   (picture-placeholder.svelte), drawn from web's image route once it is a library image (library-image.ts drawingOf). Brand's pictures recipe (data-pictures, data-layout) lays
   the tiles out and floats the carousel's count and arrows over its picture.
 
-  In the editor (`editor`) every picture shows, in brand's editing layout (data-layout="edit": square tiles that scroll
-  down inside the card). Each is a button (brand's button[data-picture]) that opens its form (picture-form.svelte) for
-  its description from a click, Enter or Space, or its right-click menu, which also moves or removes it. A picture
+  In the editor (`editor`) the card draws the display readers see (Alex's mockup, 2026-12-01): the same layout, with each
+  picture it shows a button (brand's button[data-picture]) that opens its form (picture-form.svelte) for its
+  description from a click, Enter or Space, or its right-click menu, which also moves or removes it. Pictures the
+  display leaves out stay in reach: a carousel, or one picture of several, keeps its count and arrows (brand's carousel
+  controls) to turn to each, and a mosaic's "+N" tile is a button that turns its second tile to the next picture after
+  the first. A picture that is added, moved or kept after a removal is turned to, so it shows and can take focus. A picture
   without a description carries brand's data-role="missing-alt" tag. A library image is drawn in its tile, after the
-  icon; a drawing that fails is dropped (picture-drawing.ts), leaving the icon. Its pictures join the tab order only while the
-  card is selected, after the card's cell, so Tab crosses an unselected card in one stop. Why the last save refused
-  the card shows under it while no form is open.
+  icon; a drawing that fails is dropped (picture-drawing.ts), leaving the icon. Its pictures and controls join the tab
+  order only while the card is selected, after the card's cell, so Tab crosses an unselected card in one stop. Why the
+  last save refused the card shows under it while no form is open.
 
-  The add tile goes last in the editing layout, as brand's data-role="add-item" button, after the gallery's Empty when
-  the card has no pictures. It, and the card menu's "Add picture" row (the page opens the "add" form), choose a file,
-  which goes at once to web's POST /me/images (ItemEditor `upload`); the tile says so while it goes (disabled and
+  The add tile is brand's data-role="add-item": in the carousel controls' row over the pictures (an outline button, on
+  the page's ground as brand draws a button there), or after the gallery's Empty when the card has no pictures. It, and
+  the card menu's "Add picture" row (the page opens the "add" form), choose a file, which goes at once to web's POST /me/images (ItemEditor `upload`); the tile says so while it goes (disabled and
   aria-busy, brand's busy add row). The menu row clicks this card's file field itself (item-editor.ts pictureFileId). An added picture
   is a draft (content.ts DraftImage) at the end of the card, whose description form opens next, and the next save
   publishes it. The page cannot draw it (its CSP allows no blob: image), so its tile shows its file's name and size in
@@ -69,10 +72,17 @@
 
   const show = $derived(picturesShow(card, size));
   const count = $derived(card.images.length);
+  /** The first picture the arrows turn: a mosaic's first tile always shows the first picture, its second tile turns. */
+  const first = $derived(show === "mosaic" ? 1 : 0);
   let chosen = $state(0);
-  /** The picture the carousel shows; a card that lost pictures since shows its last. */
-  const at = $derived(Math.min(chosen, count - 1));
-  const turn = (by: 1 | -1) => (chosen = (at + by + count) % count);
+  /** The picture the carousel (or a mosaic's second tile) shows; a card that lost pictures since shows its last. */
+  const at = $derived(Math.max(first, Math.min(chosen, count - 1)));
+  const turn = (by: 1 | -1) => {
+    const span = count - first;
+    chosen = first + ((at - first + by + span) % span);
+  };
+  /** Turns the display to the picture at `index`, so it shows: the one a change hands focus to. */
+  const turnTo = (index: number) => (chosen = index);
   /** The picture the last save refused (a description, or a picture listed twice), and the part of it named. */
   const refused = $derived(itemField(editor?.problem?.field));
 
@@ -89,6 +99,8 @@
   let sending = $state<string | null>(null);
   /** Why the last file was not added. */
   let failure = $state<Extract<Uploaded, { ok: false }> | null>(null);
+  /** The add tile shows while the card is selected and has room, and while a file goes. */
+  const adding = $derived(editor?.active === true && (count < PICTURES_LIMITS.images || sending !== null));
   /** The card left the page (deleted, or the editor closed) while a file went. */
   let gone = false;
   $effect(() => () => {
@@ -126,6 +138,7 @@
     }
     const images = [...edit.content.images, draftUse(answer.draft)];
     const at = images.length - 1;
+    turnTo(at);
     edit.onchange({ ...edit.content, images }, { message: `Picture added: ${answer.name}`, focus: itemId(edit, at) });
     edit.onopen(at);
   }
@@ -153,6 +166,7 @@
         onmove: (to: number) => {
           const next = movedItem(list, index, to);
           if (next === null) return;
+          turnTo(to);
           edit.onchange(
             { ...edit.content, images: next },
             { message: `Picture moved, now ${to + 1} of ${next.length}`, focus: itemId(edit, to) },
@@ -160,6 +174,7 @@
         },
         onremove: () => {
           const next = list.toSpliced(index, 1);
+          turnTo(Math.min(index, next.length - 1));
           const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
           edit.onchange(
             { ...edit.content, images: next },
@@ -173,21 +188,99 @@
   }
 </script>
 
+<!-- The carousel's arrows, for readers and in the editor, where they join the tab order only while the card is selected. -->
+{#snippet arrows(tabindex?: 0 | -1)}
+  <span data-carousel-arrows>
+    <Button
+      type="button"
+      variant="outline"
+      size="icon-sm"
+      {tabindex}
+      aria-label="Previous picture"
+      onclick={() => turn(-1)}
+    >
+      <Icon name="tabler:chevron-left" size={16} />
+    </Button>
+    <Button type="button" variant="outline" size="icon-sm" {tabindex} aria-label="Next picture" onclick={() => turn(1)}>
+      <Icon name="tabler:chevron-right" size={16} />
+    </Button>
+  </span>
+{/snippet}
+
 {#if editor !== undefined}
   {@const edit = editor}
-  {#snippet addTile()}
-    {#if edit.active && (count < PICTURES_LIMITS.images || sending !== null)}
-      <button
-        type="button"
-        id={itemId(edit, "add")}
-        data-role="add-item"
-        disabled={sending !== null}
-        aria-busy={sending !== null || undefined}
-        aria-describedby={failure === null ? undefined : `${edit.id}-add-error`}
-        onclick={() => chooser?.click()}
+  {@const turning = show !== "mosaic" && count > 1}
+  <!-- Over the pictures it is an outline button, which brand's carousel controls draw on the page's ground. -->
+  {#snippet addTile(over: boolean)}
+    {#if adding}
+      {@const attributes = {
+        type: "button",
+        id: itemId(edit, "add"),
+        "data-role": "add-item",
+        disabled: sending !== null,
+        "aria-busy": sending !== null || undefined,
+        "aria-describedby": failure === null ? undefined : `${edit.id}-add-error`,
+        onclick: () => chooser?.click(),
+      } as const}
+      {#if over}
+        <Button {...attributes} variant="outline" size="sm">
+          {#if sending === null}<Icon name="add" size={16} />Add picture{:else}Adding {sending}…{/if}
+        </Button>
+      {:else}
+        <button {...attributes}>
+          {#if sending === null}<Icon name="add" size={16} />Add picture{:else}Adding {sending}…{/if}
+        </button>
+      {/if}
+    {/if}
+  {/snippet}
+  {#snippet tile(index: number)}
+    {@const image = card.images[index]}
+    {#if image !== undefined}
+      <ItemPopover
+        id={itemId(edit, index)}
+        open={edit.open === index}
+        onopen={(open) => edit.onopen(open ? index : null)}
+        label="Edit picture description"
+        padding={edit.padding}
       >
-        {#if sending === null}<Icon name="add" size={16} />Add picture{:else}Adding {sending}…{/if}
-      </button>
+        {#snippet trigger(props)}
+          {@const src = drawingOf(image, owner)}
+          <button
+            type="button"
+            {...props}
+            tabindex={edit.active ? 0 : -1}
+            data-picture
+            data-editable-item
+            data-item
+            aria-label={tileName(image.alt, index)}
+            {@attach contextActions(() => rowsOf(edit, index))}
+          >
+            <Icon name="tabler:photo" />
+            {#if src !== undefined && !broken.has(src)}
+              <img
+                {src}
+                alt={image.alt.trim() === "" ? "Picture without a description" : image.alt}
+                loading="lazy"
+                decoding="async"
+                {@attach onBroken(() => broken.add(src))}
+              />
+            {:else if isDraftImage(image)}
+              {@const file = edit.uploaded(image.draft)}
+              {#if file !== undefined}
+                <span data-caption><span>{file.name}</span><span>{fileSize(file.size)}</span></span>
+              {/if}
+            {/if}
+            {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
+          </button>
+        {/snippet}
+        <PictureForm
+          alt={image.alt}
+          refused={refused?.index === index && edit.problem !== undefined
+            ? { key: refused.key, reason: edit.problem.reason }
+            : undefined}
+          onapply={(alt) => describe(edit, index, alt)}
+        />
+      </ItemPopover>
     {/if}
   {/snippet}
   <Input
@@ -204,57 +297,40 @@
     <Empty.Root>
       <Empty.Header><Empty.Description>No pictures yet.</Empty.Description></Empty.Header>
     </Empty.Root>
-    {@render addTile()}
+    {@render addTile(false)}
   {:else}
-    <div data-pictures data-layout="edit" role="group" aria-label={label}>
-      {#each card.images as image, index (index)}
-        <ItemPopover
-          id={itemId(edit, index)}
-          open={edit.open === index}
-          onopen={(open) => edit.onopen(open ? index : null)}
-          label="Edit picture description"
-          padding={edit.padding}
-        >
-          {#snippet trigger(props)}
-            {@const src = drawingOf(image, owner)}
-            <button
-              type="button"
-              {...props}
-              tabindex={edit.active ? 0 : -1}
-              data-picture
-              data-editable-item
-              data-item
-              aria-label={tileName(image.alt, index)}
-              {@attach contextActions(() => rowsOf(edit, index))}
-            >
-              <Icon name="tabler:photo" />
-              {#if src !== undefined && !broken.has(src)}
-                <img
-                  {src}
-                  alt={image.alt.trim() === "" ? "Picture without a description" : image.alt}
-                  loading="lazy"
-                  decoding="async"
-                  {@attach onBroken(() => broken.add(src))}
-                />
-              {:else if isDraftImage(image)}
-                {@const file = edit.uploaded(image.draft)}
-                {#if file !== undefined}
-                  <span data-caption><span>{file.name}</span><span>{fileSize(file.size)}</span></span>
-                {/if}
-              {/if}
-              {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
-            </button>
-          {/snippet}
-          <PictureForm
-            alt={image.alt}
-            refused={refused?.index === index && edit.problem !== undefined
-              ? { key: refused.key, reason: edit.problem.reason }
-              : undefined}
-            onapply={(alt) => describe(edit, index, alt)}
-          />
-        </ItemPopover>
-      {/each}
-      {@render addTile()}
+    <div
+      data-pictures
+      data-layout={show}
+      role="group"
+      aria-roledescription={turning ? "carousel" : undefined}
+      aria-label={label}
+    >
+      {#if show === "mosaic"}
+        {@render tile(0)}
+        {@render tile(at)}
+        {#if count > 2}
+          <button
+            type="button"
+            data-picture
+            data-more
+            tabindex={edit.active ? 0 : -1}
+            aria-label="Show the next picture, {count - 2} more"
+            onclick={() => turn(1)}
+          >
+            <span aria-hidden="true">+{count - 2}</span>
+          </button>
+        {/if}
+      {:else}
+        {@render tile(at)}
+      {/if}
+      {#if turning || adding}
+        <div data-carousel-controls>
+          {#if turning}<span data-carousel-count aria-live="polite">{at + 1} / {count}</span>{/if}
+          {@render addTile(true)}
+          {#if turning}{@render arrows(edit.active ? 0 : -1)}{/if}
+        </div>
+      {/if}
     </div>
   {/if}
   <!-- Said while the picture goes: the add tile's own words change too, but a screen reader may be elsewhere. -->
@@ -287,14 +363,7 @@
       {#if image !== undefined}<PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} />{/if}
       <div data-carousel-controls>
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
-        <span data-carousel-arrows>
-          <Button type="button" variant="outline" size="icon-sm" aria-label="Previous picture" onclick={() => turn(-1)}>
-            <Icon name="tabler:chevron-left" size={16} />
-          </Button>
-          <Button type="button" variant="outline" size="icon-sm" aria-label="Next picture" onclick={() => turn(1)}>
-            <Icon name="tabler:chevron-right" size={16} />
-          </Button>
-        </span>
+        {@render arrows()}
       </div>
     {:else if card.images[0] !== undefined}
       <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} />
