@@ -162,7 +162,7 @@
     <CommandLinkItem
       value={command.label}
       keywords={command.keywords ?? []}
-      href={resolve(command.route)}
+      href={resolve(command.route as "/")}
       onSelect={close}
     >
       <Icon name={command.icon} />{command.label}

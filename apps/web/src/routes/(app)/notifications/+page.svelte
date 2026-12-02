@@ -140,7 +140,7 @@
   <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap gap-2">
-    <Button href={resolve(entry.href)} size="sm">{entry.action}</Button>
+    <Button href={resolve(entry.href as "/")} size="sm">{entry.action}</Button>
     <form method="POST" action="?/dismiss">
       <input type="hidden" name="id" value={entry.id} />
       <Button type="submit" variant="outline" size="sm">Dismiss</Button>

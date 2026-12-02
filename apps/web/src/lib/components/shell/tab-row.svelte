@@ -28,7 +28,7 @@
 >
   {#each tabs as item (item.label)}
     {#if item.route !== undefined}
-      <a href={resolve(item.route)} aria-current={current(item.route)} class={tab} data-role="nav-link">
+      <a href={resolve(item.route as "/")} aria-current={current(item.route)} class={tab} data-role="nav-link">
         <Icon name={item.icon} size={16} class="text-muted-foreground" /><span>{item.label}</span>
       </a>
     {:else}
