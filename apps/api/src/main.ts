@@ -6,6 +6,7 @@ import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-cl
 import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
+import { createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import {
@@ -22,6 +23,7 @@ import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
 import { createPreferences, PREFERENCES_COLLECTION, PREFERENCES_KEY } from "./domains/profile/preferences.ts";
 import {
+  createAccounts,
   createAuth,
   createAuthDatabase,
   createPasskeys,
@@ -34,9 +36,10 @@ import {
   createDoorAskReader,
   createTicketSigner,
   doorKeys,
+  ERASE_KID,
   importSigningKey,
 } from "./adapters/chat-server/index.ts";
-import { createChatCount, createEndDoorSessions } from "./adapters/chat-door/index.ts";
+import { createChatCount, createEndDoorSessions, createEraseAtDoor } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
@@ -53,6 +56,8 @@ import { createLiveSessions } from "./adapters/auth/live-sessions.ts";
 import { createChatAccountStore, createDoorPasskeyFlags } from "./adapters/postgres/chat-account-store.ts";
 import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
+import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
+import { createMemberRows } from "./adapters/postgres/member-rows.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
@@ -60,9 +65,12 @@ import { createWebSearch } from "./adapters/searxng/index.ts";
 import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
+import { eraseMember } from "./domains/account/erasure.ts";
+import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
+import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createChat } from "./modules/chat/service.ts";
 import { createChatAccountMaker } from "./domains/chat/account.ts";
@@ -164,6 +172,20 @@ const auth = createAuth({
   webOrigin: config.WEB_ORIGIN,
   grant,
   facts,
+  // A member who deletes their account (domains/account/erasure.ts). Their chat goes through the chat lifecycle
+  // (domains/chat/lifecycle.ts), set up with the homeserver below.
+  erase: (member, deadline) =>
+    eraseMember(
+      {
+        chatAccounts,
+        eraseChat: chatLifecycle?.erase,
+        rows: createMemberRows(pool),
+        endGrant: (did, signal) => grant.end(did, signal),
+        facts,
+      },
+      member,
+      deadline,
+    ),
   log,
 });
 
@@ -203,6 +225,13 @@ const pages = createProfileVisibility({
   store: createPageStore(pdsCall),
   facts,
   now: () => new Date().toISOString(),
+});
+// Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own repo
+// says so, read as a signed-out visitor reads it (the repo, not the authorizer, decides who may read a page).
+const discoverability = createDiscoverability({
+  store: createDiscoverabilityStore(pool),
+  pageVisibility: (did) => publicProfiles.pageVisibility(did),
+  handleOf: (did) => handles.verifyHandle(did),
 });
 
 // Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
@@ -268,8 +297,11 @@ const stateCleanup = startCleanup({
   events: { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" },
 });
 const notificationStore = createNotificationStore(pool);
-const sessions = createSessions(auth);
+// The session read also answers whether the member's email is confirmed, asking their PDS when the cached answer is
+// stale (domains/identity/email.ts).
+const sessions = createSessions(auth, { askEmail: createEmailCheck(pdsCall), log });
 const passkeys = createPasskeys(auth);
+const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
 const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
@@ -304,11 +336,12 @@ const doorFetch =
       });
 const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(ticketKey)) : undefined;
 const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatServerUrl).origin;
-// The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server).
-// shortcut: nothing calls its lifecycle (erase, lock, unlock in domains/chat/lifecycle.ts) yet; account deletion wires
-// createChatAccountLifecycle(chatAccounts, chatServer) when it lands on this branch, with the erase key (kid `erase`,
-// Synapse's chat_erase_public_key) as signErase, without which deactivate is false, and the door's erase
-// (adapters/chat-door createEraseAtDoor, on the count listener, signed with the ticket key).
+// The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server). Deactivating an account
+// is signed with the separate erase key (kid `erase`, Synapse's chat_erase_public_key); without it, deactivate is false
+// and account deletion stops before anything else for a member with chat (domains/account/erasure.ts).
+const eraseSigner = config.CHAT_ERASE_SIGNING_KEY
+  ? createTicketSigner(await importSigningKey(config.CHAT_ERASE_SIGNING_KEY), ERASE_KID)
+  : undefined;
 const chatServer =
   chatServerOrigin && ticketSigner
     ? createChatServer({
@@ -319,6 +352,7 @@ const chatServer =
           accept: ["application/json"],
         }),
         sign: ticketSigner,
+        ...(eraseSigner ? { signErase: eraseSigner } : {}),
       })
     : undefined;
 // shortcut: without the door's URL and the ticket key, ended sessions stay queued (nothing to end them on); they are
@@ -333,6 +367,17 @@ const sessionEnds =
 const chatAccounts = createChatAccountStore(pool);
 // shortcut: without the homeserver, rows drawn at sign-up stay pending until the first chat ticket marks them ready.
 const chatAccountMaker = chatServer ? createChatAccountMaker(chatAccounts, chatServer) : undefined;
+// Account deletion's chat side: the homeserver deactivates and erases the Matrix user, and the door deletes the
+// browsers, lock keys and passkeys it keeps for them (on its count listener, signed with the ticket key). Without
+// either, a member with chat cannot be erased yet and deletion says so.
+const chatLifecycle =
+  chatServer && doorCount && doorFetch && ticketSigner
+    ? createChatAccountLifecycle(
+        chatAccounts,
+        chatServer,
+        createEraseAtDoor({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+      )
+    : undefined;
 const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
   stepUp: (headers) => passkeys.stepUp(headers),
@@ -407,6 +452,7 @@ serve(
       },
     },
     passkeys,
+    accounts,
     profiles,
     publicProfiles,
     members: createMembers(pool),
@@ -416,6 +462,7 @@ serve(
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages,
+    discoverability,
     cards: createCardRepo(pdsCall),
     privateCards: createSpaceCardRepo(pdsCall),
     images,

@@ -97,13 +97,14 @@ describe("chat account store", () => {
     await expect(backend`UPDATE app.chat_account SET state = 'gone' WHERE did = ${did}`).rejects.toThrow();
   });
 
-  test("backend cannot delete rows or rewrite a localpart", async () => {
+  test("backend cannot rewrite a localpart; it deletes a row only when the member is erased (member-rows.ts)", async () => {
     const did = newDid();
     await createChatAccountStore(backend).draw(did, newLocalpart());
-    await expect(backend`DELETE FROM app.chat_account WHERE did = ${did}`).rejects.toThrow();
     await expect(
       backend`UPDATE app.chat_account SET localpart = ${newLocalpart()} WHERE did = ${did}`,
     ).rejects.toThrow();
+    await backend`DELETE FROM app.chat_account WHERE did = ${did}`;
+    expect(await createChatAccountStore(backend).find(did)).toBeNull();
   });
 
   test("a door lookup's jti is accepted once, and expired ones are dropped", async () => {

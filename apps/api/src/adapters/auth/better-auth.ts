@@ -10,11 +10,14 @@ import { APIError, getSessionFromCtx } from "better-auth/api";
 // Better Auth 1.7.25's v2 adapter supplies the schema generator for Drizzle 1.x relations.
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
+import { and, eq, inArray } from "drizzle-orm";
+import type { ErasedMember } from "../../domains/account/erasure.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
+import { parseDid } from "../../domains/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
-import { atproto } from "./atproto-plugin.ts";
+import { atproto, PROVIDER_ID } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "./schema.ts";
 
@@ -23,7 +26,7 @@ export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
 /** A use at least this long after the session's last renewal renews it: one day, the same default. */
 export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
 /**
- * A sensitive action (adding, renaming or removing a passkey now; deleting the account later) needs a session signed
+ * A sensitive action (adding, renaming or removing a passkey, deleting the account) needs a session signed
  * in this recently: one day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
  * dist/api/routes/session.mjs `freshSessionMiddleware`): this once-a-day check, and no idle check.
  */
@@ -57,11 +60,36 @@ export type AuthOptions = {
   readonly grant: Grant;
   /** Where a sign-in records that the member owns their profile and account (domains/authz). */
   readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
+  /**
+   * Erases what unset.sh keeps about a member outside Better Auth's own tables (domains/account/erasure.ts), before
+   * Better Auth deletes the user. Throws when a step did not finish; the user then stays, so the member can try again.
+   */
+  readonly erase: (member: ErasedMember, deadline: AbortSignal) => Promise<void>;
   readonly log: Logger;
 };
 
+/** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
+const ERASE_DEADLINE_MS = 20_000;
+
 export function createAuth(options: AuthOptions) {
   const { log } = options;
+  const { db } = options.database;
+  /** The member behind a Better Auth user: their DID from the atproto account, and every session id they have. */
+  async function memberOf(userId: string): Promise<ErasedMember> {
+    const [linked] = await db
+      .select({ did: schema.account.accountId })
+      .from(schema.account)
+      .where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, PROVIDER_ID)));
+    const did = parseDid(linked?.did ?? "");
+    // Every user is created with its atproto account (atproto-plugin.ts `atprotoCallback`); one without cannot be
+    // erased properly, so it is refused rather than half done.
+    if (did === null) throw new Error("erase: the user has no atproto account");
+    const sessions = await db
+      .select({ id: schema.session.id })
+      .from(schema.session)
+      .where(eq(schema.session.userId, userId));
+    return { userId, did, sessionIds: sessions.map((row) => row.id) };
+  }
   return betterAuth({
     appName: "Unset",
     baseURL: options.webOrigin,
@@ -69,6 +97,29 @@ export function createAuth(options: AuthOptions) {
     database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
+    // Deleting the account is Better Auth's own `deleteUser` (better-auth 1.7.25 dist/api/routes/update-user.mjs):
+    // with no password and no verification email it requires a session younger than `freshAge`, then runs
+    // `beforeDelete`, then deletes the user, its accounts and its sessions (passkeys go with the user, migration 0008).
+    // `beforeDelete` erases the rest first; when it throws, Better Auth deletes nothing. No mail is sent: unset.sh has
+    // no address for the member, and the fresh session is the proof.
+    // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed, and `emailCheckedAt`
+    // when it gave it; null means it never has (domains/identity/email.ts). Server-only (`input: false`): no route
+    // sets it.
+    user: {
+      additionalFields: { emailCheckedAt: { type: "date", required: false, input: false } },
+      deleteUser: {
+        enabled: true,
+        beforeDelete: async (user) => {
+          const member = await memberOf(user.id);
+          await options.erase(member, AbortSignal.timeout(ERASE_DEADLINE_MS));
+          // The passkey step-ups kept under the member's sessions (`stepUpKey`), which name the user. A registration
+          // challenge the plugin keeps lasts five minutes and is not looked for here.
+          const keys = member.sessionIds.map(stepUpKey);
+          if (keys.length > 0)
+            await db.delete(schema.verification).where(inArray(schema.verification.identifier, keys));
+        },
+      },
+    },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
     // The DID whose token set the session rides on; migration 0006 deletes the session with that token set.
     session: {

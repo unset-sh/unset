@@ -38,6 +38,10 @@ const EVENTS = [
   "session.sweep_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
+  // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
+  // is asked for again later; no identifier, and never the address.
+  "email.save_failed",
+  "email.check_failed",
   // The OAuth client: the library dropped a token set (on every callback, on sign-out, or a failed refresh),
   // with one reason word: revoked, refresh_failed, invalid or other. It ends no app session.
   "oauth.session_deleted",
@@ -60,6 +64,9 @@ const EVENTS = [
   "oauth.revoke_failed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
+  // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
+  // rows, grant or facts) only. No DID, user id or localpart.
+  "account.erase_incomplete",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",

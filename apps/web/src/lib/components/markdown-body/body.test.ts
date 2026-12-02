@@ -47,7 +47,12 @@ describe("markdown body", () => {
       expect(text, file).not.toContain("@milkdown");
       const ownerPage = file.includes("(app)/me/@[actor=actor]/");
       const publicProfile = file.includes("(app)/@[actor=actor]/");
-      if (!ownerPage && !publicProfile) expect(text, file).not.toContain("markdown-body");
+      // A legal page renders repository Markdown through the read-only legal document, never the editor.
+      const legalPage = file.startsWith("legal/");
+      if (legalPage) {
+        for (const used of text.match(/markdown-body\/[\w-]+/g) ?? [])
+          expect(used, file).toBe("markdown-body/legal-document");
+      } else if (!ownerPage && !publicProfile) expect(text, file).not.toContain("markdown-body");
       if (!ownerPage) expect(text, file).not.toContain("text-card");
     }
   });

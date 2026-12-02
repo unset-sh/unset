@@ -3,7 +3,9 @@
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
+import type { AccountsPort } from "../modules/account/service.ts";
 import type { ChatPort } from "../modules/chat/service.ts";
+import type { DiscoverabilityPort } from "../modules/discoverability/service.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
@@ -23,10 +25,12 @@ export function testDeps(
     Omit<
       InternalApiDeps,
       | "sessions"
+      | "accounts"
       | "profiles"
       | "publicProfiles"
       | "privatePages"
       | "pages"
+      | "discoverability"
       | "cards"
       | "privateCards"
       | "images"
@@ -39,10 +43,12 @@ export function testDeps(
     >
   > & {
     sessions?: Partial<SessionsPort>;
+    accounts?: Partial<AccountsPort>;
     profiles?: Partial<ProfilesPort>;
     publicProfiles?: Partial<PublicProfilesPort>;
     privatePages?: Partial<PrivatePagesPort>;
     pages?: Partial<PagesPort>;
+    discoverability?: Partial<DiscoverabilityPort>;
     cards?: Partial<CardRepo>;
     privateCards?: Partial<CardRepo>;
     images?: Partial<ImageUploads>;
@@ -58,10 +64,15 @@ export function testDeps(
     start: unused("sessions.start"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
+    email: unused("sessions.email"),
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),
     ...overrides.sessions,
+  };
+  const accounts: AccountsPort = {
+    delete: unused("accounts.delete"),
+    ...overrides.accounts,
   };
   const profiles: ProfilesPort = {
     get: unused("profiles.get"),
@@ -81,6 +92,12 @@ export function testDeps(
     set: unused("pages.set"),
     sync: unused("pages.sync"),
     ...overrides.pages,
+  };
+  const discoverability: DiscoverabilityPort = {
+    get: unused("discoverability.get"),
+    save: unused("discoverability.save"),
+    listed: unused("discoverability.listed"),
+    ...overrides.discoverability,
   };
   const cards: CardRepo = {
     latestCommit: unused("cards.latestCommit"),
@@ -162,10 +179,12 @@ export function testDeps(
     preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
     ...overrides,
     sessions,
+    accounts,
     profiles,
     publicProfiles,
     privatePages,
     pages,
+    discoverability,
     cards,
     privateCards,
     images,

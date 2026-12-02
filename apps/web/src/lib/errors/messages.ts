@@ -32,6 +32,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
   "login.session_ended": "That sign-in ended. Sign in again.",
   "logout.failed": "Could not sign you out, try again.",
+  "email.unavailable": "Your sign-in server did not answer just now. Try again in a minute.",
   "prefs.invalid": "Choose one of the options and save again.",
   "profile.invalid": "Something in your profile could not be read. Check it and try again.",
   "profile.too_long": "Part of your profile is too long.",
@@ -57,6 +58,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
+  // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
+  "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
   "security.sign_in_again":
     "To add a passkey, you need to have signed in recently: within 10 minutes for your first one, within a day for another. Sign out, sign in again, then add it.",
   "security.expired": "That took too long, or the page was used twice. Try again.",
@@ -76,6 +79,13 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.not_found": "That browser is already signed out. Reload to see your devices.",
   "devices.forbidden": "Your account is not allowed to see its devices.",
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
+  "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
+  "account.sign_in_again":
+    "To delete your account, you need to have signed in within the last day. Sign out, sign in again, then come back.",
+  "account.forbidden": "Your account is not allowed to delete itself.",
+  "account.unavailable": "Your account could not be deleted right now. Nothing was deleted. Try again.",
+  "account.delete_failed":
+    "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",

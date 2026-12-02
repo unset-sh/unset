@@ -1,15 +1,21 @@
 <script lang="ts">
-  // Settings › Account: who the
-  // member is, where their password lives, signing out, and (coming soon) deleting their unset.sh account; deleting
-  // the AT Protocol account itself is the sign-in server's. There is no "sign out everywhere".
-  // Sign out is a plain form that posts with no script.
+  // Settings › Account: who the member is, where their password lives, signing out, and deleting their unset.sh
+  // account; deleting the AT Protocol account itself is the sign-in server's. There is no "sign out everywhere".
+  // Sign out and Delete are plain forms that post with no script. Deleting asks the member to type their handle (or
+  // their DID when no handle verifies), which the server checks again.
+  import { confirmationOf } from "#lib/account/confirm-delete.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import type { PageProps } from "./$types";
 
-  let { data }: PageProps = $props();
+  let { data, form }: PageProps = $props();
+
+  const confirmation = $derived(data.account === null ? null : confirmationOf(data.account));
+  const deleteError = $derived(form?.deleteError ?? null);
 
   const row = "grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4";
   const term = "font-mono text-xs leading-6 tracking-wider text-muted-foreground uppercase";
@@ -71,12 +77,69 @@
   </Card.Content>
 </Card.Root>
 
-<Card.Root>
+<Card.Root role="region" aria-labelledby="delete-title">
   <Card.Header>
-    <Card.Title><h2>Delete your unset.sh account</h2></Card.Title>
+    <Card.Title><h2 id="delete-title">Delete your unset.sh account</h2></Card.Title>
     <Card.Description>
       Removes what unset.sh keeps about you and ends its access to your AT Protocol account. Your AT Protocol account
-      and its records stay on your sign-in server. Coming soon.
+      and its records stay on your sign-in server.
     </Card.Description>
   </Card.Header>
+  <Card.Content class="flex flex-col gap-4">
+    <div class="grid gap-4 text-sm sm:grid-cols-2">
+      <div>
+        <h3 class="font-medium">Deleted from unset.sh</h3>
+        <ul class="mt-1 list-disc ps-5 text-muted-foreground">
+          <li>Your unset.sh account, passkeys and signed-in browsers</li>
+          <li>Your notifications</li>
+          <li>Your chat account, which is closed</li>
+          <li>unset.sh's access to your AT Protocol account</li>
+        </ul>
+      </div>
+      <div>
+        <h3 class="font-medium">Kept on your sign-in server</h3>
+        <ul class="mt-1 list-disc ps-5 text-muted-foreground">
+          <li>Your AT Protocol account, handle and password</li>
+          <li>Your profile, pages and cards, public and private</li>
+          <li>Your pictures</li>
+        </ul>
+      </div>
+    </div>
+    <p class="m-0 text-sm text-muted-foreground">
+      This cannot be undone. Signing in again later starts a new, empty unset.sh account.
+    </p>
+    {#if confirmation !== null}
+      <form method="POST" action="?/delete" class="flex flex-col gap-4">
+        <Field.Field data-invalid={deleteError !== null ? true : undefined}>
+          <Field.Label for="delete-confirm">
+            To confirm, type <code class="font-mono [overflow-wrap:anywhere]">{confirmation}</code>
+          </Field.Label>
+          <Input
+            id="delete-confirm"
+            name="confirm"
+            type="text"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck={false}
+            maxlength={512}
+            required
+            aria-invalid={deleteError !== null ? true : undefined}
+            aria-describedby={deleteError !== null ? "delete-error" : undefined}
+          />
+          {#if deleteError !== null}
+            <Field.Error id="delete-error">{deleteError}</Field.Error>
+          {/if}
+        </Field.Field>
+        <div>
+          <Button type="submit" variant="destructive"><Icon name="delete" size={16} />Delete my unset.sh account</Button
+          >
+        </div>
+      </form>
+      {#if form?.signInAgain}
+        <form method="POST" action="/logout">
+          <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+        </form>
+      {/if}
+    {/if}
+  </Card.Content>
 </Card.Root>

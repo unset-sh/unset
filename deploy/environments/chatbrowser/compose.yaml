@@ -92,6 +92,7 @@ services:
       NODE_EXTRA_CA_CERTS: /run/secrets/pds_ca_cert
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
+      CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       # Each run's members take tester-01 and -02 from the last run's (apps/web/e2e/members.ts).
       HANDLE_VERIFY_TTL_S: "1"
@@ -112,6 +113,7 @@ services:
       - openfga_key
       - pds_ca_cert
       - chat_ticket_signing_key
+      - chat_erase_signing_key
     networks: [app, data, pds, chat]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -285,6 +287,7 @@ secrets:
   synapse_db_password: { file: ../local/secrets/synapse-db-password }
   synapse_database.yaml: { file: ../local/secrets/synapse-database.yaml }
   chat_ticket_signing_key: { file: ../local/secrets/chat-ticket-signing-key }
+  chat_erase_signing_key: { file: ../local/secrets/chat-erase-signing-key }
   chat_door_signing_key: { file: ../local/secrets/chat-door-signing-key }
   pg_migrator_password: { file: secrets/pg-migrator-password }
   pg_backend_password: { file: secrets/pg-backend-password }
