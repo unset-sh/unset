@@ -20,7 +20,11 @@ import {
 const Level = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
 
 /** Who sees the caller's profile, as their main page chooses it. */
-export const PageBody = closed({ visibility: Level });
+export const PageBody = closed({
+  visibility: Level,
+  /** Cards that could not be moved to match the new level yet (the PDS did not answer); choosing again retries. */
+  unmoved: t.Optional(t.Integer({ minimum: 1 })),
+});
 export const PageEditBody = closed({ visibility: Level });
 
 const Rkey = t.String({ minLength: 1, maxLength: 512, pattern: "^[A-Za-z0-9._:~-]+$" });

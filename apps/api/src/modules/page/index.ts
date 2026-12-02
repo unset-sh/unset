@@ -3,7 +3,7 @@ import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { setCardVisibility } from "../../domains/profile/card-visibility.ts";
+import { rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedPages } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -298,7 +298,16 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
       },
       async ({ session, body, status }) => {
         const result = await pages.set(session.did, body.visibility);
-        if (result.ok) return { visibility: result.visibility };
+        if (result.ok) {
+          // The page's level bounds every card's: cards it now makes private, or public again, move to match.
+          const unmoved = await rehomeCards(
+            { public: cards, private: privateCards },
+            session.did,
+            new Date().toISOString(),
+            readOwnedDocuments,
+          );
+          return { visibility: result.visibility, ...(unmoved === 0 ? {} : { unmoved }) };
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":

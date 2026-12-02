@@ -1606,6 +1606,7 @@ declare function routes(): {
                 response: {
                     200: {
                         visibility: "owner-only" | "public" | "signed-in";
+                        unmoved?: number;
                     };
                     400: {
                         type: "about:blank";
@@ -1677,6 +1678,7 @@ declare function routes(): {
                 response: {
                     200: {
                         visibility: "owner-only" | "public" | "signed-in";
+                        unmoved?: number;
                     };
                     400: {
                         type: "about:blank";

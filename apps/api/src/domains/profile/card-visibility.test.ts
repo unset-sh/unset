@@ -2,7 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { setCardVisibility } from "./card-visibility.ts";
+import { rehomeCards, setCardVisibility } from "./card-visibility.ts";
+import { readOwnedDocuments } from "./own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const RKEY = "3jzfcijpj2z2a";
@@ -95,6 +96,26 @@ describe("changing a card's level", () => {
       ok: false,
       reason: "conflict",
     });
+    expect(w.closed.size).toBe(0);
+  });
+});
+
+describe("after the page's own level changes", () => {
+  test("a card that follows the page goes private with it, and comes back when the page is public again", async () => {
+    const w = world("owner-only");
+    expect(await rehomeCards(w.stores, DID, NOW, readOwnedDocuments)).toBe(0);
+    expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
+    expect(w.open.has(`card/${RKEY}`)).toBe(false);
+    const page = w.open.get("page/self") as Record<string, unknown>;
+    w.open.set("page/self", { ...page, visibility: "public" });
+    expect(await rehomeCards(w.stores, DID, NOW, readOwnedDocuments)).toBe(0);
+    expect(w.open.get(`card/${RKEY}`)).toEqual(CARD);
+    expect(w.closed.has(`card/${RKEY}`)).toBe(false);
+  });
+
+  test("a card already where its level puts it stays", async () => {
+    const w = world();
+    expect(await rehomeCards(w.stores, DID, NOW, readOwnedDocuments)).toBe(0);
     expect(w.closed.size).toBe(0);
   });
 });

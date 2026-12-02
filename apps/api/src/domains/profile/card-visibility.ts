@@ -135,3 +135,37 @@ export async function setCardVisibility(
   const moved = written.records.find((record) => record.rkey === rkey)?.cid;
   return moved === undefined ? { ok: false, reason: "unconfirmed" } : answer(moved);
 }
+
+/**
+ * After the page's own level changed: every card whose place no longer matches its level against the page's moves
+ * there, keeping its own level (a card that follows the page goes private with a page that does). Answers how many
+ * could not be moved; the next change of level, the page's or the card's, tries them again.
+ */
+export async function rehomeCards(
+  stores: Stores,
+  did: Did,
+  now: string,
+  read: (
+    repo: CardRepo,
+    did: Did,
+  ) => Promise<
+    | { readonly ok: true; readonly cards: readonly { rkey: string; cid: string; visibility?: Visibility }[] }
+    | { readonly ok: false }
+  >,
+): Promise<number> {
+  const page = await stores.public.loadPage(did);
+  if (!page.ok) return 1;
+  const level = readVisibility(page.value);
+  const [open, closed] = await Promise.all([read(stores.public, did), read(stores.private, did)]);
+  const misplaced = [
+    ...(open.ok ? open.cards.filter((card) => cardVisibility(level, card.visibility) !== "public") : []),
+    ...(closed.ok ? closed.cards.filter((card) => cardVisibility(level, card.visibility) === "public") : []),
+  ];
+  let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
+  // One at a time: each move swaps on both stores' heads, which the one before it changed.
+  for (const card of misplaced) {
+    const moved = await setCardVisibility(stores, did, card.rkey, card.cid, card.visibility ?? null, now);
+    if (!moved.ok) unmoved += 1;
+  }
+  return unmoved;
+}

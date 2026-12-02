@@ -445,6 +445,8 @@ describe("who sees the caller's profile", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
+        // No cards to move to match the new level (card-visibility.ts rehomeCards).
+        cards: { loadPage: async () => ({ ok: true, value: null }) },
         pages: {
           get: async (did) => {
             asked.push(["get", did]);

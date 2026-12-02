@@ -1,9 +1,8 @@
 <script lang="ts">
-  // Who sees the member's profile, with no script: three choices and a save button. The choice is advisory for now:
-  // it is saved but not enforced, and everything on the profile is public until AT Protocol
-  // private spaces arrive. The page says so plainly instead of promising a restriction it does not apply.
+  // Who sees the member's page, with no script: three choices and a save button. The level bounds every card's own
+  // (a card's menu, "Who sees this"); cards it makes private move into the member's personal space on their PDS. The
+  // name, avatar and description stay public on the network, and the page says so.
   import * as Alert from "#lib/components/ui/alert/index.js";
-  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -13,26 +12,17 @@
   const error = $derived(form?.error ?? data.error);
   const current = $derived(form?.saved ?? data.visibility);
 
-  // `live` is whether the choice changes anything today. The others stay selectable, because the preference is saved
-  // for when private spaces arrive, but say plainly that they do nothing yet.
   const CHOICES = [
-    {
-      value: "public",
-      label: "Everyone",
-      live: true,
-      hint: "Anyone can see your profile on unset.sh, signed in or not.",
-    },
+    { value: "public", label: "Everyone", hint: "Anyone can see your page on unset.sh, signed in or not." },
     {
       value: "signed-in",
       label: "Signed-in members",
-      live: false,
-      hint: "A preference only for now. Your profile stays public to everyone.",
+      hint: "Only people signed in to unset.sh see your cards. Your cards move into your private space.",
     },
     {
       value: "owner-only",
       label: "Only you",
-      live: false,
-      hint: "A preference only for now. Your profile stays public to everyone.",
+      hint: "Nobody else sees your cards. Your cards move into your private space.",
     },
   ] as const;
 </script>
@@ -41,17 +31,17 @@
 
 <Card.Root class="w-full" role="region" aria-labelledby="privacy-title">
   <Card.Header>
-    <Card.Title><h1 id="privacy-title">Who sees your profile</h1></Card.Title>
+    <Card.Title><h1 id="privacy-title">Who sees your page</h1></Card.Title>
     <Card.Description>
-      This is a preference. It is saved, but not enforced yet. Everything on your profile is public, to everyone on
-      unset.sh and on the AT Protocol network, until private spaces arrive. Your choice will apply then.
+      Your name, picture and description stay public on the AT Protocol network. Each card can also have its own level
+      from its menu in the editor; the stricter of the two wins.
     </Card.Description>
   </Card.Header>
   <Card.Content>
     {#if current !== null}
       <form method="POST" id="privacy-form">
         <Field.Set>
-          <Field.Legend>Show my profile to</Field.Legend>
+          <Field.Legend>Show my page to</Field.Legend>
           <Field.Group>
             {#each CHOICES as choice (choice.value)}
               <Field.Field orientation="horizontal">
@@ -66,7 +56,6 @@
                 <Field.Content>
                   <Field.Label for={`visibility-${choice.value}`}>
                     {choice.label}
-                    {#if !choice.live}<Badge variant="outline">Needs spaces</Badge>{/if}
                   </Field.Label>
                   <Field.Description id={`visibility-${choice.value}-hint`}>{choice.hint}</Field.Description>
                 </Field.Content>
@@ -77,7 +66,11 @@
         {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
             ><Alert.Description>{error}</Alert.Description></Alert.Root
           >{/if}
-        {#if form?.saved}<p role="status" class="mt-4">Saved.</p>{/if}
+        {#if form?.saved}<p role="status" class="mt-4">
+            Saved.{#if form.unmoved}
+              {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
+            {/if}
+          </p>{/if}
       </form>
     {:else if error !== null}
       <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>

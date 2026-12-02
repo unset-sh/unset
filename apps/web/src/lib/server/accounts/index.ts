@@ -223,11 +223,12 @@ export type Accounts = {
   uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
+  /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
   setVisibility(
     token: string,
     visibility: Visibility,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility } | Refusal>;
+  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
   passkeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: Passkey[] } | Refusal>;
   /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
   startPasskey(

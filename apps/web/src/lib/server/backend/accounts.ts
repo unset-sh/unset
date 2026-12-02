@@ -409,7 +409,11 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.page.patch({ visibility }, as(token, deadline));
         if (result.error) return mapped(result.error, PAGE);
-        return { ok: true, visibility: result.data.visibility };
+        return {
+          ok: true,
+          visibility: result.data.visibility,
+          ...(result.data.unmoved === undefined ? {} : { unmoved: result.data.unmoved }),
+        };
       }),
 
     ownCards: (token, deadline) =>

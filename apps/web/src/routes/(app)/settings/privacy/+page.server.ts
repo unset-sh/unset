@@ -41,6 +41,6 @@ export const actions: Actions = {
     if (chosen === null || !LEVELS.has(chosen)) return fail(400, { error: messageOf("profile.invalid") });
     const saved = await services().accounts.setVisibility(member.token, chosen as Visibility, locals.deadline);
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies) });
-    return { saved: saved.visibility };
+    return { saved: saved.visibility, unmoved: saved.unmoved ?? 0 };
   },
 };
