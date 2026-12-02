@@ -12,6 +12,13 @@
 //   with a public m.read receipt while the page is seen (TimelinePanel's read marker).
 // - Messages: decrypted in place by the SDK; a failure is "unreadable"; text only, and only from an encrypted event:
 //   the homeserver is not trusted, so a plaintext message it serves is left out (private chat design, fix 3).
+// - A changed key: getUserVerificationStatus(other).needsUserApproval, which matrix-sdk-crypto sets when the other
+//   person's master key differs from the one it pinned on first sight (TOFU), unless the new one is verified. The
+//   composer is then key_changed until the member's press pins it (pinCurrentUserIdentity), as Element's
+//   UserIdentityWarning does. matrix-js-sdk 43's OnlySignedDevicesIsolationMode shares keys by identity
+//   (CollectStrategy.identityBasedStrategy, rust-crypto/RoomEncryptor.ts) and refuses only for a verified user who
+//   changed identity; nobody here is verified, so without this hold a send reaches the new identity's devices
+//   (apps/chat/test/two-members.test.ts, test 8).
 import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import {
   ClientEvent,
@@ -53,6 +60,7 @@ const CHANGES = [
   RoomMemberEvent.Membership,
   MatrixEventEvent.Decrypted,
   CryptoEvent.DevicesUpdated,
+  CryptoEvent.UserTrustStatusChanged,
 ] as const;
 
 /** m.direct content as room id to the other person, keeping only well-formed entries (Element's filterValidMDirect). */
@@ -158,10 +166,18 @@ export function createConversations(
     const mine = room.getMyMembership() === "join" ? "join" : "invite";
     // Lazy loading leaves out members who have sent nothing; loaded once, as Element's RoomView does.
     if (mine === "join") await room.loadMembersIfNeeded().catch(() => undefined);
+    const other = otherMembership(room, conversation.with);
     const composer = composerOf({
       mine,
-      other: otherMembership(room, conversation.with),
+      other,
       encryptionOn: await crypto.isEncryptionEnabledInRoom(room.roomId),
+      // A status that cannot be read holds sending too (fail closed).
+      keyChanged:
+        other === "join" &&
+        (await crypto.getUserVerificationStatus(conversation.with).then(
+          (status) => status.needsUserApproval,
+          () => true,
+        )),
     });
     return { room, conversation, composer };
   };
@@ -250,6 +266,16 @@ export function createConversations(
     async decline(id) {
       try {
         await client.leave(id);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async acceptKey(id) {
+      const found = await facts(id);
+      if (found?.composer !== "key_changed") return false;
+      try {
+        await crypto.pinCurrentUserIdentity(found.conversation.with);
         return true;
       } catch {
         return false;

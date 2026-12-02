@@ -31,7 +31,7 @@ const event = (fields: {
     getContent: () => ({ msgtype: "m.text", body: fields.body }),
   }) as unknown as MatrixEvent;
 
-function standIn(mine: "join" | "invite", other: "join" | "invite") {
+function standIn(mine: "join" | "invite", other: "join" | "invite", keyChanged = false) {
   const sent: unknown[] = [];
   const created: unknown[] = [];
   const emitter = new EventEmitter();
@@ -66,8 +66,13 @@ function standIn(mine: "join" | "invite", other: "join" | "invite") {
     setAccountData: () => Promise.resolve({}),
     sendTextMessage: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
   }) as unknown as MatrixClient;
-  const crypto = { isEncryptionEnabledInRoom: () => Promise.resolve(true) } as unknown as CryptoApi;
-  return { conversations: createConversations(client, crypto, ME, () => true), sent, created };
+  const pinned: string[] = [];
+  const crypto = {
+    isEncryptionEnabledInRoom: () => Promise.resolve(true),
+    getUserVerificationStatus: () => Promise.resolve({ needsUserApproval: keyChanged && pinned.length === 0 }),
+    pinCurrentUserIdentity: (userId: string) => (pinned.push(userId), Promise.resolve()),
+  } as unknown as CryptoApi;
+  return { conversations: createConversations(client, crypto, ME, () => true), sent, created, pinned };
 }
 
 const viewOf = (conversations: ReturnType<typeof standIn>["conversations"]) =>
@@ -106,6 +111,19 @@ test("once both have joined, text goes", async () => {
   expect(view?.messages).toEqual([{ id: "$1", mine: false, at: 1, kind: "text", text: "hello" }]);
   expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(true);
   expect(sent).toEqual([[ROOM, "hi"]]);
+});
+
+test("the other person's changed key holds sending until the member accepts it", async () => {
+  const { conversations, sent, pinned } = standIn("join", "join", true);
+  expect((await viewOf(conversations))?.composer).toBe("key_changed");
+  expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(false);
+  expect(sent).toEqual([]);
+  expect(await conversations.acceptKey(ROOM as ConversationId)).toBe(true);
+  expect(pinned).toEqual([THEM]);
+  expect((await viewOf(conversations))?.composer).toBe("on");
+  expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(true);
+  // Nothing to accept once it is: the press pins only a key that changed.
+  expect(await conversations.acceptKey(ROOM as ConversationId)).toBe(false);
 });
 
 test("a message this browser cannot decrypt is shown as unreadable, other events not at all", () => {

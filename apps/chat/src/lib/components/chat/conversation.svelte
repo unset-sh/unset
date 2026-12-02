@@ -1,7 +1,8 @@
 <!--
   One conversation. The invitee sees accept or decline before any text; the inviter sees that the request waits, and
   no composer, until both have joined, since the server takes no message before that (private chat design, fix 3).
-  Text only; a message this browser cannot decrypt says so. Only the messages scroll; the newest stays in view while
+  Text only; a message this browser cannot decrypt says so. When the other person's security key changed, nothing is
+  sent until the member accepts it here: a server could have reset it to read what they send next. Only the messages scroll; the newest stays in view while
   the member is at the bottom. Message text is the sender's own: Svelte escapes it, and nothing renders markup.
 -->
 <script lang="ts">
@@ -62,6 +63,10 @@
     else if (!accept) onBack();
   }
 
+  async function acceptKey() {
+    if (!(await conversations.acceptKey(id))) problem = "That did not go through. Try again in a moment.";
+  }
+
   async function send(event: SubmitEvent) {
     event.preventDefault();
     if (sending || text.trim() === "") return;
@@ -116,7 +121,15 @@
         {/each}
       </ol>
     </div>
-    {#if view.composer !== "on"}
+    {#if view.composer === "key_changed"}
+      <Alert.Root variant="destructive">
+        <Alert.Title><PersonName {names} chatId={view.conversation.with} />'s security key changed.</Alert.Title>
+        <Alert.Description>
+          <p>If they didn't reset it, don't continue. Ask them another way first.</p>
+          <Button variant="outline" size="sm" onclick={acceptKey}>They reset it, continue</Button>
+        </Alert.Description>
+      </Alert.Root>
+    {:else if view.composer !== "on"}
       <p class="text-sm" aria-live="polite">
         {#if view.composer !== "waiting_for_encryption"}<PersonName {names} chatId={view.conversation.with} />{/if}
         {NOTES[view.composer]}

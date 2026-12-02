@@ -26,18 +26,22 @@ export type Message = { readonly id: string; readonly mine: boolean; readonly at
  * - waiting: the other person has not accepted this member's request yet; nothing can be sent until both are in;
  * - they_left: the other person left, or declined;
  * - waiting_for_encryption: this browser's encryption is not on for the room yet;
+ * - key_changed: the other person's security key (their cryptographic identity) changed since this member's browsers
+ *   first saw it; nothing is sent until the member accepts the new one, since a server of ours could have reset it;
  * - on: the composer sends.
  */
-export type Composer = "request" | "waiting" | "they_left" | "waiting_for_encryption" | "on";
+export type Composer = "request" | "waiting" | "they_left" | "waiting_for_encryption" | "key_changed" | "on";
 
 export function composerOf(facts: {
   readonly mine: "join" | "invite";
   readonly other: "join" | "invite" | "out";
   readonly encryptionOn: boolean;
+  readonly keyChanged: boolean;
 }): Composer {
   if (facts.mine === "invite") return "request";
   if (facts.other === "out") return "they_left";
   if (facts.other === "invite") return "waiting";
+  if (facts.keyChanged) return "key_changed";
   return facts.encryptionOn ? "on" : "waiting_for_encryption";
 }
 
@@ -68,6 +72,8 @@ export type Conversations = {
   readonly start: (chatId: string) => Promise<ConversationId | null>;
   readonly accept: (id: ConversationId) => Promise<boolean>;
   readonly decline: (id: ConversationId) => Promise<boolean>;
+  /** Accepts the other person's changed security key (key_changed); only the member's own press calls it. */
+  readonly acceptKey: (id: ConversationId) => Promise<boolean>;
   /** Sends only while the composer is on; false when not sent. */
   readonly send: (id: ConversationId, text: string) => Promise<boolean>;
   readonly older: (id: ConversationId) => Promise<void>;

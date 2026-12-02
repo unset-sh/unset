@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { availableOf, composerOf, unreadChats } from "./conversations.ts";
 
-test("nothing is sent before both people have joined", () => {
-  expect(composerOf({ mine: "invite", other: "join", encryptionOn: true })).toBe("request");
-  expect(composerOf({ mine: "join", other: "invite", encryptionOn: true })).toBe("waiting");
-  expect(composerOf({ mine: "join", other: "out", encryptionOn: true })).toBe("they_left");
-  expect(composerOf({ mine: "join", other: "join", encryptionOn: false })).toBe("waiting_for_encryption");
-  expect(composerOf({ mine: "join", other: "join", encryptionOn: true })).toBe("on");
+test("nothing is sent before both people have joined, or while the other's key changed unaccepted", () => {
+  const facts = { encryptionOn: true, keyChanged: false };
+  expect(composerOf({ ...facts, mine: "invite", other: "join" })).toBe("request");
+  expect(composerOf({ ...facts, mine: "join", other: "invite" })).toBe("waiting");
+  expect(composerOf({ ...facts, mine: "join", other: "out" })).toBe("they_left");
+  expect(composerOf({ ...facts, mine: "join", other: "join", encryptionOn: false })).toBe("waiting_for_encryption");
+  expect(composerOf({ ...facts, mine: "join", other: "join", keyChanged: true })).toBe("key_changed");
+  expect(composerOf({ ...facts, mine: "join", other: "join" })).toBe("on");
 });
 
 test("only an invite-only, two-person Megolm room is a conversation", () => {

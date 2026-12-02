@@ -7,9 +7,10 @@
 // The one change to the page's code: the Rust crypto store is in memory, since Bun has no IndexedDB
 // (initRustCrypto's own `useIndexedDB: false`). Every other call is the code the page ships.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { newLocalpart, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
+import { doorLogin, newDeviceId, newLocalpart, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
+import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 
 const env = (key: string) => {
@@ -80,8 +81,11 @@ function newMember(): Member {
   return { localpart, userId: `@${localpart}:${SERVER}` };
 }
 
-/** A new browser for `member`: the ticket sign-in on a fresh device, then the page's openChat runs on it. */
-async function signIn(member: Member): Promise<Device> {
+/**
+ * A new browser for `member`: the ticket sign-in on a fresh device, then the page's openChat runs on it. `callbacks`
+ * stand in for the page's own, as an intruder's client would.
+ */
+async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Device> {
   const id = random("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 16);
   const signedIn = await ticketSignIn(SYNAPSE, member.localpart, id);
   const token = signedIn.token;
@@ -112,8 +116,8 @@ async function signIn(member: Member): Promise<Device> {
       openWith: null,
       seen: () => true,
     },
-    (...args) => {
-      const made = chatClient(...args);
+    (session, baseUrl, own) => {
+      const made = chatClient(session, baseUrl, callbacks ?? own);
       const init = made.initRustCrypto.bind(made);
       made.initRustCrypto = (options) => init({ ...options, useIndexedDB: false });
       client = made;
@@ -370,4 +374,35 @@ describe("two members chat end to end", () => {
       errcode: "M_FORBIDDEN",
     });
   });
+
+  test("8. B's security key is reset behind B's back: A is warned, A's send is held until A accepts the new key", async () => {
+    // A door able to sign B in (a compromised one, or one holding B's ticket) resets B's cross-signing from a browser
+    // of its own and signs that browser with the new key. The API's tickets can no longer do this (ticket-login.test.ts).
+    // Not knowing B's recovery key, it overwrites B's key vault with a key of its own.
+    const intruder = await signIn(bob, {
+      getSecretStorageKey: ({ keys }) =>
+        Promise.resolve([Object.keys(keys)[0] ?? "", crypto.getRandomValues(new Uint8Array(32))]),
+    });
+    await stateOf(intruder, "locked");
+    await intruder.client.getCrypto()?.bootstrapCrossSigning({
+      setupNewCrossSigning: true,
+      authUploadDeviceSigningKeys: async (makeRequest) => {
+        await makeRequest(await doorLogin(bob.localpart, newDeviceId()));
+      },
+    });
+
+    const { view } = await viewUntil(aChat, firstRoom, "A is warned", (v) => v.composer === "key_changed", 60_000);
+    expect(view.messages.length).toBeGreaterThan(0);
+    expect(await aChat.send(firstRoom, "held")).toBe(false);
+    expect((olmSentBy.get(a.token) ?? new Set()).has(`${bob.userId}|${intruder.id}`)).toBe(false);
+
+    // matrix-js-sdk alone does not hold it: made to send anyway, it shares the room key with the intruder's browser.
+    await a.client.sendTextMessage(firstRoom, "past the page's hold");
+    expect((olmSentBy.get(a.token) ?? new Set()).has(`${bob.userId}|${intruder.id}`)).toBe(true);
+
+    // The member's press pins the new key; sending resumes.
+    expect(await aChat.acceptKey(firstRoom)).toBe(true);
+    await viewUntil(aChat, firstRoom, "A's composer is on again", (v) => v.composer === "on");
+    expect(await aChat.send(firstRoom, "after accepting the new key")).toBe(true);
+  }, 120_000);
 });
