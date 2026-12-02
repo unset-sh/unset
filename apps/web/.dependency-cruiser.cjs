@@ -12,15 +12,15 @@ const SDK_HOMES = [
   { sdk: "elysia", home: "^src/lib/server/backend/" },
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
   // Crepe and the rest of Milkdown. Replacing the editor replaces this folder.
-  { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
+  { sdk: "@milkdown/[^/]+", home: "^src/lib/components/markdown-editor/" },
   // CodeMirror, only to configure the code blocks Crepe draws.
-  { sdk: "@codemirror/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
+  { sdk: "@codemirror/[^/]+", home: "^src/lib/components/markdown-editor/" },
   // Floating UI only as Crepe's slash menu middleware.
-  { sdk: "@floating-ui/dom", home: "^src/lib/components/ui/markdown-editor/" },
+  { sdk: "@floating-ui/dom", home: "^src/lib/components/markdown-editor/" },
   // The sanitiser behind the editor's Trusted Types default policy.
-  { sdk: "dompurify", home: "^src/lib/components/ui/markdown-editor/" },
+  { sdk: "dompurify", home: "^src/lib/components/markdown-editor/" },
   // Reading a stored page. The editor does not import it.
-  { sdk: "svelte-streamdown", home: "^src/lib/components/ui/markdown-body/" },
+  { sdk: "svelte-streamdown", home: "^src/lib/components/markdown-body/" },
   // The code block's syntax highlighter. Replacing it replaces this folder.
   { sdk: "shiki", home: "^src/lib/highlight/" },
   // The headless components under the shadcn-svelte copies, and the command palette, which also reuses its scoring.

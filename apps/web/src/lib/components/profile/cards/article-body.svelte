@@ -15,7 +15,7 @@
   import { drawingOf } from "#lib/card-board/library-image.ts";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
-  import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
+  import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";
   import ArticleForm from "./article-form.svelte";
   import { articleHost, NEW_TAB_NOTE, publishedDay } from "./bodies.ts";
   import { type ItemEditor, itemId } from "./item-editor.ts";

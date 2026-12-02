@@ -2,7 +2,7 @@
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
   import * as Card from "#lib/components/ui/card/index.js";
-  import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
+  import MarkdownDocument from "#lib/components/markdown-body/markdown-document.svelte";
 
   let { card, label }: { card: CardOf<"text">; label: string } = $props();
 </script>

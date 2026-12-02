@@ -6,7 +6,7 @@ import type { CardRules, CardSize } from "@unset-sh/card-grid";
 import { COLUMNS, type Move } from "#lib/card-board/layout.ts";
 import type { Surface } from "@unset-sh/card-grid";
 import type { IconName } from "#lib/components/icon/index.js";
-import { BLOCKS, type WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
+import { BLOCKS, type WordsActions } from "#lib/components/markdown-editor/words-actions.ts";
 import type { ContextGroup, Contribution } from "#lib/shell/context-menu.ts";
 
 /** How a links card can show its links, as its menu names them. */

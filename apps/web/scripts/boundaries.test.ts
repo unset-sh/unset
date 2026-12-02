@@ -30,7 +30,7 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/routes/demo/+page.svelte")).toContain("sdk-home:@elysia/[^/]+");
     expect(found.get("src/lib/demo.ts")).toContain("sdk-home:elysia");
     expect(found.get("src/lib/app-type.ts")).toContain("sdk-home:@unset-sh/api");
-    expect(found.get("src/lib/components/ui/text-card/crepe.ts")).toContain("sdk-home:@milkdown/[^/]+");
+    expect(found.get("src/lib/components/text-card/crepe.ts")).toContain("sdk-home:@milkdown/[^/]+");
     expect(found.get("src/lib/server/shared-store.ts")).toContain("bun-home");
     expect(found.get("src/lib/server/backend/client.ts")).toBeUndefined();
   });

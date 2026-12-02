@@ -1,7 +1,7 @@
 // The rows a card's menus offer: one list for the right-click menu and the More button.
 import { describe, expect, test } from "vitest";
 import { CARD_TYPES, UNKNOWN_KIND } from "@unset-sh/card-grid";
-import type { WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
+import type { WordsActions } from "#lib/components/markdown-editor/words-actions.ts";
 import {
   type CardActions,
   cardContribution,

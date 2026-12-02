@@ -61,8 +61,8 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Kbd } from "#lib/components/ui/kbd/index.js";
-  import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
-  import { TextCard } from "#lib/components/ui/text-card/index.ts";
+  import type { WordsActions } from "#lib/components/markdown-body/index.ts";
+  import { TextCard } from "#lib/components/text-card/index.ts";
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import type { PageProps, SubmitFunction } from "./$types";

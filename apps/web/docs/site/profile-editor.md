@@ -76,7 +76,7 @@ spelling suggestions.
   descriptions or Titles only. Pictures: One picture, Carousel or Mosaic.
 - **Style**: Filled, Outlined or Plain, limited to the styles that kind of card offers.
 - **Turn into**: only inside a text card's words. It changes the block under the caret into another block type
-  (`BLOCKS` in `src/lib/components/ui/markdown-editor/words-actions.ts`).
+  (`BLOCKS` in `src/lib/components/markdown-editor/words-actions.ts`).
 - **Delete card**.
 
 Right-clicking an item inside a card (a link, a button, a skill, a project, a picture) puts that item's rows first:

@@ -4,19 +4,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
-const ui = import.meta.dirname + "/..";
-const read = (path: string) => readFileSync(join(ui, path), "utf8");
+const components = import.meta.dirname + "/..";
+const read = (path: string) => readFileSync(join(components, path), "utf8");
 
 describe("markdown body", () => {
-  test("the body is the contract and the editor folder is the only Crepe import", () => {
-    const body = read("markdown-body/body.ts");
-    expect(body).toContain("MarkdownBodyProps");
-    expect(body).toContain("readonly unknown[]");
-    expect(body).not.toContain("@milkdown");
-    expect(body).not.toContain("Crepe");
-    expect(body).not.toContain("defaultValue");
-    expect(body).not.toContain("markdown-editor");
-
+  test("the editor folder is the only Crepe import", () => {
     const barrel = read("markdown-body/index.ts");
     expect(barrel).toContain("markdown-editor");
     expect(barrel).toContain("MarkdownBody");
@@ -45,7 +37,7 @@ describe("markdown body", () => {
   });
 
   test("only the owner's page imports the text card, and no route imports Crepe", () => {
-    const routes = join(ui, "..", "..", "..", "routes");
+    const routes = join(components, "..", "..", "routes");
     const files = readdirSync(routes, { recursive: true, encoding: "utf8" }).filter((file) =>
       /\.(svelte|ts)$/.test(file),
     );

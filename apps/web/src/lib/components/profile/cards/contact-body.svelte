@@ -22,7 +22,7 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
-  import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
+  import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { contactButton, mailtoHref, NEW_TAB_NOTE } from "./bodies.ts";

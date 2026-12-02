@@ -34,11 +34,7 @@ describe("copied components", () => {
   test("no_file_in_the_folder_is_unrecorded", () => {
     const here = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" })
       .map((file) => relative(WEB, join(import.meta.dirname, file)))
-      .filter((path) => /\.(svelte|ts|md)$/.test(path) && !path.endsWith("source.test.ts"))
-      .filter(
-        (path) =>
-          !path.includes("/markdown-editor/") && !path.includes("/markdown-body/") && !path.includes("/text-card/"),
-      );
+      .filter((path) => /\.(svelte|ts|md)$/.test(path) && !path.endsWith("source.test.ts"));
     const recorded = new Set(source.files.map((file) => file.path));
     for (const path of here) expect(recorded.has(path), path).toBe(true);
   });
