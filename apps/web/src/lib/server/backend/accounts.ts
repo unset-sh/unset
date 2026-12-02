@@ -119,6 +119,7 @@ const PROFILE = {
 } as const satisfies Record<ProfileCodes, ErrorCode>;
 const PUBLIC_PROFILE = {
   not_found: "http.not_found",
+  authorization_unavailable: "service.unavailable",
   pds_unreachable: "service.unavailable",
   failed: "service.unavailable",
   invalid_request: "http.not_found",
