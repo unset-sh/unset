@@ -4,6 +4,8 @@
   button, and the lines highlighted as a text card's code fence is
   (#lib/hooks/use-highlighted-code.svelte.ts). A language the highlighter does not know shows plain; a card with none
   is highlighted as its file name's extension says (highlighter.ts languageOfFile), as the lexicon asks of readers.
+  The lines' <pre> scrolls sideways and takes focus (code-block-content), so the keyboard scrolls it too (WCAG 2.1.1); it
+  is a named region, since a <pre>'s own role (generic) cannot carry a name (WAI-ARIA 1.2, aria-label).
 -->
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
@@ -29,7 +31,7 @@
       <CodeBlock.CopyButton value={card.text} />
     </CodeBlock.Actions>
   </CodeBlock.Header>
-  <CodeBlock.Content aria-label={label}>
+  <CodeBlock.Content role="region" aria-label={label}>
     {#each lines.current as line, index (index)}
       <CodeBlock.Line code={line} />
     {/each}
