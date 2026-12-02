@@ -8,6 +8,7 @@ include:
   - path: ../../services/rustfs/compose.yaml
   - path: ../../services/searxng/compose.yaml
   - path: ../../services/pds/compose.yaml
+  - path: ../../services/ozone/compose.yaml
 
 services:
   openfga:
@@ -61,3 +62,9 @@ secrets:
     file: ./secrets/pds-tls.key
   pds_ca_cert:
     file: ./secrets/pds-ca.crt
+  ozone_signing_key:
+    file: ./secrets/ozone-signing-key
+  ozone_admin_password:
+    file: ./secrets/ozone-admin-password
+  ozone_db_password:
+    file: ./secrets/ozone-db-password

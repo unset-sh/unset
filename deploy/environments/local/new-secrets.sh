@@ -83,6 +83,12 @@ pds_tls() {
 }
 create pds-tls.crt pds_tls
 
+# Ozone reads these through its entrypoint (deploy/services/ozone/compose.yaml); its signing key is a secp256k1 key
+# like the PDS's rotation key.
+create ozone-signing-key k256
+create ozone-admin-password random
+create ozone-db-password random
+
 # Compose bind-mounts each file with its host mode, and each service reads its files as its own user, so the files
 # are world-readable while secrets/ itself (0700) keeps other users on this machine out.
 chmod 0644 secrets/*
