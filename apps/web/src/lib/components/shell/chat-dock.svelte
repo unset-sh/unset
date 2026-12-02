@@ -1,10 +1,13 @@
 <!--
-  The chat box (protocol in #lib/shell/dock.ts): on a wider screen, the chat page from unset.cc in a frame
-  at the corner of the shell. The frame is made at the first open, so a page that never opens chat runs none; it stays,
+  The chat box (protocol in #lib/shell/dock.ts): the chat page from unset.cc in a frame over the shell. The frame is made at the first open, so a page that never opens chat runs none; it stays,
   hidden or shown, while the member moves between pages, since the shell's layout stays. The message listener is on
   the window from the start, before the frame exists. Each message is taken only from the frame's window at
-  CHAT_ORIGIN. A profile's Message link (`CHAT_ORIGIN/dm/<did>`) and the top bar's chat icon open it; on a phone both
-  stay plain links. Log out with the box running tells the box first (it ends its chat device and wipes its stores),
+  CHAT_ORIGIN. A profile's Message link (`CHAT_ORIGIN/dm/<did>`) opens a conversation in it, and the top bar's chat icon
+  (on a phone, More's Messages) opens and closes its recent-chat menu; without script both stay plain links. The box
+  draws the menu, the window and the minimised tab; the shell only sizes the frame to what the box reports (Figma
+  18:6267–18:10579): the menu takes the viewport below the top bar, transparent, so the box draws its scrim, the menu
+  and any window behind it; a window alone is 360×560 at the bottom right (the whole screen on a phone), a minimised
+  one 228×64. Log out with the box running tells the box first (it ends its chat device and wipes its stores),
   then signs out of unset.sh.
 
   The sandbox leaves out top navigation. It keeps same-origin and scripts, which the chat page needs for its storage,
@@ -20,7 +23,6 @@
     dockAllow,
     dockSignIn,
     pendingAsk,
-    WIDE,
   } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { tick } from "svelte";
@@ -29,15 +31,16 @@
 
   /** How long Log out waits for the box to end its device; past it, unset.sh signs out anyway. */
   const LOG_OUT_WAIT_MS = 10_000;
-  const PLACE: Record<DockLayout, string> = {
-    list: "top-18 h-[min(32rem,calc(100dvh-6rem))] w-96 rounded-lg border",
-    chat: "bottom-4 h-[min(36rem,calc(100dvh-6rem))] w-96 rounded-lg border",
-    minimised: "bottom-4 size-14 rounded-full",
+  const NONE: DockLayout = { menu: false, window: "none" };
+  const place = (layout: DockLayout): string => {
+    if (layout.menu) return "inset-x-0 top-(--shell-header-height) bottom-0";
+    if (layout.window === "minimised") return "right-5.5 bottom-4 h-16 w-57";
+    return "right-5.5 bottom-4 h-[min(35rem,calc(100dvh-6rem))] w-90 max-sm:inset-0 max-sm:h-auto max-sm:w-auto";
   };
 
   let made = $state(false);
-  let shown = $state(false);
-  let layout = $state<DockLayout>("list");
+  let layout = $state<DockLayout>(NONE);
+  const shown = $derived(layout.menu || layout.window !== "none");
   let frame = $state<HTMLIFrameElement>();
   /** The frame holds the chat page on CHAT_ORIGIN (not web's hop or confirm page): messages to it arrive. */
   let live = false;
@@ -50,7 +53,7 @@
 
   /** The icon's count: the box's while it counts, else the server's; null draws no badge. */
   export const unread = (): number | null => liveCount ?? serverCount;
-  export const isShown = (): boolean => shown;
+  export const menuOpen = (): boolean => layout.menu;
 
   function post(message: Record<string, unknown>): void {
     if (live) frame?.contentWindow?.postMessage(message, origin);
@@ -61,27 +64,26 @@
     return theme === "light" || theme === "dark" || theme === "system" ? theme : "dark";
   };
 
-  /** Shows the box with the list, or the chat with `did`. False on a phone, where the caller's link is followed. */
-  function open(what: Ask, from: HTMLElement | null): boolean {
-    if (!window.matchMedia(WIDE).matches) return false;
+  /** Asks the box for the menu or a chat, showing the frame as the box will draw it until the box reports. */
+  function ask(what: Ask, next: DockLayout, from: HTMLElement | null): void {
     opener = from;
     made = true;
-    shown = true;
+    layout = next;
     post(asked.press(what));
     // Keyboard focus goes into the box; its own page decides where (the frame exists after this tick).
-    void tick().then(() => frame?.focus());
-    return true;
+    if (shown) void tick().then(() => frame?.focus());
+    else opener?.focus();
   }
 
-  /** The chat icon: open on the list; pressed on the list, hide; pressed over a chat, back to the list. */
-  export function toggle(event: MouseEvent): void {
+  /**
+   * The chat icon, or More's Messages on a phone: opens the recent-chat menu, or closes it. `from` is where focus goes
+   * back to when the box is hidden again (the pressed control, unless it is in a menu that closes).
+   */
+  export function toggle(event: MouseEvent, from = event.currentTarget as HTMLElement | null): void {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (shown && layout === "list") {
-      event.preventDefault();
-      shown = false;
-      return;
-    }
-    if (open("list", event.currentTarget as HTMLElement)) event.preventDefault();
+    event.preventDefault();
+    const menu = !layout.menu;
+    ask({ menu }, { ...layout, menu }, from);
   }
 
   /** A profile's Message link opens that chat in the box. */
@@ -90,7 +92,9 @@
     const link = (event.target as Element | null)?.closest?.("a[href]");
     if (!(link instanceof HTMLAnchorElement)) return;
     const did = dmTarget(link.href, origin);
-    if (did !== null && open({ did }, link)) event.preventDefault();
+    if (did === null) return;
+    event.preventDefault();
+    ask({ did }, { menu: false, window: "open" }, link);
   }
 
   /** Log out (any form posting to /logout): the box logs out first, for up to LOG_OUT_WAIT_MS. */
@@ -117,15 +121,18 @@
         live = false;
         frame.src = dockSignIn(message.state, message.stepUp);
         return;
-      case "layout":
+      case "layout": {
+        const wasShown = shown;
         layout = message.layout;
+        if (wasShown && !shown) opener?.focus();
         return;
+      }
       case "count":
         liveCount = message.unread;
         asked.count(message.unread);
         return;
       case "close":
-        shown = false;
+        layout = NONE;
         opener?.focus();
         return;
       case "logged_out":
@@ -154,13 +161,13 @@
 <svelte:document onclick={messageLink} onsubmit={logOut} />
 
 {#if made}
-  <div class="fixed right-4 z-20 overflow-hidden bg-background shadow-lg {PLACE[layout]}" hidden={!shown}>
+  <div class="fixed z-20 {place(layout)}" hidden={!shown}>
     <iframe
       bind:this={frame}
       onload={loaded}
       src="{origin}/?dock"
       title={T.messagesBox}
-      class="size-full"
+      class="size-full bg-transparent"
       referrerpolicy="no-referrer"
       allow={dockAllow(origin)}
       sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"

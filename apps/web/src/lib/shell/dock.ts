@@ -1,19 +1,20 @@
-// The shell's half of the chat box (the box's half is apps/chat src/core/dock.ts). On a wider screen the
-// chat icon and a profile's Message link open the chat page from unset.cc in a frame here (`CHAT_ORIGIN/?dock`); on a
-// phone they are plain links to the chat page. The shell takes a message only from that frame's window and only from
+// The shell's half of the chat box (the box's half is apps/chat src/core/dock.ts). The chat icon and a profile's
+// Message link open the chat page from unset.cc in a frame here (`CHAT_ORIGIN/?dock`); without script they stay plain
+// links to the chat page. The shell takes a message only from that frame's window and only from
 // CHAT_ORIGIN, and posts only to CHAT_ORIGIN (HTML "Cross-document messaging": check origin and source). The ticket
 // never passes through here: on `sign_in` the shell only points the frame at web's GET /chat/sign-in.
 //
-//   box -> shell  unset.dock.sign_in { state, stepUp? }   | layout { kind } | count { unread } | close | logged_out { done }
-//   shell -> box  unset.dock.open { did }        | list | shown { shown } | theme { theme } | log_out
+//   box -> shell  unset.dock.sign_in { state, stepUp? } | layout { menu, window } | count { unread } | close
+//                 | logged_out { done }
+//   shell -> box  unset.dock.open { did } | menu { open } | shown { shown } | theme { theme } | log_out
 
 export const DOCK = "unset.dock.";
-/** Wider than a phone: Tailwind's `sm`, where the header shows the chat icon. */
-export const WIDE = "(min-width: 40rem)";
 const STATE = /^[A-Za-z0-9_-]{43}$/;
 const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]{1,2048}$/;
 
-export type DockLayout = "list" | "chat" | "minimised";
+export type DockWindow = "none" | "open" | "minimised";
+/** What the box shows: the recent-chat menu (over the window, if one is open), and its one conversation window. */
+export type DockLayout = { readonly menu: boolean; readonly window: DockWindow };
 
 export type BoxMessage =
   | { readonly kind: "sign_in"; readonly state: string; readonly stepUp: boolean }
@@ -31,12 +32,16 @@ export function boxMessage(
   if (frame == null || event.source !== frame || event.origin !== chatOrigin) return null;
   const data: unknown = event.data;
   if (typeof data !== "object" || data === null) return null;
-  const { type, state, kind, unread, done, stepUp } = data as Record<string, unknown>;
+  const { type, state, menu, window, unread, done, stepUp } = data as Record<string, unknown>;
   if (type === `${DOCK}sign_in` && typeof state === "string" && STATE.test(state)) {
     return { kind: "sign_in", state, stepUp: stepUp === true };
   }
-  if (type === `${DOCK}layout` && (kind === "list" || kind === "chat" || kind === "minimised")) {
-    return { kind: "layout", layout: kind };
+  if (
+    type === `${DOCK}layout` &&
+    typeof menu === "boolean" &&
+    (window === "none" || window === "open" || window === "minimised")
+  ) {
+    return { kind: "layout", layout: { menu, window } };
   }
   if (type === `${DOCK}count` && (unread === null || (Number.isSafeInteger(unread) && (unread as number) >= 0))) {
     return { kind: "count", unread: unread as number | null };
@@ -46,10 +51,11 @@ export function boxMessage(
   return null;
 }
 
-/** What the shell asks the box for: a Message link's chat, or the list (the chat icon). */
-export type Ask = { readonly did: string } | "list";
+/** What the shell asks the box for: a Message link's chat, or the menu opened or closed (the chat icon). */
+export type Ask = { readonly did: string } | { readonly menu: boolean };
 
-const askMessage = (ask: Ask) => (ask === "list" ? { type: `${DOCK}list` } : { type: `${DOCK}open`, did: ask.did });
+const askMessage = (ask: Ask) =>
+  "did" in ask ? { type: `${DOCK}open`, did: ask.did } : { type: `${DOCK}menu`, open: ask.menu };
 
 /**
  * The shell's last ask, kept until the box reports ready (a `count` with a number): until then, a sign-in hop reloads

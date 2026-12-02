@@ -7,10 +7,11 @@ const event = (data: unknown, origin = WEB, source: MessageEventSource | null = 
   ({ data, origin, source }) as MessageEvent;
 
 test("the box takes the shell's messages only from its parent at WEB_ORIGIN", () => {
-  expect(shellMessage(event({ type: "unset.dock.list" }), parent, WEB)).toEqual({ kind: "list" });
-  expect(shellMessage(event({ type: "unset.dock.list" }, "https://evil.example"), parent, WEB)).toBeNull();
-  expect(shellMessage(event({ type: "unset.dock.list" }, WEB, {} as MessageEventSource), parent, WEB)).toBeNull();
-  expect(shellMessage(event({ type: "unset.dock.list" }, WEB, null), parent, WEB)).toBeNull();
+  const menu = { type: "unset.dock.menu", open: true };
+  expect(shellMessage(event(menu), parent, WEB)).toEqual({ kind: "menu", open: true });
+  expect(shellMessage(event(menu, "https://evil.example"), parent, WEB)).toBeNull();
+  expect(shellMessage(event(menu, WEB, {} as MessageEventSource), parent, WEB)).toBeNull();
+  expect(shellMessage(event(menu, WEB, null), parent, WEB)).toBeNull();
 });
 
 test("each message is read in its one shape", () => {
@@ -22,7 +23,10 @@ test("each message is read in its one shape", () => {
   expect(read({ type: "unset.dock.theme", theme: "dark" })).toEqual({ kind: "theme", theme: "dark" });
   expect(read({ type: "unset.dock.theme", theme: "pink" })).toBeNull();
   expect(read({ type: "unset.dock.log_out" })).toEqual({ kind: "log_out" });
-  expect(read("unset.dock.list")).toBeNull();
+  expect(read({ type: "unset.dock.menu", open: false })).toEqual({ kind: "menu", open: false });
+  expect(read({ type: "unset.dock.menu" })).toBeNull();
+  expect(read({ type: "unset.dock.list" })).toBeNull();
+  expect(read("unset.dock.menu")).toBeNull();
 });
 
 test("WEB_ORIGIN is taken from the door's meta only when it is an origin", () => {

@@ -20,9 +20,9 @@ describe("boxMessage", () => {
       state: STATE,
       stepUp: true,
     });
-    expect(boxMessage(from({ type: "unset.dock.layout", kind: "minimised" }), frame, CHAT)).toEqual({
+    expect(boxMessage(from({ type: "unset.dock.layout", menu: true, window: "minimised" }), frame, CHAT)).toEqual({
       kind: "layout",
-      layout: "minimised",
+      layout: { menu: true, window: "minimised" },
     });
     expect(boxMessage(from({ type: "unset.dock.count", unread: 3 }), frame, CHAT)).toEqual({
       kind: "count",
@@ -53,7 +53,9 @@ describe("boxMessage", () => {
       null,
       "unset.dock.close",
       { type: "unset.dock.sign_in", state: "short" },
-      { type: "unset.dock.layout", kind: "full" },
+      { type: "unset.dock.layout", kind: "list" },
+      { type: "unset.dock.layout", menu: "yes", window: "open" },
+      { type: "unset.dock.layout", menu: false, window: "full" },
       { type: "unset.dock.count", unread: -1 },
       { type: "unset.dock.count", unread: 1.5 },
       { type: "unset.dock.count", unread: "2" },
@@ -113,8 +115,10 @@ describe("pendingAsk", () => {
   test("keeps_only_the_last_press", () => {
     const asked = pendingAsk();
     asked.press({ did: DID });
-    expect(asked.press("list")).toEqual({ type: "unset.dock.list" });
-    expect(asked.loaded()).toEqual({ type: "unset.dock.list" });
+    expect(asked.press({ menu: true })).toEqual({ type: "unset.dock.menu", open: true });
+    // Closed again before the box was up: the next page load is told to keep it closed.
+    expect(asked.press({ menu: false })).toEqual({ type: "unset.dock.menu", open: false });
+    expect(asked.loaded()).toEqual({ type: "unset.dock.menu", open: false });
   });
 
   test("a_ready_box_is_told_once_and_a_later_sign_in_does_not_replay_it", () => {
