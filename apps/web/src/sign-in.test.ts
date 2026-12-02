@@ -77,6 +77,11 @@ const state = {
   notificationsMissing: false,
   /** Whether the member's email is confirmed, as `/me/session` says, and what `POST /me/email/check` finds. */
   email: "confirmed" as string,
+  /**
+   * The DID `/me/session` answers. Web's per-member write limit is keyed on it, so a block that posts many forms signs
+   * in as its own member and leaves the others' bucket alone.
+   */
+  sessionDid: DID,
   emailCheck: undefined as { status: number; body: unknown } | undefined,
 };
 
@@ -126,7 +131,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (!live) return problem(401, "no_session");
   if (method === "GET" && path === "/me/session") {
-    return json(200, { did: DID, expiresAt: state.expiresAt, email: state.email });
+    return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email });
   }
   if (method === "POST" && path === "/me/email/check") {
     const checked = state.emailCheck ?? { status: 200, body: { email: state.email } };
@@ -356,6 +361,7 @@ beforeEach(() => {
   state.notifications = [];
   state.notificationsMissing = false;
   state.email = "confirmed";
+  state.sessionDid = DID;
   state.emailCheck = undefined;
   state.publicPage = undefined;
   state.publicPageBroken = false;
@@ -636,6 +642,10 @@ describe("who sees the profile", () => {
 });
 
 describe("search and AI", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  });
+
   const saves = () =>
     state.calls.filter((call) => call.path === "/me/discoverability" && Object.keys(call.body as object).length > 0);
 
@@ -865,6 +875,10 @@ describe("signing out", () => {
 });
 
 describe("the confirmed-email gate", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:cccccccccccccccccccccccc";
+  });
+
   test("a_member_whose_server_says_not_confirmed_is_sent_to_confirm_from_member_pages_only", async () => {
     const browser = await signedIn();
     state.email = "unconfirmed";

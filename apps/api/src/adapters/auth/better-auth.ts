@@ -102,7 +102,11 @@ export function createAuth(options: AuthOptions) {
     // `beforeDelete`, then deletes the user, its accounts and its sessions (passkeys go with the user, migration 0008).
     // `beforeDelete` erases the rest first; when it throws, Better Auth deletes nothing. No mail is sent: unset.sh has
     // no address for the member, and the fresh session is the proof.
+    // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed, and `emailCheckedAt`
+    // when it gave it; null means it never has (domains/identity/email.ts). Server-only (`input: false`): no route
+    // sets it.
     user: {
+      additionalFields: { emailCheckedAt: { type: "date", required: false, input: false } },
       deleteUser: {
         enabled: true,
         beforeDelete: async (user) => {
@@ -117,9 +121,6 @@ export function createAuth(options: AuthOptions) {
       },
     },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
-    // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed, and this column when
-    // it gave it; null means it never has (domains/identity/email.ts). Server-only (`input: false`): no route sets it.
-    user: { additionalFields: { emailCheckedAt: { type: "date", required: false, input: false } } },
     // The DID whose token set the session rides on; migration 0006 deletes the session with that token set.
     session: {
       additionalFields: { did: { type: "string", required: true, input: false } },

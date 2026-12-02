@@ -1,7 +1,7 @@
 // The rows `backend` keeps about one member, deleted when they delete their unset.sh account (domains/account
 // erasure.ts). One transaction, so a failure leaves every row in place for the retry. The inbox tables are keyed by
 // Better Auth's user and session ids, which this role cannot look up in `auth`, so they arrive as parameters; the chat
-// account row is keyed by DID. A table added later that names a member is added here
+// account and the Search and AI choices are keyed by DID. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
 import type { ErasedMember, MemberRows } from "../../domains/account/erasure.ts";
 import type { Pool } from "./pool.ts";
@@ -14,6 +14,7 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_session_seen WHERE session_id = ANY(${member.sessionIds}::uuid[])`;
         await tx`DELETE FROM app.chat_account WHERE did = ${member.did}`;
+        await tx`DELETE FROM app.discoverability WHERE did = ${member.did}`;
       });
     },
   };
