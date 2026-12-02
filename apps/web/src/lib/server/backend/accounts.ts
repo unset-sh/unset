@@ -51,7 +51,11 @@ type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
   | CodesOf<Api["me"]["page"]["documents"]["patch"]>
   | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
-type PictureCodes = CodesOf<Api["me"]["pictures"]["get"]> | CodesOf<Api["me"]["pictures"][":store"][":rkey"]["delete"]>;
+type PictureCodes =
+  | CodesOf<Api["me"]["pictures"]["get"]>
+  | CodesOf<Api["me"]["pictures"]["post"]>
+  | CodesOf<Api["me"]["pictures"][":file"]["delete"]>;
+type LibraryDraftCodes = CodesOf<Api["me"]["images"]["from-library"]["post"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
   | CodesOf<Api["me"]["passkeys"]["post"]>
@@ -243,8 +247,29 @@ const PICTURES = {
   conflict: "pictures.changed",
   card_kept: "pictures.in_text",
   record_invalid: "pictures.unavailable",
+  // A picture draft expired before it was kept: add it again.
+  image_draft_missing: "picture.unavailable",
+  unavailable: "pictures.unavailable",
   invalid_request: "pictures.not_found",
 } as const satisfies Record<PictureCodes, ErrorCode>;
+const LIBRARY_DRAFT = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  forbidden: "picture.forbidden",
+  authorization_unavailable: "picture.unavailable",
+  uploads_off: "picture.off",
+  invalid_request: "pictures.not_found",
+  not_found: "pictures.not_found",
+  unsupported: "picture.unsupported",
+  animated: "picture.animated",
+  unreadable: "picture.unreadable",
+  too_detailed: "picture.too_detailed",
+  refused: "picture.refused",
+  too_many: "picture.too_many",
+  busy: "picture.busy",
+  unavailable: "picture.unavailable",
+  failed: "picture.unavailable",
+} as const satisfies Record<LibraryDraftCodes, ErrorCode>;
 const IMAGES = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
@@ -639,11 +664,25 @@ export function createBackendAccounts(options: {
         return { ok: true, pictures: result.data.data };
       }),
 
-    deletePicture: (token, { store, rkey }, deadline) =>
+    addPicture: (token, draft, deadline) =>
       call(async () => {
-        const result = await api.me.pictures({ store })({ rkey }).delete(undefined, as(token, deadline));
+        const result = await api.me.pictures.post({ draft }, as(token, deadline));
         if (result.error) return mapped(result.error, PICTURES);
         return { ok: true };
+      }),
+
+    deletePicture: (token, file, deadline) =>
+      call(async () => {
+        const result = await api.me.pictures({ file }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, PICTURES);
+        return { ok: true };
+      }),
+
+    libraryDraft: (token, { rkey, cid }, deadline) =>
+      call(async () => {
+        const result = await api.me.images["from-library"].post({ rkey, cid }, as(token, deadline));
+        if (result.error) return mapped(result.error, LIBRARY_DRAFT);
+        return { ok: true, draft: result.data };
       }),
 
     setCardVisibility: (token, rkey, cid, visibility, deadline) =>

@@ -26,6 +26,7 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import CropField from "../../image-library/crop-field.svelte";
+  import LibraryPicker from "../../image-library/library-picker.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
 
@@ -140,6 +141,7 @@
     <Field.Description id="{id}-file-hint" aria-live="polite">
       {sending === null ? "A JPEG, PNG, WebP or AVIF, up to 30 MB." : `Adding ${sending}…`}
     </Field.Description>
+    <LibraryPicker disabled={sending !== null} onpick={(chosen) => sending === null && void add(chosen)} />
     {#if failure !== null}<PictureProblem id="{id}-file-error" message={failure.message} signIn={failure.signIn} />{/if}
     {#if stillRefused !== undefined}<Field.Error>{stillRefused}</Field.Error>{/if}
   </Field.Field>

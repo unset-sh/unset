@@ -20,6 +20,10 @@
   let { data, children }: LayoutProps = $props();
 </script>
 
-<ShellFrame shell={data.shell} ownActor={data.ownActor} bell={data.bell} chatUnread={data.chatUnread}
-  >{@render children()}</ShellFrame
+<ShellFrame
+  shell={data.shell}
+  ownActor={data.ownActor}
+  ownAvatar={"ownAvatar" in data ? data.ownAvatar : undefined}
+  bell={data.bell}
+  chatUnread={data.chatUnread}>{@render children()}</ShellFrame
 >

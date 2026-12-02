@@ -93,6 +93,31 @@ export async function uploadPicture(file: File, url: string, send: typeof fetch 
   return response === null ? refused("picture.unavailable") : uploadedOf(response, file);
 }
 
+/**
+ * A picture from the member's own pictures (/me/pictures): its stored WebP, which the crop editor draws as it draws an
+ * added file, and the library image record a draft is made of instead of uploading it again.
+ */
+export class LibraryFile extends File {
+  constructor(
+    bytes: Blob,
+    readonly record: { readonly rkey: string; readonly cid: string },
+  ) {
+    super([bytes], "Picture from your pictures", { type: "image/webp" });
+  }
+}
+
+/**
+ * A draft of `file`'s library record, from `url` (web's POST /me/pictures/library), answered as an upload's is: the
+ * same file, not sent again, so a save reuses its record.
+ */
+export async function reusePicture(file: LibraryFile, url: string, send: typeof fetch = fetch): Promise<Uploaded> {
+  const body = new FormData();
+  body.append("rkey", file.record.rkey);
+  body.append("cid", file.record.cid);
+  const response = await send(url, { method: "POST", body, redirect: "manual" }).catch(() => null);
+  return response === null ? refused("picture.unavailable") : uploadedOf(response, file);
+}
+
 const units = (unit: string, unitDisplay: "short" | "long" = "short") =>
   new Intl.NumberFormat("en", { style: "unit", unit, unitDisplay, maximumFractionDigits: 1 });
 const MEGABYTES = units("megabyte");

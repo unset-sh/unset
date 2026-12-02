@@ -41,6 +41,7 @@
   } from "#lib/card-board/content.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
+  import LibraryPicker from "../../image-library/library-picker.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
@@ -296,6 +297,11 @@
       </ItemPopover>
     {/if}
   {/snippet}
+  {#if adding}
+    <div class="mt-2">
+      <LibraryPicker disabled={sending !== null} onpick={(file) => sending === null && void add(file)} />
+    </div>
+  {/if}
   <Input
     type="file"
     id={pictureFileId(edit)}

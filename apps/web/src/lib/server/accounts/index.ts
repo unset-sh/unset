@@ -162,14 +162,14 @@ export type NotificationPage = {
 /** One web search result. `url` is an http(s) link the API has already checked. */
 export type WebResult = { readonly title: string; readonly url: string; readonly snippet: string };
 
-/** One of the member's library images, where it lives, and the cards in either store that show it. */
+/** One of the member's pictures: one file, its library image records in either store, and the cards that use them. */
 export type Picture = {
-  readonly store: "public" | "private";
-  readonly rkey: string;
-  readonly cid: string;
+  /** The file's blob CID. */
+  readonly file: string;
   readonly width: number;
   readonly height: number;
   readonly createdAt: string;
+  readonly records: readonly { readonly store: "public" | "private"; readonly rkey: string; readonly cid: string }[];
   /** `kind`: the card's kind, the last part of its content's $type (`pictures`, `article`, `projects`, `document`). */
   readonly uses: readonly { readonly store: "public" | "private"; readonly card: string; readonly kind: string }[];
 };
@@ -310,14 +310,18 @@ export type Accounts = {
    * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
    */
   uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
-  /** Every library image in the member's repo and personal space, newest first, read from their PDS. */
+  /** The member's pictures, newest first, read from their PDS. */
   pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
-  /** Takes the picture out of every card that shows it, then deletes it. */
-  deletePicture(
+  /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
+  addPicture(token: string, draft: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Takes picture `file` out of every card that shows it, then deletes it. */
+  deletePicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** A draft of one of the member's own library images (record `rkey` at version `cid`), for a card. */
+  libraryDraft(
     token: string,
-    picture: Pick<Picture, "store" | "rkey">,
+    record: { readonly rkey: string; readonly cid: string },
     deadline: AbortSignal,
-  ): Promise<{ ok: true } | Refusal>;
+  ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
   /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */

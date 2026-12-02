@@ -12,6 +12,7 @@
   let {
     shell,
     ownActor = null,
+    ownAvatar,
     bell,
     chatUnread = null,
     children,
@@ -26,7 +27,7 @@
 
 <ContextMenu>
   <div class="flex min-h-svh flex-col">
-    <TopBar {shell} {ownActor} {bell} {chatUnread} />
+    <TopBar {shell} {ownActor} {ownAvatar} {bell} {chatUnread} />
     <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
       <TabRow tabs={shell.tabs} />
       <div class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</div>

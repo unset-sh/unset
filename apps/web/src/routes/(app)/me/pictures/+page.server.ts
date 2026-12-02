@@ -1,10 +1,10 @@
-// GET and POST /me/pictures: every picture in the member's repo and personal space, read from their PDS through
-// backend, with the cards that show each, and deleting one. A delete always asks first: the first post answers
+// GET and POST /me/pictures: the member's pictures, read from their PDS through backend, one per file with the cards
+// that show it; keeping a new one privately; and deleting one. A delete always asks first: the first post answers
 // `confirming`, and only a post with `confirm=yes` deletes, taking the picture out of every card that shows it.
-// Plain forms, so the page works with no script.
+// Listing and deleting work with no script; adding a picture sends the file first (lib/image-library/upload.ts).
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
-import type { Picture, Refusal } from "#lib/server/accounts/index.ts";
+import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
@@ -26,9 +26,6 @@ function shown(refusal: Refusal, cookies: Cookies): string {
   return messageOf(refusal.code);
 }
 
-const storeOf = (value: string | null): Picture["store"] | null =>
-  value === "public" || value === "private" ? value : null;
-
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
   const [pictures, profile] = await Promise.all([
@@ -48,14 +45,22 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 };
 
 export const actions: Actions = {
+  /** Keeps an uploaded picture draft (POST /me/images) privately. */
+  add: async ({ request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const draft = single(await request.formData(), "draft");
+    if (draft === null) return fail(400, { error: messageOf("picture.unavailable") });
+    const added = await services().accounts.addPicture(member.token, draft, locals.deadline);
+    if (!added.ok) return fail(ERROR_CODES[added.code].status, { error: shown(added, cookies) });
+    return { added: true };
+  },
   delete: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
-    const store = storeOf(single(form, "store"));
-    const rkey = single(form, "rkey");
-    if (store === null || rkey === null) return fail(400, { error: messageOf("pictures.not_found") });
-    if (single(form, "confirm") !== "yes") return { confirming: { store, rkey } };
-    const deleted = await services().accounts.deletePicture(member.token, { store, rkey }, locals.deadline);
+    const file = single(form, "file");
+    if (file === null) return fail(400, { error: messageOf("pictures.not_found") });
+    if (single(form, "confirm") !== "yes") return { confirming: file };
+    const deleted = await services().accounts.deletePicture(member.token, file, locals.deadline);
     if (!deleted.ok) return fail(ERROR_CODES[deleted.code].status, { error: shown(deleted, cookies) });
     return { deleted: true };
   },

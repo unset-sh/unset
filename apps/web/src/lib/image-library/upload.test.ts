@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
 import { MAX_PICTURE_BYTES } from "./picture-limit.ts";
-import { fileSize, uploadedOf, uploadPicture } from "./upload.ts";
+import { fileSize, LibraryFile, reusePicture, uploadedOf, uploadPicture } from "./upload.ts";
 
 const DRAFT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 /** A JPEG's outline (SOI, Exif with a GPS note, a scan, EOI): enough for the stripper, which reads no pixels. */
@@ -119,5 +119,23 @@ describe("sending a picture", () => {
     expect(fileSize(2_430_000)).toBe("2.4 MB");
     expect(fileSize(830_000)).toBe("830 kB");
     expect(fileSize(12)).toBe("12 bytes");
+  });
+});
+
+describe("reusing one of the member's pictures", () => {
+  test("posts the record, not the file, and answers as an upload does", async () => {
+    const sent: FormData[] = [];
+    const file = new LibraryFile(new Blob([new Uint8Array([1, 2])]), { rkey: "3jzfcijpj2z2a", cid: "bafyrecord" });
+    const send = (async (_url: string, init?: RequestInit) => {
+      sent.push(init?.body as FormData);
+      return new Response(JSON.stringify({ id: "d1", width: 4, height: 3 }), { status: 201 });
+    }) as unknown as typeof fetch;
+    const answer = await reusePicture(file, "/me/pictures/library", send);
+    expect([...(sent[0]?.entries() ?? [])]).toEqual([
+      ["rkey", "3jzfcijpj2z2a"],
+      ["cid", "bafyrecord"],
+    ]);
+    expect(answer).toMatchObject({ ok: true, draft: "d1", width: 4, height: 3, file });
+    expect(file.type).toBe("image/webp");
   });
 });

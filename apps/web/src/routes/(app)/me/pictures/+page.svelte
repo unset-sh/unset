@@ -1,9 +1,12 @@
 <script lang="ts">
   // Your pictures: every picture you added through Unset, read from your PDS, newest first, with your avatar first.
-  // A tile opens its picture (?open=<store>:<rkey>, so it works with no script): beside the grid on wide screens,
-  // above it on phones. Each picture says where it is used, and offers Use as avatar, Download and Delete; Delete
-  // always asks first, naming the cards it will be taken off.
+  // A picture is private until a card uses it. Add pictures keeps new ones privately (the file goes to POST /me/images
+  // first, so it needs the page's script). A tile opens its picture (?open=<file>, so it works with no script): beside
+  // the grid on wide screens, above it on phones. Each picture says where it is used, and offers Use as avatar,
+  // Download and Delete; Delete always asks first, naming how many cards it will be taken off.
+  import { tick } from "svelte";
   import { enhance } from "$app/forms";
+  import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -19,9 +22,15 @@
 
   type Picture = NonNullable<typeof data.pictures>[number];
 
-  const keyOf = (picture: Pick<Picture, "store" | "rkey">) => `${picture.store}:${picture.rkey}`;
-  const fileOf = (picture: Picture) =>
-    resolve("/images/[did]/[rkey]/[cid]", { did: data.did, rkey: picture.rkey, cid: picture.cid });
+  /** The picture's file, drawn through one of its records (each names the same file). */
+  const fileOf = (picture: Picture) => {
+    const [record] = picture.records;
+    return record === undefined
+      ? ""
+      : resolve("/images/[did]/[rkey]/[cid]", { did: data.did, rkey: record.rkey, cid: record.cid });
+  };
+  /** Private while no record of it is in the public repo. */
+  const isPrivate = (picture: Picture) => picture.records.every((record) => record.store === "private");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const KINDS: Record<string, string> = {
     pictures: "Pictures card",
@@ -33,14 +42,37 @@
 
   const here = resolve("/(app)/me/pictures");
   const open = $derived(page.url.searchParams.get("open"));
-  const selected = $derived(data.pictures?.find((picture) => keyOf(picture) === open));
+  const selected = $derived(data.pictures?.find((picture) => picture.file === open));
   const confirming = $derived(
-    form !== null && "confirming" in form && form.confirming !== undefined && selected !== undefined
-      ? keyOf(form.confirming) === keyOf(selected)
-      : false,
+    form !== null && "confirming" in form && selected !== undefined && form.confirming === selected.file,
   );
   const error = $derived(form !== null && "error" in form ? form.error : data.error);
   const panelOpen = $derived(selected !== undefined || open === "avatar");
+
+  let chooser = $state<HTMLInputElement | null>(null);
+  let addForm = $state<HTMLFormElement | null>(null);
+  let draft = $state("");
+  let adding = $state<string | null>(null);
+  let addFailure = $state<string | null>(null);
+
+  /** Sends the chosen file as a draft, then keeps it privately through the page's own `add` action. */
+  async function added(event: Event & { currentTarget: HTMLInputElement }) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (file === undefined || adding !== null) return;
+    adding = file.name;
+    addFailure = null;
+    const answer = await uploadPicture(file, resolve("/(app)/me/images"));
+    if (answer.ok) {
+      draft = answer.draft;
+      await tick();
+      addForm?.requestSubmit();
+    } else {
+      addFailure = answer.message;
+      adding = null;
+    }
+  }
+
   const tile =
     "focus-visible:ring-ring relative block aspect-square overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
 </script>
@@ -51,9 +83,43 @@
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold">Your pictures</h1>
     <p class="text-muted-foreground">
-      Every picture you added to Unset, kept on your own PDS. Private pictures are only on cards that you or the people
-      you choose can see.
+      Every picture you added to Unset, kept on your own PDS. A picture stays private until you put it on a card; then
+      it is seen by whoever can see that card.
     </p>
+    <div class="mt-2 flex flex-wrap items-center gap-3">
+      <input
+        bind:this={chooser}
+        type="file"
+        accept={PICTURE_TYPES}
+        class="sr-only"
+        tabindex={-1}
+        aria-hidden="true"
+        onchange={added}
+      />
+      <Button
+        type="button"
+        size="sm"
+        aria-disabled={adding !== null}
+        onclick={() => adding === null && chooser?.click()}
+        ><Icon name="upload" size={16} />{adding === null ? "Add a picture" : `Adding ${adding}…`}</Button
+      >
+      <form
+        bind:this={addForm}
+        method="POST"
+        action="?/add"
+        hidden
+        use:enhance={() =>
+          async ({ update }) => {
+            await update();
+            adding = null;
+          }}
+      >
+        <input type="hidden" name="draft" value={draft} />
+      </form>
+      <p class="text-sm text-muted-foreground" role="status">
+        {addFailure ?? (form !== null && "added" in form ? "Added to your pictures, privately." : "")}
+      </p>
+    </div>
   </header>
 
   {#if error !== null}
@@ -82,9 +148,7 @@
             <h2 id="picture-title" class="text-lg font-semibold">Added {day(selected.createdAt)}</h2>
             <p class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>{selected.width} × {selected.height}</span>
-              {#if selected.store === "private"}<Badge variant="secondary"
-                  ><Icon name="private" size={16} />Private</Badge
-                >{/if}
+              {#if isPrivate(selected)}<Badge variant="secondary"><Icon name="private" size={16} />Private</Badge>{/if}
             </p>
           </div>
           <div class="flex flex-col gap-1">
@@ -104,17 +168,12 @@
           </div>
           <div class="flex flex-col gap-2">
             <AvatarPicker chosen={data.avatar !== null} picture={fileOf(selected)} />
-            <Button
-              href={fileOf(selected)}
-              download="picture-{selected.rkey}.webp"
-              variant="outline"
-              size="sm"
-              class="w-fit"><Icon name="download" size={16} />Download</Button
+            <Button href={fileOf(selected)} download="picture.webp" variant="outline" size="sm" class="w-fit"
+              ><Icon name="download" size={16} />Download</Button
             >
           </div>
           <form method="POST" action="?/delete" use:enhance class="flex flex-col gap-3 border-t pt-4">
-            <input type="hidden" name="store" value={selected.store} />
-            <input type="hidden" name="rkey" value={selected.rkey} />
+            <input type="hidden" name="file" value={selected.file} />
             {#if confirming}
               <input type="hidden" name="confirm" value="yes" />
               <Alert.Root variant="destructive">
@@ -130,7 +189,7 @@
               </Alert.Root>
               <div class="flex flex-wrap gap-2">
                 <Button type="submit" variant="destructive" size="sm"><Icon name="delete" size={16} />Delete</Button>
-                <Button href="{here}?open={keyOf(selected)}" variant="outline" size="sm">Keep it</Button>
+                <Button href="{here}?open={selected.file}" variant="outline" size="sm">Keep it</Button>
               </div>
             {:else}
               <Button type="submit" variant="ghost" size="sm" class="w-fit text-destructive">
@@ -167,12 +226,12 @@
             <MemberAvatar did={data.did} size={240} avatar={data.avatar} class="size-full" />
           </a>
         </li>
-        {#each data.pictures ?? [] as picture (keyOf(picture))}
+        {#each data.pictures ?? [] as picture (picture.file)}
           <li>
             <a
-              href="{here}?open={keyOf(picture)}"
-              class="{tile} {open === keyOf(picture) ? 'ring-2 ring-primary' : ''}"
-              aria-current={open === keyOf(picture) ? "true" : undefined}
+              href="{here}?open={picture.file}"
+              class="{tile} {open === picture.file ? 'ring-2 ring-primary' : ''}"
+              aria-current={open === picture.file ? "true" : undefined}
             >
               <img
                 src={fileOf(picture)}
@@ -185,11 +244,10 @@
               <span class="sr-only">
                 Picture added {day(picture.createdAt)}, {picture.uses.length === 0
                   ? "not on any card"
-                  : `on ${cards(picture.uses.length)}`}{picture.store === "private" ? ", private" : ""}
+                  : `on ${cards(picture.uses.length)}`}{isPrivate(picture) ? ", private" : ""}
               </span>
               <span class="pointer-events-none absolute inset-x-1 bottom-1 flex gap-1" aria-hidden="true">
-                {#if picture.store === "private"}<Badge variant="secondary"><Icon name="private" size={16} /></Badge
-                  >{/if}
+                {#if isPrivate(picture)}<Badge variant="secondary"><Icon name="private" size={16} /></Badge>{/if}
                 {#if picture.uses.length === 0}<Badge variant="secondary">Not used</Badge>{/if}
               </span>
             </a>
@@ -200,7 +258,7 @@
         <Empty.Root class="mt-4">
           <Empty.Header>
             <Empty.Title>No pictures yet</Empty.Title>
-            <Empty.Description>Pictures you add to your cards show up here.</Empty.Description>
+            <Empty.Description>Add a picture here, or to one of your cards, and it shows up here.</Empty.Description>
           </Empty.Header>
         </Empty.Root>
       {/if}

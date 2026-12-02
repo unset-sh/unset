@@ -38,9 +38,17 @@
   let {
     shell,
     ownActor = null,
+    ownAvatar,
     bell,
     chatUnread = null,
-  }: { shell: Shell; ownActor?: string | null; bell: Bell; chatUnread?: number | null } = $props();
+  }: {
+    shell: Shell;
+    ownActor?: string | null;
+    /** The avatar this browser just chose: its CID, null for the generated one, undefined when not known. */
+    ownAvatar?: string | null | undefined;
+    bell: Bell;
+    chatUnread?: number | null;
+  } = $props();
 
   // Messages, with chat on: the box's count while it runs, else the server's; none when it is not known.
   let dock = $state<ChatDock>();
@@ -261,7 +269,7 @@
           {#if ownActor === null}
             <Icon name="profile" size={20} />
           {:else}
-            <MemberAvatar did={ownActor} size={24} />
+            <MemberAvatar did={ownActor} size={24} {...ownAvatar === undefined ? {} : { avatar: ownAvatar }} />
           {/if}
         </Button>
       {:else}

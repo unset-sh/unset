@@ -9,13 +9,13 @@ import { viewOf } from "#lib/notifications/view.ts";
 import { shellFor } from "#lib/shell/nav.ts";
 import { services } from "#lib/server/compose.ts";
 import { config } from "#lib/server/runtime.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
+import { cookieValue, dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { LayoutServerLoad } from "./$types";
 
 const BELL_LIMIT = 5;
 const PAGE_LIMIT = 50;
 
-export const load: LayoutServerLoad = async ({ locals, cookies, url }) => {
+export const load: LayoutServerLoad = async ({ locals, cookies, url, request }) => {
   const shell = shellFor(locals.member !== undefined, config.CHAT_ORIGIN);
   if (locals.member === undefined) return { shell, ownActor: null, bell: null, inbox: null, chatUnread: null };
   // Asked first and awaited last, so it runs beside the inbox; chatCount never throws.
@@ -23,8 +23,11 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url }) => {
     shell.chat === null ? Promise.resolve(null) : services().accounts.chatCount(locals.member.token, locals.deadline);
   // The caller's DID, for links to their own page (`/me/@[actor=actor]`).
   const ownActor = locals.member.did;
+  // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
+  const chosen = cookieValue(request.headers.get("cookie"), "avatar");
+  const ownAvatar = chosen === null ? undefined : chosen === "none" ? null : chosen;
   const onInbox = url.pathname === "/notifications";
-  const unavailable = { shell, ownActor, bell: { state: "unavailable" as const }, inbox: null };
+  const unavailable = { shell, ownActor, ownAvatar, bell: { state: "unavailable" as const }, inbox: null };
   const read = await services()
     .accounts.notifications(locals.member.token, locals.deadline, onInbox ? PAGE_LIMIT : BELL_LIMIT)
     .catch((cause: unknown) => {
@@ -64,6 +67,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url }) => {
   return {
     shell,
     ownActor,
+    ownAvatar,
     bell,
     inbox: onInbox ? { entries, more: read.list.more, error: null } : null,
     chatUnread: await counting,

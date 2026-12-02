@@ -25,7 +25,13 @@
     withShow,
   } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
-  import { type Uploaded, type UploadedFile, uploadPicture } from "#lib/image-library/upload.ts";
+  import {
+    LibraryFile,
+    reusePicture,
+    type Uploaded,
+    type UploadedFile,
+    uploadPicture,
+  } from "#lib/image-library/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -545,7 +551,11 @@
   async function addPicture(id: string, file: File): Promise<Uploaded> {
     addingTo.add(id);
     try {
-      const answer = await uploadPicture(file, resolve("/(app)/me/images"));
+      // A picture from the member's pictures is drafted from its own record, not uploaded again.
+      const answer =
+        file instanceof LibraryFile
+          ? await reusePicture(file, resolve("/(app)/me/pictures/library"))
+          : await uploadPicture(file, resolve("/(app)/me/images"));
       if (answer.ok) {
         const { file, name, size, width, height } = answer;
         uploads[answer.draft] = { file, name, size, width, height };
