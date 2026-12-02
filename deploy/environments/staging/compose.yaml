@@ -99,6 +99,7 @@ services:
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
+      SEARXNG_URL: http://searxng:8080
     secrets:
       - pg_backend_password
       - pg_backend_auth_password
@@ -110,7 +111,7 @@ services:
       - api_tls_cert
       - api_tls_key
       - api_client_ca
-    networks: [app, data, egress]
+    networks: [app, data, search, egress]
     mem_limit: 1g
     pids_limit: 256
     logging: *logging
@@ -146,6 +147,15 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+  searxng:
+    extends:
+      file: ../../services/searxng/compose.yaml
+      service: searxng
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
+    logging: *logging
 
   traefik:
     extends:
@@ -219,6 +229,9 @@ networks:
   app:
     internal: true
   data:
+    internal: true
+  # The API and SearXNG only (deploy/services/searxng).
+  search:
     internal: true
   egress: {}
 

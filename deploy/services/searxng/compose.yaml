@@ -1,0 +1,37 @@
+# SearXNG, the web half of the palette's search (docs/roadmap.md "Search and discovery"). Only the API calls it, on the
+# private `search` network, through an internal egress policy (apps/api/src/adapters/searxng). It reaches the engines
+# through `egress`; nothing publishes a port and no route leads to it.
+# Image by tag digest (docker.io/searxng/searxng:2026.12.1-21ec6283b, read 2026-12-02).
+#
+# SearXNG refuses to start without a secret key and has no *_FILE setting for it. The key only signs its image proxy
+# and its own preference cookies, both unused here (JSON only, the API keeps no cookie), so each start makes a new one
+# in memory: it is never in a file, a command line or the environment Compose records.
+services:
+  searxng:
+    image: searxng/searxng:2026.12.1-21ec6283b@sha256:d33fb80abb0cfc1fcb131d2d6eb85f9de0db11c6b0c37b173f2131611cc5566e
+    entrypoint:
+      - /bin/sh
+      - -c
+      - SEARXNG_SECRET="$$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" exec /usr/local/searxng/entrypoint.sh
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    # The image's own unprivileged user, so nothing in it runs as root.
+    user: "977:977"
+    tmpfs: ["/var/cache/searxng:uid=977,gid=977"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [search, egress]
+
+networks:
+  search:
+    internal: true
+  egress: {}

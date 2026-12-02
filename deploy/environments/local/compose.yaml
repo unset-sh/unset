@@ -6,6 +6,7 @@ include:
   - path: ../../services/valkey/compose.yaml
   - path: ../../services/traefik/compose.yaml
   - path: ../../services/rustfs/compose.yaml
+  - path: ../../services/searxng/compose.yaml
   - path: ../../services/pds/compose.yaml
 
 services:
@@ -26,6 +27,9 @@ services:
   rustfs:
     networks: [data, published]
     ports: ["127.0.0.1:9000:9000"]
+  # Published for the API on this machine (SEARXNG_URL=http://127.0.0.1:8888).
+  searxng:
+    ports: ["127.0.0.1:8888:8080"]
   # Published for the API and tools on this machine: http://127.0.0.1:2583, the PDS dev port.
   pds:
     ports: ["127.0.0.1:2583:2583"]

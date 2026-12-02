@@ -1,0 +1,38 @@
+# SearXNG settings for unset (https://docs.searxng.org/admin/settings/index.html). Anything not named here keeps
+# SearXNG's default. The engines and safe search were agreed with Alex on 2026-12-02.
+use_default_settings:
+  engines:
+    keep_only: [duckduckgo, brave, mojeek, wikipedia]
+
+general:
+  instance_name: unset
+  enable_metrics: false
+  # Wikipedia's engine refuses to load without a contact for Wikimedia's user-agent policy.
+  contact_url: https://unset.sh/
+
+search:
+  # 1 = moderate.
+  safe_search: 1
+  autocomplete: ""
+  # The API reads JSON; html stays for SearXNG's own pages and health check.
+  formats: [html, json]
+
+server:
+  # secret_key comes from SEARXNG_SECRET, made at each start (compose.yaml).
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: GET
+
+outgoing:
+  # Under the API's 5 s deadline, so one slow engine is dropped rather than failing the whole search.
+  request_timeout: 3.0
+  max_request_timeout: 4.0
+
+# SearXNG ships these two switched off; keep_only above does not switch them on.
+engines:
+  - name: brave
+    disabled: false
+  - name: mojeek
+    disabled: false
+    inactive: false
