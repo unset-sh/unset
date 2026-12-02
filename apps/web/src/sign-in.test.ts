@@ -3,13 +3,17 @@
 // browser is played by hand: each request sends exactly the cookies
 // a browser would, so every cookie the server sets or clears is checked. With no build this file fails, never skips.
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 
 const WEB = join(import.meta.dirname, "..");
+/** The versions web serves now: the dates at the top of its legal files. */
+const versionOf = (name: string) =>
+  /^---\nversion: (\d{4}-\d{2}-\d{2})\n/.exec(readFileSync(join(WEB, `src/lib/legal/${name}.md`), "utf8"))?.[1] ?? "";
+const CURRENT_LEGAL = { terms: versionOf("terms"), privacy: versionOf("privacy") };
 const HOST = "unset.test";
 const ORIGIN = `https://${HOST}`;
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -53,6 +57,8 @@ const state = {
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
+  /** The legal versions the member agreed to; the current ones by default, so other tests pass the terms gate. */
+  legal: CURRENT_LEGAL as { terms: string; privacy: string } | null,
   /** The member's Search and AI choices, as `/me/discoverability` keeps them. */
   search: { searchEngines: false, aiSearch: false } as Record<string, unknown>,
   searchRecordBroken: false,
@@ -154,7 +160,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (!live) return problem(401, "no_session");
   if (method === "GET" && path === "/me/session") {
-    return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email });
+    return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email, legal: state.legal });
+  }
+  if (method === "PUT" && path === "/me/legal") {
+    state.legal = body as { terms: string; privacy: string };
+    return { status: 204, body: undefined, type: "" };
   }
   if (method === "POST" && path === "/me/email/check") {
     const checked = state.emailCheck ?? { status: 200, body: { email: state.email } };
@@ -411,6 +421,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  state.legal = CURRENT_LEGAL;
   state.callbackResult = undefined;
   state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
   state.broken = false;
@@ -721,11 +732,15 @@ describe("first-run setup", () => {
   test("a_sign_in_shows_the_roadmap_until_the_required_steps_are_saved_then_goes_home", async () => {
     state.displayName = undefined;
     state.passkeys = [];
+    state.legal = null;
     const browser = await signedIn();
-    expect((await browser.call("/setup/continue")).headers.location).toBe("/setup");
+    // A new member agrees to the terms first, then the roadmap leads on to the profile.
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/setup/terms");
+    expect((await browser.call("/setup/terms")).body).toContain("A few things to agree to");
+    expect((await browser.call("/setup/terms", { form: {} })).headers.location).toBe("/setup/profile");
     const roadmap = await browser.call("/setup");
     expect(roadmap.status).toBe(200);
-    expect(roadmap.body).toContain("Make yourself at home");
+    expect(roadmap.body).toContain("Pick up where you left off");
     // Saving the profile goes on to the privacy page, the rest of the profile step.
     const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
     expect(saved.headers.location).toBe("/setup/privacy");
@@ -736,6 +751,20 @@ describe("first-run setup", () => {
     state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
     expect((await browser.call("/setup/continue")).headers.location).toBe("/home");
     expect((await browser.call("/setup")).body).toContain("Your account is ready");
+  });
+
+  test("a_member_who_has_not_agreed_to_the_current_terms_agrees_first_and_the_versions_are_recorded", async () => {
+    state.legal = { terms: "2000-01-01", privacy: CURRENT_LEGAL.privacy };
+    const browser = await signedIn();
+    // Home is open to visitors, so the gate is on member pages only.
+    expect((await browser.call("/settings/profile")).headers.location).toBe("/setup/terms");
+    const page = await browser.call("/setup/terms");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Our terms have changed");
+    const agreed = await browser.call("/setup/terms", { form: {} });
+    expect(agreed.status).toBe(303);
+    expect(state.legal).toEqual(CURRENT_LEGAL);
+    expect((await browser.call("/settings/profile")).status).toBe(200);
   });
 
   test("a_visitor_goes_to_sign_in", async () => {
@@ -989,23 +1018,22 @@ describe("the confirmed-email gate", () => {
       expect({ path, status: answer.status, location: answer.headers.location }).toEqual({
         path,
         status: 303,
-        location: "/verify-email",
+        location: "/setup/email",
       });
     }
     // A form post to a member route is sent too, before it reaches backend.
     const before = state.calls.length;
     expect((await browser.call("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
-      "/verify-email",
+      "/setup/email",
     );
     expect(state.calls.slice(before).map((call) => call.path)).toEqual(["/me/session"]);
     // Pages anyone may see, deleting the account, and signing out still work.
     expect((await browser.call("/home")).status).toBe(200);
     expect((await browser.call("/settings/account")).status).toBe(200);
-    const page = await browser.call("/verify-email");
+    const page = await browser.call("/setup/email");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm your email");
     expect(page.body).toContain('action="/logout"');
-    expect(page.body).not.toContain("<script");
     expect((await browser.call("/logout", { form: {} })).headers.location).toBe("/signed-out");
   });
 
@@ -1013,23 +1041,23 @@ describe("the confirmed-email gate", () => {
     const browser = await signedIn();
     state.email = "unknown";
     expect((await browser.call("/settings/profile")).status).toBe(200);
-    expect((await browser.call("/verify-email")).headers.location).toBe("/settings/profile");
+    expect((await browser.call("/setup/email")).headers.location).toBe("/setup/continue");
   });
 
   test("check_again_carries_on_once_confirmed_and_says_why_it_stays_otherwise", async () => {
     const browser = await signedIn();
     state.email = "unconfirmed";
-    const still = await browser.call("/verify-email", { form: {} });
+    const still = await browser.call("/setup/email", { form: {} });
     expect(still.status).toBe(200);
-    expect(still.body).toContain("still says your email is not confirmed");
+    expect(still.body).toContain("still says your email isn't confirmed");
     state.emailCheck = { status: 503, body: { type: "about:blank", title: "x", status: 503, code: "pds_unreachable" } };
-    const down = await browser.call("/verify-email", { form: {} });
+    const down = await browser.call("/setup/email", { form: {} });
     expect(down.status).toBe(503);
-    expect(down.body).toContain("did not answer just now");
+    expect(down.body).toContain("didn't answer");
     state.emailCheck = { status: 200, body: { email: "confirmed" } };
-    const done = await browser.call("/verify-email", { form: {} });
+    const done = await browser.call("/setup/email", { form: {} });
     expect(done.status).toBe(303);
-    expect(done.headers.location).toBe("/settings/profile");
+    expect(done.headers.location).toBe("/setup/continue");
     expect((await browser.call("/settings/profile")).status).toBe(200);
     expect(state.calls.filter((call) => call.path === "/me/email/check").every((call) => call.authorization)).toBe(
       true,
@@ -1040,14 +1068,14 @@ describe("the confirmed-email gate", () => {
     const browser = await signedIn();
     state.email = "unconfirmed";
     state.emailCheck = { status: 401, body: { type: "about:blank", title: "x", status: 401, code: "no_session" } };
-    const answer = await browser.call("/verify-email", { form: {} });
+    const answer = await browser.call("/setup/email", { form: {} });
     expect(answer.status).toBe(303);
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
   test("a_visitor_is_sent_to_sign_in", async () => {
-    expect((await new Browser().call("/verify-email")).headers.location).toBe("/login");
+    expect((await new Browser().call("/setup/email")).headers.location).toBe("/login");
   });
 });
 

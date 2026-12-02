@@ -193,6 +193,9 @@ export type Refusal = {
  */
 export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 
+/** The versions (dates) of the terms and the privacy notice a member agreed to (#lib/legal/documents.ts). */
+export type LegalVersions = { readonly terms: string; readonly privacy: string };
+
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
@@ -210,12 +213,14 @@ export type Accounts = {
   ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
   signOut(token: string, deadline: AbortSignal): Promise<"ok" | "ended" | Refusal>;
-  /** The DID of a live session, when it ends unless used again, and whether the member's email is confirmed, or null
-   * for none. Throws an AppError when backend cannot answer. */
+  /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
+   * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer. */
   memberOf(
     token: string,
     deadline: AbortSignal,
-  ): Promise<{ did: string; expiresAt: string; email: EmailStatus } | null>;
+  ): Promise<{ did: string; expiresAt: string; email: EmailStatus; legal: LegalVersions | null } | null>;
+  /** Records that the member agreed to these versions now. */
+  acceptLegal(token: string, versions: LegalVersions, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Asks the member's sign-in server again, now, whether their email is confirmed. */
   checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;

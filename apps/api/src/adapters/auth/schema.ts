@@ -41,6 +41,9 @@ export const user = authSchema.table(
       .$onUpdate(() => new Date())
       .notNull(),
     emailCheckedAt: tz("emailCheckedAt"),
+    legalTerms: text("legalTerms"),
+    legalPrivacy: text("legalPrivacy"),
+    legalAcceptedAt: tz("legalAcceptedAt"),
   },
   (table) => [
     unique("user_email_key").on(table.email),

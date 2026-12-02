@@ -1,0 +1,33 @@
+// GET and POST /setup/terms: where the terms gate (lib/server/sign-in/email-gate.ts) sends a member who has not agreed
+// to the current terms and privacy notice. Opening either document records nothing; agreeing records the versions
+// served now (#lib/legal/documents.ts) with the time, then the member goes on to the next step left.
+import { fail, redirect } from "@sveltejs/kit";
+import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
+import { messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { services } from "#lib/server/compose.ts";
+import { savedSetup } from "#lib/server/setup.ts";
+import { dropCookie } from "#lib/server/sign-in/cookies.ts";
+import { after } from "#lib/setup/steps.ts";
+import type { Actions, PageServerLoad } from "./$types";
+
+export const load: PageServerLoad = ({ locals }) => ({
+  // An earlier agreement means a document changed since: the page says so.
+  changed: locals.member?.legal !== null,
+});
+
+export const actions: Actions = {
+  default: async ({ locals, cookies }) => {
+    const member = locals.member;
+    if (member === undefined) throw new Error("setup/terms: reached without a session");
+    const saved = await services()
+      .accounts.acceptLegal(member.token, AGREED_VERSIONS, locals.deadline)
+      .catch(() => null);
+    if (saved === null) return fail(503, { error: messageOf("service.unavailable") });
+    if (!saved.ok) {
+      dropCookie(cookies, "session");
+      redirect(303, withErrorParam("/login", saved.code));
+    }
+    const read = await savedSetup(locals, cookies, true);
+    redirect(303, read.ok ? after(read.saved) : "/setup");
+  },
+};

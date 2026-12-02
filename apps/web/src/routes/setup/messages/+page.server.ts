@@ -6,5 +6,6 @@ import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = () => {
   if (config.CHAT_ORIGIN === undefined) redirect(303, "/home");
-  return { chat: config.CHAT_ORIGIN };
+  // Chat's own setup, which offers "Back to Unset" to this same-site path once it checks it.
+  return { chat: `${config.CHAT_ORIGIN}/setup?${new URLSearchParams({ return: "/setup" })}` };
 };

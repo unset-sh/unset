@@ -1,4 +1,4 @@
-// GET and POST /verify-email: where the confirmed-email gate (hooks.server.ts, lib/server/sign-in/email-gate.ts) sends
+// GET and POST /setup/email: where the confirmed-email gate (hooks.server.ts, lib/server/sign-in/email-gate.ts) sends
 // a member whose sign-in server says their email is not confirmed. unset.sh sends no mail and never sees the address:
 // the member confirms it with their sign-in server, then asks for a check here.
 import { fail, redirect } from "@sveltejs/kit";
@@ -11,7 +11,7 @@ import type { Actions, PageServerLoad } from "./$types";
 
 /** The gate puts the member here (policy `onboarding`); without one it already sent the visitor to sign in. */
 function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("verify-email: reached without a session");
+  if (locals.member === undefined) throw new Error("setup/email: reached without a session");
   return locals.member;
 }
 

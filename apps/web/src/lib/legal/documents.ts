@@ -22,11 +22,19 @@ const FRONT_MATTER = /^---\nversion: (\d{4}-\d{2}-\d{2})\n---\n/;
 
 export type LegalDocument = Readonly<{ title: string; version: string; markdown: string }>;
 
+function frontOf(name: LegalDocumentName): RegExpExecArray {
+  const front = FRONT_MATTER.exec(SOURCES[name]);
+  if (front === null) throw new Error(`legal: ${name}.md has no version`);
+  return front;
+}
+
+/** The versions a member agrees to at sign-up (Setup › Terms), and is asked again for when either changes. */
+export const AGREED_VERSIONS = { terms: frontOf("terms")[1] as string, privacy: frontOf("privacy")[1] as string };
+
 /** A document with its version read and its holes filled; a file that lost its version is a build-time mistake. */
 export function legalDocument(name: LegalDocumentName, values: LegalValues): LegalDocument {
   const source = SOURCES[name];
-  const front = FRONT_MATTER.exec(source);
-  if (front === null) throw new Error(`legal: ${name}.md has no version`);
+  const front = frontOf(name);
   const markdown = source
     .slice(front[0].length)
     .replace(HOLE, (_, key: keyof LegalValues) => values[key] ?? "(not published yet)");

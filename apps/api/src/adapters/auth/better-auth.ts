@@ -103,10 +103,17 @@ export function createAuth(options: AuthOptions) {
     // `beforeDelete` erases the rest first; when it throws, Better Auth deletes nothing. No mail is sent: unset.sh has
     // no address for the member, and the fresh session is the proof.
     // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed, and `emailCheckedAt`
-    // when it gave it; null means it never has (domains/identity/email.ts). Server-only (`input: false`): no route
-    // sets it.
+    // when it gave it; null means it never has (domains/identity/email.ts). `legalTerms` and `legalPrivacy` are the
+    // versions of the terms and the privacy notice the member last agreed to, and `legalAcceptedAt` when; null means
+    // they never have. They go with the user when the account is deleted. Server-only (`input: false`): only this
+    // app's own routes set them.
     user: {
-      additionalFields: { emailCheckedAt: { type: "date", required: false, input: false } },
+      additionalFields: {
+        emailCheckedAt: { type: "date", required: false, input: false },
+        legalTerms: { type: "string", required: false, input: false },
+        legalPrivacy: { type: "string", required: false, input: false },
+        legalAcceptedAt: { type: "date", required: false, input: false },
+      },
       deleteUser: {
         enabled: true,
         beforeDelete: async (user) => {

@@ -430,11 +430,19 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.session.get(as(token, deadline));
         if (!result.error) {
-          const { did, expiresAt, email } = result.data;
+          const { did, expiresAt, email, legal } = result.data;
           if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");
-          return { did, expiresAt, email };
+          return { did, expiresAt, email, legal };
         }
         if (result.error.status === 401) return null;
+        throw new AppError("service.unavailable");
+      }),
+
+    acceptLegal: (token, versions, deadline) =>
+      call(async () => {
+        const result = await api.me.legal.put(versions, as(token, deadline));
+        if (!result.error) return { ok: true };
+        if (result.error.status === 401) return refusal("login.session_ended", true);
         throw new AppError("service.unavailable");
       }),
 

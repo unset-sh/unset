@@ -23,7 +23,8 @@ import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { isTheme } from "#lib/theme.ts";
 import { memberOf } from "#lib/server/sign-in/session.ts";
-import { emailGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
+import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
+import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 
 /** Only these bodies are accepted. SvelteKit's Origin check covers exactly the form types, so refusing every other
  * type here puts every POST under that check. */
@@ -170,6 +171,7 @@ async function sessionProblem(
     if (policy.session !== "optional") redirect(303, "/login");
     return undefined;
   }
+  if (termsGate(policy.session, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;
   return limited(limitOf(event.request, policy), { did: member.did });

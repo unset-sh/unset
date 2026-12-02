@@ -31,6 +31,9 @@ export type SessionViewer = {
   readonly did: Did;
 };
 
+/** The versions (dates) of the terms and the privacy notice a member agreed to. */
+export type LegalVersions = { readonly terms: string; readonly privacy: string };
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type Sessions = {
@@ -45,6 +48,10 @@ export type Sessions = {
    * (domains/identity/email.ts). Null when there is no session.
    */
   email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
+  /** The versions of the terms and privacy notice the caller last agreed to, or null; undefined when no session. */
+  legal(headers: Headers): Promise<LegalVersions | null | undefined>;
+  /** Records that the caller agreed to these versions now; false when there is no session. */
+  acceptLegal(headers: Headers, versions: LegalVersions): Promise<boolean>;
   signOut(headers: Headers): Promise<SignOutOutcome>;
   list(
     headers: Headers,
@@ -120,7 +127,27 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     const member = emailMemberOf(found);
     return member === null ? null : confirmation.check(member, fresh);
   }
+  async function legal(headers: Headers): Promise<LegalVersions | null | undefined> {
+    const found = await get(headers);
+    if (found === null) return undefined;
+    const { legalTerms: terms, legalPrivacy: privacy } = found.user;
+    return typeof terms === "string" && typeof privacy === "string" ? { terms, privacy } : null;
+  }
+  async function acceptLegal(headers: Headers, versions: LegalVersions): Promise<boolean> {
+    const found = await get(headers);
+    if (found === null) return false;
+    // Better Auth's own user write, as the email answer's above; the three are additional fields (better-auth.ts).
+    const context = await auth.$context;
+    await context.internalAdapter.updateUser(found.user.id, {
+      legalTerms: versions.terms,
+      legalPrivacy: versions.privacy,
+      legalAcceptedAt: new Date(),
+    });
+    return true;
+  }
   return {
+    legal,
+    acceptLegal,
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
     // Better Auth keeps the request's User-Agent with the session it creates (better-auth 1.7.25
     // dist/db/internal-adapter.mjs `createSession`), so the browser's, as web passes it on, goes in as that header.

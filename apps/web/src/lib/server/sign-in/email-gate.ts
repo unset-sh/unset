@@ -5,11 +5,27 @@
 // sign-in from before unset.sh asked to read the email, or a server that has not answered yet) passes rather than
 // locking out members the gate cannot judge; only a server that said "not confirmed" sends a member to confirm.
 import type { ErrorCode } from "../../errors/index.ts";
-import type { EmailStatus, Refusal } from "../accounts/index.ts";
+import type { EmailStatus, LegalVersions, Refusal } from "../accounts/index.ts";
 import type { RoutePolicy } from "../http/policy.ts";
 
+/** Where members who have not agreed to the current terms and privacy notice are sent; its policy is `onboarding`. */
+export const TERMS_PATH = "/setup/terms";
+
+/**
+ * `terms` sends the member to TERMS_PATH: they never agreed, or agreed to a version older than the one served now.
+ * Checked before the email, as setup asks for them in that order. Only `required` routes are gated.
+ */
+export function termsGate(
+  session: RoutePolicy["session"],
+  agreed: LegalVersions | null,
+  current: LegalVersions,
+): "pass" | "terms" {
+  if (session !== "required") return "pass";
+  return agreed?.terms === current.terms && agreed.privacy === current.privacy ? "pass" : "terms";
+}
+
 /** Where members whose email is not confirmed are sent; its policy is `session: "onboarding"`, so it is never gated. */
-export const VERIFY_EMAIL_PATH = "/verify-email";
+export const VERIFY_EMAIL_PATH = "/setup/email";
 
 /** `verify` sends the member to VERIFY_EMAIL_PATH; `pass` lets the route run. Only `required` routes are gated. */
 export function emailGate(session: RoutePolicy["session"], email: EmailStatus): "pass" | "verify" {
@@ -17,7 +33,7 @@ export function emailGate(session: RoutePolicy["session"], email: EmailStatus): 
 }
 
 /** Where a member whose email passes goes from the verify page: where a sign-in lands (sign-in.ts `completeSignIn`). */
-export const SIGNED_IN_PATH = "/settings/profile";
+export const SIGNED_IN_PATH = "/setup/continue";
 
 /**
  * What the verify page does after the member asked for a check (`checkEmail`, or null when backend could not

@@ -346,7 +346,7 @@ describe("picture uploads", () => {
 
   test("a_visitor_at_the_verify_email_page_goes_to_sign_in", async () => {
     // `onboarding` needs a member like `required`; only the email gate is left out (sign-in/email-gate.ts).
-    const answer = await call("/verify-email");
+    const answer = await call("/setup/email");
     expect(answer.status).toBe(303);
     expect(answer.headers.location).toBe("/login");
   });

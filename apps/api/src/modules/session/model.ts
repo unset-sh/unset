@@ -27,10 +27,16 @@ export const SessionToken = closed({
  * said, because the grant does not allow reading it or the PDS has not answered yet.
  */
 const EmailStatus = t.Union([t.Literal("confirmed"), t.Literal("unconfirmed"), t.Literal("unknown")]);
+/** A legal document's version: the date at the top of its file in web (lib/legal/*.md). */
+const LegalVersion = t.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+/** The versions of the terms and the privacy notice the member last agreed to. */
+export const LegalAccepted = closed({ terms: LegalVersion, privacy: LegalVersion });
 export const SessionInfo = closed({
   did: t.String({ minLength: 1 }),
   expiresAt: t.String({ format: "date-time" }),
   email: EmailStatus,
+  /** Null: they have never agreed to any. */
+  legal: t.Union([LegalAccepted, t.Null()]),
 });
 /** The answer of a check the member asked for. */
 export const EmailInfo = closed({ email: EmailStatus });

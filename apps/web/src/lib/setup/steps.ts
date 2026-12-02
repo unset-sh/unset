@@ -6,24 +6,31 @@
 // shortcut: whether chat's recovery key and passkey are set up lives on unset.cc, so Messages never shows done here;
 // read it once the chat door answers that for unset.sh.
 
-export type StepId = "profile" | "confirmations" | "messages";
+export type StepId = "account" | "profile" | "confirmations" | "messages";
 export type StepState = "done" | "next" | "to-do" | "optional";
 
 /** A step's page; each is a route and its own path. */
-export type StepHref = "/setup/profile" | "/setup/passkey" | "/setup/messages";
+export type StepHref = "/setup/terms" | "/setup/profile" | "/setup/passkey" | "/setup/messages";
 export type Step = Readonly<{ id: StepId; title: string; hint: string; href: StepHref; state: StepState }>;
 
 /** What the member has saved, as the roadmap's load reads it. */
-export type Saved = Readonly<{ profile: boolean; passkey: boolean; chat: boolean }>;
+export type Saved = Readonly<{ legal: boolean; profile: boolean; passkey: boolean; chat: boolean }>;
 
 const STEPS: readonly Omit<Step, "state">[] = [
+  // The email check needs no step of its own: the gate sends a member whose email is unconfirmed to /setup/email.
+  { id: "account", title: "Account", hint: "Terms and email", href: "/setup/terms" },
   { id: "profile", title: "Profile", hint: "Your name, picture and privacy", href: "/setup/profile" },
   { id: "confirmations", title: "Confirmations", hint: "A passkey to confirm actions", href: "/setup/passkey" },
   { id: "messages", title: "Messages", hint: "Set up encrypted chat", href: "/setup/messages" },
 ];
 
 export function steps(saved: Saved): readonly Step[] {
-  const done: Record<StepId, boolean> = { profile: saved.profile, confirmations: saved.passkey, messages: false };
+  const done: Record<StepId, boolean> = {
+    account: saved.legal,
+    profile: saved.profile,
+    confirmations: saved.passkey,
+    messages: false,
+  };
   let nextTaken = false;
   return STEPS.filter((step) => step.id !== "messages" || saved.chat).map((step) => {
     if (step.id === "messages") return { ...step, state: "optional" };

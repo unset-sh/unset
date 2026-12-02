@@ -1,7 +1,7 @@
 // The confirmed-email gate's two decisions: whether a route runs for a member, and where the verify page's check
 // leaves them.
 import { describe, expect, test } from "vitest";
-import { afterEmailCheck, emailGate } from "./email-gate.ts";
+import { afterEmailCheck, emailGate, termsGate } from "./email-gate.ts";
 
 describe("emailGate", () => {
   test("only a member whose server said not confirmed is sent to confirm, and only from a required route", () => {
@@ -30,5 +30,17 @@ describe("afterEmailCheck", () => {
       next: "sign_in",
       code: "login.session_ended",
     });
+  });
+});
+
+describe("termsGate", () => {
+  const now = { terms: "2026-12-01", privacy: "2026-12-01" };
+  test("a_member_is_asked_until_they_agree_to_the_versions_served_now_on_required_routes_only", () => {
+    expect(termsGate("required", null, now)).toBe("terms");
+    expect(termsGate("required", { terms: "2026-11-01", privacy: "2026-12-01" }, now)).toBe("terms");
+    expect(termsGate("required", { terms: "2026-12-01", privacy: "2026-11-01" }, now)).toBe("terms");
+    expect(termsGate("required", now, now)).toBe("pass");
+    expect(termsGate("onboarding", null, now)).toBe("pass");
+    expect(termsGate("optional", null, now)).toBe("pass");
   });
 });

@@ -16,6 +16,7 @@ import {
   DevicesRefused,
   EmailInfo,
   EmailUnavailable,
+  LegalAccepted,
   NoSession,
   SessionId,
   SessionInfo,
@@ -176,10 +177,38 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         },
       },
       async ({ session, request, status }) => {
-        const checked = await sessions.email(request.headers, false);
+        const [checked, legal] = await Promise.all([
+          sessions.email(request.headers, false),
+          sessions.legal(request.headers),
+        ]);
         // The session ended between the two reads, or the PDS showed its grant was revoked (which ended it).
-        if (checked === null || checked.status === "ended") return status(401, problem(401, "no_session"));
-        return { did: session.did, expiresAt: session.expiresAt.toISOString(), email: checked.status };
+        if (checked === null || checked.status === "ended" || legal === undefined) {
+          return status(401, problem(401, "no_session"));
+        }
+        return { did: session.did, expiresAt: session.expiresAt.toISOString(), email: checked.status, legal };
+      },
+    )
+    .put(
+      "/me/legal",
+      {
+        // The caller's own agreement, kept on their account: no resource to authorize, and no dependency on the
+        // authorizer, so an authorizer outage cannot hold a member on the terms page.
+        caller: true,
+        parse: "json",
+        body: LegalAccepted,
+        response: { 204: t.Void(), 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "Record that the caller agreed to these versions of the terms and the privacy notice",
+          description:
+            "Web names the versions it showed (the dates at the top of its legal files); they are kept on Better " +
+            "Auth's user with the time (`legalTerms`, `legalPrivacy`, `legalAcceptedAt`) and go with it when the " +
+            "account is deleted. Opening a document records nothing.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, body, status }) => {
+        if (!(await sessions.acceptLegal(request.headers, body))) return status(401, problem(401, "no_session"));
+        return status(204, undefined);
       },
     )
     .post(

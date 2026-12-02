@@ -75,6 +75,11 @@ export type SessionsPort = {
    * grant was revoked, which has already ended every session on it.
    */
   email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
+  /** The versions (dates) of the terms and privacy notice the caller last agreed to; null when never, undefined when
+   * there is no session. */
+  legal(headers: Headers): Promise<{ readonly terms: string; readonly privacy: string } | null | undefined>;
+  /** Records that the caller agreed to these versions now; false when there is no session. */
+  acceptLegal(headers: Headers, versions: { readonly terms: string; readonly privacy: string }): Promise<boolean>;
   signOut(headers: Headers): Promise<"ok" | "no_session" | "failed">;
   /**
    * The member's signed-in browsers, newest first. `sign_in_again`: the session started more than a day ago (Better
