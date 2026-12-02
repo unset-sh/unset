@@ -28,7 +28,7 @@
   title={form?.error ? "Your profile didn't save" : "Introduce yourself"}
   description={form?.error
     ? "Your changes are still here. Please try again."
-    : "Add a name and a little about yourself. You can change these details later."}
+    : "Add a name and a little about yourself. Your name, picture and bio are public on the network."}
 >
   {#if data.profile !== null}
     <div class="flex items-center gap-4">

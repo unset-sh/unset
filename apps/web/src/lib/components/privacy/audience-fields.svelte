@@ -7,12 +7,7 @@
 -->
 <script lang="ts">
   type Lists = Readonly<{ publicFollows: boolean; publicFriends: boolean }>;
-  let {
-    current,
-    lists,
-    listsError,
-    onlyMe = true,
-  }: { current: string; lists: Lists | null; listsError: string | null; onlyMe?: boolean } = $props();
+  let { current, lists, listsError }: { current: string; lists: Lists | null; listsError: string | null } = $props();
 
   const CHOICES = [
     { value: "public", label: "Public", hint: "Anyone can see your page." },
@@ -25,7 +20,6 @@
     },
     { value: "only-me", label: "Only me", hint: "Nobody else." },
   ] as const;
-  const shown = $derived(onlyMe ? CHOICES : CHOICES.filter((choice) => choice.value !== "only-me"));
   const row =
     "flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 has-checked:border-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
   const summary = $derived(
@@ -43,7 +37,7 @@
 
 <fieldset class="m-0 grid gap-3 border-0 p-0">
   <legend class="mb-3 text-sm font-medium">Who can see your page</legend>
-  {#each shown as choice (choice.value)}
+  {#each CHOICES as choice (choice.value)}
     <label class={row}>
       <input
         type="radio"

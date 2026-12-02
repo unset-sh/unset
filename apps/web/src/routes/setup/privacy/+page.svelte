@@ -16,13 +16,12 @@
 <SetupPage
   eyebrow="Profile · Privacy"
   title="Your privacy"
-  description="Choose who can see new pages. You can change this on each page."
+  description="Choose who can see your page. You can change it later in Settings."
 >
   {#if current !== null}
     <form method="POST" action="?/visibility" id="privacy-form" class="grid gap-4">
-      <AudienceFields {current} lists={data.lists} listsError={data.listsError} onlyMe={false} />
+      <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
     </form>
-    <p class="m-0 text-sm text-muted-foreground">Your name, picture and bio stay public on the network.</p>
   {/if}
   {#if error !== null}
     <Alert.Root variant="destructive" role="alert"><Alert.Description>{error}</Alert.Description></Alert.Root>

@@ -44,8 +44,12 @@
         if (credential === null || answer === undefined) throw new Error("no credential");
         answer.value = JSON.stringify(credential.toJSON());
         addForm?.requestSubmit();
-      } catch {
-        prompt = "No passkey was added. Try again when you're ready.";
+      } catch (cause) {
+        // NotAllowedError: the member closed the prompt or it timed out; anything else is the browser refusing.
+        prompt =
+          cause instanceof DOMException && cause.name === "NotAllowedError"
+            ? "No passkey was added. Try again when you're ready."
+            : "This browser couldn't add a passkey here. Try another browser or device.";
         busy = false;
       }
     };
@@ -89,6 +93,6 @@
         <Button type="submit" class="h-12" disabled={!supported || busy}>Add an Unset passkey</Button>
       </form>
     {/if}
-    <Button href={resolve("/setup")} variant="ghost" class="h-12">Back</Button>
+    <Button href={resolve("/setup/privacy")} variant="ghost" class="h-12">Back</Button>
   {/snippet}
 </SetupPage>
