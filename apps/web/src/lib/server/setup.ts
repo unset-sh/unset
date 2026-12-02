@@ -17,9 +17,11 @@ export async function savedSetup(
   const member = locals.member;
   if (member === undefined) throw new Error("setup: reached without a session");
   const accounts = services().accounts;
-  const [profile, passkeys] = await Promise.all([
+  const [profile, passkeys, chatSetup] = await Promise.all([
     accounts.profile(member.token, locals.deadline),
     accounts.passkeys(member.token, locals.deadline),
+    // Optional: chat not answering leaves Messages optional rather than failing the roadmap.
+    config.CHAT_ORIGIN === undefined ? null : accounts.chatSetup(member.token, locals.deadline).catch(() => null),
   ]);
   for (const read of [profile, passkeys]) {
     if (read.ok) continue;
@@ -37,6 +39,7 @@ export async function savedSetup(
       profile: profile.ok && profile.profile.displayName !== undefined,
       passkey: passkeys.ok && passkeys.passkeys.length > 0,
       chat: config.CHAT_ORIGIN !== undefined,
+      chatSetup,
     },
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { after, nextStep, steps } from "./steps.ts";
+import { after, nextStep, reminder, steps } from "./steps.ts";
 
 const states = (saved: Parameters<typeof steps>[0]) => steps(saved).map((step) => `${step.id}:${step.state}`);
 
@@ -34,5 +34,16 @@ describe("setup steps", () => {
       "profile:done",
       "confirmations:done",
     ]);
+  });
+
+  test("messages_follow_chats_own_answer_and_home_reminds_what_is_left", () => {
+    const done = { legal: true, profile: true, passkey: true, chat: true } as const;
+    expect(states({ ...done, chatSetup: "ready" }).at(-1)).toBe("messages:done");
+    expect(states({ ...done, chatSetup: "needs_attention" }).at(-1)).toBe("messages:attention");
+    expect(after({ ...done, chatSetup: "ready" })).toBe("/home");
+    expect(reminder(steps({ ...done, chatSetup: "key_saved" }))).toBe("messages");
+    expect(reminder(steps({ ...done, chatSetup: "ready" }))).toBeNull();
+    expect(reminder(steps({ ...done, passkey: false }))).toBe("setup");
+    expect(reminder(steps({ ...done, chat: false }))).toBeNull();
   });
 });

@@ -222,6 +222,9 @@ export type Refusal = {
  */
 export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 
+/** Where a member's chat setup stands (GET /me/chat/setup). */
+export type ChatSetup = "not_started" | "key_saved" | "ready" | "needs_attention";
+
 /** The versions (dates) of the terms and the privacy notice a member agreed to (#lib/legal/documents.ts). */
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
@@ -248,6 +251,10 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ did: string; expiresAt: string; email: EmailStatus; legal: LegalVersions | null } | null>;
+  /** Where the member's chat setup stands (chat answers `not_started` where it is off); throws when backend cannot say. */
+  chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup>;
+  /** The origin of the server that holds the member's account (their OAuth issuer), or null when unknown. */
+  signInServer(token: string, deadline: AbortSignal): Promise<string | null>;
   /** Records that the member agreed to these versions now. */
   acceptLegal(token: string, versions: LegalVersions, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Asks the member's sign-in server again, now, whether their email is confirmed. */

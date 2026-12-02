@@ -1,7 +1,8 @@
 <script lang="ts">
   // Confirming the email, with no script needed: a check and a sign-out. unset.sh never sees the address and sends no
   // mail; the member's sign-in server (whichever holds their AT Protocol account) confirms it.
-  // shortcut: no "Open my provider" link, as the session read does not carry the member's PDS address; add one when it does.
+  // The link opens the account page an AT Protocol sign-in server serves (@atproto/oauth-provider's /account), seen on
+  // the local PDS; a server without one still answers at its origin.
   import SetupPage from "#lib/components/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -9,7 +10,8 @@
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
-  let { form }: PageProps = $props();
+  let { data, form }: PageProps = $props();
+  const host = $derived(data.server === null ? null : new URL(data.server).host);
   const focus: Attachment<HTMLElement> = (node) => node.focus();
 </script>
 
@@ -42,6 +44,12 @@
     You can also <a class="underline" href={resolve("/(app)/settings/account")}>delete your unset.sh account</a>.
   </p>
   {#snippet actions()}
+    {#if data.server !== null}
+      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the member's own server, on its own origin -->
+      <Button href={`${data.server}/account`} target="_blank" rel="noopener" variant="outline" class="h-12"
+        >Open {host}<span class="sr-only"> (opens in a new tab)</span></Button
+      >
+    {/if}
     <form method="POST" class="grid">
       <Button type="submit" class="h-12">Check again</Button>
     </form>

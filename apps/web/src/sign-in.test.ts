@@ -162,6 +162,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/session") {
     return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email, legal: state.legal });
   }
+  if (method === "GET" && path === "/me/sign-in-server") return json(200, { server: "https://pds.example" });
   if (method === "PUT" && path === "/me/legal") {
     state.legal = body as { terms: string; privacy: string };
     return { status: 204, body: undefined, type: "" };
@@ -771,6 +772,15 @@ describe("first-run setup", () => {
     expect(agreed.status).toBe(303);
     expect(state.legal).toEqual(CURRENT_LEGAL);
     expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  test("home_reminds_a_member_with_setup_left_and_the_email_page_links_their_server", async () => {
+    state.displayName = undefined;
+    const browser = await signedIn();
+    expect((await browser.call("/home")).body).toContain("Finish setting up");
+    state.email = "unconfirmed";
+    expect((await browser.call("/setup/email")).body).toContain('href="https://pds.example/account"');
+    state.email = "confirmed";
   });
 
   test("a_visitor_goes_to_sign_in", async () => {

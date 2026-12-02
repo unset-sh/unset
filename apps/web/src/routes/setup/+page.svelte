@@ -10,7 +10,13 @@
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
-  const LABEL: Record<StepState, string> = { done: "Done", next: "Next", "to-do": "To do", optional: "Optional" };
+  const LABEL: Record<StepState, string> = {
+    done: "Done",
+    next: "Next",
+    "to-do": "To do",
+    optional: "Optional",
+    attention: "Needs attention",
+  };
   const started = $derived(data.steps?.some((step) => step.state === "done") ?? false);
 </script>
 

@@ -508,6 +508,19 @@ export function createBackendAccounts(options: {
         throw new AppError("service.unavailable");
       }),
 
+    chatSetup: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.chat.setup.get(as(token, deadline));
+        if (result.error) throw new AppError("service.unavailable");
+        return result.data.state;
+      }),
+
+    signInServer: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["sign-in-server"].get(as(token, deadline));
+        return result.error ? null : result.data.server;
+      }),
+
     acceptLegal: (token, versions, deadline) =>
       call(async () => {
         const result = await api.me.legal.put(versions, as(token, deadline));

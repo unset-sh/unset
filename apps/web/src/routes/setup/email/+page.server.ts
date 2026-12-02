@@ -15,10 +15,15 @@ function memberOf(locals: App.Locals): Member {
   return locals.member;
 }
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
+  const member = memberOf(locals);
   // Nothing to confirm: a member the gate lets through has no reason to stay.
-  if (memberOf(locals).email !== "unconfirmed") redirect(303, SIGNED_IN_PATH);
-  return {};
+  if (member.email !== "unconfirmed") redirect(303, SIGNED_IN_PATH);
+  // Where the member confirms it; the page names no server when backend cannot say.
+  const server = await services()
+    .accounts.signInServer(member.token, locals.deadline)
+    .catch(() => null);
+  return { server };
 };
 
 export const actions: Actions = {

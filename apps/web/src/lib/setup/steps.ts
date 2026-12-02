@@ -3,18 +3,24 @@
 // home, not here.
 // shortcut: the privacy page has no "saved" signal (no choice reads as public), so it counts as done with the
 // profile; give it its own state once GET /me/page/audience tells an unset choice apart.
-// shortcut: whether chat's recovery key and passkey are set up lives on unset.cc, so Messages never shows done here;
-// read it once the chat door answers that for unset.sh.
+// Messages reads chat's own answer (GET /me/chat/setup): done once ready, flagged when a setup stopped half-way.
 
 export type StepId = "account" | "profile" | "confirmations" | "messages";
-export type StepState = "done" | "next" | "to-do" | "optional";
+export type StepState = "done" | "next" | "to-do" | "optional" | "attention";
 
 /** A step's page; each is a route and its own path. */
 export type StepHref = "/setup/terms" | "/setup/profile" | "/setup/passkey" | "/setup/messages";
 export type Step = Readonly<{ id: StepId; title: string; hint: string; href: StepHref; state: StepState }>;
 
 /** What the member has saved, as the roadmap's load reads it. */
-export type Saved = Readonly<{ legal: boolean; profile: boolean; passkey: boolean; chat: boolean }>;
+export type Saved = Readonly<{
+  legal: boolean;
+  profile: boolean;
+  passkey: boolean;
+  chat: boolean;
+  /** Chat's own answer, or null when it could not be read. */
+  chatSetup?: "not_started" | "key_saved" | "ready" | "needs_attention" | null;
+}>;
 
 const STEPS: readonly Omit<Step, "state">[] = [
   // The email check needs no step of its own: the gate sends a member whose email is unconfirmed to /setup/email.
@@ -33,7 +39,11 @@ export function steps(saved: Saved): readonly Step[] {
   };
   let nextTaken = false;
   return STEPS.filter((step) => step.id !== "messages" || saved.chat).map((step) => {
-    if (step.id === "messages") return { ...step, state: "optional" };
+    if (step.id === "messages") {
+      const state =
+        saved.chatSetup === "ready" ? "done" : saved.chatSetup === "needs_attention" ? "attention" : "optional";
+      return { ...step, state };
+    }
     if (done[step.id]) return { ...step, state: "done" };
     const state = nextTaken ? "to-do" : "next";
     nextTaken = true;
@@ -44,8 +54,15 @@ export function steps(saved: Saved): readonly Step[] {
 /** The first required step left, or null when the required ones are all done. */
 export const nextStep = (list: readonly Step[]): Step | null => list.find((step) => step.state === "next") ?? null;
 
-/** Where a page goes once its own step is saved: the next required step, else Messages when offered, else home. */
+/** Where a page goes once its own step is saved: the next required step, else Messages when left to do, else home. */
 export function after(saved: Saved): string {
   const list = steps(saved);
-  return nextStep(list)?.href ?? list.find((step) => step.id === "messages")?.href ?? "/home";
+  const messages = list.find((step) => step.id === "messages" && step.state !== "done");
+  return nextStep(list)?.href ?? messages?.href ?? "/home";
+}
+
+/** What home asks of the member: the required steps left, or Messages when chat setup is open, else nothing. */
+export function reminder(list: readonly Step[]): "setup" | "messages" | null {
+  if (nextStep(list) !== null) return "setup";
+  return list.some((step) => step.id === "messages" && step.state !== "done") ? "messages" : null;
 }
