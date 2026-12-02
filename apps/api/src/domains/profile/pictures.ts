@@ -1,12 +1,16 @@
 // The member's pictures page: every library image in their two stores (the public repo and the personal space), read
-// from the PDS each time, with the cards that use it. Deleting one removes it from every card first, then deletes its
-// record; the lexicon already says a reader shows nothing for a reference to a deleted image, so this only keeps the
-// cards tidy. A markdown card loses the picture's `![…](at://…)` from its text too; a text that still names the picture
+// from the PDS each time, with the cards that use it. A picture is one file (its blob CID): the same file may have a
+// record in each store, because a private picture is copied into the repo when a public card uses it. A new picture
+// starts in the space, so it is private until a card uses it. Deleting one removes it from every card first, then
+// deletes its records; the lexicon already says a reader shows nothing for a reference to a deleted image, so this only
+// keeps the cards tidy. A markdown card loses the picture's `![…](at://…)` from its text too; a text that still names the picture
 // some other way is refused rather than left pointing at nothing.
 import { markdownImageDestinations } from "../image/document.ts";
-import { parseImageRecord } from "../image/image.ts";
+import { blobCid } from "@unset-sh/lexicons";
+import { newImageRecord, parseImageRecord } from "../image/image.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
+import type { DraftPictures } from "./own-documents.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { CARD_COLLECTION } from "./public-page.ts";
 import type { StoreFailure } from "./store.ts";
@@ -17,13 +21,17 @@ export type Stores = Readonly<Record<Store, CardRepo>>;
 /** A card that shows the picture: its store, record key and kind (the last part of its content's $type). */
 export type PictureUse = { readonly store: Store; readonly card: string; readonly kind: string };
 
+/** One library image record of the picture: where it is, its key and the version a use names. */
+export type PictureRecord = { readonly store: Store; readonly rkey: string; readonly cid: string };
+
 export type Picture = {
-  readonly store: Store;
-  readonly rkey: string;
-  readonly cid: string;
+  /** The file's blob CID, the same in every record of it. */
+  readonly file: string;
   readonly width: number;
   readonly height: number;
+  /** When its first record was made. */
   readonly createdAt: string;
+  readonly records: readonly PictureRecord[];
   readonly uses: readonly PictureUse[];
 };
 
@@ -94,26 +102,37 @@ async function read(repo: CardRepo, did: Did): Promise<{ readonly ok: true; read
   return { ok: true, read: { images: images.records, cards: cards.records } };
 }
 
-const imageUri = (did: Did, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
-
-/**
- * Every valid library image in both stores, newest first, with the cards in either store that use it. A space the grant
- * does not reach counts as empty.
- */
-export async function listPictures(
-  stores: Stores,
-  did: Did,
-): Promise<{ readonly ok: true; readonly pictures: readonly Picture[] } | Failed> {
+/** Both stores read; a space the grant does not reach counts as empty, as GET /me/page/documents has it. */
+async function readBoth(stores: Stores, did: Did): Promise<{ readonly ok: true; reads: Map<Store, Read> } | Failed> {
   const reads = new Map<Store, Read>();
-  for (const store of ["public", "private"] as const) {
+  for (const store of ["private", "public"] as const) {
     const result = await read(stores[store], did);
-    // A grant without the space permission could never have made a private picture (as GET /me/page/documents).
     if (!result.ok && store === "private" && result.failure === "scope_missing") continue;
     if (!result.ok) return result;
     reads.set(store, result.read);
   }
+  return { ok: true, reads };
+}
+
+const imageUri = (did: Did, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
+
+/** The record's file and pixel size, or undefined for a record that breaks the lexicon. */
+function fileOf(record: ListedRecord) {
+  const parsed = parseImageRecord(record.value);
+  if (!parsed.ok) return undefined;
+  const { aspectRatio, createdAt, image } = parsed.record;
+  return { file: blobCid(image), width: aspectRatio.width, height: aspectRatio.height, createdAt };
+}
+
+/** Every valid picture in both stores, newest first, with its records and the cards in either store that use them. */
+export async function listPictures(
+  stores: Stores,
+  did: Did,
+): Promise<{ readonly ok: true; readonly pictures: readonly Picture[] } | Failed> {
+  const both = await readBoth(stores, did);
+  if (!both.ok) return both;
   const uses = new Map<string, PictureUse[]>();
-  for (const [store, { cards }] of reads) {
+  for (const [store, { cards }] of both.reads) {
     for (const card of cards) {
       const content = isObject(card.value) ? card.value.content : undefined;
       for (const uri of imageUris(content)) {
@@ -121,64 +140,68 @@ export async function listPictures(
       }
     }
   }
-  const pictures: Picture[] = [];
-  for (const [store, { images }] of reads) {
+  const pictures = new Map<string, { -readonly [K in keyof Picture]: Picture[K] } & { records: PictureRecord[] }>();
+  for (const [store, { images }] of both.reads) {
     for (const image of images) {
-      const parsed = parseImageRecord(image.value);
-      if (!parsed.ok) continue;
-      const { aspectRatio, createdAt } = parsed.record;
-      pictures.push({
-        store,
-        rkey: image.rkey,
-        cid: image.cid,
-        width: aspectRatio.width,
-        height: aspectRatio.height,
-        createdAt,
-        uses: uses.get(imageUri(did, image.rkey)) ?? [],
-      });
+      const file = fileOf(image);
+      if (file === undefined) continue;
+      const picture = pictures.get(file.file) ?? { ...file, records: [], uses: [] };
+      picture.records.push({ store, rkey: image.rkey, cid: image.cid });
+      picture.uses = [...picture.uses, ...(uses.get(imageUri(did, image.rkey)) ?? [])];
+      if (file.createdAt < picture.createdAt) picture.createdAt = file.createdAt;
+      pictures.set(file.file, picture);
     }
   }
-  pictures.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { ok: true, pictures };
+  return { ok: true, pictures: [...pictures.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
 }
 
 export type DeleteRefusal = "not_found" | "card_kept" | "conflict" | "unconfirmed";
 
 /**
- * Removes picture `rkey` of `store` from every card that uses it, then deletes its record. One commit per store, the
- * other store's first, each swapped on the head read before its cards: a change in between is a `conflict` and that
- * store is not written. shortcut: if the owning store's commit fails after the other's landed, those cards have lost
- * the picture while it stays listed; deleting again finishes it. Upgrade when a space commit can join a repo commit.
+ * Removes picture `file` (its blob CID) from every card that uses any of its records, then deletes those records. One
+ * commit per store, each swapped on the head read before its cards: a change in between is a `conflict` and that store
+ * is not written. shortcut: if the second store's commit fails after the first landed, the picture stays listed in
+ * the second; deleting again finishes it. Upgrade when a space commit can join a repo commit.
  */
 export async function deletePicture(
   stores: Stores,
   did: Did,
-  store: Store,
-  rkey: string,
+  file: string,
 ): Promise<
   { readonly ok: true } | Failed | { readonly ok: false; readonly code: DeleteRefusal; readonly card?: string }
 > {
-  const uri = imageUri(did, rkey);
-  const order: readonly Store[] = store === "public" ? ["private", "public"] : ["public", "private"];
+  const both = await readBoth(stores, did);
+  if (!both.ok) return both;
+  const named = new Set(
+    [...both.reads].flatMap(([, { images }]) =>
+      images.filter((image) => fileOf(image)?.file === file).map((image) => imageUri(did, image.rkey)),
+    ),
+  );
+  if (named.size === 0) return { ok: false, code: "not_found" };
   const plans: { store: Store; head: string; writes: DocumentWrite[] }[] = [];
-  for (const each of order) {
-    const repo = stores[each];
+  for (const store of both.reads.keys()) {
+    const repo = stores[store];
     const head = await repo.latestCommit(did);
     if (!head.ok) return head;
+    // Read again after the head, so the swap protects exactly what the writes are built from.
     const result = await read(repo, did);
     if (!result.ok) return result;
     const writes: DocumentWrite[] = [];
     for (const card of result.read.cards) {
-      if (!isObject(card.value) || !imageUris(card.value.content).has(uri)) continue;
-      const content = withoutImage(card.value.content, uri);
-      if (content === undefined) return { ok: false, code: "card_kept", card: card.rkey };
+      if (!isObject(card.value)) continue;
+      let content: unknown = card.value.content;
+      const shown = imageUris(content);
+      if (![...named].some((uri) => shown.has(uri))) continue;
+      for (const uri of named) {
+        content = withoutImage(content, uri);
+        if (content === undefined) return { ok: false, code: "card_kept", card: card.rkey };
+      }
       writes.push({ op: "update", collection: CARD_COLLECTION, rkey: card.rkey, record: { ...card.value, content } });
     }
-    if (each === store) {
-      if (!result.read.images.some((image) => image.rkey === rkey)) return { ok: false, code: "not_found" };
-      writes.push({ op: "delete", collection: IMAGE_COLLECTION, rkey });
+    for (const image of result.read.images) {
+      if (fileOf(image)?.file === file) writes.push({ op: "delete", collection: IMAGE_COLLECTION, rkey: image.rkey });
     }
-    plans.push({ store: each, head: head.cid, writes });
+    plans.push({ store, head: head.cid, writes });
   }
   for (const plan of plans) {
     if (plan.writes.length === 0) continue;
@@ -191,4 +214,44 @@ export async function deletePicture(
     }
   }
   return { ok: true };
+}
+
+export type AddRefusal = "image_draft_missing" | "record_invalid" | "conflict" | "unconfirmed";
+
+/**
+ * Picture draft `id` kept in `repo` (the member's personal space: a new picture is private until a card uses it), as
+ * one library image record. The same file already there is answered as it is, not stored twice.
+ */
+export async function addPicture(
+  repo: CardRepo,
+  drafts: DraftPictures,
+  did: Did,
+  id: string,
+  now: string,
+): Promise<
+  | { readonly ok: true; readonly record: Omit<PictureRecord, "store"> }
+  | { readonly ok: false; readonly failure: StoreFailure | "unavailable" }
+  | { readonly ok: false; readonly code: AddRefusal }
+> {
+  const draft = await drafts.draft(did, id);
+  if (draft === "unavailable") return { ok: false, failure: "unavailable" };
+  if (draft === undefined) return { ok: false, code: "image_draft_missing" };
+  const uploaded = await repo.uploadPicture(did, draft.webp);
+  if (!uploaded.ok) return uploaded;
+  const head = await repo.latestCommit(did);
+  if (!head.ok) return head;
+  const images = await repo.listRecords(did, IMAGE_COLLECTION);
+  if (!images.ok) return images;
+  const same = images.records.find((image) => fileOf(image)?.file === uploaded.file.ref.$link);
+  if (same !== undefined) return { ok: true, record: { rkey: same.rkey, cid: same.cid } };
+  const record = newImageRecord(uploaded.file, draft, now);
+  if (record === undefined) return { ok: false, code: "record_invalid" };
+  const rkey = repo.allocateRkey();
+  const written = await repo.applyWrites(did, [{ op: "create", collection: IMAGE_COLLECTION, rkey, record }], head.cid);
+  if (!written.ok) {
+    const { failure } = written;
+    return failure === "conflict" || failure === "unconfirmed" ? { ok: false, code: failure } : { ok: false, failure };
+  }
+  const cid = written.records[0]?.cid;
+  return cid === undefined ? { ok: false, code: "unconfirmed" } : { ok: true, record: { rkey, cid } };
 }

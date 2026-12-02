@@ -13,7 +13,9 @@ import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { type PublicReadFailure, publicAgent, publicReadFailure, readPublicRecord } from "./pds/public-record.ts";
 
-export type PublicImageResult = { readonly ok: true; readonly bytes: Uint8Array } | PublicReadFailure;
+export type PublicImageResult =
+  | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: { width: number; height: number } }
+  | PublicReadFailure;
 
 export type PublicImageOptions = {
   /** The guarded fetch for the DID document and the record (bounded to 1 MiB here, as every atproto response). */
@@ -52,7 +54,9 @@ export function createPublicImages(options: PublicImageOptions) {
       } catch (error) {
         return publicReadFailure(error, "BlobNotFound");
       }
-      return (await isRecordFile(parsed.record, bytes)) ? { ok: true, bytes } : { ok: false, reason: "failed" };
+      return (await isRecordFile(parsed.record, bytes))
+        ? { ok: true, bytes, pixels: parsed.record.aspectRatio }
+        : { ok: false, reason: "failed" };
     },
 
     /**

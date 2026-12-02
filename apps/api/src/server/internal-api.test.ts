@@ -1638,6 +1638,8 @@ describe("route access", () => {
     "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
     "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
     "POST /me/images": PICTURE,
+    "POST /me/images/from-library": { rkey: "3jzfcijpj2z2a", cid: "bafyreicidcidcid" },
+    "POST /me/pictures": { draft: "00000000-0000-4000-8000-000000000001" },
     "POST /me/chat/tickets": { state: "S".repeat(43) },
     "POST /chat-door/contacts": { envelope: "a.b" },
     "POST /chat-door/names": { envelope: "a.b" },
@@ -1655,7 +1657,7 @@ describe("route access", () => {
           .replaceAll(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":kind", "follow")
-          .replace(":store", "public")}`,
+          .replace(":file", "bafyfile")}`,
         {
           method,
           ...requestBody(bodyFor[route]),
@@ -1745,7 +1747,7 @@ describe("route access", () => {
         .replace(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
         .replace(":kind", "follow")
         .replace(":rkey", "3jzfcijpj2z2i")
-        .replace(":store", "public")
+        .replace(":file", "bafyfile")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");

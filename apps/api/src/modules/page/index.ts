@@ -5,7 +5,7 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
-import { deletePicture, listPictures } from "../../domains/profile/pictures.ts";
+import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
   type DraftPictures,
   inReadingOrder,
@@ -26,6 +26,9 @@ import {
   PageBody,
   PageEditBody,
   PageRefused,
+  NewPictureAnswer,
+  NewPictureBody,
+  NewPictureRefused,
   PictureConflict,
   PictureParams,
   PicturesBody,
@@ -363,15 +366,24 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
         detail: {
           summary: "The caller's pictures",
           description:
-            "Every `sh.unset.embed.image` record in the caller's repo (`public`) and personal space (`private`), " +
-            "newest first, read from their PDS, with the cards in either store whose content uses it. A record " +
-            "that breaks the lexicon is left out. A grant without the space permission lists the repo only.",
+            "The caller's pictures, newest first, read from their PDS: one per file (`file`, its blob CID), with its " +
+            "`sh.unset.embed.image` records in their repo (`public`) and personal space (`private`), and the cards " +
+            "in either store whose content uses one. A record that breaks the lexicon is left out. A grant without " +
+            "the space permission lists the repo only.",
           tags: ["page"],
         },
       },
       async ({ session, status }) => {
         const result = await listPictures({ public: cards, private: privateCards }, session.did);
-        if (result.ok) return { data: result.pictures.map((picture) => ({ ...picture, uses: [...picture.uses] })) };
+        if (result.ok) {
+          return {
+            data: result.pictures.map((picture) => ({
+              ...picture,
+              records: [...picture.records],
+              uses: [...picture.uses],
+            })),
+          };
+        }
         const { failure } = result;
         switch (failure) {
           case "session_ended":
@@ -387,8 +399,69 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
         }
       },
     )
+    .post(
+      "/me/pictures",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        body: NewPictureBody,
+        response: {
+          201: NewPictureAnswer,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: NewPictureRefused[404],
+          409: NewPictureRefused[409],
+          502: NewPictureRefused[502],
+          503: NewPictureRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Keep a picture in the caller's pictures, privately",
+          description:
+            "Stores picture draft `draft` (POST /me/images) as an `sh.unset.embed.image` record in the caller's " +
+            "personal space, so it is private until a card uses it; the same file already there is answered as it " +
+            "is. `image_draft_missing`: the draft expired or is not the caller's. `scope_missing`: the sign-in " +
+            "predates the space permission. `conflict`: the space changed meanwhile; try again.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, body, status }) => {
+        const result = await addPicture(privateCards, images, session.did, body.draft, new Date().toISOString());
+        if (result.ok) return status(201, result.record);
+        if ("code" in result) {
+          const { code } = result;
+          switch (code) {
+            case "image_draft_missing":
+              return status(404, problem(404, code));
+            case "conflict":
+              return status(409, problem(409, code));
+            case "record_invalid":
+              return status(502, problem(502, code));
+            case "unconfirmed":
+              return status(502, problem(502, "failed"));
+            default:
+              return unreachable(code);
+          }
+        }
+        const { failure } = result;
+        switch (failure) {
+          case "session_ended":
+            return status(401, problem(401, failure));
+          case "scope_missing":
+            return status(403, problem(403, failure));
+          case "failed":
+            return status(502, problem(502, failure));
+          case "pds_unreachable":
+          case "unavailable":
+            return status(503, problem(503, failure));
+          default:
+            return unreachable(failure);
+        }
+      },
+    )
     .delete(
-      "/me/pictures/:store/:rkey",
+      "/me/pictures/:file",
       {
         authz: { resource: "profile", action: "update" },
         params: PictureParams,
@@ -405,9 +478,9 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
         detail: {
           summary: "Delete one of the caller's pictures, and take it out of every card",
           description:
-            "Removes every use of the picture from the caller's cards in both stores (a markdown card loses its " +
-            "`![…](at://…)` too), then deletes the record: one commit per store, the other store's first. " +
-            "`not_found`: no such picture in `store`. `card_kept`: a card's text names the picture in a form not " +
+            "Removes every use of picture `file` (its blob CID) from the caller's cards in both stores (a markdown " +
+            "card loses its `![…](at://…)` too), then deletes its records: one commit per store. " +
+            "`not_found`: no record of that file. `card_kept`: a card's text names the picture in a form not " +
             "removed here; nothing was written. `conflict`: the repo or space changed during the delete; read " +
             "again. A commit that failed after the other store's landed leaves the picture listed; deleting again " +
             "finishes it.",
@@ -415,12 +488,7 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
         },
       },
       async ({ session, params, status }) => {
-        const result = await deletePicture(
-          { public: cards, private: privateCards },
-          session.did,
-          params.store,
-          params.rkey,
-        );
+        const result = await deletePicture({ public: cards, private: privateCards }, session.did, params.file);
         if (result.ok) return status(204, undefined);
         if ("code" in result) {
           const { code } = result;

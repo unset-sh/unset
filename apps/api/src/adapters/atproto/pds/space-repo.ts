@@ -291,7 +291,8 @@ export function createPrivateImages(pdsCall: PdsCall) {
       rkey: string,
       cid: string,
     ): Promise<
-      { readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly reason: "not_found" }
+      | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
+      | { readonly ok: false; readonly reason: "not_found" }
     > {
       const result = await pdsCall(
         context(),
@@ -307,12 +308,12 @@ export function createPrivateImages(pdsCall: PdsCall) {
           const response = await agent.fetchHandler(path, { method: "GET" });
           if (!response.ok) return null;
           const bytes = new Uint8Array(await response.arrayBuffer());
-          return (await isRecordFile(parsed.record, bytes)) ? bytes : null;
+          return (await isRecordFile(parsed.record, bytes)) ? { bytes, pixels: parsed.record.aspectRatio } : null;
         },
         { idempotent: true },
       );
       return result.kind === "ok" && result.value !== null
-        ? { ok: true, bytes: result.value }
+        ? { ok: true, ...result.value }
         : { ok: false, reason: "not_found" };
     },
   };

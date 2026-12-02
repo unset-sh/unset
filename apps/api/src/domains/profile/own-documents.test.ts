@@ -1520,6 +1520,32 @@ describe("saveOwnedDocuments with draft pictures", () => {
     expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
   });
 
+  test("a_draft_of_a_file_the_store_already_holds_uses_that_record", async () => {
+    const writes: DocumentWrite[][] = [];
+    const { pictures } = drafts(file);
+    const held = {
+      $type: "sh.unset.embed.image",
+      image: FILE,
+      aspectRatio: { width: 640, height: 480 },
+      createdAt: NOW,
+    };
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, {
+        listRecords: async () => ({ ok: true, records: [{ rkey: "3jzfcijpj2z2w", cid: IMAGE_CID, value: held }] }),
+      }),
+      DID,
+      save([kept, { draft: DRAFT, alt: "Harbour" }]),
+      NOW,
+      pictures,
+    );
+    expect(writes[0]?.map((write) => [write.op, write.collection])).toEqual([["update", "sh.unset.card"]]);
+    expect((writes[0]?.[0]?.record as { content: { images: unknown[] } }).content.images).toEqual([
+      kept,
+      { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2w`, cid: IMAGE_CID }, alt: "Harbour" },
+    ]);
+    expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
+  });
+
   test("a_new_pictures_card_publishes_its_drafts_in_the_same_commit", async () => {
     const writes: DocumentWrite[][] = [];
     const keys = [IMAGE_RKEY, NEW];

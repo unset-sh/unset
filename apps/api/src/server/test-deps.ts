@@ -127,6 +127,7 @@ export function testDeps(
   const images: ImageUploads = {
     open: false,
     upload: unused("images.upload"),
+    reuse: unused("images.reuse"),
     draft: unused("images.draft"),
     ...overrides.images,
   };

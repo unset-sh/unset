@@ -6,6 +6,7 @@ import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { Pixels } from "../../domains/image/image.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -14,6 +15,7 @@ import {
   AvatarParams,
   AvatarQuery,
   DraftBody,
+  LibraryDraftBody,
   LibraryImageParams,
   LibraryImageRefused,
   MAX_UPLOAD_BYTES,
@@ -27,7 +29,8 @@ export type LibraryImagesPort = {
     rkey: string,
     cid: string,
   ): Promise<
-    | { readonly ok: true; readonly bytes: Uint8Array }
+    /** `pixels`: the record's size, given for a library image (not the avatar). */
+    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
     | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   >;
   /** The picture `did` chose as their avatar, and only when its blob CID is `cid` if one is given. */
@@ -40,7 +43,10 @@ export type PrivateImagesPort = {
     did: Did,
     rkey: string,
     cid: string,
-  ): Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly reason: "not_found" }>;
+  ): Promise<
+    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
+    | { readonly ok: false; readonly reason: "not_found" }
+  >;
 };
 
 export type ImageDeps = {
@@ -221,6 +227,70 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
           }
         } finally {
           uploading.delete(session.did);
+        }
+      },
+    )
+    .post(
+      "/me/images/from-library",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        body: LibraryDraftBody,
+        response: {
+          201: DraftBody,
+          401: UploadRefused[401],
+          403: UploadRefused[403],
+          404: LibraryImageRefused[404],
+          429: UploadRefused[429],
+          503: UploadRefused[503],
+          ...ALWAYS,
+          422: UploadRefused[422],
+        },
+        detail: {
+          summary: "A draft of one of the caller's own pictures, for a card",
+          description:
+            "Reads the caller's `sh.unset.embed.image` record `rkey` at version `cid` from their repo, or else their " +
+            "personal space, and keeps its WebP file as a draft (as POST /me/images answers one), checked again but " +
+            "not converted, so a save stores the very same file and reuses the store's record of it. " +
+            "`not_found`: no such record of the caller's, or the picture check refused it. `refused`: the check " +
+            "refused it now. `uploads_off`, `too_many`, `unavailable`: as for an upload.",
+          tags: ["images"],
+        },
+      },
+      async ({ session, body, status }) => {
+        let read: Awaited<ReturnType<LibraryImagesPort["read"]>> = await libraryImages.read(
+          session.did,
+          body.rkey,
+          body.cid,
+        );
+        if (!read.ok && read.reason === "not_found") read = await privateImages.read(session.did, body.rkey, body.cid);
+        if (!read.ok) {
+          return read.reason === "not_found"
+            ? status(404, problem(404, "not_found"))
+            : status(503, problem(503, "unavailable"));
+        }
+        if (read.pixels === undefined) return status(503, problem(503, "unavailable"));
+        const result = await images.reuse(session.did, { webp: read.bytes, ...read.pixels });
+        if (result.ok) return status(201, { ...result.draft });
+        const { code } = result;
+        switch (code) {
+          case "uploads_off":
+            return status(403, problem(403, code));
+          case "refused":
+          case "unsupported":
+          case "animated":
+          case "unreadable":
+          case "too_detailed":
+            return status(422, problem(422, code));
+          case "too_many":
+            return status(429, problem(429, code));
+          case "too_large":
+            return status(422, problem(422, "unsupported"));
+          case "busy":
+          case "unavailable":
+            return status(503, problem(503, code));
+          default:
+            return unreachable(code);
         }
       },
     );

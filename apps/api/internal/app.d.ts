@@ -1951,90 +1951,87 @@ declare function routes(): {
             };
         };
         pictures: {
-            ":store": {
-                ":rkey": {
-                    delete: {
-                        body: {};
-                        params: {
-                            store: "private" | "public";
-                            rkey: string;
-                        };
-                        query: {};
-                        headers: {};
-                        response: {
-                            204: void;
-                            400: {
-                                type: "about:blank";
-                                title: "Bad Request";
-                                status: 400;
-                                code: "invalid_request";
-                            };
-                            401: {
-                                type: "about:blank";
-                                title: "Unauthorized";
-                                status: 401;
-                                code: "no_session" | "session_ended";
-                            };
-                            403: {
-                                type: "about:blank";
-                                title: "Forbidden";
-                                status: 403;
-                                code: "forbidden" | "scope_missing" | "untrusted_origin";
-                            } | {
-                                readonly type: "about:blank";
-                                readonly title: "Forbidden";
-                                readonly status: 403;
-                                readonly code: "untrusted_origin";
-                            };
-                            404: {
-                                type: "about:blank";
-                                title: "Not Found";
-                                status: 404;
-                                code: "not_found";
-                            };
-                            409: {
-                                type: "about:blank";
-                                title: "Conflict";
-                                status: 409;
-                                code: "card_kept" | "conflict";
-                            };
-                            422: {
-                                type: "about:blank";
-                                title: "Unprocessable Content";
-                                status: 422;
-                                code: "invalid_request";
-                            } | {
-                                readonly type: "about:blank";
-                                readonly title: "Unprocessable Content";
-                                readonly status: 422;
-                                readonly code: "invalid_request";
-                            };
-                            500: {
-                                type: "about:blank";
-                                title: "Internal Server Error";
-                                status: 500;
-                                code: "failed";
-                            } | {
-                                readonly type: "about:blank";
-                                readonly title: "Internal Server Error";
-                                readonly status: 500;
-                                readonly code: "failed";
-                            };
-                            502: {
-                                type: "about:blank";
-                                title: "Bad Gateway";
-                                status: 502;
-                                code: "failed" | "record_invalid";
-                            };
-                            503: {
-                                type: "about:blank";
-                                title: "Service Unavailable";
-                                status: 503;
-                                code: "authorization_unavailable" | "pds_unreachable";
-                            };
-                        };
-                        error: never;
+            ":file": {
+                delete: {
+                    body: {};
+                    params: {
+                        file: string;
                     };
+                    query: {};
+                    headers: {};
+                    response: {
+                        204: void;
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session" | "session_ended";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "scope_missing" | "untrusted_origin";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        409: {
+                            type: "about:blank";
+                            title: "Conflict";
+                            status: 409;
+                            code: "card_kept" | "conflict";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        502: {
+                            type: "about:blank";
+                            title: "Bad Gateway";
+                            status: 502;
+                            code: "failed" | "record_invalid";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable" | "pds_unreachable";
+                        };
+                    };
+                    error: never;
                 };
             };
             get: {
@@ -2045,12 +2042,15 @@ declare function routes(): {
                 response: {
                     200: {
                         data: {
-                            store: "private" | "public";
-                            rkey: string;
-                            cid: string;
+                            file: string;
                             width: number;
                             height: number;
                             createdAt: string;
+                            records: {
+                                store: "private" | "public";
+                                rkey: string;
+                                cid: string;
+                            }[];
                             uses: {
                                 store: "private" | "public";
                                 card: string;
@@ -2114,6 +2114,90 @@ declare function routes(): {
                         title: "Service Unavailable";
                         status: 503;
                         code: "authorization_unavailable" | "pds_unreachable";
+                    };
+                };
+                error: never;
+            };
+            post: {
+                body: {
+                    draft: string;
+                };
+                params: {};
+                query: {};
+                headers: {};
+                response: {
+                    201: {
+                        rkey: string;
+                        cid: string;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "scope_missing" | "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    404: {
+                        type: "about:blank";
+                        title: "Not Found";
+                        status: 404;
+                        code: "image_draft_missing";
+                    };
+                    409: {
+                        type: "about:blank";
+                        title: "Conflict";
+                        status: 409;
+                        code: "conflict";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    502: {
+                        type: "about:blank";
+                        title: "Bad Gateway";
+                        status: 502;
+                        code: "failed" | "record_invalid";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "pds_unreachable" | "unavailable";
                     };
                 };
                 error: never;
@@ -2979,6 +3063,88 @@ declare function routes(): {
 } & {
     me: {
         images: {
+            "from-library": {
+                post: {
+                    body: {
+                        rkey: string;
+                        cid: string;
+                    };
+                    params: {};
+                    query: {};
+                    headers: {};
+                    response: {
+                        201: {
+                            id: string;
+                            width: number;
+                            height: number;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session" | "session_ended";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "forbidden" | "untrusted_origin" | "uploads_off";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "animated" | "invalid_request" | "refused" | "too_detailed" | "unreadable" | "unsupported";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        429: {
+                            type: "about:blank";
+                            title: "Too Many Requests";
+                            status: 429;
+                            code: "too_many";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable" | "busy" | "unavailable";
+                        };
+                    };
+                    error: never;
+                };
+            };
             post: {
                 body: {
                     readonly byteLength: number;

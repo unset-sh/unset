@@ -1,28 +1,25 @@
-// pictures.ts: the member's library images from both stores with the cards that use them, and a delete that takes the
-// picture out of every card before the record goes.
+// pictures.ts: the member's pictures from both stores, one per file, with the cards that use them; a delete that takes
+// the picture out of every card before its records go; and a new picture kept privately in the space.
 import { describe, expect, test } from "bun:test";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import type { DocumentWrite } from "./page-commit.ts";
-import { deletePicture, imageUris, listPictures, type Stores, withoutImage } from "./pictures.ts";
+import { addPicture, deletePicture, imageUris, listPictures, type Stores, withoutImage } from "./pictures.ts";
 
 const DID = "did:plc:pictures" as Parameters<typeof listPictures>[1];
+const FILE_A = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
+const FILE_B = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
 const uri = (rkey: string) => `at://${DID}/sh.unset.embed.image/${rkey}`;
 const use = (rkey: string) => ({ image: { uri: uri(rkey), cid: `cid-${rkey}` }, alt: "" });
-const image = (createdAt: string) => ({
+const image = (createdAt: string, file = FILE_A) => ({
   $type: "sh.unset.embed.image",
-  image: {
-    $type: "blob",
-    ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
-    mimeType: "image/webp",
-    size: 10,
-  },
+  image: { $type: "blob", ref: { $link: file }, mimeType: "image/webp", size: 10 },
   aspectRatio: { width: 4, height: 3 },
   createdAt,
 });
 const card = (content: unknown) => ({ $type: "sh.unset.card", content, createdAt: "2026-12-01T00:00:00.000Z" });
 
-/** A store holding `images` and `cards` by rkey; its writes are recorded and swapped on a head that moves. */
-function store(images: Record<string, unknown>, cards: Record<string, unknown>) {
+/** A store holding `images` and `cards` by rkey; its writes are recorded and swapped on a head that does not move. */
+function store(images: Record<string, unknown>, cards: Record<string, unknown>, extra: Partial<CardRepo> = {}) {
   const written: { writes: readonly DocumentWrite[]; swap: string }[] = [];
   const listed = (records: Record<string, unknown>): ListedRecord[] =>
     Object.entries(records).map(([rkey, value]) => ({ rkey, cid: `cid-${rkey}`, value }));
@@ -34,8 +31,12 @@ function store(images: Record<string, unknown>, cards: Record<string, unknown>) 
     }),
     applyWrites: async (_did: string, writes: readonly DocumentWrite[], swap: string) => {
       written.push({ writes, swap });
-      return { ok: true, records: [] };
+      return {
+        ok: true,
+        records: writes.flatMap((w) => (w.op === "delete" ? [] : [{ rkey: w.rkey, cid: "new-cid" }])),
+      };
     },
+    ...extra,
   } as unknown as CardRepo;
   return { repo, written };
 }
@@ -66,34 +67,41 @@ describe("imageUris and withoutImage", () => {
   });
 
   test("a text that still names the picture another way is refused", () => {
-    const doc = {
-      $type: "sh.unset.md.defs#document",
-      text: `![shore][a]\n\n[a]: ${uri("a")}`,
-      images: [use("a")],
-    };
+    const doc = { $type: "sh.unset.md.defs#document", text: `![shore][a]\n\n[a]: ${uri("a")}`, images: [use("a")] };
     expect(withoutImage(doc, uri("a"))).toBeUndefined();
   });
 });
 
 describe("listPictures", () => {
-  test("lists both stores newest first, each with the cards that use it", async () => {
+  test("one picture per file, newest first, with every record and the cards using any of them", async () => {
     const open = store(
-      { a: image("2026-12-01T00:00:00.000Z"), broken: { nope: true } },
-      {
-        c1: card({ $type: "sh.unset.card.pictures", images: [use("a"), use("p")] }),
-      },
+      { a: image("2026-12-02T00:00:00.000Z"), b: image("2026-12-01T00:00:00.000Z", FILE_B), broken: { nope: 1 } },
+      { c1: card({ $type: "sh.unset.card.pictures", images: [use("a")] }) },
     );
-    const closed = store({ p: image("2026-12-02T00:00:00.000Z") }, {});
-    const result = await listPictures({ public: open.repo, private: closed.repo }, DID);
-    expect(result).toEqual({
+    // The private original of file A, copied into the repo when a public card used it.
+    const closed = store({ p: image("2026-11-30T00:00:00.000Z") }, {});
+    expect(await listPictures({ public: open.repo, private: closed.repo }, DID)).toEqual({
       ok: true,
       pictures: [
-        expect.objectContaining({
-          store: "private",
-          rkey: "p",
+        {
+          file: FILE_B,
+          width: 4,
+          height: 3,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          records: [{ store: "public", rkey: "b", cid: "cid-b" }],
+          uses: [],
+        },
+        {
+          file: FILE_A,
+          width: 4,
+          height: 3,
+          createdAt: "2026-11-30T00:00:00.000Z",
+          records: [
+            { store: "private", rkey: "p", cid: "cid-p" },
+            { store: "public", rkey: "a", cid: "cid-a" },
+          ],
           uses: [{ store: "public", card: "c1", kind: "pictures" }],
-        }),
-        expect.objectContaining({ store: "public", rkey: "a", width: 4, height: 3, uses: [expect.anything()] }),
+        },
       ],
     });
   });
@@ -102,7 +110,7 @@ describe("listPictures", () => {
     const open = store({ a: image("2026-12-01T00:00:00.000Z") }, {});
     const failing = (failure: string) => ({ listRecords: async () => ({ ok: false, failure }) }) as unknown as CardRepo;
     const listed = await listPictures({ public: open.repo, private: failing("scope_missing") }, DID);
-    expect(listed.ok && listed.pictures.map((picture) => picture.rkey)).toEqual(["a"]);
+    expect(listed.ok && listed.pictures.map((picture) => picture.records[0]?.rkey)).toEqual(["a"]);
     expect(await listPictures({ public: open.repo, private: failing("pds_unreachable") }, DID)).toEqual({
       ok: false,
       failure: "pds_unreachable",
@@ -111,17 +119,20 @@ describe("listPictures", () => {
 });
 
 describe("deletePicture", () => {
-  test("updates every card that uses it, the other store first, then deletes the record with its store's cards", async () => {
+  test("takes the file out of every card in both stores and deletes each record of it", async () => {
     const open = store(
-      { a: image("2026-12-01T00:00:00.000Z") },
+      { a: image("2026-12-01T00:00:00.000Z"), b: image("2026-12-01T00:00:00.000Z", FILE_B) },
       {
         c1: card({ $type: "sh.unset.card.article", title: "T", cover: use("a") }),
         c2: card({ $type: "sh.unset.card.pictures", images: [use("b")] }),
       },
     );
-    const closed = store({}, { p1: card({ $type: "sh.unset.card.pictures", images: [use("a")] }) });
+    const closed = store(
+      { p: image("2026-11-30T00:00:00.000Z") },
+      { p1: card({ $type: "sh.unset.card.pictures", images: [use("p"), use("b")] }) },
+    );
     const stores: Stores = { public: open.repo, private: closed.repo };
-    expect(await deletePicture(stores, DID, "public", "a")).toEqual({ ok: true });
+    expect(await deletePicture(stores, DID, FILE_A)).toEqual({ ok: true });
     expect(closed.written).toEqual([
       {
         swap: "head",
@@ -130,8 +141,9 @@ describe("deletePicture", () => {
             op: "update",
             collection: "sh.unset.card",
             rkey: "p1",
-            record: card({ $type: "sh.unset.card.pictures", images: [] }),
+            record: card({ $type: "sh.unset.card.pictures", images: [use("b")] }),
           },
+          { op: "delete", collection: "sh.unset.embed.image", rkey: "p" },
         ],
       },
     ]);
@@ -151,10 +163,10 @@ describe("deletePicture", () => {
     ]);
   });
 
-  test("a picture its store does not hold is not_found, and nothing is written", async () => {
+  test("a file no store holds is not_found, and nothing is written", async () => {
     const open = store({}, { c1: card({ $type: "sh.unset.card.pictures", images: [use("a")] }) });
     const closed = store({}, {});
-    expect(await deletePicture({ public: open.repo, private: closed.repo }, DID, "public", "a")).toEqual({
+    expect(await deletePicture({ public: open.repo, private: closed.repo }, DID, FILE_A)).toEqual({
       ok: false,
       code: "not_found",
     });
@@ -165,11 +177,57 @@ describe("deletePicture", () => {
     const doc = { $type: "sh.unset.md.defs#document", text: `![x][a]\n\n[a]: ${uri("a")}`, images: [use("a")] };
     const open = store({ a: image("2026-12-01T00:00:00.000Z") }, { c1: card(doc) });
     const closed = store({}, {});
-    expect(await deletePicture({ public: open.repo, private: closed.repo }, DID, "public", "a")).toEqual({
+    expect(await deletePicture({ public: open.repo, private: closed.repo }, DID, FILE_A)).toEqual({
       ok: false,
       code: "card_kept",
       card: "c1",
     });
-    expect(open.written).toEqual([]);
+    expect([...open.written, ...closed.written]).toEqual([]);
+  });
+});
+
+describe("addPicture", () => {
+  const draft = { webp: new Uint8Array([1]), width: 4, height: 3 };
+  const drafts = { draft: async (_did: string, id: string) => (id === "d1" ? draft : undefined) };
+  const uploads = (file: string): Partial<CardRepo> => ({
+    uploadPicture: async () => ({
+      ok: true,
+      file: { $type: "blob", ref: { $link: file }, mimeType: "image/webp", size: 10 },
+    }),
+    allocateRkey: () => "3jzfcijpj2z2a",
+  });
+
+  test("keeps a new file as one record in the space", async () => {
+    const space = store({}, {}, uploads(FILE_B));
+    expect(await addPicture(space.repo, drafts, DID, "d1", "2026-12-02T00:00:00.000Z")).toEqual({
+      ok: true,
+      record: { rkey: "3jzfcijpj2z2a", cid: "new-cid" },
+    });
+    expect(space.written).toEqual([
+      {
+        swap: "head",
+        writes: [
+          {
+            op: "create",
+            collection: "sh.unset.embed.image",
+            rkey: "3jzfcijpj2z2a",
+            record: image("2026-12-02T00:00:00.000Z", FILE_B),
+          },
+        ],
+      },
+    ]);
+  });
+
+  test("a file already there is answered as it is, and an unknown draft is missing", async () => {
+    const space = store({ p: image("2026-11-30T00:00:00.000Z") }, {}, uploads(FILE_A));
+    expect(await addPicture(space.repo, drafts, DID, "d1", "2026-12-02T00:00:00.000Z")).toEqual({
+      ok: true,
+      record: { rkey: "p", cid: "cid-p" },
+    });
+    expect(await addPicture(space.repo, drafts, DID, "gone", "2026-12-02T00:00:00.000Z")).toEqual({
+      ok: false,
+      code: "image_draft_missing",
+    });
+    expect(space.written).toEqual([]);
   });
 });

@@ -40,3 +40,9 @@ export const LibraryImageRefused = {
   502: Problem(502, ["failed"]),
   503: Problem(503, ["pds_unreachable"]),
 } as const;
+
+/** One of the caller's own library images, by record key and version, to draft again for a card. */
+export const LibraryDraftBody = closed({
+  rkey: LibraryImageParams.properties.rkey,
+  cid: LibraryImageParams.properties.cid,
+});

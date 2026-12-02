@@ -80,6 +80,25 @@ export function createImageUploads(deps: {
         return "unavailable";
       }
     },
+    /**
+     * A draft of a picture already in the member's library: the stored WebP, checked again but not converted, so a
+     * save that publishes it stores the very same file (and the PDS the same blob).
+     */
+    async reuse(
+      did: Did,
+      image: ConvertedImage,
+    ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
+      if (!open || check === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
+      const checked = await check(did, image.webp).catch(() => "unavailable" as const);
+      if (checked !== "clear") return { ok: false, code: checked };
+      try {
+        const kept = await drafts.put(did, image);
+        if (!kept.ok) return { ok: false, code: "too_many" };
+        return { ok: true, draft: { id: kept.id, width: image.width, height: image.height } };
+      } catch {
+        return { ok: false, code: "unavailable" };
+      }
+    },
     async upload(
       did: Did,
       bytes: Uint8Array,

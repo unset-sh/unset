@@ -29,7 +29,8 @@ import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
 import type { ImageUse } from "../image/document.ts";
-import { acceptedCrop, type Crop, newImageRecord } from "../image/image.ts";
+import { blobCid } from "@unset-sh/lexicons";
+import { acceptedCrop, type Crop, newImageRecord, parseImageRecord } from "../image/image.ts";
 import type { ConvertedImage } from "../image/upload.ts";
 import type { StoreFailure } from "./store.ts";
 
@@ -608,6 +609,7 @@ async function publishDrafts(
   const published = new Map<string, ImageUse["image"]>();
   const images: { write: DocumentWrite; cid: string }[] = [];
   const files = new Map<string, ConvertedImage>();
+  let stored: Awaited<ReturnType<CardRepo["listRecords"]>> | undefined;
   for (const { field, use } of draftUses(content)) {
     const kept = files.get(use.draft);
     const file = kept ?? (await pictures.draft(did, use.draft));
@@ -621,6 +623,18 @@ async function publishDrafts(
     files.set(use.draft, file);
     const uploaded = await repo.uploadPicture(did, file.webp);
     if (!uploaded.ok) return { ok: false, failure: uploaded.failure };
+    // A picture chosen from the member's pictures is the same file: the store's record of it is used, not a second
+    // one, and a private picture a public card uses gets its one copy in the repo here.
+    stored ??= await repo.listRecords(did, IMAGE_COLLECTION);
+    if (!stored.ok) return { ok: false, failure: stored.failure };
+    const same = stored.records.find((image) => {
+      const parsed = parseImageRecord(image.value);
+      return parsed.ok && blobCid(parsed.record.image) === uploaded.file.ref.$link;
+    });
+    if (same !== undefined) {
+      published.set(use.draft, { uri: `at://${did}/${IMAGE_COLLECTION}/${same.rkey}`, cid: same.cid });
+      continue;
+    }
     const record = newImageRecord(uploaded.file, file, now);
     if (record === undefined) return { ok: false, code: "content_invalid", field };
     const rkey = repo.allocateRkey();

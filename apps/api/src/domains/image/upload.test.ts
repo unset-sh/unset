@@ -81,4 +81,17 @@ describe("createImageUploads", () => {
     expect(await run(() => Promise.reject(new Error("down")))).toEqual({ ok: false, code: "unavailable" });
     expect(converted).toBe(0);
   });
+
+  test("a_library_picture_is_checked_and_kept_as_it_is", async () => {
+    let converted = 0;
+    const counts: ImageConverter = (bytes) => (converted++, converts(bytes));
+    const reuse = (check: PictureCheck) =>
+      createImageUploads({ check, convert: counts, drafts: keeps }).reuse(did, image);
+    expect(await reuse(clears)).toEqual({
+      ok: true,
+      draft: { id: "11111111-1111-4111-8111-111111111111", width: 10, height: 20 },
+    });
+    expect(await reuse(() => Promise.resolve("refused"))).toEqual({ ok: false, code: "refused" });
+    expect(converted).toBe(0);
+  });
 });
