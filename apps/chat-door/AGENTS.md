@@ -44,6 +44,10 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   `/count` takes the API's `count` envelope the same way (exactly `cmd` and `did`), without a burn: see `src/count.ts`.
   `/accounts/erase` takes the API's `erase` envelope (exactly `cmd` and `localpart`), burns its jti, and deletes every
   browser row, lock key, setup claim, pushkey and passkey the door keeps for that member.
+  `/accounts/passkeys` takes `passkeys` (exactly `cmd` and `localpart`, not burnt, read-only as `/count`) and lists
+  that member's chat passkeys for unset.sh's Security settings; `/accounts/passkeys/forget` takes `forget_passkey`
+  (exactly `cmd`, `localpart` and `id`), burns its jti, deletes that one passkey with its wrapped key when it is the
+  member's (404 otherwise) and answers how many are `left`. The API checks the unset.sh step-up first.
 - Elysia stays in `src/routes.ts` and `src/count.ts`, Postgres in `src/store.ts`, the internal callers in
   `src/upstream.ts` (`.dependency-cruiser.cjs`, and eslint for `fetch`). No token, lock key, DID, chat id or cookie
   in a log line or error.

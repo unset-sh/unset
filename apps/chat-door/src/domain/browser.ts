@@ -188,24 +188,35 @@ export async function logOut(
   return "signed_out";
 }
 
-/** The API's commands on the count listener, each with its one field and that field's form. */
+/** A chat passkey's credential id, as door.passkey keeps it. */
+const CREDENTIAL_ID = /^[A-Za-z0-9_-]{16,1366}$/;
+
+/** The API's commands on the count listener, each with its own fields (the first is `value`) and their forms. */
 const API_COMMANDS = {
-  end_sessions: ["sessionRef", VALUE_43],
-  count: ["did", DID],
-  erase: ["localpart", LOCALPART],
+  end_sessions: { sessionRef: VALUE_43 },
+  count: { did: DID },
+  erase: { localpart: LOCALPART },
+  passkeys: { localpart: LOCALPART },
+  forget_passkey: { localpart: LOCALPART, id: CREDENTIAL_ID },
 } as const;
 
 /**
  * An API command for the door (apps/api adapters/chat-door): the API's key and audience, exactly the fields aud, cmd,
- * exp, jti, kid and the command's own one, in its form; that field's value, or null. A sign-in ticket never passes.
+ * exp, jti, kid and the command's own, each in its form; its first field's value and all its fields, or null. A
+ * sign-in ticket never passes.
  */
 export async function readApiCommand(
   apiKeys: KeyMap,
   cmd: keyof typeof API_COMMANDS,
   token: string,
   now: Date,
-): Promise<{ readonly value: string; readonly jti: string; readonly exp: number } | null> {
-  const [field, form] = API_COMMANDS[cmd];
+): Promise<{
+  readonly value: string;
+  readonly fields: Readonly<Record<string, string>>;
+  readonly jti: string;
+  readonly exp: number;
+} | null> {
+  const forms: Readonly<Record<string, RegExp>> = API_COMMANDS[cmd];
   let body;
   try {
     body = await verifyEnvelope(apiKeys, token, TICKET_AUDIENCE, now);
@@ -213,14 +224,21 @@ export async function readApiCommand(
     if (error instanceof EnvelopeError) return null;
     throw error;
   }
-  const value = body[field];
-  const formed =
-    body.kid === API_KID &&
-    body.cmd === cmd &&
-    Object.keys(body).sort().join() === ["aud", "cmd", "exp", "jti", "kid", field].sort().join() &&
-    typeof value === "string" &&
-    form.test(value);
-  return formed ? { value, jti: body.jti, exp: body.exp } : null;
+  const names = Object.keys(forms);
+  if (
+    body.kid !== API_KID ||
+    body.cmd !== cmd ||
+    Object.keys(body).sort().join() !== ["aud", "cmd", "exp", "jti", "kid", ...names].sort().join()
+  ) {
+    return null;
+  }
+  const fields: Record<string, string> = {};
+  for (const name of names) {
+    const value = body[name];
+    if (typeof value !== "string" || !forms[name]?.test(value)) return null;
+    fields[name] = value;
+  }
+  return { value: fields[names[0] ?? ""] ?? "", fields, jti: body.jti, exp: body.exp };
 }
 
 /** unset.sh's `end_sessions` (apps/api domains/chat/session-end.ts): its session reference once its jti is new. */

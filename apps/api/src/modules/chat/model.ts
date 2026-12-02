@@ -37,4 +37,17 @@ export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_
 export const DeviceEnded = closed({ ended: t.Literal(true) });
 export const PasskeysRecorded = closed({ recorded: t.Literal(true) });
 export const SetupRecorded = closed({ recorded: t.Literal(true) });
+/** A chat passkey's credential id, as the door keeps it. */
+export const ChatPasskeyIdParam = t.Object({ id: t.String({ maxLength: 1366 }) });
+export const ChatPasskeys = closed({
+  data: t.Array(
+    closed({
+      id: t.String({ pattern: "^[A-Za-z0-9_-]{16,1366}$" }),
+      createdAt: t.String({ format: "date-time" }),
+      lastUsedAt: t.Nullable(t.String({ format: "date-time" })),
+      unlocks: t.Boolean(),
+    }),
+  ),
+});
+export const ChatPasskeyForbidden = Problem(403, ["untrusted_origin", "passkey_required"]);
 export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);

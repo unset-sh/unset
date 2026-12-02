@@ -270,6 +270,8 @@ export const doorPasskey = door.table(
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** The last sign-in it opened, for the member's Security settings. */
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     check(

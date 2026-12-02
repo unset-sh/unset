@@ -5,7 +5,7 @@
 // questions (a contact, and a partner's public name) with an envelope it signs, naming the member its browser signed
 // in as; those get the same read and the same 404 as that member would. The door also has the API end one chat device
 // of that member when its browser logs out: only the API's ticket can sign in on the homeserver to end it.
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
 import { type Authorizer, ownProfile, type Principal, principalOf } from "../../domains/authz/index.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -28,6 +28,9 @@ import {
   PartnerName,
   PasskeysRecorded,
   SetupRecorded,
+  ChatPasskeyForbidden,
+  ChatPasskeyIdParam,
+  ChatPasskeys,
   SetupState,
   Ticket,
   TicketForbidden,
@@ -278,6 +281,57 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
         },
       },
       async ({ session }) => ({ state: await chat.setup(session.did) }),
+    )
+    .get(
+      "/me/chat/passkeys",
+      {
+        caller: true,
+        response: { 200: ChatPasskeys, 401: NoSession, 403: UNTRUSTED_ORIGIN, 503: ChatUnavailable, ...ALWAYS },
+        detail: {
+          summary: "The caller's unset.cc chat passkeys, for Security settings",
+          description:
+            "Each passkey's credential id, when it was added and last opened a sign-in, and `unlocks`: false for a " +
+            "passkey without PRF, which holds no copy of the recovery key. Empty where chat is not configured or the " +
+            "caller has no chat account; the door not answering is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ session, status }) => {
+        const data = await chat.passkeys(session.did);
+        return data === "unavailable" ? status(503, problem(503, "chat_unavailable")) : { data };
+      },
+    )
+    .delete(
+      "/me/chat/passkeys/:id",
+      {
+        caller: true,
+        params: ChatPasskeyIdParam,
+        response: {
+          204: t.Undefined(),
+          401: NoSession,
+          403: ChatPasskeyForbidden,
+          404: NoContact,
+          503: ChatUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Deletes one of the caller's unset.cc chat passkeys and its copy of the recovery key",
+          description:
+            "The session must have asserted an unset.sh passkey in the last five minutes " +
+            "(`POST /me/passkey-assertions`), else `passkey_required`. A passkey that is not the caller's answers " +
+            "the same `not_found` as an unknown one. When the last one goes, the caller's chat tickets need the " +
+            "unset.sh step-up again.",
+          tags: ["chat"],
+        },
+      },
+      async ({ request, params, session, status }) => {
+        const outcome = await chat.forgetPasskey(request.headers, session.did, params.id);
+        if (outcome === "forgotten") return status(204, undefined);
+        if (outcome === "no_session") return status(401, problem(401, "no_session"));
+        if (outcome === "passkey_required") return status(403, problem(403, "passkey_required"));
+        if (outcome === "not_found") return status(404, problem(404, "not_found"));
+        return status(503, problem(503, "chat_unavailable"));
+      },
     )
     .get(
       "/me/chat/count",

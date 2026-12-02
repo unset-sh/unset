@@ -4,7 +4,7 @@
 import { type Sealer, sealContext } from "@unset-sh/seal";
 import type { SQL } from "bun";
 import type { BrowserRow, Browsers } from "./domain/browser.ts";
-import type { Passkeys, StoredPasskey } from "./domain/passkey.ts";
+import type { ListedPasskey, Passkeys, StoredPasskey } from "./domain/passkey.ts";
 import type { PushKeys } from "./domain/push.ts";
 import type { SetupClaims } from "./domain/setup.ts";
 
@@ -168,7 +168,7 @@ export function createStore(pool: SQL, sealer: Sealer) {
     },
     async count(credentialId, from, to) {
       const moved: unknown[] = await pool`
-        UPDATE door.passkey SET sign_count = ${to}
+        UPDATE door.passkey SET sign_count = ${to}, last_used_at = now()
          WHERE credential_id = ${credentialId} AND sign_count = ${from} RETURNING credential_id`;
       return moved.length === 1;
     },
@@ -176,6 +176,35 @@ export function createStore(pool: SQL, sealer: Sealer) {
     // the API's migration lint can reach, once the table holds many thousands of rows.
     async forget(localpart) {
       await pool`DELETE FROM door.passkey WHERE localpart = ${localpart}`;
+    },
+    // shortcut: no index on localpart (see forget); the list and a delete scan door.passkey, add one with forget's.
+    async list(localpart) {
+      const rows = (await pool`
+        SELECT credential_id, created_at, last_used_at, wrapped_key IS NOT NULL AS unlocks FROM door.passkey
+         WHERE localpart = ${localpart} ORDER BY created_at, credential_id`) as {
+        credential_id: string;
+        created_at: Date;
+        last_used_at: Date | null;
+        unlocks: boolean;
+      }[];
+      return rows.map((row): ListedPasskey => ({
+        id: row.credential_id,
+        createdAt: row.created_at.toISOString(),
+        lastUsedAt: row.last_used_at?.toISOString() ?? null,
+        unlocks: row.unlocks,
+      }));
+    },
+    async forgetOne(localpart, credentialId) {
+      return pool.begin(async (tx) => {
+        const gone: unknown[] = await tx`
+          DELETE FROM door.passkey WHERE credential_id = ${credentialId} AND localpart = ${localpart}
+          RETURNING credential_id`;
+        if (gone.length === 0) return null;
+        const [left] = (await tx`SELECT count(*)::int AS n FROM door.passkey WHERE localpart = ${localpart}`) as {
+          n: number;
+        }[];
+        return left?.n ?? 0;
+      });
     },
     async offer(row, challenge, seconds) {
       await pool`

@@ -66,7 +66,15 @@ const door = createDoor({
 });
 
 door.listen({ hostname: "0.0.0.0", port: config.LISTEN_PORT, maxRequestBodySize: 8192 });
-createCountDoor({ keys: store.pushKeys, apiKeys, browsers: store.browsers, chat, now, log }).listen({
+createCountDoor({
+  keys: store.pushKeys,
+  apiKeys,
+  browsers: store.browsers,
+  passkeys: store.passkeys,
+  chat,
+  now,
+  log,
+}).listen({
   hostname: config.COUNT_HOST,
   port: config.COUNT_PORT,
   maxRequestBodySize: 16_384,

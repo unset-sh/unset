@@ -163,6 +163,8 @@ export function testDeps(
     doorPasskeys: unused("chat.doorPasskeys"),
     setup: unused("chat.setup"),
     doorSetup: unused("chat.doorSetup"),
+    passkeys: unused("chat.passkeys"),
+    forgetPasskey: unused("chat.forgetPasskey"),
     name: unused("chat.name"),
     endDevice: unused("chat.endDevice"),
     ...overrides.chat,

@@ -47,7 +47,12 @@ import {
   ERASE_KID,
   importSigningKey,
 } from "./adapters/chat-server/index.ts";
-import { createChatCount, createEndDoorSessions, createEraseAtDoor } from "./adapters/chat-door/index.ts";
+import {
+  createChatCount,
+  createDoorPasskeys,
+  createEndDoorSessions,
+  createEraseAtDoor,
+} from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
@@ -420,6 +425,20 @@ const chat = createChat({
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
         setups: createChatSetups(pool),
+        // A list can hold many credential ids, so it gets more room than the count's 1 KiB.
+        ...(doorCount && ticketSigner
+          ? {
+              doorPasskeyList: createDoorPasskeys({
+                origin: doorCount,
+                sign: ticketSigner,
+                fetch: guardedFetch(guard, internalPolicy("chat-door", [doorCount]), {
+                  timeoutMs: 2_000,
+                  maxBytes: 64 * 1024,
+                  accept: ["application/json"],
+                }),
+              }),
+            }
+          : {}),
       }
     : {}),
   // A chat partner's name is their public one (ADR 0107): the display name, else a handle that verifies.
