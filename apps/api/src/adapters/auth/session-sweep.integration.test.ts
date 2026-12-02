@@ -57,6 +57,15 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
+test("a run cut short keeps the rows of every grant it did not end, so the next run still finds them", async () => {
+  // Only back-old goes: BACK has a live session. GONE's rows stay, or its grant would never be ended.
+  expect(await sweep({ signal: AbortSignal.abort() })).toBe(1);
+  expect(ended).toEqual([]);
+  expect(await admin(`SELECT count(*) FROM auth."session" WHERE did = '${GONE}'`)).toBe("2");
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+    SELECT now() - interval '1 day', 'back-old', now(), id, '${BACK}' FROM auth."user"`);
+});
+
 test("a grant whose sessions all expired is ended, a live one stays, and expired rows go", async () => {
   expect(await sweep()).toBe(2);
   expect(ended).toEqual([{ did: GONE as Did, remaining: 0 }]);

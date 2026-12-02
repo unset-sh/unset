@@ -126,6 +126,9 @@ function publicCards(
  * empty. A page or card the PDS could not return fails the read, so an outage is not shown as a page with cards
  * missing. A card that is not there is skipped.
  */
+/** How many card reads one public page sends to the member's PDS at once. */
+const READS_AT_ONCE = 8;
+
 export async function publicPage(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
@@ -148,8 +151,13 @@ export async function publicPage(
   }
   const refs = cardRefs(did, stored.value);
   const cards = new Map<string, unknown>();
-  // All at once: a signed-out visit to a full page is up to 100 reads, too slow one after another.
-  const records = await Promise.all(refs.map((ref) => read(CARD_COLLECTION, ref.rkey)));
+  // A signed-out visit to a full page is up to 100 reads: too slow one after another, and too many at once for the
+  // member's PDS, so they go in groups of READS_AT_ONCE.
+  const records: PublicRecordRead[] = [];
+  for (let start = 0; start < refs.length; start += READS_AT_ONCE) {
+    const group = refs.slice(start, start + READS_AT_ONCE);
+    records.push(...(await Promise.all(group.map((ref) => read(CARD_COLLECTION, ref.rkey)))));
+  }
   for (const [index, ref] of refs.entries()) {
     const record = records[index] as PublicRecordRead;
     if (!record.ok) {

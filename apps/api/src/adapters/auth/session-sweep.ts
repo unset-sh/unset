@@ -2,8 +2,9 @@
 // keeps their rows, and with them the AT Protocol grant those rows ride on (migration 0006), which can write to their
 // repo for as long as the PDS honours its refresh token. Each run ends the grant of every DID whose sessions have all
 // expired, through the same `endIfLast` a last sign-out uses (it recounts under the account's lock, so a sign-in that
-// lands meanwhile keeps its grant), then deletes the expired rows that are left.
-import { and, eq, gt, lte, notExists, sql } from "drizzle-orm";
+// lands meanwhile keeps its grant), then deletes the expired rows of DIDs that still have a live session. A DID whose
+// grant is not ended yet (past the per-run cap, or a run cut short) keeps its rows, so the next run still finds it.
+import { and, eq, exists, gt, lte, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { parseDid } from "../../domains/identity/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -40,7 +41,18 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
       await grant.endIfLast(did, remaining, signal);
       ended += 1;
     }
-    const deleted = await db.delete(session).where(lte(session.expiresAt, live));
+    const withLive = alias(session, "live");
+    const deleted = await db.delete(session).where(
+      and(
+        lte(session.expiresAt, live),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(withLive)
+            .where(and(eq(withLive.did, session.did), gt(withLive.expiresAt, live))),
+        ),
+      ),
+    );
     return ended + (deleted.rowCount ?? 0);
   };
 }

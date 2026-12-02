@@ -66,12 +66,12 @@ describe("publicPage markdown cards", () => {
     });
   });
 
-  test("the cards are read together, not one after another", async () => {
-    const records = new Map<string, unknown>([
-      ["page", page([NOTE, PICTURES])],
-      [NOTE, note("A day on the coast.")],
-      [PICTURES, pictures],
-    ]);
+  test("the cards are read together, at most eight at a time", async () => {
+    const uris = Array.from(
+      { length: 20 },
+      (_, i) => `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2za${"234567abcdefghijklmnopqrstuvwxyz"[i]}`,
+    );
+    const records = new Map<string, unknown>([["page", page(uris)], ...uris.map((uri) => [uri, note("x")] as const)]);
     const { read } = readOf(records);
     let open = 0;
     let most = 0;
@@ -82,8 +82,9 @@ describe("publicPage markdown cards", () => {
       open -= 1;
       return read(collection, rkey);
     };
-    expect((await publicDocuments(DID, slow)).ok).toBe(true);
-    expect(most).toBe(2);
+    const result = await publicPage(DID, slow);
+    expect(result.ok && result.cards.length).toBe(20);
+    expect(most).toBe(8);
   });
 
   test("a missing page is a profile with no cards, and a card named twice is shown once", async () => {
