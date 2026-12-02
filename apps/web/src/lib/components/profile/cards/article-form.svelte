@@ -30,6 +30,7 @@
     content,
     refused,
     onapply,
+    owner,
     upload,
     uploaded,
   }: {
@@ -37,6 +38,8 @@
     /** The field the last save refused ("uri", "publishedAt", "cover"), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (content: ArticleContent) => void;
+    /** The DID of the profile the card is on, whose library images alone the picture field draws. */
+    owner: string;
     upload: (file: File) => Promise<Uploaded>;
     uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
   } = $props();
@@ -158,7 +161,16 @@
         <Field.Error id="{id}-published-error">{errorOf("published")}</Field.Error>
       {/if}
     </Field.Field>
-    <PictureField id="{id}-cover" label="Cover" bind:use={cover} {checked} refused={coverRefused} {upload} {uploaded} />
+    <PictureField
+      id="{id}-cover"
+      label="Cover"
+      bind:use={cover}
+      {checked}
+      refused={coverRefused}
+      {owner}
+      {upload}
+      {uploaded}
+    />
   </Field.Group>
   <div class="flex justify-end gap-2">
     <Popover.Close>
