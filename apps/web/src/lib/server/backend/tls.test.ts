@@ -3,66 +3,13 @@
 // are made with OpenSSL in a temporary folder and deleted afterwards; they do not provision a deployment.
 // Current deployment ownership and the external legacy TLS helper are documented in apps/web/docs/site/running.md.
 // The operator supplies real environment secrets separately.
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { testPki } from "@unset-sh/server-kit/test-pki";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createBackendAccounts } from "./accounts.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "web-tls-"));
-const pem = (name: string) => readFileSync(join(dir, name), "utf8");
+const { pem, ca, leaf, remove } = testPki("web-tls-");
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const EXPIRES = new Date(Date.now() + 3 * 86_400_000).toISOString();
-
-function openssl(...args: string[]) {
-  const run = spawnSync("openssl", args, { cwd: dir, encoding: "utf8" });
-  if (run.status !== 0) throw new Error(`openssl ${args[0]}: ${run.stderr}`);
-}
-
-function ca(name: string) {
-  openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", `${name}.key`);
-  openssl(
-    "req",
-    "-x509",
-    "-new",
-    "-key",
-    `${name}.key`,
-    "-out",
-    `${name}.crt`,
-    "-days",
-    "1",
-    "-subj",
-    `/CN=${name}`,
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign",
-  );
-}
-
-function leaf(name: string, signer: string, extensions: string) {
-  openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", `${name}.key`);
-  openssl("req", "-new", "-key", `${name}.key`, "-subj", `/CN=${name}`, "-out", `${name}.csr`);
-  writeFileSync(join(dir, `${name}.ext`), extensions);
-  openssl(
-    "x509",
-    "-req",
-    "-in",
-    `${name}.csr`,
-    "-CA",
-    `${signer}.crt`,
-    "-CAkey",
-    `${signer}.key`,
-    "-CAcreateserial",
-    "-days",
-    "1",
-    "-extfile",
-    `${name}.ext`,
-    "-out",
-    `${name}.crt`,
-  );
-}
 
 let backend: ReturnType<typeof Bun.serve>;
 
@@ -80,7 +27,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   await backend.stop(true);
-  rmSync(dir, { recursive: true, force: true });
+  remove();
 });
 
 const accounts = (tls?: { cert: string; key: string; ca: string }) =>

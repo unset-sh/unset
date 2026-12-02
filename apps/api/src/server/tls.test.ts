@@ -3,64 +3,12 @@
 // made here with OpenSSL in a temp folder and deleted after; real ones come from unset-sh/deployment's
 // scripts/internal-tls.sh, run by the operator.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { testPki } from "@unset-sh/server-kit/test-pki";
 import { createLogger } from "../shared/log/index.ts";
 import { createServer, serveProbe, serverTls } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "backend-tls-"));
-const pem = (name: string) => readFileSync(join(dir, name), "utf8");
-
-function openssl(...args: string[]) {
-  const run = Bun.spawnSync(["openssl", ...args], { cwd: dir, stderr: "pipe" });
-  if (run.exitCode !== 0) throw new Error(`openssl ${args[0]}: ${run.stderr.toString()}`);
-}
-
-function ca(name: string) {
-  openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", `${name}.key`);
-  openssl(
-    "req",
-    "-x509",
-    "-new",
-    "-key",
-    `${name}.key`,
-    "-out",
-    `${name}.crt`,
-    "-days",
-    "1",
-    "-subj",
-    `/CN=${name}`,
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign",
-  );
-}
-
-function leaf(name: string, signer: string, extensions: string) {
-  openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", `${name}.key`);
-  openssl("req", "-new", "-key", `${name}.key`, "-subj", `/CN=${name}`, "-out", `${name}.csr`);
-  writeFileSync(join(dir, `${name}.ext`), extensions);
-  openssl(
-    "x509",
-    "-req",
-    "-in",
-    `${name}.csr`,
-    "-CA",
-    `${signer}.crt`,
-    "-CAkey",
-    `${signer}.key`,
-    "-CAcreateserial",
-    "-days",
-    "1",
-    "-extfile",
-    `${name}.ext`,
-    "-out",
-    `${name}.crt`,
-  );
-}
+const { pem, ca, leaf, remove } = testPki("backend-tls-");
 
 let server: ReturnType<typeof createServer>;
 let port = 0;
@@ -83,7 +31,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   await server.stop(true);
-  rmSync(dir, { recursive: true, force: true });
+  remove();
 });
 
 /** GET /health as a client holding `client`'s certificate, or none, trusting only backend's CA. */
