@@ -1,0 +1,366 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "86de4808-88b3-419c-b255-6e4c1af85e92",
+  "prevIds": [
+    "bb9a85c0-f738-4553-a0cc-74ab2ff4ce2f"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "passkey"
+      ],
+      "writes": [
+        "s|tbl|door.passkey",
+        "n|tbl|door.passkey",
+        "e|tbl|door.passkey",
+        "n|rel|door.passkey",
+        "n|type|door.passkey",
+        "n|rel|door.passkey_pkey"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "passkey_challenge"
+      ],
+      "writes": [
+        "s|tbl|door.passkey_challenge",
+        "n|tbl|door.passkey_challenge",
+        "e|tbl|door.passkey_challenge",
+        "n|rel|door.passkey_challenge",
+        "n|type|door.passkey_challenge",
+        "n|rel|door.passkey_challenge_pkey"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "chat_account",
+        "door_passkey"
+      ],
+      "writes": [
+        "s|col|app.chat_account.door_passkey",
+        "n|col|app.chat_account.door_passkey",
+        "e|col|app.chat_account.door_passkey"
+      ],
+      "reads": [
+        "n|tbl|app.chat_account",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "door",
+        "passkey_challenge"
+      ],
+      "writes": [
+        "s|fk|door.passkey_challenge.passkey_challenge_browser",
+        "n|fk|door.passkey_challenge.passkey_challenge_browser",
+        "e|fk|door.passkey_challenge.passkey_challenge_browser",
+        "n|con|door.passkey_challenge.passkey_challenge_browser"
+      ],
+      "reads": [
+        "n|tbl|door.passkey_challenge",
+        "n|sch|door",
+        "n|tbl|door.browser",
+        "n|sch|door",
+        "n|col|door.passkey_challenge.browser_id",
+        "n|col|door.browser.id",
+        "e|uniqueness|door.browser.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "passkey",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "passkey_challenge",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "door_passkey",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "credential_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "localpart",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "public_key",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "sign_count",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "wrapped_key",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey_challenge",
+        "name": "browser_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey_challenge",
+        "name": "challenge",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey_challenge",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey_challenge",
+        "name": "passkey_challenge_browser",
+        "nameExplicit": true,
+        "columns": [
+          "browser_id"
+        ],
+        "schemaTo": "door",
+        "tableTo": "browser",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "passkey_pkey",
+        "columns": [
+          "credential_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey_challenge",
+        "name": "passkey_challenge_pkey",
+        "columns": [
+          "browser_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "passkey_credential_form",
+        "value": "\"credential_id\" ~ '^[A-Za-z0-9_-]+$' AND length(\"credential_id\") BETWEEN 16 AND 1366",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "passkey_localpart_form",
+        "value": "\"localpart\" ~ '^[a-z0-9]{24}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "passkey_sign_count",
+        "value": "\"sign_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "passkey_wrapped_length",
+        "value": "octet_length(\"wrapped_key\") BETWEEN 29 AND 1024",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey_challenge",
+        "name": "passkey_challenge_length",
+        "value": "octet_length(\"challenge\") = 32",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

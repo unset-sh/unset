@@ -49,6 +49,12 @@ export type ChatAccountStore = {
   readyOwner(localpart: Localpart): Promise<Did | null>;
 };
 
+/** Whether a member has an unset.cc chat passkey at the door, as the door last said (app.chat_account.door_passkey). */
+export type DoorPasskeyFlags = {
+  has(did: Did): Promise<boolean>;
+  set(did: Did, has: boolean): Promise<void>;
+};
+
 /**
  * What the API does to a member's Matrix user through the homeserver's client API (adapters/chat-server), each safe
  * to repeat and true once the homeserver confirmed it: end one device, end every device (the account and its keys

@@ -2,6 +2,7 @@
 // apps/api/drizzle.config.ts and writes each change's migration into apps/api, which still applies them.
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   bytea,
   check,
@@ -83,7 +84,8 @@ export const notificationAccountSeen = app.table("notification_account_seen", {
  * A member's chat account: the opaque Matrix localpart drawn for them, never derived from the DID or handle, so a
  * Synapse key query cannot confirm who has chat. Keyed by DID, as `oauth_session` is: the contact lookup arrives by DID
  * and the backend role cannot see `auth.user`. `pending` until the first chat ticket, then `ready` (the first
- * sign-in with it makes the Matrix user); `locked` and `deleted` follow the unset.sh account.
+ * sign-in with it makes the Matrix user); `locked` and `deleted` follow the unset.sh account. `door_passkey` is the
+ * door's word on whether the member has an unset.cc chat passkey, which lets their tickets skip the unset.sh step-up.
  */
 export const chatAccount = app.table(
   "chat_account",
@@ -91,6 +93,7 @@ export const chatAccount = app.table(
     did: did().primaryKey(),
     localpart: text().notNull(),
     state: text().notNull().default("pending"),
+    doorPasskey: boolean("door_passkey").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
@@ -214,4 +217,51 @@ export const doorJti = door.table(
     expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
   },
   (table) => [check("jti_form", sql`${table.jti} ~ '^[A-Za-z0-9_-]{16,64}$'`)],
+);
+
+/**
+ * A member's unset.cc chat passkey (private chat passkey unlock, Alex 2026-12-02): its credential id, COSE public key
+ * and signature counter, which the door checks at sign-in, and the member's recovery key wrapped by the browser with a
+ * key only that passkey's PRF output gives (AES-GCM; null when the passkey has no PRF). The door never sees the PRF
+ * output, so it cannot open what it keeps.
+ */
+export const doorPasskey = door.table(
+  "passkey",
+  {
+    credentialId: text("credential_id").primaryKey(),
+    localpart: text().notNull(),
+    publicKey: bytea("public_key").notNull(),
+    signCount: bigint("sign_count", { mode: "number" }).notNull(),
+    wrappedKey: bytea("wrapped_key"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    check(
+      "passkey_credential_form",
+      sql`${table.credentialId} ~ '^[A-Za-z0-9_-]+$' AND length(${table.credentialId}) BETWEEN 16 AND 1366`,
+    ),
+    check("passkey_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("passkey_sign_count", sql`${table.signCount} >= 0`),
+    check("passkey_wrapped_length", sql`octet_length(${table.wrappedKey}) BETWEEN 29 AND 1024`),
+  ],
+);
+
+/** The one challenge a browser may register a chat passkey with, drawn at its sign-in and good until `expires_at`. */
+export const doorPasskeyChallenge = door.table(
+  "passkey_challenge",
+  {
+    browserId: uuid("browser_id").primaryKey(),
+    challenge: bytea().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "passkey_challenge_browser",
+      columns: [table.browserId],
+      foreignColumns: [doorBrowser.id],
+    }).onDelete("cascade"),
+    check("passkey_challenge_length", sql`octet_length(${table.challenge}) = 32`),
+  ],
 );

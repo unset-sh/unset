@@ -1,6 +1,12 @@
 // A member's chat account row (migration 20261202154912_chat_account), as `backend`. Drawing keeps whichever row came
 // first, so two first tickets at once agree on one localpart.
-import type { ChatAccount, ChatAccountState, ChatAccountStore, Localpart } from "../../domains/chat/account.ts";
+import type {
+  ChatAccount,
+  ChatAccountState,
+  ChatAccountStore,
+  DoorPasskeyFlags,
+  Localpart,
+} from "../../domains/chat/account.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
@@ -44,6 +50,21 @@ export function createChatAccountStore(pool: Pool): ChatAccountStore {
         SELECT did FROM app.chat_account WHERE localpart = ${localpart} AND state = 'ready'
       `) as { did: string }[];
       return row === undefined ? null : (row.did as Did);
+    },
+  };
+}
+
+/** The door's word on a member's chat passkeys (migration 20261202201433_chat_passkey); no account row is a no. */
+export function createDoorPasskeyFlags(pool: Pool): DoorPasskeyFlags {
+  return {
+    async has(did) {
+      const [row] = (await pool`SELECT door_passkey FROM app.chat_account WHERE did = ${did}`) as {
+        door_passkey: boolean;
+      }[];
+      return row?.door_passkey === true;
+    },
+    async set(did, has) {
+      await pool`UPDATE app.chat_account SET door_passkey = ${has} WHERE did = ${did}`;
     },
   };
 }

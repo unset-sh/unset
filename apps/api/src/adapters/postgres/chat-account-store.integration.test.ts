@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Localpart, newLocalpart } from "../../domains/chat/account.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { createChatAccountStore } from "./chat-account-store.ts";
+import { createChatAccountStore, createDoorPasskeyFlags } from "./chat-account-store.ts";
 import { createChatJtiStore } from "./chat-jti-store.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -37,6 +37,18 @@ describe("chat account store", () => {
     expect(await store.find(did)).toEqual({ localpart, state: "ready" });
     expect(await store.readyLocalpart(did)).toBe(localpart);
     expect(await store.readyOwner(localpart)).toBe(did);
+  });
+
+  test("the door's word on chat passkeys: none until it says yes, and no again after", async () => {
+    const flags = createDoorPasskeyFlags(backend);
+    const did = newDid();
+    expect(await flags.has(did)).toBe(false);
+    await createChatAccountStore(backend).draw(did, newLocalpart());
+    expect(await flags.has(did)).toBe(false);
+    await flags.set(did, true);
+    expect(await flags.has(did)).toBe(true);
+    await flags.set(did, false);
+    expect(await flags.has(did)).toBe(false);
   });
 
   test("racing first tickets keep one localpart", async () => {
