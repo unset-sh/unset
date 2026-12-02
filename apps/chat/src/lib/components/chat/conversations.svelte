@@ -27,7 +27,7 @@
   }: {
     conversations: Conversations;
     names: (chatId: string) => Promise<string | null>;
-    /** A Message link's chat id, "not_found", or null; `openAt` tells one press of the link from the next. */
+    /** A Message link's chat id, "not_found", "rate_limited", or null; `openAt` tells one press of the link from the next. */
     openWith: string | null;
     openAt: number;
     dock: boolean;
@@ -56,6 +56,10 @@
     if (chatId === null) return;
     if (chatId === "not_found") {
       problem = "This member cannot be messaged.";
+      return;
+    }
+    if (chatId === "rate_limited") {
+      problem = "Too many tries, wait a minute.";
       return;
     }
     void conversations.find(chatId).then((found) => {

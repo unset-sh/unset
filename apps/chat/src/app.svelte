@@ -72,6 +72,7 @@
   const ERRORS: Record<Extract<ChatState, { kind: "error" }>["code"], string> = {
     ticket_refused: "Your sign-in link has expired.",
     busy: "This browser is signing in already.",
+    rate_limited: "Too many tries, wait a minute.",
     unavailable: "Messages are not available right now.",
     keys_unavailable: "This browser could not open its key store. Private windows may not allow it.",
     sync_timeout: "Messages took too long to load.",

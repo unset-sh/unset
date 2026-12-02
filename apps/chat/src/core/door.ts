@@ -41,6 +41,7 @@ export async function redeem(fetchFn: Fetch, ticket: string, dock: boolean): Pro
   const answer = await post(fetchFn, dock ? "/sign-in/redeem?dock" : "/sign-in/redeem", { ticket });
   if (answer?.status === 401) return { kind: "refused", code: "ticket_refused" };
   if (answer?.status === 409) return { kind: "refused", code: "busy" };
+  if (answer?.status === 429) return { kind: "refused", code: "rate_limited" };
   const { token, userId, deviceId, lockKey, expiresAt, newDevice, returnTo } = answer?.body ?? {};
   const expiresAtMs = typeof expiresAt === "string" ? Date.parse(expiresAt) : Number.NaN;
   const storageKey = typeof lockKey === "string" ? fromBase64url(lockKey) : null;
@@ -111,19 +112,30 @@ export async function pushKey(fetchFn: Fetch, deviceId: string): Promise<PushTar
   return typeof url === "string" && /^https?:\/\/[^/]+\/_matrix\/push\/v1\/notify$/.test(url) ? { pushkey, url } : null;
 }
 
-/** POST /chat-id: the chat id behind a profile's Message link; null for a member the door does not answer for. */
+/**
+ * POST /chat-id: the chat id behind a profile's Message link; "rate_limited" when this browser asked too often; null
+ * for a member the door does not answer for.
+ */
 export async function chatIdFor(fetchFn: Fetch, deviceId: string, did: string): Promise<string | null> {
-  const chatId = (await post(fetchFn, "/chat-id", { deviceId, did }))?.body.chatId;
+  const answer = await post(fetchFn, "/chat-id", { deviceId, did });
+  if (answer?.status === 429) return "rate_limited";
+  const chatId = answer?.body.chatId;
   return typeof chatId === "string" && USER_ID.test(chatId) ? chatId : null;
 }
 
-/** POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. */
+/**
+ * POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. A 429 is
+ * not kept, so the name is asked again the next time it is shown.
+ */
 export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) => Promise<string | null> {
   const asked = new Map<string, Promise<string | null>>();
   return (chatId) => {
     let answer = asked.get(chatId);
     if (answer === undefined) {
-      answer = post(fetchFn, "/chat-name", { deviceId, chatId }).then((a) => shownName(a?.body.name));
+      answer = post(fetchFn, "/chat-name", { deviceId, chatId }).then((a) => {
+        if (a?.status === 429) asked.delete(chatId);
+        return shownName(a?.body.name);
+      });
       asked.set(chatId, answer);
     }
     return answer;

@@ -25,7 +25,8 @@ export type UnlockOutcome = "unlocked" | "wrong_key" | "unfinished" | "failed";
  * - locked: this browser is not cross-signed, so it receives no message keys and shows no messages; `unlock` tries a
  *   typed recovery key.
  * - ready: `conversations` is what the screens use; `names` looks up a partner's public name (old ADR 0107);
- *   `openWith` is the chat id a Message link asked for, "not_found" when the door had none, or null.
+ *   `openWith` is the chat id a Message link asked for, "not_found" when the door had none,
+ *   "rate_limited" when the door refused to look it up for now, or null.
  * - open_elsewhere: another tab of this browser holds chat; `useHere` takes it over.
  * - error: a fixed code, never a message from elsewhere.
  */
@@ -47,6 +48,7 @@ export type ChatState =
 export type ErrorCode =
   | "ticket_refused"
   | "busy"
+  | "rate_limited"
   | "unavailable"
   | "keys_unavailable"
   | "sync_timeout"

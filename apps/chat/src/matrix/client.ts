@@ -53,7 +53,7 @@ export type ChatOptions = {
     readonly logOut: () => Promise<boolean>;
     readonly names: (chatId: string) => Promise<string | null>;
   };
-  /** A Message link's chat id, "not_found", or null; handed to the ready state. */
+  /** A Message link's chat id, "not_found", "rate_limited", or null; handed to the ready state. */
   readonly openWith: string | null;
   /** Whether the member sees the page now, for read receipts. */
   readonly seen: () => boolean;

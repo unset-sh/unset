@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chatIdFor, claimSetup, type Fetch, redeem, shownName } from "./door.ts";
+import { chatIdFor, claimSetup, type Fetch, publicNames, redeem, shownName } from "./door.ts";
 
 const LOCAL = "abcdefghijklmnopqrstuvwx";
 const answer =
@@ -42,6 +42,10 @@ describe("redeem", () => {
       code: "ticket_refused",
     });
     expect(await redeem(answer(409, {}), "t", false)).toEqual({ kind: "refused", code: "busy" });
+    expect(await redeem(answer(429, { code: "rate_limited" }), "t", false)).toEqual({
+      kind: "refused",
+      code: "rate_limited",
+    });
     for (const bad of [{ lockKey: "short" }, { newDevice: "yes" }, { returnTo: "//evil.example" }, { deviceId: "x" }]) {
       expect(await redeem(answer(200, { ...signedIn, ...bad }), "t", false)).toEqual({
         kind: "refused",
@@ -65,6 +69,22 @@ test("a chat id is taken only in its own shape", async () => {
   expect(await chatIdFor(answer(200, { chatId: `@${LOCAL}:unset.cc` }), "D", "did:plc:a")).toBe(`@${LOCAL}:unset.cc`);
   expect(await chatIdFor(answer(200, { chatId: "@admin:unset.cc" }), "D", "did:plc:a")).toBeNull();
   expect(await chatIdFor(answer(404, { code: "not_found" }), "D", "did:plc:a")).toBeNull();
+  expect(await chatIdFor(answer(429, { code: "rate_limited" }), "D", "did:plc:a")).toBe("rate_limited");
+});
+
+test("a public name is asked once, but a 429 is asked again", async () => {
+  const statuses = [429, 200, 200];
+  let calls = 0;
+  const names = publicNames(() => {
+    const status = statuses[calls++] ?? 500;
+    return Promise.resolve(
+      new Response(JSON.stringify(status === 200 ? { name: "Ada" } : { code: "rate_limited" }), { status }),
+    );
+  }, "D");
+  expect(await names("@a:unset.cc")).toBeNull();
+  expect(await names("@a:unset.cc")).toBe("Ada");
+  expect(await names("@a:unset.cc")).toBe("Ada");
+  expect(calls).toBe(2);
 });
 
 test("a shown name has no bidi or control characters and at most 64 graphemes", () => {
