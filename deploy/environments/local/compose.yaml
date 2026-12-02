@@ -9,6 +9,8 @@ include:
   - path: ../../services/searxng/compose.yaml
   - path: ../../services/pds/compose.yaml
   - path: ../../services/ozone/compose.yaml
+  - path: ../../services/synapse/compose.yaml
+  - path: ../../services/mas/compose.yaml
 
 services:
   openfga:
@@ -34,6 +36,17 @@ services:
   # The PDS and PLC directory over HTTPS for the testers' browser, which maps their names to 127.0.0.1:8444.
   pds-tls:
     ports: ["127.0.0.1:8444:443"]
+
+# unset.cc chat's server name here; nothing publishes Synapse or MAS on this machine yet.
+configs:
+  synapse_environment:
+    content: |
+      server_name: local.unset.cc
+      public_baseurl: https://local.unset.cc/
+  mas_environment:
+    content: |
+      matrix:
+        homeserver: local.unset.cc
 
 secrets:
   postgres_password:
@@ -68,3 +81,23 @@ secrets:
     file: ./secrets/ozone-admin-password
   ozone_db_password:
     file: ./secrets/ozone-db-password
+  synapse_signing_key:
+    file: ./secrets/synapse-signing-key
+  synapse_macaroon_secret_key:
+    file: ./secrets/synapse-macaroon-secret-key
+  synapse_form_secret:
+    file: ./secrets/synapse-form-secret
+  synapse_mas_secret:
+    file: ./secrets/synapse-mas-secret
+  synapse_db_password:
+    file: ./secrets/synapse-db-password
+  synapse_database.yaml:
+    file: ./secrets/synapse-database.yaml
+  mas_db_password:
+    file: ./secrets/mas-db-password
+  mas_encryption:
+    file: ./secrets/mas-encryption
+  mas_signing_key:
+    file: ./secrets/mas-signing-key
+  mas_chat_admin_client_secret:
+    file: ./secrets/mas-chat-admin-client-secret

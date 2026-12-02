@@ -1,0 +1,5 @@
+# The image takes only the requirements and the module.
+*
+!requirements.txt
+!unset_chat_policy/
+**/__pycache__

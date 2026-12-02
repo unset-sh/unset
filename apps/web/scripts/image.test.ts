@@ -2,7 +2,7 @@
 // own: every base is pinned by digest at the Bun version web runs on, the runtime runs as a non-root user, no secret or
 // token reaches the build, and the build context holds only what the Dockerfile copies,
 // so no source server.ts imports at run time is left out.
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 
@@ -73,7 +73,10 @@ describe("the build context", () => {
 
   test("copies every workspace's manifest into the build stage, so the frozen lockfile matches", () => {
     const manifests = ["apps", "packages"].flatMap((folder) =>
-      readdirSync(join(CONTEXT, folder)).map((name) => `${folder}/${name}/package.json`),
+      readdirSync(join(CONTEXT, folder))
+        .map((name) => `${folder}/${name}/package.json`)
+        // A workspace is a folder with a manifest; apps/chat-server-policy is a Python image, not one.
+        .filter((manifest) => existsSync(join(CONTEXT, manifest))),
     );
     for (const manifest of manifests) {
       expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);

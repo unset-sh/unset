@@ -1,0 +1,44 @@
+# chat-admin (apps/chat-admin), the only holder of MAS's admin credential: it runs signed account and session commands
+# from the API and the chat door against MAS's admin API. Include it with deploy/services/mas, which declares the
+# internal network `chat-admin` it shares with MAS's admin listener (http://mas-admin:8081) and, later, the API and
+# the door. Nothing routes to it from outside; it answers only callers with a client certificate.
+#
+# The environment supplies the secrets mas_chat_admin_client_secret (the one MAS's mas.yaml names) and
+# chat_admin_tls_cert, chat_admin_tls_key and chat_admin_tls_client_ca, and the public keys CHAT_ADMIN_API_KEY and
+# CHAT_ADMIN_DOOR_KEY (raw Ed25519, base64url).
+services:
+  chat-admin:
+    build:
+      context: ../../..
+      dockerfile: apps/chat-admin/Dockerfile
+    image: unset-local-chat-admin:dev
+    environment:
+      UNSET_ENV: ${UNSET_ENV:?Set the environment name}
+      LISTEN_PORT: "8090"
+      MAS_ADMIN_URL: http://mas-admin:8081
+      MAS_TOKEN_URL: http://mas-admin:8081
+      MAS_CLIENT_ID: 01M7XSE66CYPNSDBAK0KZR45NM
+      MAS_CLIENT_SECRET_FILE: /run/secrets/mas_chat_admin_client_secret
+      INTERNAL_TLS_CERT_FILE: /run/secrets/chat_admin_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/chat_admin_tls_key
+      INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/chat_admin_tls_client_ca
+      CHAT_ADMIN_API_KEY: ${CHAT_ADMIN_API_KEY:?Set the API's envelope public key}
+      CHAT_ADMIN_DOOR_KEY: ${CHAT_ADMIN_DOOR_KEY:?Set the door's envelope public key}
+    secrets:
+      - mas_chat_admin_client_secret
+      - chat_admin_tls_cert
+      - chat_admin_tls_key
+      - chat_admin_tls_client_ca
+    # The jti record (src/jti.ts) outlives a restart, so a replayed envelope stays refused. One replica only.
+    volumes:
+      - chat-admin-jti:/var/lib/chat-admin
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    restart: unless-stopped
+    networks: [chat-admin]
+
+volumes:
+  chat-admin-jti: {}

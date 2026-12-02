@@ -1,0 +1,59 @@
+# MAS 1.30.0 for unset.cc chat, the settings that are the same everywhere. The environment adds
+# /config/environment.yaml (matrix.homeserver, the server_name); MAS merges the files given with -c. Secrets are paths
+# under /run/secrets. Reference: github.com/element-hq/matrix-authentication-service/blob/v1.30.0/docs/reference/
+# configuration.md.
+http:
+  # Nobody signs in through MAS, so it has no public address. Its base is the name Synapse reaches it by.
+  public_base: http://mas:8080/
+  # The default trusts every private range to set X-Forwarded-For; nothing may.
+  trusted_proxies: []
+  # human, graphql, assets and compat are mounted nowhere.
+  listeners:
+    # For Synapse: discovery and oauth, which Synapse's MAS endpoint needs.
+    - name: synapse
+      resources:
+        - name: discovery
+        - name: oauth
+        - name: health
+      binds:
+        - address: "0.0.0.0:8080"
+    # For chat-admin: the admin API, and oauth for its client-credentials token. Bound to the address `mas-admin`
+    # resolves to, which is MAS's address on network `chat-admin` alone (compose.yaml), so no other network reaches it.
+    - name: chat-admin
+      resources:
+        - name: oauth
+        - name: adminapi
+      binds:
+        - host: mas-admin
+          port: 8081
+database:
+  host: mas-db
+  port: 5432
+  username: mas
+  database: mas
+  password_file: /run/secrets/mas_db_password
+  ssl_mode: disable
+matrix:
+  kind: synapse
+  endpoint: http://synapse:8008/
+  secret_file: /run/secrets/synapse_mas_secret
+# No sign-in pages: no passwords and no upstream_oauth2 section.
+passwords:
+  enabled: false
+account:
+  displayname_change_allowed: false
+  account_deactivation_allowed: false
+  password_registration_enabled: false
+  email_change_allowed: false
+# chat-admin's credential: the only client, and the only admin client.
+clients:
+  - client_id: 01M7XSE66CYPNSDBAK0KZR45NM
+    client_auth_method: client_secret_basic
+    client_secret_file: /run/secrets/mas_chat_admin_client_secret
+policy:
+  data:
+    admin_clients: [01M7XSE66CYPNSDBAK0KZR45NM]
+secrets:
+  encryption_file: /run/secrets/mas_encryption
+  keys:
+    - key_file: /run/secrets/mas_signing_key

@@ -1,0 +1,186 @@
+"""The room policy: every room is an end-to-end encrypted direct message between two people.
+
+An allowlist, failing closed: an exception in a callback rejects the request too. Callbacks are Synapse 1.165.0's
+(docs/modules/third_party_rules_callbacks.md and spam_checker_callbacks.md at element-hq/synapse v1.165.0).
+
+- `on_create_room` sees every /createRoom body, a server admin's included. It takes only
+  `{preset: trusted_private_chat, is_direct: true, invite: [one user]}`. Megolm m.room.encryption comes from
+  homeserver.yaml (`encryption_enabled_by_default_for_room_type: all`), so no initial state is taken.
+- `user_may_create_room` refuses room upgrades, whose synthesised body carries other keys.
+- `user_may_invite` and `user_may_join_room` refuse a third person: anyone with no membership event in the room
+  once two people have one. Leave and ban count, so a room one person left never takes a newcomer.
+- `check_event_for_spam` runs for every non-member event a local client sends (/send, /state but m.room.member,
+  /redact). It refuses every state event after creation and, while the room does not have both people joined,
+  every message and reaction: a request carries no text until it is accepted. Then it takes only:
+  - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here;
+  - m.reaction, exactly an annotation of a message here with one of the eight quick reactions, since a free key
+    would be text in the clear;
+  - a redaction, with no reason, of the sender's own encrypted message or reaction here.
+
+Not covered, by Synapse's design: the content of membership events (an invite `reason`) reaches no callback, and a
+server admin skips the invite, join and create checks. No chat account is an admin.
+"""
+
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal, Protocol
+
+from synapse.module_api import NOT_SPAM, EventBase, JsonDict, ModuleApi, Requester
+from synapse.module_api.errors import Codes, SynapseError
+
+MEGOLM = "m.megolm.v1.aes-sha2"
+MEGOLM_REQUIRED = frozenset({"algorithm", "ciphertext", "session_id"})
+MEGOLM_OPTIONAL = frozenset({"sender_key", "device_id"})
+CREATE_ROOM_KEYS = frozenset({"preset", "is_direct", "invite"})
+MEMBER = "m.room.member"
+ENCRYPTION = "m.room.encryption"
+ENCRYPTED = "m.room.encrypted"
+REACTION = "m.reaction"
+REDACTION = "m.room.redaction"
+ROOM_SIZE = 2
+REDACTABLE = frozenset({ENCRYPTED, REACTION})
+# element-web v1.12.35 packages/shared-components/src/core/EmojiPicker/QuickReactions.tsx:22, as code points.
+QUICK_REACTIONS = frozenset(
+    {
+        "\U0001f44d",  # thumbs up
+        "\U0001f44e",  # thumbs down
+        "\U0001f604",  # smiling face with open mouth and smiling eyes
+        "\U0001f389",  # party popper
+        "\U0001f615",  # confused face
+        "❤️",  # red heart, emoji presentation
+        "\U0001f680",  # rocket
+        "\U0001f440",  # eyes
+    }
+)
+# The only module API that reads an event that is not state (module_api run_db_interaction).
+EVENT_ROW = (
+    "SELECT type, sender FROM events WHERE event_id = ? AND room_id = ?"
+    " AND state_key IS NULL AND rejection_reason IS NULL"
+)
+
+Verdict = Literal["NOT_SPAM"] | Codes
+
+
+class Cursor(Protocol):
+    def execute(self, sql: str, parameters: tuple[str, str]) -> None: ...
+
+    def fetchall(self) -> list[tuple[Any, ...]]: ...
+
+
+def is_megolm_content(content: Mapping[str, Any]) -> bool:
+    """Exactly Megolm's keys as non-empty strings, a reply's pointer aside."""
+    keys = frozenset(content) - {"m.relates_to"}
+    if not MEGOLM_REQUIRED <= keys <= MEGOLM_REQUIRED | MEGOLM_OPTIONAL:
+        return False
+    if not all(isinstance(content[key], str) and content[key] != "" for key in keys):
+        return False
+    return bool(content["algorithm"] == MEGOLM)
+
+
+def reply_target(content: Mapping[str, Any]) -> str | None:
+    relates_to = content.get("m.relates_to")
+    if not isinstance(relates_to, dict) or frozenset(relates_to) != {"m.in_reply_to"}:
+        return None
+    in_reply_to = relates_to["m.in_reply_to"]
+    if not isinstance(in_reply_to, dict) or frozenset(in_reply_to) != {"event_id"}:
+        return None
+    event_id = in_reply_to["event_id"]
+    return event_id if isinstance(event_id, str) and event_id != "" else None
+
+
+def reaction_target(content: Mapping[str, Any]) -> str | None:
+    relates_to = content.get("m.relates_to")
+    if frozenset(content) != {"m.relates_to"} or not isinstance(relates_to, dict):
+        return None
+    if frozenset(relates_to) != {"rel_type", "event_id", "key"}:
+        return None
+    if relates_to["rel_type"] != "m.annotation" or relates_to["key"] not in QUICK_REACTIONS:
+        return None
+    event_id = relates_to["event_id"]
+    return event_id if isinstance(event_id, str) and event_id != "" else None
+
+
+def select_event(txn: Cursor, event_id: str, room_id: str) -> Sequence[tuple[str, str]]:
+    txn.execute(EVENT_ROW, (event_id, room_id))
+    return list(txn.fetchall())
+
+
+def refuse(reason: str) -> SynapseError:
+    return SynapseError(403, reason, Codes.FORBIDDEN)
+
+
+class RoomPolicy:
+    """Loaded from homeserver.yaml `modules:` as unset_chat_policy.RoomPolicy."""
+
+    def __init__(self, config: dict[str, Any], api: ModuleApi) -> None:
+        if config:
+            raise ValueError("unset_chat_policy.RoomPolicy takes no config")
+        self.api = api
+        api.register_third_party_rules_callbacks(on_create_room=self.on_create_room)
+        api.register_spam_checker_callbacks(
+            check_event_for_spam=self.check_event_for_spam,
+            user_may_create_room=self.user_may_create_room,
+            user_may_invite=self.user_may_invite,
+            user_may_join_room=self.user_may_join_room,
+        )
+
+    async def on_create_room(
+        self, requester: Requester, request_content: dict[str, Any], is_requester_admin: bool
+    ) -> None:
+        if frozenset(request_content) != CREATE_ROOM_KEYS:
+            raise refuse("a room is created with exactly preset, is_direct and invite")
+        if request_content["preset"] != "trusted_private_chat" or request_content["is_direct"] is not True:
+            raise refuse("a room is a trusted_private_chat direct message")
+        invite = request_content["invite"]
+        if not isinstance(invite, list) or len(invite) != 1 or not isinstance(invite[0], str):
+            raise refuse("a room starts with exactly one invitee")
+
+    async def user_may_create_room(self, user_id: str, room_config: JsonDict) -> Verdict:
+        return NOT_SPAM if frozenset(room_config) <= CREATE_ROOM_KEYS else Codes.FORBIDDEN
+
+    async def user_may_invite(self, inviter: str, invitee: str, room_id: str) -> Verdict:
+        return await self.within_two(room_id, invitee)
+
+    async def user_may_join_room(self, user: str, room: str, is_invited: bool) -> Verdict:
+        return await self.within_two(room, user)
+
+    async def within_two(self, room_id: str, user: str) -> Verdict:
+        state = await self.api.get_room_state(room_id, [(MEMBER, None)])
+        people = {state_key for (kind, state_key) in state if kind == MEMBER} | {user}
+        return NOT_SPAM if len(people) <= ROOM_SIZE else Codes.FORBIDDEN
+
+    async def check_event_for_spam(self, event: EventBase) -> Verdict:
+        if event.is_state():
+            return Codes.FORBIDDEN
+        if event.type == REDACTION:
+            return await self.check_redaction(event)
+        state = await self.api.get_room_state(event.room_id, [(ENCRYPTION, ""), (MEMBER, None)])
+        encryption = state.get((ENCRYPTION, ""))
+        if encryption is None or encryption.content.get("algorithm") != MEGOLM:
+            return Codes.FORBIDDEN
+        joined = [key for (kind, key), member in state.items() if kind == MEMBER and member.membership == "join"]
+        if len(joined) != ROOM_SIZE:
+            return Codes.FORBIDDEN
+        if event.type == REACTION:
+            return await self.message_here(reaction_target(event.content), event.room_id)
+        if event.type == ENCRYPTED and is_megolm_content(event.content):
+            if "m.relates_to" not in event.content:
+                return NOT_SPAM
+            return await self.message_here(reply_target(event.content), event.room_id)
+        return Codes.FORBIDDEN
+
+    async def check_redaction(self, event: EventBase) -> Verdict:
+        """Only the sender's own encrypted message or reaction here, with no reason."""
+        if not frozenset(event.content) <= {"redacts"} or not isinstance(event.redacts, str):
+            return Codes.FORBIDDEN
+        found = await self.event_here(event.redacts, event.room_id)
+        if found is None or found[1] != event.sender:
+            return Codes.FORBIDDEN
+        return NOT_SPAM if found[0] in REDACTABLE else Codes.FORBIDDEN
+
+    async def message_here(self, event_id: str | None, room_id: str) -> Verdict:
+        found = None if event_id is None else await self.event_here(event_id, room_id)
+        return NOT_SPAM if found is not None and found[0] == ENCRYPTED else Codes.FORBIDDEN
+
+    async def event_here(self, event_id: str, room_id: str) -> tuple[str, str] | None:
+        rows = await self.api.run_db_interaction("unset_chat_policy_event", select_event, event_id, room_id)
+        return rows[0] if len(rows) == 1 else None

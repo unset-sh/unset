@@ -89,6 +89,26 @@ create ozone-signing-key k256
 create ozone-admin-password random
 create ozone-db-password random
 
+# unset.cc chat (deploy/services/synapse, deploy/services/mas). Synapse's signing key is "ed25519 <key id> <seed>",
+# the seed 32 random bytes as unpadded Base64; its database password reaches it inside a config file, as OpenFGA's does.
+create synapse-signing-key bash -c 'printf "ed25519 a_local %s\n" "$(openssl rand 32 | base64 | tr -d =)"'
+create synapse-macaroon-secret-key random
+create synapse-form-secret random
+create synapse-mas-secret random
+create synapse-db-password random
+synapse_database() {
+  cat <<YAML
+database:
+  name: psycopg2
+  args: { host: synapse-db, dbname: synapse, user: synapse, password: $(cat secrets/synapse-db-password), sslmode: disable }
+YAML
+}
+create synapse-database.yaml synapse_database
+create mas-db-password random
+create mas-encryption random
+create mas-signing-key openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
+create mas-chat-admin-client-secret random
+
 # Compose bind-mounts each file with its host mode, and each service reads its files as its own user, so the files
 # are world-readable while secrets/ itself (0700) keeps other users on this machine out.
 chmod 0644 secrets/*

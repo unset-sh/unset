@@ -1,0 +1,65 @@
+# Matrix Authentication Service, which signs unset.cc chat users in for Synapse (deploy/services/synapse/README.md).
+# Nobody reaches it from outside: Synapse on `chat-mas`, and chat-admin, its only client, on `chat-admin`, where the
+# admin API answers at http://mas-admin:8081 (mas.yaml binds it to that network's address alone).
+#
+# mas: ghcr.io/element-hq/matrix-authentication-service:1.30.0 by index digest (read 2026-12-02; published
+# 2026-11-24). Its image has no shell or HTTP client, so there is no healthcheck.
+#
+# The environment supplies the config `mas_environment` (matrix.homeserver, Synapse's server_name) and these secrets:
+# mas_db_password, mas_encryption (32 bytes as hex), mas_signing_key (an RSA private key in PEM),
+# mas_chat_admin_client_secret and synapse_mas_secret (shared with Synapse).
+services:
+  mas:
+    image: ghcr.io/element-hq/matrix-authentication-service@sha256:9252ed4ae66a172864c73550eedb1e805ad52586cf1949d8172b9e6f0db44918
+    command: [server, -c, /config/mas.yaml, -c, /config/environment.yaml]
+    configs:
+      - source: mas_environment
+        target: /config/environment.yaml
+    secrets:
+      - mas_db_password
+      - mas_encryption
+      - mas_signing_key
+      - mas_chat_admin_client_secret
+      - synapse_mas_secret
+    volumes:
+      - ./mas.yaml:/config/mas.yaml:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      mas-db: { condition: service_healthy }
+    networks:
+      chat-mas: {}
+      mas-db: {}
+      chat-admin:
+        aliases: [mas-admin]
+
+  # Its own Postgres, like Synapse's. Same image as deploy/services/postgres.
+  mas-db:
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    environment:
+      POSTGRES_USER: mas
+      POSTGRES_DB: mas
+      POSTGRES_PASSWORD_FILE: /run/secrets/mas_db_password
+    secrets: [mas_db_password]
+    volumes:
+      - mas-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [mas-db]
+
+volumes:
+  mas-data: {}
+
+networks:
+  # MAS's admin API and chat-admin (Task 2), nothing else.
+  chat-admin:
+    internal: true
+  mas-db:
+    internal: true

@@ -3,7 +3,7 @@
 // (from the repository root) holds only what the Dockerfile copies, so no production source imports a file
 // Dockerfile.dockerignore leaves out.
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -96,7 +96,10 @@ describe("the build context", () => {
 
   test("copies every workspace's manifest, so the frozen lockfile matches", () => {
     const manifests = ["apps", "packages"].flatMap((folder) =>
-      readdirSync(join(CONTEXT, folder)).map((name) => `${folder}/${name}/package.json`),
+      readdirSync(join(CONTEXT, folder))
+        .map((name) => `${folder}/${name}/package.json`)
+        // A workspace is a folder with a manifest; apps/chat-server-policy is a Python image, not one.
+        .filter((manifest) => existsSync(join(CONTEXT, manifest))),
     );
     for (const manifest of manifests) {
       expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
