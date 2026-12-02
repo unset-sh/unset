@@ -1,0 +1,188 @@
+// The member's private cards: the same CardRepo the save and the owner's read use for their public repo, over their
+// personal space instead (atproto permissioned spaces, @atproto/pds 0.6.0 com.atproto.space.*, spike 2026-12-02).
+// The space is `sh.unset.space.private` with the personal policy, so only the member's own grant reads or writes it,
+// and it is created on the first write. @atproto/api 0.32.7 has no space methods, so the calls go through the agent's
+// own fetch handler (its OAuth session and DPoP), and a failure is thrown in the shape pds-errors.ts reads.
+import { TID } from "@atproto/common-web";
+import type { Agent } from "@atproto/api";
+import { recordCid } from "@unset-sh/lexicons";
+import type { CardLoad, CardRepo } from "../../../domains/profile/card-repo.ts";
+import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
+import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
+import type { StoreFailure } from "../../../domains/profile/store.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
+import type { Did } from "../../../domains/identity/index.ts";
+import { createWebpUpload } from "./blob-upload.ts";
+import type { PdsContext, PdsResult } from "./pds-call.ts";
+import type { PdsCall } from "./repo-record.ts";
+import { PRIVATE_SPACE } from "../oauth/scopes.ts";
+
+type Json = Record<string, unknown>;
+
+/** One XRPC call through the agent's session. A refusal throws with `status`, `error` and `headers`, as XRPCError does. */
+async function xrpc(agent: Agent, nsid: string, input: { readonly query: Json } | { readonly body: Json }) {
+  const path =
+    "query" in input
+      ? `/xrpc/${nsid}?${new URLSearchParams(Object.entries(input.query).map(([k, v]): [string, string] => [k, String(v)]))}`
+      : `/xrpc/${nsid}`;
+  const response = await agent.fetchHandler(
+    path,
+    "query" in input
+      ? { method: "GET" }
+      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input.body) },
+  );
+  const json = (await response.json().catch(() => ({}))) as Json;
+  if (response.ok) return json;
+  const error = typeof json.error === "string" ? json.error : "";
+  throw Object.assign(new Error(typeof json.message === "string" ? json.message : nsid), {
+    name: error === "" ? "Error" : error,
+    error,
+    status: response.status,
+    headers: response.headers,
+  });
+}
+
+/** The member's private space, or undefined when they have none yet. */
+async function findSpace(agent: Agent): Promise<string | undefined> {
+  const listed = await xrpc(agent, "com.atproto.space.listSpaces", { query: { type: PRIVATE_SPACE } });
+  const spaces = Array.isArray(listed.spaces) ? (listed.spaces as { space?: unknown }[]) : [];
+  const found = spaces.map((entry) => entry.space).find((space) => typeof space === "string");
+  return typeof found === "string" ? found : undefined;
+}
+
+async function ensureSpace(agent: Agent): Promise<string> {
+  const found = await findSpace(agent);
+  if (found !== undefined) return found;
+  const created = await xrpc(agent, "com.atproto.space.createSpace", {
+    body: { spaceType: PRIVATE_SPACE, policy: { $type: "com.atproto.personalspace.policy" } },
+  });
+  if (typeof created.space !== "string") throw new Error("createSpace answered no space");
+  return created.space;
+}
+
+function context(): PdsContext {
+  return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
+}
+
+function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
+  switch (result.kind) {
+    case "transient":
+      return "pds_unreachable";
+    case "auth_dead":
+      return "session_ended";
+    case "scope_missing":
+      return "scope_missing";
+    case "rejected":
+      return "failed";
+  }
+}
+
+const isNotFound = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  ["RecordNotFound", "RepoNotFound"].includes(String((error as Json).error));
+
+/** One record of the member's own repo in their space, or null when it, or the space, is not there. */
+async function getRecord(agent: Agent, did: Did, collection: string, rkey: string) {
+  const space = await findSpace(agent);
+  if (space === undefined) return null;
+  try {
+    const data = await xrpc(agent, "com.atproto.space.getRecord", { query: { space, repo: did, collection, rkey } });
+    return { value: data.value, cid: typeof data.cid === "string" ? data.cid : null };
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
+  }
+}
+
+export function createSpaceCardRepo(pdsCall: PdsCall): CardRepo {
+  const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
+    pdsCall(context(), did, op, { idempotent });
+  return {
+    // A space commit has a rev but takes no swap (com.atproto.space.applyWrites has no swapCommit), so the rev read
+    // here is checked again just before the write. shortcut: a write landing between that check and ours is not seen;
+    // upgrade when the space API takes a swap.
+    async latestCommit(did) {
+      const result = await call(
+        did,
+        async (agent) => {
+          const space = await findSpace(agent);
+          if (space === undefined) return "none";
+          try {
+            const data = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
+            const rev = (data.commit as Json | undefined)?.rev;
+            return typeof rev === "string" ? rev : "none";
+          } catch (error) {
+            if (isNotFound(error)) return "none";
+            throw error;
+          }
+        },
+        true,
+      );
+      return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
+    },
+    async loadPage(did) {
+      const result = await call(did, (agent) => getRecord(agent, did, PAGE_COLLECTION, MAIN_PAGE), true);
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      return { ok: true, value: result.value === null ? null : result.value.value };
+    },
+    async loadCard(did, rkey): Promise<CardLoad> {
+      const result = await call(did, (agent) => getRecord(agent, did, CARD_COLLECTION, rkey), true);
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      if (result.value === null) return { ok: false, failure: "not_found" };
+      return { ok: true, value: result.value.value, cid: result.value.cid };
+    },
+    allocateRkey: () => TID.nextStr(),
+    // A space record's blobs are uploaded as a repo's are; the space record that names one keeps it.
+    uploadPicture: createWebpUpload(pdsCall),
+    recordCid,
+    async applyWrites(did, writes, swapCommit) {
+      const result = await call(
+        did,
+        async (agent) => {
+          const space = await ensureSpace(agent);
+          let rev = "none";
+          try {
+            const head = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
+            const read = (head.commit as Json | undefined)?.rev;
+            if (typeof read === "string") rev = read;
+          } catch (error) {
+            if (!isNotFound(error)) throw error;
+          }
+          if (rev !== swapCommit) return { kind: "conflict" as const };
+          const data = await xrpc(agent, "com.atproto.space.applyWrites", {
+            body: { space, repo: did, writes: writes.map(spaceWrite) },
+          });
+          return { kind: "saved" as const, records: recordsOf(data.results, writes) };
+        },
+        false,
+      );
+      if (result.kind === "transient" && result.code === "pds_unavailable")
+        return { ok: false, failure: "unconfirmed" };
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      if (result.value.kind === "conflict") return { ok: false, failure: "conflict" };
+      const { records } = result.value;
+      return records === undefined ? { ok: false, failure: "unconfirmed" } : { ok: true, records };
+    },
+  };
+}
+
+function spaceWrite(write: DocumentWrite) {
+  const at = { collection: write.collection, rkey: write.rkey };
+  if (write.op === "delete") return { $type: "com.atproto.space.applyWrites#delete", ...at };
+  return { $type: `com.atproto.space.applyWrites#${write.op}`, ...at, value: { ...write.record } };
+}
+
+/** Each create's and update's record, in write order, or undefined when the answer does not match the writes. */
+function recordsOf(results: unknown, writes: readonly DocumentWrite[]) {
+  if (!Array.isArray(results) || results.length !== writes.length) return undefined;
+  const records: { rkey: string; cid: string }[] = [];
+  for (const [index, write] of writes.entries()) {
+    if (write.op === "delete") continue;
+    const answer = results[index] as Json | undefined;
+    if (typeof answer?.cid !== "string" || typeof answer.uri !== "string" || !answer.uri.endsWith(`/${write.rkey}`))
+      return undefined;
+    records.push({ rkey: write.rkey, cid: answer.cid });
+  }
+  return records;
+}

@@ -28,12 +28,26 @@ export const AVATAR_BLOB_SCOPE = "blob:image/png";
  */
 export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
 
+/** The space type that holds a member's private cards and their private page (adapters/atproto/pds/space-repo.ts). */
+export const PRIVATE_SPACE = "sh.unset.space.private";
+
+/**
+ * Private cards: read and write the private space's cards, page and pictures, and create the space once (@atproto/pds
+ * 0.6.0 `space:` permission; the pinned 0.5.16 matcher does not parse it, so it is only asked for). Asked for, not
+ * part of REQUIRED_GRANT, as the picture scopes: a member signed in before it was asked for keeps their session, and
+ * making a card private stops with `scope_missing` until their next sign-in.
+ */
+export const SPACE_SCOPE = `space:${PRIVATE_SPACE}?${[...PAGE_NSIDS.slice(1), "sh.unset.embed.image"]
+  .map((collection) => `collection=${collection}`)
+  .join("&")}&manage=create`;
+
 /** What the client requests and declares in its metadata. */
 export const SCOPE = [
   "atproto",
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
   AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
+  SPACE_SCOPE,
 ].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };
