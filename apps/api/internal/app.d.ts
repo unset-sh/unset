@@ -1008,6 +1008,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 images: {
                                     image: {
@@ -1034,6 +1035,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 title?: string;
                                 show?: "icons" | "list";
@@ -1053,6 +1055,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 heading?: string;
                                 text?: string;
@@ -1076,6 +1079,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 fileName?: string;
                                 language?: string;
@@ -1090,6 +1094,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 title?: string;
                                 show?: "full" | "titles";
@@ -1123,6 +1128,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 items: string[];
                                 kind: "skills";
@@ -1135,6 +1141,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 uri: string;
                                 title: string;
@@ -1164,6 +1171,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                             } | {
                                 rkey: string;
                                 cid: string;
@@ -1173,6 +1181,7 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                                visibility?: "owner-only" | "public" | "signed-in";
                                 kind: "unknown";
                                 surface?: "filled" | "outlined" | "plain";
                             })[];

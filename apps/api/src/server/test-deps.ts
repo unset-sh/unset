@@ -27,6 +27,7 @@ export function testDeps(
       | "privatePages"
       | "pages"
       | "cards"
+      | "privateCards"
       | "images"
       | "libraryImages"
       | "passkeys"
@@ -40,6 +41,7 @@ export function testDeps(
     privatePages?: Partial<PrivatePagesPort>;
     pages?: Partial<PagesPort>;
     cards?: Partial<CardRepo>;
+    privateCards?: Partial<CardRepo>;
     images?: Partial<ImageUploads>;
     libraryImages?: Partial<LibraryImagesPort>;
     passkeys?: Partial<PasskeysPort>;
@@ -83,6 +85,17 @@ export function testDeps(
     recordCid: unused("cards.recordCid"),
     applyWrites: unused("cards.applyWrites"),
     ...overrides.cards,
+  };
+  // No personal space unless a test gives one: no private cards.
+  const privateCards: CardRepo = {
+    latestCommit: unused("privateCards.latestCommit"),
+    loadPage: async () => ({ ok: true, value: null }),
+    loadCard: unused("privateCards.loadCard"),
+    allocateRkey: unused("privateCards.allocateRkey"),
+    uploadPicture: unused("privateCards.uploadPicture"),
+    recordCid: unused("privateCards.recordCid"),
+    applyWrites: unused("privateCards.applyWrites"),
+    ...overrides.privateCards,
   };
   const images: ImageUploads = {
     open: false,
@@ -128,6 +141,7 @@ export function testDeps(
     privatePages,
     pages,
     cards,
+    privateCards,
     images,
     libraryImages,
     passkeys,

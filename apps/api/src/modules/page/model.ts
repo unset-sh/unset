@@ -78,7 +78,9 @@ const Content = t.Union([
 ]);
 
 /** What every owner card carries: its record key, the CID the editor must swap on, and its layout on the page. */
-const Owned = { rkey: Rkey, cid: Cid, layout: t.Optional(Layout) };
+/** A card's own level; absent follows the page. A card that is not public lives in the member's personal space. */
+const CardLevel = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
+const Owned = { rkey: Rkey, cid: Cid, layout: t.Optional(Layout), visibility: t.Optional(CardLevel) };
 
 /**
  * The caller's cards in page order, each as the public page shows it (`kind`, `surface?`, the typed body) with `Owned`.
@@ -91,7 +93,8 @@ export const OwnedDocumentsBody = closed({
       ...cardSchema(Owned, { keepEmpty: true }).anyOf,
       closed({ kind: t.Literal("unknown"), ...Owned, surface: t.Optional(Surface) }),
     ]),
-    { maxItems: 100 },
+    // The public page's 100 and the private page's 100.
+    { maxItems: 200 },
   ),
 });
 

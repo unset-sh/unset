@@ -25,12 +25,14 @@ export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
   readonly cards: CardRepo;
+  /** The same over the member's personal space, where their private cards live (adapters/atproto/pds/space-repo.ts). */
+  readonly privateCards: CardRepo;
   /** The member's uploaded drafts (domains/image/upload.ts), which a content write may publish. */
   readonly images: DraftPictures;
   readonly authorizer: Authorizer;
 };
 
-export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageDeps) {
+export function pageRoutes({ sessions, pages, cards, privateCards, images, authorizer }: PageDeps) {
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -55,10 +57,14 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
         },
       },
       async ({ session, status }) => {
-        const result = await readOwnedDocuments(cards, session.did);
-        if (result.ok) {
-          return { cards: result.cards.map((card) => ({ ...card })) };
+        const read = await readOwnedDocuments(cards, session.did);
+        // A grant without the space permission has no private cards to show: it could never have made one.
+        const space = read.ok ? await readOwnedDocuments(privateCards, session.did) : read;
+        const result = !space.ok && space.reason === "scope_missing" ? read : space;
+        if (read.ok && result.ok) {
+          return { cards: [...read.cards, ...(space.ok ? space.cards : [])].map((card) => ({ ...card })) };
         }
+        if (result.ok) return status(502, problem(502, "failed"));
         const { reason } = result;
         switch (reason) {
           case "session_ended":

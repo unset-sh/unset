@@ -12,6 +12,7 @@
 // names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so do a place-only
 // entry, which orders or lays out a card without its content, a restyle, which changes only its surface, and a content
 // write.
+import { cardVisibility, type Visibility } from "./visibility.ts";
 import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
 import {
   documentCommit,
@@ -113,6 +114,8 @@ export type OwnerCard = (CardBody | UnknownCard) & {
   readonly rkey: string;
   readonly cid: string;
   readonly layout?: CardLayout;
+  /** The card's own level as its page entry names it; absent follows the page (visibility.ts `cardVisibility`). */
+  readonly visibility?: Visibility;
 };
 
 export type OwnedRead =
@@ -187,7 +190,13 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
     const record = parsedCard(card.value);
     const body = record === undefined ? undefined : ownerCardBody(record);
     if (body === undefined) continue;
-    cards.push({ ...body, rkey: ref.rkey, cid: card.cid, ...(ref.layout === undefined ? {} : { layout: ref.layout }) });
+    cards.push({
+      ...body,
+      rkey: ref.rkey,
+      cid: card.cid,
+      ...(ref.layout === undefined ? {} : { layout: ref.layout }),
+      ...(ref.visibility === undefined ? {} : { visibility: cardVisibility("public", ref.visibility) }),
+    });
   }
   return { ok: true, cards };
 }

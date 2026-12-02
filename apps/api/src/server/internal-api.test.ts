@@ -701,6 +701,35 @@ describe("saving the caller's cards", () => {
     });
   });
 
+  test("the owner reads their private cards after the public ones, each with its level", async () => {
+    const PUBLIC = `at://${ME}/sh.unset.card/3jzfcijpj2z2p`;
+    const MINE = `at://${ME}/sh.unset.card/3jzfcijpj2z2m`;
+    const card = (text: string) => ({ $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text } });
+    const page = (uri: string, visibility?: string) => ({
+      ok: true as const,
+      value: { $type: "sh.unset.actor.page", cards: [{ uri, ...(visibility === undefined ? {} : { visibility }) }] },
+    });
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        cards: {
+          loadPage: async () => page(PUBLIC),
+          loadCard: async () => ({ ok: true, cid: CID, value: card("Hi") }),
+        },
+        privateCards: {
+          loadPage: async () => page(MINE, "owner-only"),
+          loadCard: async () => ({ ok: true, cid: CID, value: card("Only me") }),
+        },
+      }),
+    );
+    const read = await app.handle(new Request("http://backend/me/page/documents"));
+    expect(((await read.json()) as { cards: unknown[] }).cards).toEqual([
+      { kind: "text", rkey: "3jzfcijpj2z2p", cid: CID, text: "Hi" },
+      { kind: "text", rkey: "3jzfcijpj2z2m", cid: CID, text: "Only me", visibility: "owner-only" },
+    ]);
+  });
+
   test("the owner reads a links card with its rkey and CID, and a restyle writes only its surface", async () => {
     const LINKS = `at://${ME}/sh.unset.card/3jzfcijpj2z2l`;
     const links = {
