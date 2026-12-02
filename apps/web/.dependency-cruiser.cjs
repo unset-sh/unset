@@ -13,6 +13,8 @@ const SDK_HOMES = [
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
   // Crepe and the rest of Milkdown. Replacing the editor replaces this folder.
   { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
+  // CodeMirror, only to configure the code blocks Crepe draws.
+  { sdk: "@codemirror/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
   // Floating UI only as Crepe's slash menu middleware.
   { sdk: "@floating-ui/dom", home: "^src/lib/components/ui/markdown-editor/" },
   // The sanitiser behind the editor's Trusted Types default policy.
@@ -21,6 +23,12 @@ const SDK_HOMES = [
   { sdk: "svelte-streamdown", home: "^src/lib/components/ui/markdown-body/" },
   // The code block's syntax highlighter. Replacing it replaces this folder.
   { sdk: "shiki", home: "^src/lib/highlight/" },
+  // The headless components under the shadcn-svelte copies, and the command palette, which also reuses its scoring.
+  { sdk: "bits-ui", home: "^src/lib/(components/ui/|components/shell/search-dialog\\.svelte$|shell/commands\\.ts$)" },
+  // The shadcn-svelte copies' variant helper.
+  { sdk: "tailwind-variants", home: "^src/lib/components/ui/" },
+  // The class-name joiner, behind `cn()` in utils.ts.
+  { sdk: "cn", home: "^src/lib/utils\\.ts$" },
 ];
 
 /**
