@@ -13,7 +13,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** A member space whose member list is the people the owner added by hand (close friends), each with read only. Holds the owner's page for them. */
+/** A member space whose member list is the people the owner picked by hand, from anyone on the network (shown as "People I choose"), each with read only. Holds the owner's page for them. */
 const main = /*#__PURE__*/ l.space('literal:self', $nsid, [
   /*#__PURE__*/ l.typedRef(() => UnsetCard.main),
   /*#__PURE__*/ l.typedRef(() => ActorPage.main),

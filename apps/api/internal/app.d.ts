@@ -1750,6 +1750,163 @@ declare function routes(): {
     };
 } & {
     me: {
+        preferences: {
+            get: {
+                body: {};
+                params: {};
+                query: {};
+                headers: {};
+                response: {
+                    200: {
+                        follows: "anyone" | "approval";
+                        friendRequests: "anyone" | "followers" | "nobody";
+                        followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
+                        publicFollows: boolean;
+                        publicFriends: boolean;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "scope_missing" | "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    502: {
+                        type: "about:blank";
+                        title: "Bad Gateway";
+                        status: 502;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "pds_unreachable";
+                    };
+                };
+                error: never;
+            };
+            patch: {
+                body: {
+                    follows?: "anyone" | "approval";
+                    friendRequests?: "anyone" | "followers" | "nobody";
+                    followerCount?: "chosen" | "followers" | "friends" | "only-me" | "public";
+                    publicFollows?: boolean;
+                    publicFriends?: boolean;
+                };
+                params: {};
+                query: {};
+                headers: {};
+                response: {
+                    200: {
+                        follows: "anyone" | "approval";
+                        friendRequests: "anyone" | "followers" | "nobody";
+                        followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
+                        publicFollows: boolean;
+                        publicFriends: boolean;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "scope_missing" | "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    502: {
+                        type: "about:blank";
+                        title: "Bad Gateway";
+                        status: 502;
+                        code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "pds_unreachable";
+                    };
+                };
+                error: never;
+            };
+        };
+    };
+} & {
+    me: {
         images: {
             post: {
                 body: {

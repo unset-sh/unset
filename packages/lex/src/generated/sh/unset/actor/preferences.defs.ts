@@ -25,7 +25,7 @@ type Main = {
   friendRequests?: 'anyone' | 'followers' | 'nobody' | l.UnknownString
 
   /**
-   * Who apps may show the account's follower count to: everyone, its followers, its friends, the people it chose (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me.
+   * Who apps may show the account's follower count to: everyone, its followers, its friends, the people it picked by hand from anyone on the network (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me.
    */
   followerCount?:
     'public' | 'followers' | 'friends' | 'chosen' | 'only-me' | l.UnknownString

@@ -8,13 +8,19 @@ import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
-import { createPrivateImages, createPrivatePages, createSpaceCardRepo } from "./adapters/atproto/pds/space-repo.ts";
+import {
+  createPrivateImages,
+  createPrivatePages,
+  createPrivateRecord,
+  createSpaceCardRepo,
+} from "./adapters/atproto/pds/space-repo.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
+import { createPreferences, PREFERENCES_COLLECTION, PREFERENCES_KEY } from "./domains/profile/preferences.ts";
 import {
   createAuth,
   createAuthDatabase,
@@ -404,6 +410,9 @@ serve(
     profiles,
     publicProfiles,
     members: createMembers(pool),
+    preferences: createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
+      new Date().toISOString(),
+    ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages,

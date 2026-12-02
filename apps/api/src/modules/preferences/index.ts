@@ -1,0 +1,95 @@
+// The caller's preferences: who may follow them and send friend requests, who sees their follower count, and whether
+// their follows and friendships also go public. Stored in their private space, where only they and the apps they
+// allow read them; each route asks the authorizer about the caller's profile first.
+import { Elysia } from "elysia";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import { authz } from "../../server/authz.ts";
+import { ALWAYS, problem } from "../../server/problem.ts";
+import { unreachable } from "../../shared/unreachable.ts";
+import type { SessionsPort } from "../session/service.ts";
+import { BadBody, PreferencesBody, PreferencesEditBody, PreferencesFailed, PreferencesRefused } from "./model.ts";
+import type { PreferencesPort } from "./service.ts";
+
+export type PreferencesDeps = {
+  readonly sessions: Pick<SessionsPort, "current">;
+  readonly preferences: PreferencesPort;
+  readonly authorizer: Authorizer;
+};
+
+export function preferencesRoutes({ sessions, preferences, authorizer }: PreferencesDeps) {
+  const responses = {
+    200: PreferencesBody,
+    401: PreferencesRefused[401],
+    403: PreferencesRefused[403],
+    502: PreferencesFailed,
+    503: PreferencesRefused[503],
+    ...ALWAYS,
+  };
+  return new Elysia({ name: "preferences" })
+    .use(authz({ sessions, authorizer }))
+    .get(
+      "/me/preferences",
+      {
+        authz: { resource: "profile", action: "read" },
+        response: responses,
+        detail: {
+          summary: "The caller's preferences",
+          description:
+            "Read from the caller's `sh.unset.actor.preferences/self` in their private space. No record, or no " +
+            "field, means the lexicon's default: follows need approval, anyone may send a friend request, the " +
+            "follower count is shown to the member alone, and follows and friendships stay private.",
+          tags: ["preferences"],
+        },
+      },
+      async ({ session, status }) => {
+        const result = await preferences.get(session.did);
+        if (result.ok) return result.preferences;
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "pds_unreachable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .patch(
+      "/me/preferences",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        body: PreferencesEditBody,
+        response: { ...responses, 400: BadBody },
+        detail: {
+          summary: "Change the caller's preferences",
+          description:
+            "Sets the fields given and keeps the rest, including fields this version does not manage. Answers " +
+            "every preference as stored.",
+          tags: ["preferences"],
+        },
+      },
+      async ({ session, body, status }) => {
+        const result = await preferences.edit(session.did, body);
+        if (result.ok) return result.preferences;
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "pds_unreachable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    );
+}

@@ -1,0 +1,81 @@
+// The member's choices every app acting for them should honour: sh.unset.actor.preferences/self in their private space
+// (lexicons/sh/unset/actor/preferences.json). Read with the lexicon's defaults, so a missing record or field means the
+// same to every app: follows need approval, anyone may send a friend request, the follower count is the member's
+// alone, and follows and friendships stay private.
+
+import type { Did } from "../identity/index.ts";
+import type { StoreFailure } from "./store.ts";
+
+export const PREFERENCES_COLLECTION = "sh.unset.actor.preferences";
+export const PREFERENCES_KEY = "self";
+
+/** The audiences a member chooses among: everyone, followers, friends, the people they chose, or only themselves. */
+export const AUDIENCES = ["public", "followers", "friends", "chosen", "only-me"] as const;
+export type Audience = (typeof AUDIENCES)[number];
+
+export type Preferences = {
+  readonly follows: "anyone" | "approval";
+  readonly friendRequests: "anyone" | "followers" | "nobody";
+  readonly followerCount: Audience;
+  readonly publicFollows: boolean;
+  readonly publicFriends: boolean;
+};
+
+const field = (stored: unknown, key: string): unknown =>
+  typeof stored === "object" && stored !== null && !Array.isArray(stored)
+    ? (stored as Record<string, unknown>)[key]
+    : undefined;
+const oneOf = <T extends string>(value: unknown, known: readonly T[], otherwise: T): T =>
+  typeof value === "string" && (known as readonly string[]).includes(value) ? (value as T) : otherwise;
+
+/** The preferences a stored record (or null, for none) holds, as the lexicon reads it. */
+export function readPreferences(stored: unknown): Preferences {
+  const friendRequests = field(stored, "friendRequests");
+  return {
+    follows: oneOf(field(stored, "follows"), ["anyone", "approval"], "approval"),
+    // Absent means anyone; a value this version does not know means nobody.
+    friendRequests:
+      friendRequests === undefined ? "anyone" : oneOf(friendRequests, ["anyone", "followers", "nobody"], "nobody"),
+    followerCount: oneOf(field(stored, "followerCount"), AUDIENCES, "only-me"),
+    publicFollows: field(stored, "publicFollows") === true,
+    publicFriends: field(stored, "publicFriends") === true,
+  };
+}
+
+/** The record to write over `existing`: the edit applied, every field written out, other fields (theme, muted words) kept. */
+export function withPreferences(edit: Partial<Preferences>, existing: unknown, now: string) {
+  const kept = typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {};
+  return { ...kept, ...readPreferences(existing), ...edit, $type: PREFERENCES_COLLECTION, updatedAt: now };
+}
+
+type Store = {
+  load(did: Did): Promise<{ ok: true; value: unknown } | { ok: false; failure: StoreFailure }>;
+  save(
+    did: Did,
+    record: Readonly<Record<string, unknown>>,
+  ): Promise<{ ok: true } | { ok: false; failure: StoreFailure }>;
+};
+type Failure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
+const failureOf = (failure: StoreFailure): Failure =>
+  failure === "session_ended" || failure === "scope_missing" || failure === "pds_unreachable" ? failure : "failed";
+
+/** The caller's preferences, read and changed in their private space. */
+export function createPreferences(store: Store, now: () => string) {
+  return {
+    async get(did: Did) {
+      const loaded = await store.load(did);
+      return loaded.ok
+        ? { ok: true as const, preferences: readPreferences(loaded.value) }
+        : { ok: false as const, reason: failureOf(loaded.failure) };
+    },
+    async edit(did: Did, edit: Partial<Preferences>) {
+      const loaded = await store.load(did);
+      if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
+      const record = withPreferences(edit, loaded.value, now());
+      const saved = await store.save(did, record);
+      return saved.ok
+        ? { ok: true as const, preferences: readPreferences(record) }
+        : { ok: false as const, reason: failureOf(saved.failure) };
+    },
+  };
+}
