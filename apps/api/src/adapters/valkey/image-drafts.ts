@@ -5,6 +5,7 @@
 // A draft is two keys with the same expiry: the WebP, and its pixel size. Keys hold the member's DID, so a draft is
 // only ever found by its owner. A daily counter per member bounds what one account can store.
 import { RedisClient } from "bun";
+import type { CheckVerdicts } from "../../domains/image/served.ts";
 import type { ConvertedImage, DraftStore } from "../../domains/image/upload.ts";
 
 /** How long a draft lasts, and the window the daily count covers. */
@@ -20,15 +21,19 @@ export type ValkeyOptions = {
   readonly timeoutMs: number;
 };
 
-export function createDraftStore(options: ValkeyOptions): DraftStore {
+function clientOf(options: ValkeyOptions): RedisClient {
   const url = new URL(options.url);
   if (options.password !== undefined) url.password = encodeURIComponent(options.password);
-  const client = new RedisClient(url.href, {
+  return new RedisClient(url.href, {
     // Commands wait for the connection (Bun's offline queue) up to the connection timeout; an upload is slow anyway,
     // and a store that stays down fails the upload as `unavailable`.
     connectionTimeout: options.timeoutMs,
     ...(url.protocol === "rediss:" ? { tls: options.ca === undefined ? true : { ca: options.ca } } : {}),
   });
+}
+
+export function createDraftStore(options: ValkeyOptions): DraftStore {
+  const client = clientOf(options);
   const file = (did: string, id: string) => `image-draft:${did}:${id}`;
   const pixels = (did: string, id: string) => `image-draft-size:${did}:${id}`;
   return {
@@ -48,6 +53,24 @@ export function createDraftStore(options: ValkeyOptions): DraftStore {
       const match = size === null ? null : /^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/.exec(size);
       if (webp === null || match === null) return undefined;
       return { webp, width: Number(match[1]), height: Number(match[2]) };
+    },
+  };
+}
+
+/** How long a picture check's verdict is kept: a week, so a file is checked again after the check's lists change. */
+const VERDICT_S = 7 * DAY_S;
+
+/** Picture check verdicts by file hash (domains/image/served.ts `CheckVerdicts`), expiring after a week. */
+export function createCheckVerdicts(options: ValkeyOptions): CheckVerdicts {
+  const client = clientOf(options);
+  const key = (hash: string) => `picture-check:${hash}`;
+  return {
+    async get(hash) {
+      const verdict = await client.get(key(hash));
+      return verdict === "clear" || verdict === "refused" ? verdict : undefined;
+    },
+    async set(hash, verdict) {
+      await client.set(key(hash), verdict, "EX", VERDICT_S);
     },
   };
 }

@@ -77,9 +77,9 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken. `not_found`: no such DID, record, version or file. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken. `not_found`: no such DID, record, version or file, or the picture check refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
-            "be read.",
+            "be read, or no picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
         },
       },
@@ -137,8 +137,9 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
             "(`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read from the " +
             "owner's PDS with no session, and answered only when it is WebP by its own bytes, at most 1,000,000 bytes, " +
             "and the very file its CID names. `actor` is the owner's DID. `not_found`: no such DID or profile, no " +
-            "chosen picture, or another one than `cid`. `failed`: the " +
-            "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read.",
+            "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
+            "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
+            "picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
         },
       },

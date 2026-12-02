@@ -49,8 +49,9 @@ import { createNotificationStore } from "./adapters/postgres/notification-store.
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
 import { createWebSearch } from "./adapters/searxng/index.ts";
-import { createDraftStore } from "./adapters/valkey/image-drafts.ts";
+import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
+import { checkedRead } from "./domains/image/served.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
@@ -198,8 +199,18 @@ const pages = createProfileVisibility({
 // Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
 // configured together (config.ts); without them, or without a check (any origin with real members, until a provider
 // is chosen), uploads answer `uploads_off` (domains/image/upload.ts).
+const pictureCheck = uploadsAllowed(config.WEB_ORIGIN) ? skipCheckForTestAccounts : undefined;
+const valkey =
+  config.VALKEY_URL === undefined
+    ? undefined
+    : {
+        url: config.VALKEY_URL,
+        timeoutMs: config.VALKEY_TIMEOUT_MS,
+        ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
+        ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
+      };
 const images = createImageUploads({
-  check: uploadsAllowed(config.WEB_ORIGIN) ? skipCheckForTestAccounts : undefined,
+  check: pictureCheck,
   convert:
     config.IMAGE_WORKER_URL === undefined
       ? undefined
@@ -216,16 +227,17 @@ const images = createImageUploads({
               }
             : {}),
         }),
-  drafts:
-    config.VALKEY_URL === undefined
-      ? undefined
-      : createDraftStore({
-          url: config.VALKEY_URL,
-          timeoutMs: config.VALKEY_TIMEOUT_MS,
-          ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
-          ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-        }),
+  drafts: valkey === undefined ? undefined : createDraftStore(valkey),
 });
+
+// A picture read from the network passes the upload's check before it is served (domains/image/served.ts).
+const publicImages = createPublicImages({
+  fetch: libraryFetch(guard),
+  // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
+  fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+  plcUrl,
+});
+const verdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
 
 /** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
 const ready = async (): Promise<boolean> => {
@@ -379,12 +391,10 @@ serve(
     cards: createCardRepo(pdsCall),
     privateCards: createSpaceCardRepo(pdsCall),
     images,
-    libraryImages: createPublicImages({
-      fetch: libraryFetch(guard),
-      // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
-      fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
-      plcUrl,
-    }),
+    libraryImages: {
+      read: checkedRead(publicImages.read, pictureCheck, verdicts),
+      readAvatar: checkedRead(publicImages.readAvatar, pictureCheck, verdicts),
+    },
     notifications,
     searchWeb,
     chat,
