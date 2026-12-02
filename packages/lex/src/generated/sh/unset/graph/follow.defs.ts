@@ -10,7 +10,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. The record key is the subject's DID, so there is at most one per account. */
+/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. An account that approves its followers answers a request first (sh.unset.graph.followRequest); until then the writer's follow is pending. The record key is the subject's DID, so there is at most one per account. */
 type Main = {
   $type: 'sh.unset.graph.follow'
 
@@ -20,6 +20,11 @@ type Main = {
   subject: l.DidString
 
   /**
+   * `pending`: the writer asked and the account has not answered yet. `accepted`: the writer follows. Absent means accepted, as a follow copied from app.bsky.graph.follow is; an unknown value is treated as pending.
+   */
+  state?: 'pending' | 'accepted' | l.UnknownString
+
+  /**
    * When the record was written.
    */
   createdAt: l.DatetimeString
@@ -27,12 +32,18 @@ type Main = {
 
 export type { Main }
 
-/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. The record key is the subject's DID, so there is at most one per account. */
+/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. An account that approves its followers answers a request first (sh.unset.graph.followRequest); until then the writer's follow is pending. The record key is the subject's DID, so there is at most one per account. */
 const main = /*#__PURE__*/ l.record<'any', Main>(
   'any',
   $nsid,
   /*#__PURE__*/ l.object({
     subject: /*#__PURE__*/ l.string({ format: 'did' }),
+    state: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['pending', 'accepted']
+      }>({ maxLength: 32 }),
+    ),
     createdAt: /*#__PURE__*/ l.string({ format: 'datetime' }),
   }),
 )

@@ -18,7 +18,7 @@
           "kind": {
             "type": "string",
             "maxLength": 64,
-            "knownValues": ["follow-accepted", "friend-accepted", "friend-ended", "follower-removed"],
+            "knownValues": ["follow-accepted", "follow-ended", "friend-accepted", "friend-ended", "follower-removed"],
             "description": "What happened. An unknown value is ignored."
           },
           "createdAt": {

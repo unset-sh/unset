@@ -12,7 +12,7 @@ type Main = {
     /**
      * What happened. An unknown value is ignored.
      */
-    kind: 'follow-accepted' | 'friend-accepted' | 'friend-ended' | 'follower-removed' | l.UnknownString;
+    kind: 'follow-accepted' | 'follow-ended' | 'friend-accepted' | 'friend-ended' | 'follower-removed' | l.UnknownString;
     /**
      * When the record was written.
      */
@@ -32,62 +32,62 @@ export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt: l.DatetimeString;
         subject: l.DidString;
-        kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+        kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
         $type: "sh.unset.graph.notice";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt: l.DatetimeString;
         subject: l.DidString;
-        kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+        kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
         $type: "sh.unset.graph.notice";
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     createdAt: l.DatetimeString;
     subject: l.DidString;
-    kind: "follow-accepted" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
+    kind: "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed" | l.UnknownString;
     $type: "sh.unset.graph.notice";
 }>;

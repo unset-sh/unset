@@ -10,6 +10,7 @@ import * as ActorPreferences from '../actor/preferences.defs.ts'
 import * as GraphFollow from '../graph/follow.defs.ts'
 import * as GraphFriend from '../graph/friend.defs.ts'
 import * as GraphBlock from '../graph/block.defs.ts'
+import * as GraphAnswer from '../graph/answer.defs.ts'
 import * as GraphMute from '../graph/mute.defs.ts'
 
 const $nsid = 'sh.unset.space.private'
@@ -27,6 +28,7 @@ const main = /*#__PURE__*/ l.space('literal:self', $nsid, [
   /*#__PURE__*/ l.typedRef(() => GraphFollow.main),
   /*#__PURE__*/ l.typedRef(() => GraphFriend.main),
   /*#__PURE__*/ l.typedRef(() => GraphBlock.main),
+  /*#__PURE__*/ l.typedRef(() => GraphAnswer.main),
   /*#__PURE__*/ l.typedRef(() => GraphMute.main),
 ])
 
