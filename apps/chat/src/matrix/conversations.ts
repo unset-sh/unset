@@ -11,7 +11,10 @@
 // - watch: re-read on the client's room and event changes, and mark the newest message from the other person read
 //   with a public m.read receipt while the page is seen (TimelinePanel's read marker).
 // - Messages: decrypted in place by the SDK; a failure is "unreadable"; text only, and only from an encrypted event:
-//   the homeserver is not trusted, so a plaintext message it serves is left out (private chat design, fix 3).
+//   the homeserver is not trusted, so a plaintext message it serves is left out (private chat design, fix 3). This
+//   member's own local echo (event.status set, the SDK's default "chronological" pendingEventOrdering keeps it in the
+//   live timeline) is listed before it is encrypted, with its delivery: NOT_SENT is "failed" and resendEvent retries
+//   it (Element's RoomStatusBar "Retry"); SENT and a remote echo (status null) are "sent".
 // - A changed key: getUserVerificationStatus(other).needsUserApproval, which matrix-sdk-crypto sets when the other
 //   person's master key differs from the one it pinned on first sight (TOFU), unless the new one is verified. The
 //   composer is then key_changed until the member's press pins it (pinCurrentUserIdentity), as Element's
@@ -22,6 +25,7 @@
 import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import {
   ClientEvent,
+  EventStatus,
   EventType,
   type MatrixClient,
   type MatrixEvent,
@@ -40,6 +44,7 @@ import {
   type Conversations,
   type ConversationView,
   composerOf,
+  type Delivery,
   type Message,
 } from "../core/conversations.ts";
 
@@ -107,7 +112,22 @@ export function toConversation(room: Room, direct: ReadonlyMap<string, string>):
     request: mine === "invite",
     unread: room.getUnreadNotificationCount(NotificationCountType.Total),
     lastActiveAt: room.getLastActiveTimestamp(),
+    preview: mine === "invite" ? null : previewOf(room),
   };
+}
+
+/** How many of the newest events are read for a preview: enough to pass over state and other events. */
+const PREVIEW_EVENTS = 20;
+
+function previewOf(room: Room): string | null {
+  const last = toMessages(room.getLiveTimeline().getEvents().slice(-PREVIEW_EVENTS), room.myUserId).at(-1);
+  return last?.kind === "text" ? last.text : null;
+}
+
+function deliveryOf(status: EventStatus | null | undefined): Delivery | null {
+  if (status === EventStatus.CANCELLED) return null;
+  if (status === EventStatus.NOT_SENT) return "failed";
+  return status == null || status === EventStatus.SENT ? "sent" : "sending";
 }
 
 /** The timeline's encrypted text and unreadable messages, in order; anything else, plaintext included, is left out. */
@@ -116,9 +136,18 @@ export function toMessages(events: readonly MatrixEvent[], me: string): Message[
   for (const event of events) {
     const id = event.getId();
     if (id === undefined || event.isState() || event.isRedacted()) continue;
-    const base = { id, mine: event.getSender() === me, at: event.getTs() };
+    const mine = event.getSender() === me;
+    // Only this member's own local echo has a status; it is trusted before the SDK has encrypted it.
+    const ownEcho = mine && event.status != null;
+    const delivery = deliveryOf(event.status);
+    if (delivery === null) continue;
+    const base = { id, mine, at: event.getTs(), delivery };
     if (event.isDecryptionFailure()) messages.push({ ...base, kind: "unreadable" });
-    else if (event.isEncrypted() && event.getType() === "m.room.message" && event.getContent().msgtype === "m.text") {
+    else if (
+      (event.isEncrypted() || ownEcho) &&
+      event.getType() === "m.room.message" &&
+      event.getContent().msgtype === "m.text"
+    ) {
       const body: unknown = event.getContent().body;
       if (typeof body === "string" && body !== "") messages.push({ ...base, kind: "text", text: body });
     }
@@ -284,12 +313,19 @@ export function createConversations(
     async send(id, text) {
       const found = await facts(id);
       if (text.trim() === "" || found?.composer !== "on" || !isAvailable(found.room)) return false;
-      try {
-        await client.sendTextMessage(id, text);
-        return true;
-      } catch {
-        return false;
-      }
+      // The local echo is in the timeline before the request goes; a failure shows on it as NOT_SENT.
+      client.sendTextMessage(id, text).catch(() => undefined);
+      return true;
+    },
+    retry(id, messageId) {
+      const room = client.getRoom(id);
+      const event = room
+        ?.getLiveTimeline()
+        .getEvents()
+        .find((e) => e.getId() === messageId);
+      if (room == null || event?.status !== EventStatus.NOT_SENT) return Promise.resolve(false);
+      client.resendEvent(event, room).catch(() => undefined);
+      return Promise.resolve(true);
     },
     async older(id) {
       const room = client.getRoom(id);

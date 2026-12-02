@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { availableOf, composerOf, unreadChats } from "./conversations.ts";
+import { ago, availableOf, composerOf, dayLabel, initials, unreadChats } from "./conversations.ts";
 
 test("nothing is sent before both people have joined, or while the other's key changed unaccepted", () => {
   const facts = { encryptionOn: true, keyChanged: false };
@@ -21,6 +21,25 @@ test("only an invite-only, two-person Megolm room is a conversation", () => {
 });
 
 test("the icon counts conversations with new messages and requests", () => {
-  const c = { id: "!a", with: "@b:unset.cc", request: false, unread: 0, lastActiveAt: 0 } as const;
+  const c = { id: "!a", with: "@b:unset.cc", request: false, unread: 0, lastActiveAt: 0, preview: null } as const;
   expect(unreadChats([c, { ...c, unread: 3 }, { ...c, request: true }] as never)).toBe(2);
+});
+
+test("the menu's times read as the design draws them", () => {
+  const now = new Date(2026, 11, 2, 15, 0).getTime();
+  expect(ago(now - 30_000, now)).toBe("now");
+  expect(ago(now - 2 * 60_000, now)).toBe("2m");
+  expect(ago(now - 18 * 60_000, now)).toBe("18m");
+  expect(ago(now - 3 * 3_600_000, now)).toBe("3h");
+  expect(ago(new Date(2026, 11, 1, 23, 0).getTime(), now)).toBe("Yesterday");
+  expect(ago(new Date(2026, 10, 20, 9, 0).getTime(), now, "en-GB")).toBe("20 Nov");
+  expect(dayLabel(now - 60_000, now)).toBe("Today");
+  expect(dayLabel(new Date(2026, 11, 1, 8, 0).getTime(), now)).toBe("Yesterday");
+});
+
+test("an avatar takes up to two initials", () => {
+  expect(initials("Maya Chen")).toBe("MC");
+  expect(initials("  robin  park  lee ")).toBe("RP");
+  expect(initials("Ünset")).toBe("Ü");
+  expect(initials("")).toBe("");
 });

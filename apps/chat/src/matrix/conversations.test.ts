@@ -18,8 +18,10 @@ const event = (fields: {
   body?: string;
   failed?: boolean;
   plaintext?: boolean;
+  status?: string;
 }) =>
   ({
+    status: fields.status ?? null,
     getId: () => fields.id,
     getSender: () => fields.sender,
     getTs: () => 1,
@@ -108,7 +110,7 @@ test("once both have joined, text goes", async () => {
   const { conversations, sent } = standIn("join", "join");
   const view = await viewOf(conversations);
   expect(view?.composer).toBe("on");
-  expect(view?.messages).toEqual([{ id: "$1", mine: false, at: 1, kind: "text", text: "hello" }]);
+  expect(view?.messages).toEqual([{ id: "$1", mine: false, at: 1, delivery: "sent", kind: "text", text: "hello" }]);
   expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(true);
   expect(sent).toEqual([[ROOM, "hi"]]);
 });
@@ -128,7 +130,7 @@ test("the other person's changed key holds sending until the member accepts it",
 
 test("a message this browser cannot decrypt is shown as unreadable, other events not at all", () => {
   const events = [event({ id: "$1", sender: ME, failed: true }), event({ id: "$2", sender: THEM, type: "m.reaction" })];
-  expect(toMessages(events, ME)).toEqual([{ id: "$1", mine: true, at: 1, kind: "unreadable" }]);
+  expect(toMessages(events, ME)).toEqual([{ id: "$1", mine: true, at: 1, delivery: "sent", kind: "unreadable" }]);
 });
 
 test("a plaintext message the homeserver serves is not shown, under any sender", () => {
@@ -137,7 +139,22 @@ test("a plaintext message the homeserver serves is not shown, under any sender",
     event({ id: "$2", sender: ME, body: "in the clear", plaintext: true }),
     event({ id: "$3", sender: THEM, body: "sealed" }),
   ];
-  expect(toMessages(events, ME)).toEqual([{ id: "$3", mine: false, at: 1, kind: "text", text: "sealed" }]);
+  expect(toMessages(events, ME)).toEqual([
+    { id: "$3", mine: false, at: 1, delivery: "sent", kind: "text", text: "sealed" },
+  ]);
+});
+
+test("this member's own local echo shows with its delivery before it is encrypted; nobody else's does", () => {
+  const events = [
+    event({ id: "~1", sender: ME, body: "going", plaintext: true, status: "sending" }),
+    event({ id: "~2", sender: ME, body: "stuck", plaintext: true, status: "not_sent" }),
+    event({ id: "~3", sender: ME, body: "gone", plaintext: true, status: "cancelled" }),
+    event({ id: "~4", sender: THEM, body: "forged", plaintext: true, status: "sending" }),
+  ];
+  expect(toMessages(events, ME)).toEqual([
+    { id: "~1", mine: true, at: 1, delivery: "sending", kind: "text", text: "going" },
+    { id: "~2", mine: true, at: 1, delivery: "failed", kind: "text", text: "stuck" },
+  ]);
 });
 
 test("m.direct records a room for one person only", () => {

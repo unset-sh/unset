@@ -14,12 +14,20 @@ export type Conversation = {
   readonly request: boolean;
   readonly unread: number;
   readonly lastActiveAt: number;
+  /** The last message's text, for the recent-chat menu; null for a request, which shows no text before it is answered. */
+  readonly preview: string | null;
 };
 
+/** Where one of this member's messages stands; another person's message is always "sent". */
+export type Delivery = "sending" | "sent" | "failed";
+
 /** A line of the conversation: text, or a message this browser cannot read. Text is never markup. */
-export type Message = { readonly id: string; readonly mine: boolean; readonly at: number } & (
-  { readonly kind: "text"; readonly text: string } | { readonly kind: "unreadable" }
-);
+export type Message = {
+  readonly id: string;
+  readonly mine: boolean;
+  readonly at: number;
+  readonly delivery: Delivery;
+} & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "unreadable" });
 
 /**
  * - request: this member is invited; accept or decline first, and no text shows before that;
@@ -74,11 +82,49 @@ export type Conversations = {
   readonly decline: (id: ConversationId) => Promise<boolean>;
   /** Accepts the other person's changed security key (key_changed); only the member's own press calls it. */
   readonly acceptKey: (id: ConversationId) => Promise<boolean>;
-  /** Sends only while the composer is on; false when not sent. */
+  /**
+   * Sends only while the composer is on. True once the message is in the conversation as "sending"; its delivery then
+   * shows on the message. False when nothing was sent.
+   */
   readonly send: (id: ConversationId, text: string) => Promise<boolean>;
+  /** Sends a "failed" message of this member's again; false when there is no such message or it could not start. */
+  readonly retry: (id: ConversationId, messageId: string) => Promise<boolean>;
   readonly older: (id: ConversationId) => Promise<void>;
 };
 
 /** The chat icon's number: conversations with new messages, and requests waiting for an answer. */
 export const unreadChats = (list: readonly Conversation[]): number =>
   list.filter((c) => c.request || c.unread > 0).length;
+
+const MINUTE = 60_000;
+const startOfDay = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+/** Whole local days from `at` to `now`: 0 today, 1 yesterday. */
+const daysAgo = (at: number, now: number) => Math.round((startOfDay(now) - startOfDay(at)) / (24 * 60 * MINUTE));
+
+/** A row's time, as the recent-chat menu shows it: "now", "2m", "3h" today, "Yesterday", else a short date. */
+export function ago(at: number, now: number, locale?: string): string {
+  const minutes = Math.floor((now - at) / MINUTE);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const days = daysAgo(at, now);
+  if (days === 0) return `${Math.floor(minutes / 60)}h`;
+  if (days === 1) return "Yesterday";
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(at);
+}
+
+/** The divider above a day's messages: "Today", "Yesterday", else the date. */
+export function dayLabel(at: number, now: number, locale?: string): string {
+  const days = daysAgo(at, now);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(at);
+}
+
+/** Up to two initials of a display name, for the avatar. */
+export const initials = (name: string): string =>
+  name
+    .split(/\s+/u)
+    .filter((word) => word !== "")
+    .slice(0, 2)
+    .map((word) => [...word][0]?.toUpperCase() ?? "")
+    .join("");
