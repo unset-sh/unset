@@ -2,9 +2,15 @@
 // options are this app's egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
-import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
+import {
+  AtprotoIdentityResolver,
+  IdentityResolverError,
+} from "@atproto-labs/identity-resolver";
 import { extractPdsUrl } from "@atproto/did";
-import { type PublicCard, publicMember } from "../../domains/profile/public-page.ts";
+import {
+  type PublicCard,
+  publicMember,
+} from "../../domains/profile/public-page.ts";
 import { readField } from "../../domains/profile/profile.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
@@ -24,7 +30,10 @@ export type PublicProfileResult =
       readonly profile: PublicProfile;
       readonly cards: readonly PublicCard[];
     }
-  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
+  | {
+      readonly ok: false;
+      readonly reason: "not_found" | "unavailable" | "failed";
+    };
 
 export type PublicProfileOptions = {
   readonly fetch: Fetch;
@@ -33,12 +42,16 @@ export type PublicProfileOptions = {
 };
 
 /** TXT as the handle resolver asks for it: null when the name has no record, throw when the lookup could not tell. */
-async function txtFor(hostname: string, timeoutMs: number): Promise<string[] | null> {
+async function txtFor(
+  hostname: string,
+  timeoutMs: number,
+): Promise<string[] | null> {
   try {
     const rows = await resolveTxt(hostname, { timeoutMs });
     return rows.map((chunks) => chunks.join(""));
   } catch (error) {
-    if (error instanceof NetGuardError && error.code === "egress.dns_no_record") return null;
+    if (error instanceof NetGuardError && error.code === "egress.dns_no_record")
+      return null;
     throw error;
   }
 }
@@ -46,7 +59,9 @@ async function txtFor(hostname: string, timeoutMs: number): Promise<string[] | n
 export function createPublicProfiles(options: PublicProfileOptions) {
   // The resolvers and the Agent parse the response, so it is capped first (bounded-fetch.ts).
   // Bun's Fetch type adds preconnect. Nothing here calls it, and a preconnect would open a socket outside the guard.
-  const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
+  const fetch = Object.assign(boundAtprotoFetch(options.fetch), {
+    preconnect: () => undefined,
+  });
   const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
   const handles = new AtprotoHandleResolver({
     fetch,
@@ -60,7 +75,13 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       try {
         resolved = await identity.resolve(actor);
       } catch (error) {
-        return { ok: false, reason: error instanceof IdentityResolverError ? "not_found" : "unavailable" };
+        return {
+          ok: false,
+          reason:
+            error instanceof IdentityResolverError
+              ? "not_found"
+              : "unavailable",
+        };
       }
       let service: URL;
       try {
