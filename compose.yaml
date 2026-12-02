@@ -73,10 +73,6 @@ configs:
         per_issuer: { per_second: 100, burst_count: 100 }
       rc_joins: { local: { per_second: 100, burst_count: 100 } }
       rc_message: { per_second: 100, burst_count: 100 }
-      rc_login:
-        address: { per_second: 100, burst_count: 100 }
-        account: { per_second: 100, burst_count: 100 }
-        failed_attempts: { per_second: 100, burst_count: 100 }
   chat_ticket_public_key:
     content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
   chat_door_public_key:

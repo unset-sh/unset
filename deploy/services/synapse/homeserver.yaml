@@ -45,10 +45,21 @@ password_config:
 session_lifetime: 24h
 refreshable_access_token_lifetime: 5m
 
-# Every browser signs in from the chat door's one address, so the per-address limit is the door's total; the
-# per-account limit stays Synapse's default.
+# Sign-in limits (rest/client/login.py, handlers/auth.py validate_login). Only the chat door and the API reach /login,
+# from network `chat`; the edge refuses it from the internet (README.md).
+# - address: every browser signs in from the door's one address, so this is the door's total.
+# - account: counts successful sign-ins of one member. Every box load, tab and 24-hour renewal is one (the page holds
+#   its token in memory only), and so is each device the API ends: one for Log out, one more than the member's devices
+#   for each of lock's two sweeps. 30 at once, then one every 10 seconds, covers a member reloading a dozen tabs and a
+#   lock with ten devices; Synapse's default (5, then one per 333 s) failed Log out after a few reloads.
+# - failed_attempts: every login type is a signed single-use ticket, so a failure is never a guess worth slowing, and
+#   anyone may post junk for a known localpart. Its bucket is the member's, so the default (3, then one per 6 s) let a
+#   stranger keep a member out of chat. Set so high that it never fills. The same setting limits failed
+#   user-interactive auth, which needs the member's token and a signed ticket too.
 rc_login:
   address: { per_second: 5, burst_count: 100 }
+  account: { per_second: 0.1, burst_count: 30 }
+  failed_attempts: { per_second: 1000, burst_count: 100000 }
 
 # Every room gets Megolm m.room.encryption at creation; the room policy module refuses any other kind of room and
 # every event but Megolm ciphertext, so there is no plain room and no retention.
