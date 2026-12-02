@@ -206,6 +206,7 @@ export function testDeps(
       block: unused("graph.block"),
       unblock: unused("graph.unblock"),
       mute: unused("graph.mute"),
+      hidden: unused("graph.hidden"),
     },
     ...overrides,
     sessions,

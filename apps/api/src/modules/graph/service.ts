@@ -15,4 +15,5 @@ export type GraphPort = Pick<
   | "block"
   | "unblock"
   | "mute"
+  | "hidden"
 >;

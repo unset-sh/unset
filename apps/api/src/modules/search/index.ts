@@ -7,13 +7,15 @@ import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { PeopleQuery, PeopleResults, SearchRefused, WebResults, WebSearchQuery } from "./model.ts";
 import type { PeopleSearchPort, WebSearchPort } from "./service.ts";
+import type { GraphPort } from "../graph/service.ts";
 
 export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;
   readonly searchPeople: PeopleSearchPort;
+  readonly graph: Pick<GraphPort, "hidden">;
 };
 
-export function searchRoutes({ sessions, searchWeb, searchPeople, authorizer }: SearchDeps) {
+export function searchRoutes({ sessions, searchWeb, searchPeople, graph, authorizer }: SearchDeps) {
   return new Elysia({ name: "search" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -61,14 +63,24 @@ export function searchRoutes({ sessions, searchWeb, searchPeople, authorizer }: 
             "latest profile edits. Every active member with an unset profile, whatever their page's audience: only " +
             "the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
             "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. " +
-            "`search_unavailable` when the index cannot answer.",
+            "People the caller blocked or muted are left out. `search_unavailable` when the index, or the caller's " +
+            "blocks and mutes, cannot be read.",
           tags: ["search"],
         },
       },
-      async ({ query, status }) => {
-        const people = await searchPeople(query.q ?? null).catch(() => null);
-        if (people === null) return status(503, problem(503, "search_unavailable"));
-        return { data: people.map((person) => ({ ...person })) };
+      async ({ session, query, status }) => {
+        const [people, hidden] = await Promise.all([
+          searchPeople(query.q ?? null).catch(() => null),
+          graph.hidden(session.did),
+        ]);
+        // Fails closed: without the caller's blocks, a blocked account could be shown.
+        if (people === null || !hidden.ok) return status(503, problem(503, "search_unavailable"));
+        const { blocked, muted } = hidden.value;
+        return {
+          data: people
+            .filter((person) => !blocked.has(person.did) && !muted.has(person.did))
+            .map((person) => ({ ...person })),
+        };
       },
     );
 }

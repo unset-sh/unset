@@ -1985,12 +1985,18 @@ describe("people search", () => {
   const find = (app: ReturnType<typeof internalApi>, query = "") =>
     app.handle(new Request(`http://backend/search/people${query}`));
   const ADA = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
+  const BEA = { did: "did:plc:cccccccccccccccccccccccc", handle: "bea.test", displayName: "Bea" };
+  const hiding = (blocked: string[] = [], muted: string[] = []) =>
+    ({
+      hidden: async () => ({ ok: true, value: { blocked: new Set(blocked), muted: new Set(muted) } }),
+    }) as never;
 
   test("a member gets the people the query finds, and the latest edits without one", async () => {
     const asked: (string | null)[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        graph: hiding(),
         searchPeople: async (words) => {
           asked.push(words);
           return [ADA];
@@ -2013,6 +2019,7 @@ describe("people search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        graph: hiding(),
         searchPeople: async () => {
           throw new Error("down");
         },
@@ -2021,6 +2028,15 @@ describe("people search", () => {
     const response = await find(app, "?q=ada");
     expect(response.status).toBe(503);
     expect(((await problemOf(response)) as { code: string }).code).toBe("search_unavailable");
+  });
+
+  test("people the member blocked or muted are left out, and unreadable blocks show no one", async () => {
+    const found = (graph: never) =>
+      find(internalApi(testDeps({ sessions: signedIn, graph, searchPeople: async () => [ADA, BEA] })), "?q=a");
+    expect(await (await found(hiding([ADA.did]))).json()).toEqual({ data: [BEA] });
+    expect(await (await found(hiding([], [BEA.did]))).json()).toEqual({ data: [ADA] });
+    const down = await found({ hidden: async () => ({ ok: false, failure: "pds_unreachable" }) } as never);
+    expect(down.status).toBe(503);
   });
 });
 
