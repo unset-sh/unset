@@ -1,10 +1,11 @@
-// GET /chat/sign-in?state=<door value>[&dock]: the unset.sh half of the chat door's sign-in hop (old ADRs 0093, 0115).
+// GET /chat/sign-in?state=<door value>[&dock][&step-up]: the unset.sh half of the chat door's sign-in hop (old ADRs 0093, 0115).
 // The door on unset.cc set `state` in this browser; for the signed-in member the API signs a 60-second ticket bound to
 // it, and the browser goes back to the door with the ticket in the fragment: `CHAT_ORIGIN/#ticket=…` for a tab,
 // `CHAT_ORIGIN/?dock#ticket=…` for the shell's chat box, whose frame the shell pointed here. Only this redirect's
 // Location carries the ticket: no page, no script of unset.sh's and no log line holds it (old ADR 0115 D1), and a
 // fragment never reaches a server or a Referer. Every refusal goes to /chat/confirm, which says what to do next
-// (the passkey step included) and can be shown inside the box's frame.
+// (the passkey step included) and can be shown inside the box's frame. `step-up`: the member chose their recovery key
+// over their unset.cc chat passkey, so the API asks for the unset.sh passkey step-up as it does without one.
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -22,11 +23,10 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
   const state = states.length === 1 ? (states[0] ?? "") : "";
   if (!CHAT_STATE.test(state)) error(400, "http.bad_request");
   const dock = url.searchParams.has("dock");
+  const stepUp = url.searchParams.has("step-up");
+  const flags = { ...(dock ? { dock: "" } : {}), ...(stepUp ? { "step-up": "" } : {}) };
   const refused = (code: ErrorCode): never =>
-    redirect(
-      303,
-      withErrorParam(`/chat/confirm?${new URLSearchParams({ state, ...(dock ? { dock: "" } : {}) })}`, code),
-    );
+    redirect(303, withErrorParam(`/chat/confirm?${new URLSearchParams({ state, ...flags })}`, code));
 
   if (locals.member === undefined) {
     if (dock) return refused("login.session_ended");
@@ -34,7 +34,7 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
     redirect(303, "/login");
   }
   const result = await services()
-    .accounts.chatTicket(locals.member.token, state, locals.deadline)
+    .accounts.chatTicket(locals.member.token, state, stepUp, locals.deadline)
     .catch((cause: unknown) => {
       if (cause instanceof AppError) return { ok: false as const, code: "chat.unavailable" as const };
       throw cause;

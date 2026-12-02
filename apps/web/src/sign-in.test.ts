@@ -1166,9 +1166,11 @@ describe("chat", () => {
       expect(answer.headers["cache-control"]).toContain("no-store");
       expect(answer.body).not.toContain(TICKET);
     }
+    expect((await browser.call(`${hop(true)}&step-up`)).headers.location).toBe(`${CHAT}/?dock#ticket=${TICKET}`);
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets").map((c) => c.body)).toEqual([
-      { state: STATE },
-      { state: STATE },
+      { state: STATE, stepUp: false },
+      { state: STATE, stepUp: false },
+      { state: STATE, stepUp: true },
     ]);
   });
 
@@ -1201,6 +1203,12 @@ describe("chat", () => {
         expect([answer.status, answer.headers.location], refusal[1]).toEqual([303, confirm(code, dock)]);
       }
     }
+    // The member chose their recovery key: the step-up page keeps asking for the step-up on the way back.
+    state.ticketRefusal = [403, "passkey_required"];
+    const stepUp = await browser.call(`${hop(true)}&step-up`);
+    expect(stepUp.headers.location).toBe(
+      `/chat/confirm?${new URLSearchParams({ state: STATE, dock: "", "step-up": "", error: "security.passkey_required" })}`,
+    );
     state.ticketRefusal = [401, "no_session"];
     const ended = await browser.call(hop(true));
     expect(ended.headers.location).toBe(confirm("login.session_ended", true));

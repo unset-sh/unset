@@ -11,7 +11,7 @@
   and popups, for the box's "Open full chat" and the links on web's own pages it may show (/chat/confirm).
 -->
 <script lang="ts">
-  import { boxMessage, DOCK, type DockLayout, dmTarget, dockSignIn, WIDE } from "#lib/shell/dock.ts";
+  import { boxMessage, DOCK, type DockLayout, dmTarget, dockAllow, dockSignIn, WIDE } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { tick } from "svelte";
 
@@ -106,7 +106,7 @@
       case "sign_in":
         // The frame leaves the chat page for web's hop, which brings it back (with a new load event).
         live = false;
-        frame.src = dockSignIn(message.state);
+        frame.src = dockSignIn(message.state, message.stepUp);
         return;
       case "layout":
         layout = message.layout;
@@ -152,7 +152,7 @@
       title={T.messagesBox}
       class="size-full"
       referrerpolicy="no-referrer"
-      allow="publickey-credentials-get 'self'"
+      allow={dockAllow(origin)}
       sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
     ></iframe>
   </div>

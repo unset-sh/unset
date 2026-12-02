@@ -1,6 +1,6 @@
 // The shell's side of the chat box protocol: who it listens to, what it accepts, and where its links go.
 import { describe, expect, test } from "vitest";
-import { boxMessage, dmHref, dmTarget, dockSignIn, messageHref } from "./dock.ts";
+import { boxMessage, dmHref, dmTarget, dockAllow, dockSignIn, messageHref } from "./dock.ts";
 
 const CHAT = "https://unset.cc";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -13,6 +13,12 @@ describe("boxMessage", () => {
     expect(boxMessage(from({ type: "unset.dock.sign_in", state: STATE }), frame, CHAT)).toEqual({
       kind: "sign_in",
       state: STATE,
+      stepUp: false,
+    });
+    expect(boxMessage(from({ type: "unset.dock.sign_in", state: STATE, stepUp: true }), frame, CHAT)).toEqual({
+      kind: "sign_in",
+      state: STATE,
+      stepUp: true,
     });
     expect(boxMessage(from({ type: "unset.dock.layout", kind: "minimised" }), frame, CHAT)).toEqual({
       kind: "layout",
@@ -62,6 +68,14 @@ describe("boxMessage", () => {
 describe("links", () => {
   test("the_frame_signs_in_through_web's_hop_in_dock_mode", () => {
     expect(dockSignIn(STATE)).toBe(`/chat/sign-in?state=${STATE}&dock=`);
+    expect(dockSignIn(STATE, true)).toBe(`/chat/sign-in?state=${STATE}&dock=&step-up=`);
+  });
+
+  test("the_frame_delegates_webauthn_to_the_chat_origin_and_to_web's_own_confirm_page", () => {
+    // 'self' alone delegates nothing to the box, which is CHAT's (spike-prf, Chrome 156).
+    expect(dockAllow(CHAT)).toBe(
+      "publickey-credentials-get 'self' https://unset.cc; publickey-credentials-create https://unset.cc",
+    );
   });
 
   test("a_message_link_round_trips_and_nothing_else_is_one", () => {

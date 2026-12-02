@@ -568,9 +568,9 @@ export function createBackendAccounts(options: {
         return { ok: true };
       }),
 
-    chatTicket: (token, state, deadline) =>
+    chatTicket: (token, state, stepUp, deadline) =>
       call(async () => {
-        const result = await api.me.chat.tickets.post({ state }, as(token, deadline));
+        const result = await api.me.chat.tickets.post({ state, stepUp }, as(token, deadline));
         if (result.error) return mapped(result.error, CHAT_TICKET);
         return { ok: true, ticket: result.data.ticket };
       }),

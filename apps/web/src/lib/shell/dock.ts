@@ -4,7 +4,7 @@
 // CHAT_ORIGIN, and posts only to CHAT_ORIGIN (HTML "Cross-document messaging": check origin and source). The ticket
 // never passes through here: on `sign_in` the shell only points the frame at web's GET /chat/sign-in.
 //
-//   box -> shell  unset.dock.sign_in { state }   | layout { kind } | count { unread } | close | logged_out { done }
+//   box -> shell  unset.dock.sign_in { state, stepUp? }   | layout { kind } | count { unread } | close | logged_out { done }
 //   shell -> box  unset.dock.open { did }        | list | shown { shown } | theme { theme } | log_out
 
 export const DOCK = "unset.dock.";
@@ -16,7 +16,7 @@ const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]{1,2048}$/;
 export type DockLayout = "list" | "chat" | "minimised";
 
 export type BoxMessage =
-  | { readonly kind: "sign_in"; readonly state: string }
+  | { readonly kind: "sign_in"; readonly state: string; readonly stepUp: boolean }
   | { readonly kind: "layout"; readonly layout: DockLayout }
   | { readonly kind: "count"; readonly unread: number | null }
   | { readonly kind: "close" }
@@ -31,8 +31,10 @@ export function boxMessage(
   if (frame == null || event.source !== frame || event.origin !== chatOrigin) return null;
   const data: unknown = event.data;
   if (typeof data !== "object" || data === null) return null;
-  const { type, state, kind, unread, done } = data as Record<string, unknown>;
-  if (type === `${DOCK}sign_in` && typeof state === "string" && STATE.test(state)) return { kind: "sign_in", state };
+  const { type, state, kind, unread, done, stepUp } = data as Record<string, unknown>;
+  if (type === `${DOCK}sign_in` && typeof state === "string" && STATE.test(state)) {
+    return { kind: "sign_in", state, stepUp: stepUp === true };
+  }
   if (type === `${DOCK}layout` && (kind === "list" || kind === "chat" || kind === "minimised")) {
     return { kind: "layout", layout: kind };
   }
@@ -44,8 +46,19 @@ export function boxMessage(
   return null;
 }
 
-/** Where the frame goes to sign the box in: web's hop, which comes back to `CHAT_ORIGIN/?dock#ticket=…`. */
-export const dockSignIn = (state: string): string => `/chat/sign-in?${new URLSearchParams({ state, dock: "" })}`;
+/**
+ * Where the frame goes to sign the box in: web's hop, which comes back to `CHAT_ORIGIN/?dock#ticket=…`. `stepUp`: the
+ * member chose their recovery key over their chat passkey, so the hop asks for the unset.sh passkey step-up.
+ */
+export const dockSignIn = (state: string, stepUp = false): string =>
+  `/chat/sign-in?${new URLSearchParams({ state, dock: "", ...(stepUp ? { "step-up": "" } : {}) })}`;
+
+/**
+ * The frame's `allow`: WebAuthn for the chat origin, which asks for and adds its own unset.cc passkeys, and for web's
+ * own /chat/confirm, which asks for the unset.sh passkey inside the frame. In `allow`, `'self'` is the shell's origin.
+ */
+export const dockAllow = (chatOrigin: string): string =>
+  `publickey-credentials-get 'self' ${chatOrigin}; publickey-credentials-create ${chatOrigin}`;
 
 /** The chat page with `did` on unset.cc, a phone's Message link (the door serves `/dm/:did`). */
 export const dmHref = (chatOrigin: string, did: string): string => `${chatOrigin}/dm/${encodeURIComponent(did)}`;
