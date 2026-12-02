@@ -396,10 +396,16 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-code] pre {margin:0;padding:.8rem;flex:1;min-height:0;overflow:auto;font:400 .85rem/1.6 var(--font-mono);tab-size:2}
 /* Projects: data-projects (a <ul>) lays its data-project items side by side, at least 10rem each and scrolling
    sideways past that, each under a rule: an optional picture (data-picture) first, a title (<strong>, or a link), a description <p>,
-   data-project-meta last.
+   data-project-meta last. As many whole items fit as the cell allows (--projects-in-view), and a swipe snaps to the next one,
+   so no item is ever shown cut off.
    In a short cell the description gives way first, so the title and meta line stay whole. */
-[data-recipes="true"] [data-projects] {list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min(10rem,100%),1fr);gap:.8rem;height:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
-[data-recipes="true"] [data-project] {scroll-snap-align:start}
+[data-recipes="true"] :has(> [data-projects]) {container-type:inline-size}
+[data-recipes="true"] [data-projects] {--projects-in-view:1;list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(calc((100% - (var(--projects-in-view) - 1) * .8rem) / var(--projects-in-view)),1fr);gap:.8rem;height:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory}
+@container (min-width:20.8rem) {[data-recipes="true"] [data-projects] {--projects-in-view:2}}
+@container (min-width:31.6rem) {[data-recipes="true"] [data-projects] {--projects-in-view:3}}
+@container (min-width:42.4rem) {[data-recipes="true"] [data-projects] {--projects-in-view:4}}
+@container (min-width:53.2rem) {[data-recipes="true"] [data-projects] {--projects-in-view:5}}
+[data-recipes="true"] [data-project] {scroll-snap-align:start;scroll-snap-stop:always}
 [data-recipes="true"] [data-project] {display:flex;flex-direction:column;gap:.25rem;min-width:0;min-height:0;overflow:hidden;border-top:2px solid var(--foreground);padding-top:.5rem;color:var(--foreground);text-decoration:none}
 [data-recipes="true"] [data-project] > :is(strong,a) {font-size:1rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}
 [data-recipes="true"] a[data-project]:hover > strong, [data-recipes="true"] [data-project] > a:hover {text-decoration:underline;text-underline-offset:3px}
@@ -441,3 +447,11 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] .cn-menu-translucent::before {content:none}
 /* A focused row in a scrolling list draws its ring inside itself, where the list's overflow cannot clip it. */
 [data-recipes="true"] :is([data-link-list] :is(a,button), a[data-project], [data-project] > strong > button):focus-visible {outline-offset:-2px;border-radius:var(--radius-sm)}
+
+/* Profile header: the name (with its mono @handle under it) on the left, the Edit|Public switch at the far end. */
+[data-recipes="true"] [data-profile-header] {display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.25rem}
+[data-recipes="true"] [data-profile-header] > [data-view-switch] {margin-inline-start:auto}
+[data-recipes="true"] [data-profile-handle] {display:block;margin-top:.15rem;font:400 .85rem var(--font-mono);color:var(--muted-foreground);overflow-wrap:anywhere}
+/* A card scrolled into view while editing stops clear of the save bar with its corner handles showing. The page already
+   pads the bar's height (scroll-padding); this adds only the half handle that sits outside the cell. */
+[data-recipes="true"] [data-card-board][data-editing] :is([data-board-cell],[data-board-add]) {scroll-margin-block:calc(var(--target-compact) / 2 + .25rem)}
