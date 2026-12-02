@@ -30,6 +30,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [apps/chat](apps/chat/AGENTS.md)                                 | The chat page on unset.cc: its screens and in-browser encryption      |
 | [apps/chat-admin](apps/chat-admin/AGENTS.md)                     | The MAS admin credential and the signed chat account commands         |
 | [apps/chat-door](apps/chat-door/AGENTS.md)                       | unset.cc's sign-in, browser list, lock keys, chat page and count      |
+| [apps/chat-server-policy](apps/chat-server-policy/AGENTS.md)     | The Synapse image and its encrypted-DM room policy module             |
 | [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
 | [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
 | [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |

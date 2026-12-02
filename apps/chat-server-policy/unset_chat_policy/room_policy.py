@@ -9,6 +9,8 @@ An allowlist, failing closed: an exception in a callback rejects the request too
 - `user_may_create_room` refuses room upgrades, whose synthesised body carries other keys.
 - `user_may_invite` and `user_may_join_room` refuse a third person: anyone with no membership event in the room
   once two people have one. Leave and ban count, so a room one person left never takes a newcomer.
+- `user_may_invite` also throttles message requests from new accounts: an account younger than YOUNG_ACCOUNT_SECONDS
+  sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_invites` limits everyone else.
 - `check_event_for_spam` runs for every non-member event a local client sends (/send, /state but m.room.member,
   /redact). It refuses every state event after creation and, while the room does not have both people joined,
   every message and reaction: a request carries no text until it is accepted. Then it takes only:
@@ -56,6 +58,14 @@ EVENT_ROW = (
     "SELECT type, sender FROM events WHERE event_id = ? AND room_id = ?"
     " AND state_key IS NULL AND rejection_reason IS NULL"
 )
+DAY_SECONDS = 24 * 60 * 60
+YOUNG_ACCOUNT_SECONDS = 7 * DAY_SECONDS
+YOUNG_INVITES_PER_DAY = 10
+# events.received_ts is milliseconds and indexed for m.room.member (received_ts_idx), so this reads one day's members.
+INVITES_SENT = (
+    "SELECT COUNT(*) FROM events e JOIN room_memberships m ON m.event_id = e.event_id"
+    " WHERE e.type = 'm.room.member' AND e.received_ts > ? AND m.sender = ? AND m.membership = 'invite'"
+)
 
 Verdict = Literal["NOT_SPAM"] | Codes
 
@@ -64,6 +74,8 @@ class Cursor(Protocol):
     def execute(self, sql: str, parameters: tuple[str, str]) -> None: ...
 
     def fetchall(self) -> list[tuple[Any, ...]]: ...
+
+    def fetchone(self) -> tuple[Any, ...] | None: ...
 
 
 def is_megolm_content(content: Mapping[str, Any]) -> bool:
@@ -104,6 +116,12 @@ def select_event(txn: Cursor, event_id: str, room_id: str) -> Sequence[tuple[str
     return list(txn.fetchall())
 
 
+def count_invites(txn: Cursor, since_ms: int, sender: str) -> int:
+    txn.execute(INVITES_SENT, (since_ms, sender))
+    row = txn.fetchone()
+    return int(row[0]) if row is not None else 0
+
+
 def refuse(reason: str) -> SynapseError:
     return SynapseError(403, reason, Codes.FORBIDDEN)
 
@@ -138,7 +156,21 @@ class RoomPolicy:
         return NOT_SPAM if frozenset(room_config) <= CREATE_ROOM_KEYS else Codes.FORBIDDEN
 
     async def user_may_invite(self, inviter: str, invitee: str, room_id: str) -> Verdict:
-        return await self.within_two(room_id, invitee)
+        if await self.within_two(room_id, invitee) != NOT_SPAM:
+            return Codes.FORBIDDEN
+        return await self.young_quota(inviter)
+
+    async def young_quota(self, inviter: str) -> Verdict:
+        """A young account's invites in the last day, this one excluded, stay under YOUNG_INVITES_PER_DAY."""
+        info = await self.api.get_userinfo_by_id(inviter)
+        if info is None:
+            return Codes.FORBIDDEN
+        now_ms = self.api.get_current_time_msec()
+        if now_ms - info.creation_ts * 1000 >= YOUNG_ACCOUNT_SECONDS * 1000:
+            return NOT_SPAM
+        since_ms = now_ms - DAY_SECONDS * 1000
+        sent = await self.api.run_db_interaction("unset_chat_policy_invites", count_invites, since_ms, inviter)
+        return NOT_SPAM if sent < YOUNG_INVITES_PER_DAY else Codes.FORBIDDEN
 
     async def user_may_join_room(self, user: str, room: str, is_invited: bool) -> Verdict:
         return await self.within_two(room, user)

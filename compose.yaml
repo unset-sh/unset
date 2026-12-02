@@ -91,7 +91,10 @@ configs:
       public_baseurl: http://synapse:8008/
       # The tests make rooms faster than a person would.
       rc_room_creation: { per_second: 100, burst_count: 100 }
-      rc_invites: { per_room: { per_second: 100, burst_count: 100 }, per_user: { per_second: 100, burst_count: 100 } }
+      rc_invites:
+        per_room: { per_second: 100, burst_count: 100 }
+        per_user: { per_second: 100, burst_count: 100 }
+        per_issuer: { per_second: 100, burst_count: 100 }
       rc_joins: { local: { per_second: 100, burst_count: 100 } }
       rc_message: { per_second: 100, burst_count: 100 }
   synapse_signing_key:

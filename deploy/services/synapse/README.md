@@ -13,6 +13,8 @@ everything else.
 - Only `m.room.encrypted` with exactly Megolm's keys, a reply to a message in the room, a reaction with one of the
   eight quick reactions, and a redaction of one's own message or reaction. No state after creation.
 - Never a third person in a room.
+- Message requests: `rc_invites.per_issuer` lets one person send 10 at once, then one every 10 minutes; an account
+  younger than 7 days sends at most 10 in any 24 hours (the module).
 
 No MSC3814 offline device: `experimental_features` is absent.
 

@@ -193,3 +193,17 @@ describe("an accepted DM takes only ciphertext, quick reactions and own redactio
     expect(outcome(await set("m.room.name", { name: "our plans" }))).toEqual(refused);
   });
 });
+
+describe("a new account sends at most 10 message requests a day", () => {
+  // room_policy.py's YOUNG_INVITES_PER_DAY. The root compose raises rc_invites, so only the module refuses here.
+  const YOUNG_INVITES_PER_DAY = 10;
+
+  test("the first 10 are taken, the 11th refused, whoever it invites", async () => {
+    const dave = await newUser(await adminToken(), "dave");
+    for (let sent = 0; sent < YOUNG_INVITES_PER_DAY; sent++) {
+      expect((await call(dave, "POST", "/createRoom", dm(bob))).status).toBe(200);
+    }
+    expect(outcome(await call(dave, "POST", "/createRoom", dm(bob)))).toEqual(refused);
+    expect(outcome(await call(dave, "POST", "/createRoom", dm(carol)))).toEqual(refused);
+  });
+});

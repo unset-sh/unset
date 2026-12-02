@@ -74,6 +74,12 @@ matrix_authentication_service:
   endpoint: http://mas:8080/
   secret_path: /run/secrets/synapse_mas_secret
 
+# Message requests (every invite starts a DM): one person sends 10 at once, then one every 10 minutes, and receives
+# at most 5 at once, then one every 5 minutes (Synapse's per_user default, kept). The room policy module also caps an
+# account younger than 7 days at 10 a day.
+rc_invites:
+  per_issuer: { per_second: 0.0017, burst_count: 10 }
+
 # Encrypted direct messages only (apps/chat-server-policy). It takes no config.
 modules:
   - module: unset_chat_policy.RoomPolicy
