@@ -59,6 +59,11 @@ export const ERROR_CODES = {
   /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
   "picture.crowded": { status: 503, public: true },
   "picture.unavailable": { status: 503, public: true },
+  // The member's pictures page (/me/pictures).
+  "pictures.unavailable": { status: 503, public: true },
+  "pictures.not_found": { status: 404, public: true },
+  "pictures.changed": { status: 409, public: true },
+  "pictures.in_text": { status: 409, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },

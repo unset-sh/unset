@@ -51,6 +51,7 @@ type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
   | CodesOf<Api["me"]["page"]["documents"]["patch"]>
   | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
+type PictureCodes = CodesOf<Api["me"]["pictures"]["get"]> | CodesOf<Api["me"]["pictures"][":store"][":rkey"]["delete"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
   | CodesOf<Api["me"]["passkeys"]["post"]>
@@ -230,6 +231,20 @@ const DOCUMENT = {
   not_found: "profile.conflict",
   record_invalid: "profile.invalid",
 } as const satisfies Record<DocumentCodes, ErrorCode>;
+const PICTURES = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "profile.sign_in_again",
+  forbidden: "profile.forbidden",
+  authorization_unavailable: "service.unavailable",
+  pds_unreachable: "pictures.unavailable",
+  failed: "pictures.unavailable",
+  not_found: "pictures.not_found",
+  conflict: "pictures.changed",
+  card_kept: "pictures.in_text",
+  record_invalid: "pictures.unavailable",
+  invalid_request: "pictures.not_found",
+} as const satisfies Record<PictureCodes, ErrorCode>;
 const IMAGES = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
@@ -615,6 +630,20 @@ export function createBackendAccounts(options: {
           throw new AppError("service.unavailable");
         }
         return { ok: true, cards };
+      }),
+
+    pictures: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.pictures.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PICTURES);
+        return { ok: true, pictures: result.data.data };
+      }),
+
+    deletePicture: (token, { store, rkey }, deadline) =>
+      call(async () => {
+        const result = await api.me.pictures({ store })({ rkey }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, PICTURES);
+        return { ok: true };
       }),
 
     setCardVisibility: (token, rkey, cid, visibility, deadline) =>

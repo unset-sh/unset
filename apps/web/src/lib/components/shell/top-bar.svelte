@@ -441,6 +441,16 @@
         </a>
       </li>
       <li>
+        <a
+          href={resolve("/(app)/me/pictures")}
+          class={row}
+          data-role="nav-link"
+          aria-current={current("/(app)/me/pictures")}
+        >
+          <Icon name="carousel" size={20} /><span>{T.yourPictures}</span>
+        </a>
+      </li>
+      <li>
         <a href={resolve("/(app)/settings")} class={row} data-role="nav-link">
           <Icon name="settings" size={20} /><span>{T.settings}</span>
         </a>

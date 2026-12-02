@@ -54,6 +54,11 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
   "picture.crowded": "Pictures are busy right now. Try again in a minute.",
   "picture.unavailable": "The picture could not be added right now. Try again.",
+  "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
+  "pictures.not_found": "That picture is already gone.",
+  "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
+  "pictures.in_text":
+    "A card's text still points at this picture in a way Unset can't remove for you. Edit that card's text, then try again.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.sign_in_again": "Your sign-in is from before these choices existed. Sign in again, then save.",

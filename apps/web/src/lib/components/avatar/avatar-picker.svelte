@@ -5,7 +5,8 @@
   it upright, smaller and without metadata) and sends it the standard way: a picture draft (POST /me/images, which
   strips and converts it like any picture) that becomes the avatar (POST /me/avatar). The old avatar stays until a
   save succeeds; "Preparing…" and every error show in the dialog. "Use generated avatar" goes back to the generated
-  one. Used in the profile editor's About panel and in Settings › Profile. It needs the page's script.
+  one. Used in the profile editor's About panel and in Settings › Profile. It needs the page's script. Given `picture`
+  (a library image's URL, /me/pictures), the button opens the editor on that picture instead of a file.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -20,7 +21,7 @@
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 
   /** `chosen`: whether the member has a picture of their own now, so going back is offered. */
-  let { chosen }: { chosen: boolean } = $props();
+  let { chosen, picture }: { chosen: boolean; picture?: string } = $props();
 
   /** The preview's side in CSS pixels; the canvas holds twice that for sharp screens. */
   const SIDE = 192;
@@ -62,7 +63,23 @@
   async function picked() {
     const file = input?.files?.[0];
     if (input !== undefined) input.value = "";
-    if (file === undefined) return;
+    if (file !== undefined) await edit(file);
+  }
+
+  /** Opens the editor on the library picture `picture` names, fetched as the WebP file it is. */
+  async function fetched() {
+    if (picture === undefined) return;
+    status = "Opening your picture…";
+    const response = await fetch(picture).catch(() => null);
+    const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
+    if (blob === null) {
+      status = messageOf("picture.unavailable");
+      return;
+    }
+    await edit(new File([blob], "picture.webp", { type: "image/webp" }));
+  }
+
+  async function edit(file: File) {
     if (!PICTURE_TYPES.split(",").includes(file.type)) {
       status = messageOf("picture.unsupported");
       return;
@@ -227,9 +244,10 @@
     variant="outline"
     size="sm"
     aria-disabled={busy}
-    onclick={() => !busy && input?.click()}>Choose picture</Button
+    onclick={() => !busy && (picture === undefined ? input?.click() : fetched())}
+    >{picture === undefined ? "Choose picture" : "Use as avatar"}</Button
   >
-  {#if chosen}
+  {#if chosen && picture === undefined}
     <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={reset}>Use generated avatar</Button>
   {/if}
   {#if editing === null}<p class="text-muted-foreground w-full text-sm" role="status">{status}</p>{/if}

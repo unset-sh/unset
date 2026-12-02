@@ -59,6 +59,7 @@ export const SHELL_TEXT = {
   account: "Your account",
   accountMenu: "Account menu",
   yourProfile: "Your profile",
+  yourPictures: "Your pictures",
   settings: "Settings",
   signIn: "Sign in",
   signOut: "Sign out",
