@@ -256,11 +256,65 @@ describe("every refusal is an RFC 9457 problem document", () => {
         sessions: {
           current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
           email: async () => ({ status: "unknown", asked: null }),
+          legal: async () => null,
         },
       }),
     );
     const response = await app.handle(new Request("http://backend/me/session"));
     expect(response.headers.get("content-type")).toStartWith("application/json");
+  });
+});
+
+describe("the caller's legal agreement", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const AGREED = { terms: "2026-12-01", privacy: "2026-11-30" };
+  const put = (app: ReturnType<typeof internalApi>, body: unknown) =>
+    app.handle(
+      new Request("http://backend/me/legal", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  test("the_versions_are_recorded_and_read_back_with_the_session", async () => {
+    let kept: unknown = null;
+    const app = internalApi(
+      testDeps({
+        sessions: {
+          current: async () => ({ did: ME, expiresAt: new Date() }),
+          email: async () => ({ status: "confirmed", asked: null }),
+          acceptLegal: async (_headers, versions) => {
+            kept = versions;
+            return true;
+          },
+          legal: async () => kept as typeof AGREED | null,
+        },
+      }),
+    );
+    expect((await put(app, AGREED)).status).toBe(204);
+    expect(kept).toEqual(AGREED);
+    expect(
+      ((await (await app.handle(new Request("http://backend/me/session"))).json()) as { legal: unknown }).legal,
+    ).toEqual(AGREED);
+  });
+
+  test("a_version_that_is_not_a_date_or_a_missing_session_records_nothing", async () => {
+    let calls = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: {
+          current: async () => ({ did: ME, expiresAt: new Date() }),
+          acceptLegal: async () => {
+            calls++;
+            return false;
+          },
+        },
+      }),
+    );
+    expect((await put(app, { terms: "latest", privacy: "2026-11-30" })).status).toBeGreaterThanOrEqual(400);
+    expect(calls).toBe(0);
+    expect((await put(app, AGREED)).status).toBe(401);
   });
 });
 
@@ -279,6 +333,7 @@ describe("the caller's email confirmation", () => {
             fresh.push(isFresh);
             return check;
           },
+          legal: async () => (check === null ? undefined : null),
         },
         authorizer: {
           may: async (...args) => {
@@ -299,7 +354,7 @@ describe("the caller's email confirmation", () => {
       const { app, fresh, asked } = withEmail({ status, asked: null });
       const response = await read(app);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ did: ME, expiresAt: EXPIRES.toISOString(), email: status });
+      expect(await response.json()).toEqual({ did: ME, expiresAt: EXPIRES.toISOString(), email: status, legal: null });
       expect(fresh).toEqual([false]);
       expect(asked).toEqual([]);
     }
@@ -1570,6 +1625,7 @@ describe("route access", () => {
     "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
+    "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { follows: "approval" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "PUT /me/chosen": { members: [] },
