@@ -87,6 +87,18 @@ describe("createChatServer", () => {
     expect(ticket.localpart).toBe(LOCAL);
   });
 
+  test("creating the user is a sign-in on a fresh device, logged out at once, so no device is left", async () => {
+    const { chat, sent } = await server((path) =>
+      path.endsWith("/login") ? Response.json({ access_token: "t" }) : Response.json({}),
+    );
+    expect(await chat.create(LOCAL)).toBe(true);
+    expect(sent.map((s) => s.path)).toEqual(["/_matrix/client/v3/login", "/_matrix/client/v3/logout"]);
+    expect(sent[0]?.body).toMatchObject({ type: "org.unset.ticket", identifier: { user: LOCAL } });
+    expect(String(sent[0]?.body.device_id)).toMatch(/^[A-Z0-9]{16}$/);
+    const down = await server(() => Response.json({}, { status: 502 }));
+    expect(await down.chat.create(LOCAL)).toBe(false);
+  });
+
   test("an account Synapse deactivated has nothing to end; a refusal, an error or no answer is false", async () => {
     const deactivated = await server(() => Response.json({ errcode: "M_USER_DEACTIVATED" }, { status: 403 }));
     expect(await deactivated.chat.endDevices(LOCAL)).toBe(true);

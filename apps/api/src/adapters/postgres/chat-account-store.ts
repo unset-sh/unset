@@ -6,6 +6,7 @@ import type {
   ChatAccountStore,
   DoorPasskeyFlags,
   Localpart,
+  PendingChatAccounts,
 } from "../../domains/chat/account.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
@@ -16,7 +17,7 @@ const accountOf = (row: Row): ChatAccount => ({
   state: row.state as ChatAccountState,
 });
 
-export function createChatAccountStore(pool: Pool): ChatAccountStore {
+export function createChatAccountStore(pool: Pool): ChatAccountStore & PendingChatAccounts {
   return {
     async find(did) {
       const [row] = (await pool`SELECT localpart, state FROM app.chat_account WHERE did = ${did}`) as Row[];
@@ -44,6 +45,12 @@ export function createChatAccountStore(pool: Pool): ChatAccountStore {
         SELECT localpart FROM app.chat_account WHERE did = ${did} AND state = 'ready'
       `) as { localpart: string }[];
       return row === undefined ? null : (row.localpart as Localpart);
+    },
+    async pending(limit) {
+      const rows = (await pool`
+        SELECT did, localpart FROM app.chat_account WHERE state = 'pending' LIMIT ${limit}
+      `) as { did: string; localpart: string }[];
+      return rows.map((row) => ({ did: row.did as Did, localpart: row.localpart as Localpart }));
     },
     async readyOwner(localpart) {
       const [row] = (await pool`

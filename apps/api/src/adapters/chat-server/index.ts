@@ -117,6 +117,8 @@ export function createChatServer(options: {
   const logOut = async (token: string) => (await call("/logout", {}, token)).status === 200;
 
   return {
+    // The first sign-in makes the user (ticket_login.py); logging it out deletes its device, so none is left behind.
+    create: (localpart) => signedIn(localpart, serverDevice(), logOut),
     // A sign-in on the device itself (Synapse keeps an existing device), then its own /logout.
     endDevice: (localpart, deviceId) => signedIn(localpart, deviceId, logOut),
     endDevices: (localpart) => {

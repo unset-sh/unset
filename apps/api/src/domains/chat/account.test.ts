@@ -4,6 +4,7 @@ import {
   type ChatAccount,
   type ChatAccountStore,
   type ChatServer,
+  createChatAccountMaker,
   ensureAccount,
   LOCALPART,
   type Localpart,
@@ -84,11 +85,58 @@ describe("ensureAccount", () => {
   });
 });
 
+describe("making the Matrix users of accounts drawn at sign-up", () => {
+  const LOCAL = "b".repeat(24) as Localpart;
+  function maker(state: ChatAccount["state"], answers: boolean[]) {
+    const rows = store({ localpart: LOCAL, state });
+    const made: Localpart[] = [];
+    const pending = { pending: async () => (rows.row()?.state === "pending" ? [{ did: DID, localpart: LOCAL }] : []) };
+    const make = createChatAccountMaker(
+      { ...rows.port, ...pending },
+      { create: async (localpart) => (made.push(localpart), answers.shift() ?? true) },
+    );
+    return { make, rows, made };
+  }
+
+  test("a homeserver that is down leaves the row pending; the next sweep makes the user and marks it ready", async () => {
+    const { make, rows, made } = maker("pending", [false]);
+    await make.now(DID);
+    expect(rows.row()?.state).toBe("pending");
+    expect(await make.sweep()).toBe(1);
+    expect(rows.row()?.state).toBe("ready");
+    expect(made).toEqual([LOCAL, LOCAL]);
+    expect(await make.sweep()).toBe(0);
+  });
+
+  test("only a pending account is made; a ready, locked or deleted one is left alone", async () => {
+    for (const state of ["ready", "locked", "deleted"] as const) {
+      const { make, rows, made } = maker(state, []);
+      await make.now(DID);
+      expect(await make.sweep()).toBe(0);
+      expect(made).toEqual([]);
+      expect(rows.row()?.state).toBe(state);
+    }
+  });
+
+  test("an error never reaches the sign-in, and an aborted sweep stops", async () => {
+    const rows = store({ localpart: LOCAL, state: "pending" });
+    const failing = createChatAccountMaker(
+      { ...rows.port, find: () => Promise.reject(new Error("db down")), pending: async () => [] },
+      { create: async () => expect.unreachable() },
+    );
+    expect(await failing.now(DID)).toBeUndefined();
+    const { make, made } = maker("pending", []);
+    expect(await make.sweep({ signal: AbortSignal.abort() })).toBe(0);
+    expect(made).toEqual([]);
+  });
+});
+
 describe("the account lifecycle", () => {
   const LOCAL = "b".repeat(24) as Localpart;
   function server(answer = true) {
     const asked: string[] = [];
     const port: ChatServer = {
+      create: async () => expect.unreachable(),
       endDevice: async () => expect.unreachable(),
       endDevices: async (localpart) => (asked.push(`endDevices ${localpart}`), answer),
       deactivate: async (localpart) => (asked.push(`deactivate ${localpart}`), answer),

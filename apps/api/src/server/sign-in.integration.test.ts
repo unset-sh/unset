@@ -22,6 +22,7 @@ import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
+import { createChatAccountMaker, LOCALPART } from "../domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "../domains/chat/session-end.ts";
 import { sessionRef } from "../domains/chat/ticket.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -751,6 +752,37 @@ describe("an ended unset.sh session ends its chat devices", () => {
         () => "refused",
       ),
     ).toBe("refused");
+  });
+});
+
+describe("a new member's chat account", () => {
+  const DID_NEW = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did;
+  const row = async () =>
+    (await admin(`SELECT localpart, state FROM app.chat_account WHERE did = '${DID_NEW}'`)).split("|");
+
+  test("sign-up draws a pending row with the account; chat down fails nothing, and the sweep makes it ready", async () => {
+    // Nothing chat-side runs here: the trigger draws the row in Better Auth's own insert.
+    await signIn(DID_NEW);
+    const [localpart, state] = await row();
+    expect(localpart).toMatch(LOCALPART);
+    expect(state).toBe("pending");
+    let up = false;
+    const made: string[] = [];
+    const maker = createChatAccountMaker(createChatAccountStore(backend), {
+      create: async (asked) => (made.push(asked), up),
+    });
+    expect(await maker.sweep()).toBe(0);
+    expect(await row()).toEqual([String(localpart), "pending"]);
+    up = true;
+    // Members who signed up in earlier tests are pending too.
+    expect(await maker.sweep()).toBeGreaterThanOrEqual(1);
+    expect(await row()).toEqual([String(localpart), "ready"]);
+    expect(made.filter((asked) => asked === localpart)).toHaveLength(2);
+    // A second sign-in keeps the same row.
+    await signIn(DID_NEW);
+    expect(await row()).toEqual([String(localpart), "ready"]);
+    expect(await maker.sweep()).toBe(0);
+    await signOutEverywhere(DID_NEW);
   });
 });
 

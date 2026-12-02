@@ -58,6 +58,7 @@ import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createChat } from "./modules/chat/service.ts";
+import { createChatAccountMaker } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
 import type { WebSearchPort } from "./modules/search/service.ts";
@@ -320,10 +321,13 @@ const sessionEnds =
         createEndDoorSessions({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
       )
     : undefined;
+const chatAccounts = createChatAccountStore(pool);
+// shortcut: without the homeserver, rows drawn at sign-up stay pending until the first chat ticket marks them ready.
+const chatAccountMaker = chatServer ? createChatAccountMaker(chatAccounts, chatServer) : undefined;
 const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
   stepUp: (headers) => passkeys.stepUp(headers),
-  accounts: createChatAccountStore(pool),
+  accounts: chatAccounts,
   ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
   ...(doorKey
     ? {
@@ -356,8 +360,13 @@ const sessionSweep = createSessionSweep(authDatabase, grant);
 const sessionCleanup = startCleanup({
   // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones too.
   sweep: async (options) => {
-    const [swept, ended] = await Promise.all([sessionSweep(options), sessionEnds?.sweep(options) ?? 0]);
-    return swept + ended;
+    // The chat accounts drawn at sign-up whose Matrix user is not made yet are retried here too.
+    const [swept, ended, made] = await Promise.all([
+      sessionSweep(options),
+      sessionEnds?.sweep(options) ?? 0,
+      chatAccountMaker?.sweep(options) ?? 0,
+    ]);
+    return swept + ended + made;
   },
   log,
   events: { done: "session.sweep_done", failed: "session.sweep_failed" },
@@ -376,7 +385,11 @@ serve(
         try {
           const viewer = await sessions.viewer(new Headers({ authorization: `Bearer ${result.sessionToken}` }));
           if (viewer === null) log.warn("notification.sign_in_failed", { reason: "session" });
-          else await notifications.recordSignIn(viewer);
+          else {
+            // Not awaited: the homeserver never slows a sign-in; a failed try is the sweep's.
+            void chatAccountMaker?.now(viewer.did);
+            await notifications.recordSignIn(viewer);
+          }
         } catch {
           // The sign-in already succeeded. The next one can send the alert; this line carries no identifier.
           log.warn("notification.sign_in_failed", { reason: "database" });

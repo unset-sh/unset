@@ -1,7 +1,8 @@
 // A member's chat account (Undefined6799/unset ADRs 0010 and 0093). Their Matrix user is an opaque random localpart,
 // never derived from the DID or handle, so a Synapse key query cannot confirm who has chat. The API keeps the DID to
-// localpart mapping; the first chat ticket draws the row, and the first sign-in with it makes the Matrix user
-// (apps/chat-server-policy ticket_login.py). Lock, unlock and erase follow the unset.sh account: a locked or deleted
+// localpart mapping. The row is drawn with the unset.sh account (migration chat_account_on_sign_up) and the API then
+// makes the Matrix user with a server sign-in (apps/chat-server-policy ticket_login.py), so others can send a message
+// request before the member opens chat; a member from before that gets the row from their first chat ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted
 // account gets no ticket, so no new sign-in, and its devices are ended through the homeserver's client API.
 import type { Did } from "../identity/index.ts";
 
@@ -26,7 +27,7 @@ export function newLocalpart(random: (bytes: Uint8Array) => Uint8Array = (bytes)
 }
 
 /**
- * `pending` until the first ticket, then `ready`; `locked` and `deleted` follow the unset.sh account and refuse
+ * `pending` until the Matrix user is made or the first ticket, then `ready`; `locked` and `deleted` follow the unset.sh account and refuse
  * tickets. Only unlock leaves `locked`, and nothing leaves `deleted`.
  */
 export type ChatAccountState = "pending" | "ready" | "locked" | "deleted";
@@ -49,6 +50,11 @@ export type ChatAccountStore = {
   readyOwner(localpart: Localpart): Promise<Did | null>;
 };
 
+/** Up to `limit` pending rows, for the sweep that makes their Matrix users. */
+export type PendingChatAccounts = {
+  pending(limit: number): Promise<{ readonly did: Did; readonly localpart: Localpart }[]>;
+};
+
 /** Whether a member has an unset.cc chat passkey at the door, as the door last said (app.chat_account.door_passkey). */
 export type DoorPasskeyFlags = {
   has(did: Did): Promise<boolean>;
@@ -57,10 +63,11 @@ export type DoorPasskeyFlags = {
 
 /**
  * What the API does to a member's Matrix user through the homeserver's client API (adapters/chat-server), each safe
- * to repeat and true once the homeserver confirmed it: end one device, end every device (the account and its keys
- * stay), or deactivate the account and erase it.
+ * to repeat and true once the homeserver confirmed it: make the user and leave no device, end one device, end every
+ * device (the account and its keys stay), or deactivate the account and erase it.
  */
 export type ChatServer = {
+  create(localpart: Localpart): Promise<boolean>;
   endDevice(localpart: Localpart, deviceId: string): Promise<boolean>;
   endDevices(localpart: Localpart): Promise<boolean>;
   deactivate(localpart: Localpart): Promise<boolean>;
@@ -75,4 +82,42 @@ export async function ensureAccount(store: ChatAccountStore, did: Did): Promise<
   if (account.state === "locked" || account.state === "deleted") return { ok: false, reason: "closed" };
   if (account.state === "pending") await store.markReady(did);
   return { ok: true, localpart: account.localpart };
+}
+
+/** Accounts made per sweep; the rest wait for the next run, so one run stays within its deadline. */
+const PER_SWEEP = 50;
+
+/**
+ * Makes the Matrix users of pending rows and marks them ready: once right after a sign-in, and again from the hourly
+ * session sweep. A homeserver that is down leaves the row pending; it never fails or slows the sign-in.
+ */
+export function createChatAccountMaker(
+  store: Pick<ChatAccountStore, "find" | "markReady"> & PendingChatAccounts,
+  server: Pick<ChatServer, "create">,
+) {
+  const make = async (did: Did, localpart: Localpart): Promise<boolean> => {
+    if (!(await server.create(localpart))) return false;
+    await store.markReady(did);
+    return true;
+  };
+  return {
+    /** One member's try after their sign-in; the row stays pending for the sweep when this fails. */
+    async now(did: Did): Promise<void> {
+      try {
+        const account = await store.find(did);
+        if (account?.state === "pending") await make(did, account.localpart);
+      } catch {
+        // Still pending; the sweep tries again.
+      }
+    },
+    /** The accounts made this run. */
+    async sweep(options: { readonly signal?: AbortSignal } = {}): Promise<number> {
+      let made = 0;
+      for (const { did, localpart } of await store.pending(PER_SWEEP)) {
+        if (options.signal?.aborted) break;
+        if (await make(did, localpart)) made += 1;
+      }
+      return made;
+    },
+  };
 }
