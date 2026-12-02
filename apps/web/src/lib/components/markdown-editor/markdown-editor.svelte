@@ -308,7 +308,7 @@
     --crepe-font-default: var(--font-sans);
     --crepe-font-title: var(--font-heading);
     --crepe-font-code: var(--font-mono);
-    --crepe-shadow-1: 0 1px 2px rgb(0 0 0 / 0.24);
+    --crepe-shadow-1: 0 1px 2px var(--overlay);
   }
 
   .markdown-editor-host :global(.milkdown .ProseMirror) {

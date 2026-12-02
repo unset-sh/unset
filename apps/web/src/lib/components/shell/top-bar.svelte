@@ -139,7 +139,7 @@
   </div>
 {/snippet}
 
-<header class="sticky top-0 z-10 border-b bg-secondary" data-shell-header>
+<header class="sticky top-0 z-10 border-b bg-sidebar" data-shell-header>
   <div
     class="flex min-h-(--shell-header-height) items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2"
   >
@@ -149,7 +149,7 @@
       </Button>
       <a
         href={resolve("/(app)/home")}
-        class="font-mono text-xl font-semibold whitespace-nowrap text-foreground max-sm:text-lg"
+        class="font-heading text-xl font-semibold tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
         data-role="nav-link"
         aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
@@ -160,7 +160,7 @@
       popovertargetaction="toggle"
       onclick={openSearch}
       aria-keyshortcuts="Control+K Meta+K"
-      class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
+      class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border border-input bg-muted px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
     >
       <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
       <!-- The shortcut, as GitHub's search shows it, now Ctrl K (a bare / no longer opens search); aria-keyshortcuts names it to assistive tech. -->

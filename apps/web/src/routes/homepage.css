@@ -1,5 +1,5 @@
 .homepage {
-  font: 400 1rem / 1.6 var(--font-sans);
+  font: var(--font-weight-normal) 1rem / 1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   p,
   h1,
@@ -34,7 +34,7 @@
     align-items: center;
     gap: 1.25rem;
     font-size: 1.75rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.04em;
     line-height: 1;
   }
@@ -56,7 +56,7 @@
     align-items: center;
     gap: 2rem;
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
   }
   .theme-controls {
     display: flex;
@@ -76,14 +76,14 @@
   }
   .eyebrow {
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
     line-height: 1.5;
     color: var(--ink-muted);
   }
   h1 {
     font-family: var(--font-heading);
     font-size: clamp(3rem, 5.2vw, 4.75rem);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.04em;
     line-height: 1.075;
     margin-block: 1.5rem;
@@ -129,7 +129,7 @@
   .welcome-title {
     margin-bottom: 0.75rem;
     font-size: 1.5rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.035em;
     line-height: 1.3;
   }
@@ -162,7 +162,7 @@
     font-size: 0.875rem;
   }
   .invite-note > span {
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
   .invite-note p {
     color: var(--ink-muted);
@@ -178,7 +178,7 @@
   }
   .development-label {
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
   }
   .development-note p {
     font-size: 0.875rem;
@@ -199,7 +199,7 @@
   }
   .principles h2 {
     font-size: 1.0625rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.015em;
     line-height: 1.4;
     margin-bottom: 0.75rem;
@@ -224,7 +224,7 @@
   .about-copy h2 {
     font-size: 3rem;
     line-height: 1.1;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.035em;
     margin-block: 1.25rem 1.5rem;
   }
@@ -284,23 +284,23 @@
     display: grid;
     place-items: center;
     font-size: 1rem;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
   }
   .profile-top h3 {
     font-size: 1.125rem;
     line-height: 1.4;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.025em;
   }
   .handle {
     color: var(--ink-muted);
-    font: 0.75rem / 1.8 var(--font-mono);
+    font: var(--font-weight-normal) 0.75rem / 1.8 var(--font-mono);
   }
   .profile-brand {
     align-self: flex-start;
     margin-left: auto;
     font-size: 0.875rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.035em;
   }
   .profile-headline {
@@ -315,7 +315,7 @@
   }
   .small-label {
     font-size: 0.875rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
   .readme p {
     font-size: 0.875rem;
@@ -347,7 +347,7 @@
     background: var(--surface-raised);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    font: 0.75rem var(--font-mono);
+    font: var(--font-weight-normal) 0.75rem var(--font-mono);
     flex-shrink: 0;
   }
   .profile-links small {
@@ -359,7 +359,7 @@
   .link-domain {
     margin-left: auto;
     color: var(--ink-muted);
-    font: 0.75rem var(--font-mono);
+    font: var(--font-weight-normal) 0.75rem var(--font-mono);
   }
   .example-disclaimer {
     margin-top: 0.75rem;
@@ -376,7 +376,7 @@
   }
   .footer-brand {
     font-size: 1.1875rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.035em;
   }
   .site-footer p {

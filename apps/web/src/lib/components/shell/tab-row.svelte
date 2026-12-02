@@ -17,14 +17,14 @@
 
   // The current page is bold and underlined in the primary colour.
   const tab =
-    "relative flex shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap text-foreground transition-colors duration-120 hover:bg-muted motion-reduce:transition-none aria-[current=page]:font-semibold aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.75 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
+    "relative flex shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap text-foreground transition-colors duration-120 hover:bg-accent motion-reduce:transition-none aria-[current=page]:font-semibold aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.75 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
 </script>
 
 <!-- On a narrow screen the row scrolls sideways rather than widening the page (WCAG 1.4.10 Reflow); every link in it
      takes focus, and the browser scrolls a focused link into view. -->
 <nav
   aria-label={T.mainNav}
-  class="flex min-h-11.5 items-stretch gap-2 overflow-x-auto border-b bg-secondary px-5 max-md:px-3 max-sm:gap-1 max-sm:px-2"
+  class="flex min-h-11.5 items-stretch gap-2 overflow-x-auto border-b bg-sidebar px-5 max-md:px-3 max-sm:gap-1 max-sm:px-2"
 >
   {#each tabs as item (item.label)}
     {#if item.route !== undefined}
