@@ -1561,6 +1561,20 @@ describe("saveOwnedDocuments with draft pictures", () => {
     expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "image_draft_missing", field: "images/1" }]);
   });
 
+  test("a_draft_crop_that_does_not_keep_its_aspect_on_the_drafts_pixels_is_refused", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes),
+      DID,
+      // 640 by 480: a square window of the full width is 6400 by 4800 px parts, not square.
+      save([kept, { draft: DRAFT, alt: "", crop: { aspect: "1:1", x: 0, y: 0, width: 10000, height: 10000 } }]),
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "content_invalid", field: "images/1/crop" }]);
+  });
+
   test("without_a_draft_store_a_draft_is_gone", async () => {
     const writes: DocumentWrite[][] = [];
     const result = await saveOwnedDocuments(pictureRepo(writes), DID, save([{ draft: DRAFT, alt: "" }]), NOW);

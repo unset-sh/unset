@@ -6,6 +6,10 @@
     ".": {
       "types": "./types/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./crop": {
+      "types": "./src/crop.ts",
+      "default": "./src/crop.ts"
     }
   },
   "scripts": {
