@@ -237,6 +237,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] > :is([data-slot$="indicator"],[class*="-item-indicator"]) {display:none}
 /* The floating save bar: an alert lifted off the page (data-elevated), with the menus' shadow. Its position is the consumer's. */
 [data-recipes="true"] [data-slot="alert"][data-elevated] {box-shadow:0 10px 30px color-mix(in oklab,var(--foreground) 18%,transparent)}
+/* Its tone shows on the border only: the surface is the card's and the text and buttons keep their own colours, so Discard
+   does not read as a warning itself. */
+[data-recipes="true"] [data-slot="alert"][data-elevated][data-tone] {background:var(--card);color:var(--foreground)}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {transform:none}}
 
 /* Card board, second pass (the build thread's brief, 2026-12-01). */
@@ -251,7 +254,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
  [data-recipes="true"] [data-board-handle]:not([data-corner="se"]) {display:none!important}
 }
 /* The add tile (data-board-add), last in the grid: a dashed outline filling its cell. The consumer sets its span. */
-[data-recipes="true"] [data-board-add] {width:100%;height:100%;min-height:var(--target-large);border:2px dashed var(--line-strong);border-radius:var(--radius);background:transparent;color:var(--foreground);font-weight:600}
+[data-recipes="true"] [data-board-add] {display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;height:100%;min-height:var(--target-large);border:2px dashed var(--line-strong);border-radius:var(--radius);background:transparent;color:var(--foreground);font-weight:600}
 [data-recipes="true"] [data-board-add]:hover {border-color:var(--foreground);background:var(--interaction-surface)}
 /* The grip (data-board-grip, an arrows-move icon and "Drag to move") appears centred on the top edge while a move
    edge is hovered or a cell is dragged; it is aria-hidden, the words for sighted mouse users only. */
@@ -431,3 +434,10 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="card-title"] > button {display:block;max-width:100%;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;cursor:pointer}
 [data-recipes="true"] [data-slot="card-title"] > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-article-meta] {margin-top:auto;font-size:.875rem;color:var(--muted-foreground)}
+
+/* Final review against the mockup (2026-12-02). */
+/* Menus are opaque on the popover surface: the translucent shadcn style let a menu's rows show through its submenu. */
+[data-recipes="true"] .cn-menu-translucent {background:var(--popover)}
+[data-recipes="true"] .cn-menu-translucent::before {content:none}
+/* A focused row in a scrolling list draws its ring inside itself, where the list's overflow cannot clip it. */
+[data-recipes="true"] :is([data-link-list] :is(a,button), a[data-project], [data-project] > strong > button):focus-visible {outline-offset:-2px;border-radius:var(--radius-sm)}
