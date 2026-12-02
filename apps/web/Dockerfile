@@ -22,12 +22,14 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only web's tree is installed.
 COPY apps/api/package.json apps/api/
+COPY apps/chat-admin/package.json apps/chat-admin/
 COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/web/package.json apps/web/
 COPY packages/authz/package.json packages/authz/
 COPY packages/avatar/package.json packages/avatar/
 COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
+COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/

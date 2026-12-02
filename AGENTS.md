@@ -27,10 +27,12 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | ---------------------------------------------------------------- | --------------------------------------------------------------------- |
 | [apps/web](apps/web/AGENTS.md)                                   | SvelteKit screens, SSR, web sessions and browser/device integrations  |
 | [apps/api](apps/api/AGENTS.md)                                   | Product operations, Elysia contracts, adapters and migrations         |
+| [apps/chat-admin](apps/chat-admin/AGENTS.md)                     | The MAS admin credential and the signed chat account commands         |
 | [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
 | [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
 | [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |
 | [packages/card-grid](packages/card-grid/AGENTS.md)               | Card board columns and per-kind card size limits                      |
+| [packages/chat-envelope](packages/chat-envelope/AGENTS.md)       | Signed, single-use envelopes between the chat services                |
 | [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                            |
 | [packages/lexicons](packages/lexicons/AGENTS.md)                 | `sh.unset.*` schemas and generated AT Protocol code                   |
 | [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload            |

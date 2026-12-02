@@ -5,12 +5,14 @@
 !bun.lock
 !bunfig.toml
 !apps/api/package.json
+!apps/chat-admin/package.json
 !apps/image-worker/package.json
 !apps/web/package.json
 !packages/authz/package.json
 !packages/avatar/package.json
 !packages/brand/package.json
 !packages/card-grid/package.json
+!packages/chat-envelope/package.json
 !packages/db/package.json
 !packages/lexicons/package.json
 !packages/picture-metadata/package.json

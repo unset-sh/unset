@@ -44,6 +44,11 @@
         "src/adapters/auth/cli-config.ts",
       ],
     },
+    "apps/chat-admin": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
+      "entry": ["src/**/*.test.ts", "scripts/**/*.test.ts", "test/**/*.test.ts"],
+    },
     "apps/image-worker": {
       "entry": ["src/job.ts", "src/**/*.test.ts"],
     },
@@ -65,6 +70,7 @@
     "packages/authz": { "entry": ["src/**/*.test.ts"] },
     "packages/avatar": { "entry": ["src/**/*.test.ts"] },
     "packages/card-grid": { "entry": ["src/**/*.test.ts"] },
+    "packages/chat-envelope": { "entry": ["src/**/*.test.ts"] },
     "packages/server-kit": { "entry": ["src/**/*.test.ts"] },
     "packages/lexicons": {
       "entry": ["src/**/*.test.ts"],

@@ -1,0 +1,26 @@
+{
+  "name": "@unset-sh/chat-admin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The internal service that alone holds the MAS admin credential and runs signed chat account commands.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
+    "test": "bun test src scripts",
+    "check": "bun run typecheck && bun run lint && bun run test"
+  },
+  "dependencies": {
+    "@unset-sh/chat-envelope": "workspace:*",
+    "@unset-sh/server-kit": "workspace:*",
+    "elysia": "catalog:"
+  },
+  "devDependencies": {
+    "@swc/core": "1.16.18",
+    "@types/bun": "catalog:",
+    "dependency-cruiser": "catalog:",
+    "typescript": "7.0.2"
+  }
+}

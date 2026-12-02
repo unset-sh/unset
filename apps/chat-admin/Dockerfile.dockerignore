@@ -1,0 +1,25 @@
+# chat-admin's build context, from the repository root: the manifests the frozen install needs and the sources it
+# runs, never a secret or a local file.
+*
+!package.json
+!bun.lock
+!bunfig.toml
+!apps/api/package.json
+!apps/chat-admin/package.json
+!apps/image-worker/package.json
+!apps/web/package.json
+!packages/authz/package.json
+!packages/avatar/package.json
+!packages/brand/package.json
+!packages/card-grid/package.json
+!packages/chat-envelope/package.json
+!packages/db/package.json
+!packages/lexicons/package.json
+!packages/picture-metadata/package.json
+!packages/rendering/package.json
+!packages/server-kit/package.json
+!apps/chat-admin/src/
+!packages/chat-envelope/src/
+!packages/server-kit/src/
+**/*.test.ts
+packages/server-kit/src/test-pki.ts

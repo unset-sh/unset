@@ -66,6 +66,11 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
+    files: ["apps/chat-admin/scripts/boundary-fixtures/**"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
     // Isolated Node developer tools are plain JavaScript outside the application TypeScript projects.
     files: [".agents/tools/**/*.mjs"],
     extends: [ts.configs.disableTypeChecked],
@@ -86,6 +91,12 @@ export default defineConfig(
   {
     files: ["apps/web/**", "packages/rendering/**"],
     rules: { "no-restricted-syntax": ["error", ...focusedOrSkipped, hexColour] },
+  },
+  {
+    // chat-admin reaches MAS only from src/mas.ts; its .dependency-cruiser.cjs keeps every other import there.
+    files: ["apps/chat-admin/**"],
+    ignores: ["apps/chat-admin/src/mas.ts", "apps/chat-admin/**/*.test.ts"],
+    rules: { "no-restricted-globals": ["error", { name: "fetch", message: "Call MAS from src/mas.ts only." }] },
   },
   {
     // A route's load, actions and handlers take the types SvelteKit generates for that route (./$types: params, parent
