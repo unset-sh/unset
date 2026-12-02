@@ -1,7 +1,7 @@
 // Whether a member's email is confirmed, as their own PDS says. Unset sends no mail and never keeps the address:
 // the PDS already confirms it (com.atproto.server.getSession `emailConfirmed`), so Unset asks and keeps only the
 // answer, cached on Better Auth's `user.emailVerified` with when it was asked (`user.emailCheckedAt`, migration
-// 20261202171350_email_checked_at). The gate this feeds is an anti-abuse and contact measure, not an access-control
+// 20261202204200_email_checked_at). The gate this feeds is an anti-abuse and contact measure, not an access-control
 // boundary: authorization stays with `may()`. A PDS that is down keeps the last known answer. A grant without
 // `account:email` (from before it was asked for, or declined) cannot answer at all, so the cache is cleared to
 // `unknown`, which web lets through rather than trapping a member whose new grant can never confirm an old "no".

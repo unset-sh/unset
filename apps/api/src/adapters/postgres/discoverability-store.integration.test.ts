@@ -1,4 +1,4 @@
-// The "Search and AI" choices (discoverability-store.ts, migration 20261202171114_discoverability) against real
+// The "Search and AI" choices (discoverability-store.ts, migration 20261202204000_discoverability) against real
 // Postgres, connected as `backend`: no row is all off, all off deletes the row, the listing reads only who opted in,
 // and the table's own checks hold the limits the domain checks first.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
