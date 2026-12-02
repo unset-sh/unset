@@ -1,0 +1,31 @@
+# The PLC directory by its name; every other name (the PDS and its handles) to the PDS.
+tls:
+  certificates:
+    - certFile: /run/secrets/pds_tls_cert
+      keyFile: /run/secrets/pds_tls_key
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /run/secrets/pds_tls_cert
+        keyFile: /run/secrets/pds_tls_key
+http:
+  routers:
+    plc:
+      rule: "Host(`plc.local.unset.sh`)"
+      entryPoints: [websecure]
+      service: plc
+    pds:
+      rule: "PathPrefix(`/`)"
+      priority: 1
+      entryPoints: [websecure]
+      service: pds
+  services:
+    plc:
+      loadBalancer:
+        servers:
+          - url: "http://plc:2582"
+    pds:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://pds:2583"

@@ -45,10 +45,14 @@ the port is published; those are the only credentials this stack uses. TLS is of
 console (9001), WebDAV, FTP, FTPS and SFTP stay off, and RustFS does not check for updates at startup. The first
 start creates the `unset` bucket and keeps objects in the `rustfs-data` volume. `curl --fail
 http://127.0.0.1:9000/health` checks the API; the compose healthcheck also checks that the bucket exists.
-A PDS with AT Protocol permissioned spaces (`@atproto/pds` 0.6.0) answers on `http://127.0.0.1:2583`, as
-`did:web:localhost`; `curl http://127.0.0.1:2583/xrpc/_health` checks it. The admin password is in
-`secrets/pds-admin-password`. It has no PLC directory yet, so it cannot create accounts
-(`deploy/services/pds/compose.yaml`).
+A PDS with AT Protocol permissioned spaces (`@atproto/pds` 0.6.0) and its own PLC directory answer over HTTPS as
+`https://pds.local.unset.sh` and `https://plc.local.unset.sh`, names that resolve only inside the stack. On this
+machine they are on `127.0.0.1:8444`, with a certificate from the local CA in `secrets/pds-ca.crt`:
+`curl --cacert deploy/environments/local/secrets/pds-ca.crt --resolve pds.local.unset.sh:8444:127.0.0.1
+https://pds.local.unset.sh:8444/xrpc/_health`. The admin password is in `secrets/pds-admin-password`. An API that
+uses them joins the `pds` network and runs with `UNSET_ENV=dev`, `PLC_URL=https://plc.local.unset.sh/`,
+`INTERNAL_HOSTS` set to those names and the handle names in `deploy/services/pds/compose.yaml`, and
+`NODE_EXTRA_CA_CERTS` pointing at the CA.
 
 ## Run web on this machine
 

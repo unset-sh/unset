@@ -30,9 +30,9 @@ services:
   # Published for the API on this machine (SEARXNG_URL=http://127.0.0.1:8888).
   searxng:
     ports: ["127.0.0.1:8888:8080"]
-  # Published for the API and tools on this machine: http://127.0.0.1:2583, the PDS dev port.
-  pds:
-    ports: ["127.0.0.1:2583:2583"]
+  # The PDS and PLC directory over HTTPS for the testers' browser, which maps their names to 127.0.0.1:8444.
+  pds-tls:
+    ports: ["127.0.0.1:8444:443"]
 
 secrets:
   postgres_password:
@@ -53,3 +53,9 @@ secrets:
     file: ./secrets/pds-admin-password
   pds_plc_rotation_key:
     file: ./secrets/pds-plc-rotation-key
+  plc_db_password:
+    file: ./secrets/plc-db-password
+  pds_tls_cert:
+    file: ./secrets/pds-tls.crt
+  pds_tls_key:
+    file: ./secrets/pds-tls.key

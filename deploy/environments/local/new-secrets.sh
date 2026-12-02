@@ -62,6 +62,26 @@ create pds-jwt-secret random
 create pds-admin-password random
 k256() { openssl ecparam -name secp256k1 -genkey -noout -outform DER | tail -c +8 | head -c 32 | xxd -p -c 32; }
 create pds-plc-rotation-key k256
+create plc-db-password random
+
+# The PDS's HTTPS, so the API reaches it as it would any PDS: a CA made here and trusted only by this stack's API
+# (NODE_EXTRA_CA_CERTS) and testers, and one certificate for the names in deploy/services/pds/compose.yaml.
+p256() { openssl ecparam -name prime256v1 -genkey -noout; }
+create pds-ca.key p256
+create pds-tls.key p256
+pds_ca() {
+  openssl req -x509 -new -key secrets/pds-ca.key -days 825 -subj "/CN=unset local PDS CA" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+}
+create pds-ca.crt pds_ca
+pds_tls() {
+  local names="DNS:pds.local.unset.sh,DNS:plc.local.unset.sh"
+  for n in 1 2 3 4 5; do names="$names,DNS:tester-0$n.pds.local.unset.sh"; done
+  openssl req -new -key secrets/pds-tls.key -subj "/CN=pds.local.unset.sh" |
+    openssl x509 -req -CA secrets/pds-ca.crt -CAkey secrets/pds-ca.key -set_serial "0x$(openssl rand -hex 16)" \
+      -days 825 -extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$names")
+}
+create pds-tls.crt pds_tls
 
 # Compose bind-mounts each file with its host mode, and each service reads its files as its own user, so the files
 # are world-readable while secrets/ itself (0700) keeps other users on this machine out.
