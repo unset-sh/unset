@@ -325,15 +325,6 @@ export function createBackendAccounts(options: {
     // Eden turns any string that looks like a date into a Date, a display name included, unless told not to.
     parseDate: false,
   });
-  // shortcut: the API names this path segment `:actor` on the profile routes and `:did` on `/users/:did/chat-contact`,
-  // so Eden's type asks for both keys while its runtime takes exactly one (treaty2 `Object.keys(d).length !== 1`).
-  // One key is sent, typed as both; drop this once the API uses one name for the segment.
-  // The profile routes' half of the union its call answers; web does not call chat-contact.
-  const user = (actor: string) =>
-    api.users({ actor } as { actor: string; did: string }) as Exclude<
-      ReturnType<typeof api.users>,
-      { "chat-contact": unknown }
-    >;
   const as = (token: string, deadline: AbortSignal) => ({
     headers: { authorization: `Bearer ${token}` },
     fetch: { signal: deadline },
@@ -395,9 +386,9 @@ export function createBackendAccounts(options: {
 
     publicProfile: (actor, deadline, token) =>
       call(async () => {
-        const result = await user(actor).profile.get(
-          token === undefined ? { fetch: { signal: deadline } } : as(token, deadline),
-        );
+        const result = await api
+          .users({ actor })
+          .profile.get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
         const { cards, restricted, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
@@ -413,7 +404,8 @@ export function createBackendAccounts(options: {
 
     libraryImage: ({ did, rkey, cid }, deadline, token) =>
       call(async () => {
-        const result = await user(did)
+        const result = await api
+          .users({ actor: did })
           .images({ rkey })({ cid })
           .get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
         if (result.error) return mapped(result.error, LIBRARY_IMAGE);
@@ -424,7 +416,7 @@ export function createBackendAccounts(options: {
 
     avatarImage: (did, cid, deadline) =>
       call(async () => {
-        const result = await user(did).avatar.get({
+        const result = await api.users({ actor: did }).avatar.get({
           query: cid === undefined ? {} : { cid },
           fetch: { signal: deadline },
         });

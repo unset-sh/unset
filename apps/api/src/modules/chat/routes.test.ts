@@ -149,7 +149,7 @@ describe("POST /me/chat/tickets", () => {
   });
 });
 
-describe("GET /users/:did/chat-contact", () => {
+describe("GET /users/:actor/chat-contact", () => {
   const lookup = (may: "allow" | "deny" | "unavailable", localpart: Localpart | null, did = OTHER) => {
     const asked: string[] = [];
     const app = internalApi(

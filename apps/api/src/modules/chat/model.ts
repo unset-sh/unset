@@ -10,7 +10,8 @@ export const TicketRequest = closed({ state: t.String({ pattern: DOOR_STATE.sour
 export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });
 export const Contact = closed({ localpart: t.String({ pattern: LOCALPART.source }) });
 export const Count = closed({ unread: t.Nullable(t.Integer({ minimum: 0 })) });
-export const DidParam = t.Object({ did: t.String({ maxLength: 2048 }) });
+/** The path's member, named `actor` as on every `/users/:actor` route, but only a full DID. */
+export const ActorDidParam = t.Object({ actor: t.String({ maxLength: 2048 }) });
 
 export const NoSession = Problem(401, ["no_session"]);
 export const TicketForbidden = Problem(403, ["untrusted_origin", "chat_closed", "passkey_missing", "passkey_required"]);

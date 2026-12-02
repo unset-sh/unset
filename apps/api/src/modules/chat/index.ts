@@ -12,10 +12,10 @@ import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
+  ActorDidParam,
   ChatUnavailable,
   Contact,
   Count,
-  DidParam,
   DoorEnvelope,
   DoorRefused,
   DoorUnavailable,
@@ -86,11 +86,11 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
       },
     )
     .get(
-      "/users/:did/chat-contact",
+      "/users/:actor/chat-contact",
       {
         // A session to ask as; whether it may read this member is the authorizer's, asked in the handler.
         caller: true,
-        params: DidParam,
+        params: ActorDidParam,
         response: {
           200: Contact,
           401: NoSession,
@@ -109,7 +109,7 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
         },
       },
       async ({ params, session, status }) => {
-        const did = parseDid(params.did);
+        const did = parseDid(params.actor);
         const localpart = did === null ? null : await contactFor(principalOf(session), did);
         if (localpart === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         return localpart === null ? status(404, problem(404, "not_found")) : { localpart };
@@ -128,7 +128,7 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
           description:
             "The envelope is signed by the door's key (kid `door`, audience `api`), lives at most 60 seconds and is " +
             "accepted once; its fields are exactly `cmd: contact`, `viewer` and `did`. The answer is the one " +
-            "`GET /users/:did/chat-contact` gives `viewer`, the same 404 included. A refused envelope is " +
+            "`GET /users/:actor/chat-contact` gives `viewer`, the same 404 included. A refused envelope is " +
             "`door_refused`; chat not configured is `chat_unavailable`.",
           tags: ["chat"],
         },

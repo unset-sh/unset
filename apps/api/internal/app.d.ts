@@ -3036,12 +3036,12 @@ declare function routes(): {
         };
     };
     users: {
-        ":did": {
+        ":actor": {
             "chat-contact": {
                 get: {
                     body: {};
                     params: {
-                        did: string;
+                        actor: string;
                     };
                     query: {};
                     headers: {};

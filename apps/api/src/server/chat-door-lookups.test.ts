@@ -1,5 +1,5 @@
 // The door's lookups through the internal API (modules/chat, adapters/chat-admin createDoorAskReader): a signed,
-// single-use envelope from the door's key gets what its named viewer would get from GET /users/:did/chat-contact,
+// single-use envelope from the door's key gets what its named viewer would get from GET /users/:actor/chat-contact,
 // the same 404 bytes included, and anything else is door_refused.
 import { describe, expect, test } from "bun:test";
 import { signEnvelope } from "@unset-sh/chat-envelope";
