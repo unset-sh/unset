@@ -392,7 +392,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-code-lang] {color:var(--muted-foreground);font-size:.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 .3rem}
 [data-recipes="true"] [data-code] pre {margin:0;padding:.8rem;flex:1;min-height:0;overflow:auto;font:400 .85rem/1.6 var(--font-mono);tab-size:2}
 /* Projects: data-projects (a <ul>) lays its data-project items side by side, at least 10rem each and scrolling
-   sideways past that, each under a rule: a title (<strong>, or a link), a description <p>, data-project-meta last.
+   sideways past that, each under a rule: an optional picture (data-picture) first, a title (<strong>, or a link), a description <p>,
+   data-project-meta last.
    In a short cell the description gives way first, so the title and meta line stay whole. */
 [data-recipes="true"] [data-projects] {list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min(10rem,100%),1fr);gap:.8rem;height:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
 [data-recipes="true"] [data-project] {scroll-snap-align:start}
@@ -406,6 +407,13 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-project] > strong > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > p {margin:0;min-height:0;flex-shrink:1;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 [data-recipes="true"] [data-project-meta] {margin-top:auto;font:.8rem var(--font-mono);color:var(--muted-foreground)}
+/* A project's picture (a data-picture tile holding its <img>, first in the item) sits beside the text as a square
+   under the rule (3.5rem, or a third of a narrow item), so it keeps its size in a one-row card: the title, one line
+   of description and the tag run beside it, cut with ellipses. */
+[data-recipes="true"] [data-project]:has(> [data-picture]:first-child) {display:grid;grid-template-columns:min(3.5rem,35%) minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:.6rem;row-gap:.25rem;align-content:start}
+[data-recipes="true"] [data-project] > [data-picture]:first-child {grid-row:1 / -1;width:100%;height:auto;aspect-ratio:1;border-radius:var(--radius-sm)}
+[data-recipes="true"] [data-project]:has(> [data-picture]:first-child) > p {-webkit-line-clamp:1;line-clamp:1}
+[data-recipes="true"] [data-project]:has(> [data-picture]:first-child) > [data-project-meta] {align-self:end;margin-top:0}
 /* Skills: data-chips holds data-chip items, rounded on the sunken surface. */
 [data-recipes="true"] [data-chips] {list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.4rem;align-content:flex-start}
 [data-recipes="true"] [data-chip] {display:inline-flex;align-items:center;height:1.75rem;padding:0 .7rem;border-radius:999px;background:var(--surface-sunken);border:1px solid var(--line);font-size:.85rem;font-weight:500}

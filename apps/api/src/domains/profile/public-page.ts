@@ -2,6 +2,7 @@
 // Name and description stay on the profile record and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
 // a signed-out visitor may see the full public profile page. This may change when AT Protocol spaces arrive.
 import { fromJson, sh } from "@unset-sh/lexicons";
+import type { ImageUse } from "../image/document.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
@@ -76,16 +77,45 @@ export function parsedCard(stored: unknown) {
   }
 }
 
+/** Every library image a card shows. */
+function imagesOf(body: CardBody): readonly ImageUse[] {
+  switch (body.kind) {
+    case "text":
+    case "pictures":
+      return body.images ?? [];
+    case "projects":
+      return body.items.flatMap((item) => (item.image === undefined ? [] : [item.image]));
+    case "article":
+      return body.cover === undefined ? [] : [body.cover];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Whether every library image the card shows is in `did`'s own repo. Our writes add only the owner's own pictures
+ * (save-content.ts `image_new`, drafts publish to the caller's repo), but another client can write a card naming
+ * anyone's image; such a card is not shown, so no page passes off another account's picture as its own.
+ */
+function showsOwnImages(did: string, body: CardBody): boolean {
+  const own = `at://${did}/`;
+  return imagesOf(body).every((use) => use.image.uri.startsWith(own));
+}
+
 /**
  * What a reader shows for the named cards, in that order. A kind this version does not know, a card that breaks the
  * lexicon or has nothing to show, and a missing value are skipped.
  */
-function publicCards(refs: readonly CardRef[], cards: ReadonlyMap<string, unknown>): readonly PublicCard[] {
+function publicCards(
+  did: string,
+  refs: readonly CardRef[],
+  cards: ReadonlyMap<string, unknown>,
+): readonly PublicCard[] {
   const shown: PublicCard[] = [];
   for (const ref of refs) {
     const record = parsedCard(cards.get(ref.uri));
     const body = record === undefined ? undefined : cardBody(record);
-    if (body === undefined) continue;
+    if (body === undefined || !showsOwnImages(did, body)) continue;
     shown.push(ref.layout === undefined ? body : { ...body, layout: ref.layout });
   }
   return shown;
@@ -134,5 +164,5 @@ export async function publicPage(
     }
     cards.set(ref.uri, record.value);
   }
-  return { ok: true, cards: publicCards(refs, cards) };
+  return { ok: true, cards: publicCards(did, refs, cards) };
 }
