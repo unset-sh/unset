@@ -41,6 +41,7 @@
   import { enhance } from "$app/forms";
   import { invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { staticRoute } from "#lib/static-route.ts";
   import { Command as CommandPrimitive } from "bits-ui";
   import { tick } from "svelte";
   import type { SubmitFunction } from "$app/forms";
@@ -162,7 +163,7 @@
     <CommandLinkItem
       value={command.label}
       keywords={command.keywords ?? []}
-      href={resolve(command.route)}
+      href={resolve(...staticRoute(command.route))}
       onSelect={close}
     >
       <Icon name={command.icon} />{command.label}

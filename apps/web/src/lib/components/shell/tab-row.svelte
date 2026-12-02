@@ -7,6 +7,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { type Destination, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
+  import { staticRoute } from "#lib/static-route.ts";
   import { page } from "$app/state";
   import type { StaticRoute } from "#lib/static-route.ts";
 
@@ -28,7 +29,7 @@
 >
   {#each tabs as item (item.label)}
     {#if item.route !== undefined}
-      <a href={resolve(item.route)} aria-current={current(item.route)} class={tab} data-role="nav-link">
+      <a href={resolve(...staticRoute(item.route))} aria-current={current(item.route)} class={tab} data-role="nav-link">
         <Icon name={item.icon} size={16} class="text-muted-foreground" /><span>{item.label}</span>
       </a>
     {:else}

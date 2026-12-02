@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -140,7 +141,7 @@
   <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap gap-2">
-    <Button href={resolve(entry.href)} size="sm">{entry.action}</Button>
+    <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     <form method="POST" action="?/dismiss">
       <input type="hidden" name="id" value={entry.id} />
       <Button type="submit" variant="outline" size="sm">Dismiss</Button>
