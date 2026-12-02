@@ -1,5 +1,37 @@
 {
-  "adoptedBeforeRule": [],
-  "vulnerabilityFixes": [{ "name": "cross-spawn", "version": "7.1.2", "advisory": "GHSA-ghv9-86vm-4v8m" }],
+  "adoptedBeforeRule": [
+    {
+      "name": "@atproto/space",
+      "version": "0.1.0",
+      "removeAfter": "2026-12-03T21:20:49Z"
+    },
+    {
+      "name": "@atproto/star",
+      "version": "0.1.0",
+      "removeAfter": "2026-12-03T21:20:30Z"
+    },
+    {
+      "name": "@atproto/crypto",
+      "version": "0.5.9",
+      "removeAfter": "2026-12-03T21:21:56Z"
+    },
+    {
+      "name": "@atproto/syntax",
+      "version": "0.8.0",
+      "removeAfter": "2026-12-03T21:19:05Z"
+    },
+    {
+      "name": "@atproto/lex-schema",
+      "version": "0.4.0",
+      "removeAfter": "2026-12-03T21:23:12Z"
+    }
+  ],
+  "vulnerabilityFixes": [
+    {
+      "name": "cross-spawn",
+      "version": "7.1.2",
+      "advisory": "GHSA-ghv9-86vm-4v8m"
+    }
+  ],
   "nonRegistry": []
 }
