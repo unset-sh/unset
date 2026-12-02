@@ -4,14 +4,12 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { extractPdsUrl } from "@atproto/did";
-import { type PublicCard, publicPage } from "../../domains/profile/public-page.ts";
+import { type PublicCard, publicMember } from "../../domains/profile/public-page.ts";
 import { readField } from "../../domains/profile/profile.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
-
-const PROFILE = { collection: "sh.unset.actor.profile", rkey: "self" } as const;
 
 export type PublicProfile = {
   readonly did: string;
@@ -70,14 +68,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       } catch {
         return { ok: false, reason: "not_found" };
       }
-      const record = await readPublicRecord(fetch, service, resolved.did, PROFILE.collection, PROFILE.rkey);
-      if (!record.ok) return record;
-      const page = await publicPage(resolved.did, (collection, rkey) =>
+      const member = await publicMember(resolved.did, (collection, rkey) =>
         readPublicRecord(fetch, service, resolved.did, collection, rkey),
       );
-      if (!page.ok) return page;
-      const displayName = readField("displayName", record.value);
-      const description = readField("description", record.value);
+      if (!member.ok) return member;
+      const displayName = readField("displayName", member.profile);
+      const description = readField("description", member.profile);
       return {
         ok: true,
         profile: {
@@ -86,7 +82,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           ...(displayName === undefined ? {} : { displayName }),
           ...(description === undefined ? {} : { description }),
         },
-        cards: page.cards,
+        cards: member.cards,
       };
     },
   };

@@ -4,6 +4,7 @@
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
+import { PROFILE_COLLECTION } from "./profile.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
 const card = sh.unset.card;
@@ -175,4 +176,25 @@ export async function publicPage(
     cards.set(ref.uri, record.value);
   }
   return { ok: true, cards: publicCards(did, refs, cards) };
+}
+
+/**
+ * A member's public profile record (`{}` when they never saved a name or bio) and their page's cards. An account with
+ * neither record is not a member here: not_found.
+ */
+export async function publicMember(
+  did: string,
+  read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
+): Promise<
+  | { readonly ok: true; readonly profile: unknown; readonly cards: readonly PublicCard[] }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+> {
+  const profile = await read(PROFILE_COLLECTION, MAIN_PAGE);
+  if (!profile.ok && profile.reason !== "not_found") return profile;
+  if (!profile.ok) {
+    const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
+    if (!stored.ok) return stored;
+  }
+  const page = await publicPage(did, read);
+  return page.ok ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards } : page;
 }

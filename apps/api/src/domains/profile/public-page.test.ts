@@ -1,7 +1,7 @@
 // Which cards on the main page an unsigned visitor sees, whatever the visibility setting: every kind this version
 // knows as `cards`.
 import { describe, expect, test } from "bun:test";
-import { CARD_COLLECTION, cardRefs, publicPage, type PublicRecordRead } from "./public-page.ts";
+import { CARD_COLLECTION, cardRefs, publicMember, publicPage, type PublicRecordRead } from "./public-page.ts";
 import { PAGE_COLLECTION } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -437,5 +437,30 @@ describe("publicPage cards", () => {
       { kind: "contact", heading: "Hi", buttons: [] },
       { kind: "projects", items: [{ title: "A talk" }] },
     ]);
+  });
+});
+
+describe("publicMember", () => {
+  const PROFILE = `at://${DID}/sh.unset.actor.profile/self`;
+
+  test("a member with cards and no profile record is shown with an empty profile", async () => {
+    const { read } = readOf(new Map<string, unknown>([["page", page([NOTE])], [NOTE, note("Hello")]]));
+    const member = await publicMember(DID, read);
+    expect(member.ok && member.profile).toEqual({});
+    expect(member.ok && member.cards.length).toBe(1);
+  });
+
+  test("an account with neither a profile nor a page is not_found", async () => {
+    expect(await publicMember(DID, readOf(new Map()).read)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  test("a profile record with no page is shown with no cards", async () => {
+    const { read } = readOf(new Map<string, unknown>([[PROFILE, { displayName: "Ada" }]]));
+    expect(await publicMember(DID, read)).toEqual({ ok: true, profile: { displayName: "Ada" }, cards: [] });
+  });
+
+  test("a profile read the PDS could not answer fails the read", async () => {
+    const read = async () => ({ ok: false as const, reason: "unavailable" as const });
+    expect(await publicMember(DID, read)).toEqual({ ok: false, reason: "unavailable" });
   });
 });

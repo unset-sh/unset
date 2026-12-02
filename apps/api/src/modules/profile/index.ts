@@ -157,8 +157,8 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
             "`cards` are the cards on sh.unset.actor.page/self, whatever the page's saved visibility, in page order and " +
             "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
             "Each carries its grid `layout` when the page gives one; the reader places a " +
-            "card without one, or one that overlaps another, in the next free full-width row. An unknown actor and a missing profile record are " +
-            "both not_found. A lookup that could not finish is pds_unreachable.",
+            "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
+            "has no name or description. An unknown actor, or one with neither record, is not_found. A lookup that could not finish is pds_unreachable.",
           tags: ["profile"],
         },
       },
