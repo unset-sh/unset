@@ -35,7 +35,8 @@ export function createDraftStore(options: ValkeyOptions): DraftStore {
     async put(did, image: ConvertedImage) {
       const count = `image-drafts-today:${did}`;
       const made = await client.incr(count);
-      if (made === 1) await client.expire(count, DAY_S);
+      // Every time, not only on the first: a counter whose first EXPIRE was lost would otherwise never reset.
+      await client.send("EXPIRE", [count, String(DAY_S), "NX"]);
       if (made > DRAFTS_A_DAY) return { ok: false };
       const id = crypto.randomUUID();
       await client.set(file(did, id), image.webp, "EX", DAY_S);

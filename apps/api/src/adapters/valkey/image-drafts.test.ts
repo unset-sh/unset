@@ -1,6 +1,7 @@
 // The draft store against a real Valkey (`docker compose up -d` locally; tooling's check starts one in CI from
 // valkey-image). Like the Postgres tests, it fails, never skips, without one: VALKEY_URL and VALKEY_PASSWORD name it.
 import { describe, expect, test } from "bun:test";
+import { RedisClient } from "bun";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createDraftStore } from "./image-drafts.ts";
 
@@ -35,4 +36,21 @@ describe("draft store", () => {
     expect((await store.put(owner, image)).ok).toBe(false);
     expect((await store.put(member(), image)).ok).toBe(true);
   });
+
+  test("gives_a_count_left_without_an_expiry_one", async () => {
+    const owner = member();
+    const raw = new RedisClient(rawUrl(), { connectionTimeout: 2_000 });
+    // A put that stopped between INCR and EXPIRE leaves the count with no expiry.
+    await raw.incr(`image-drafts-today:${owner}`);
+    expect(await raw.ttl(`image-drafts-today:${owner}`)).toBe(-1);
+    expect((await store.put(owner, image)).ok).toBe(true);
+    expect(await raw.ttl(`image-drafts-today:${owner}`)).toBeGreaterThan(0);
+    raw.close();
+  });
 });
+
+function rawUrl(): string {
+  const at = new URL(url as string);
+  at.password = encodeURIComponent(password as string);
+  return at.href;
+}
