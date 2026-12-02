@@ -114,7 +114,7 @@
 <!-- A project's picture, first in its item, only when it has one to draw. -->
 {#snippet picture(item: ProjectWrite)}
   {#if item.image !== undefined}
-    {@const src = drawingOf(item.image)}
+    {@const src = drawingOf(item.image, owner)}
     {#if src !== undefined}<PicturePlaceholder alt={item.image.alt} {src} />{/if}
   {/if}
 {/snippet}

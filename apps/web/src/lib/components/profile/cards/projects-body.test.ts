@@ -1,6 +1,7 @@
 // projects-body.svelte as the server renders it (svelte/server render(), Svelte 5.57.3): a project whose picture is a
 // library image shows it first, above its title, as a picture tile (picture-placeholder.svelte); a project with no
 // picture, or a draft one, has no tile, which brand's projects recipe (data-project > [data-picture]:first-child) expects.
+// A picture is drawn only from the page owner's account (library-image.ts).
 import { render } from "svelte/server";
 import { describe, expect, test } from "vitest";
 import type { ProjectsContent } from "#lib/card-board/content.ts";
@@ -42,7 +43,7 @@ const editor: ItemEditor<ProjectsContent> = {
 
 /** Each project's markup, without the hydration markers. */
 const items = (props: Record<string, unknown>) =>
-  render(ProjectsBody, { props: { card: content, label: "Projects", ...props } as never })
+  render(ProjectsBody, { props: { card: content, label: "Projects", owner: DID, ...props } as never })
     .body.replaceAll(/<!--[\s\S]*?-->/g, "")
     .split("<li data-project")
     .slice(1);
@@ -64,6 +65,11 @@ describe("ProjectsBody pictures", () => {
       const [, none = "", draft = ""] = items(props);
       expect(none).not.toContain("data-picture");
       expect(draft).not.toContain("data-picture");
+    });
+
+    test(`a picture from another account has no tile, ${name}`, () => {
+      const [first = ""] = items({ ...props, owner: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" });
+      expect(first).not.toContain("data-picture");
     });
   }
 });
