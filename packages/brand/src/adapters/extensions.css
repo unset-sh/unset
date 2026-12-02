@@ -1,5 +1,10 @@
 /* Shared additions required by the complete upstream catalogue. Chart choices remain provisional. */
 
+/* Tailwind's dark variant follows data-theme: dark, and system on a device that prefers dark. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {@slot;}
+  @media (prefers-color-scheme: dark) {&:where([data-theme="system"], [data-theme="system"] *) {@slot;}}
+}
 @custom-variant style-vega (&:where(.style-vega *));
 @custom-variant style-nova (&:where(.style-nova *));
 @custom-variant style-lyra (&:where(.style-lyra *));
@@ -28,3 +33,57 @@ a.cn-button-variant-link:visited:hover,.typeset a:visited:hover{color:var(--link
    take a consumer's base link colour, which fails contrast on their fill. In the components layer, so a consumer's
    utility classes still win. */
 @layer components {.style-vega a:is(.cn-button-variant-outline,.cn-button-variant-ghost),.style-vega a:is(.cn-button-variant-outline,.cn-button-variant-ghost):visited {color:var(--foreground)}}
+/* The unset.sh design system's component rules (decision 0003, critique 2026-12-02). */
+/* Progress and slider fills in ink: the soft primary was 1.7:1 against the line-strong track; ink holds 3.1:1 (Dark) and 4.9:1 (Light). */
+.style-vega.style-vega :is(.cn-progress-indicator,.cn-slider-range){background:var(--foreground)}
+/* Destructive button and badge in Dark sit on the brand clay surface: text 6.1:1 (hover 5.1:1), where the 20% tint gave 4.2:1. */
+.style-vega.style-vega :is(.cn-button-variant-destructive,.cn-badge-variant-destructive){@variant dark {background-color:var(--danger-surface)}}
+.style-vega.style-vega :is(.cn-button-variant-destructive,a.cn-badge-variant-destructive):hover{@variant dark {background-color:color-mix(in srgb,var(--destructive) 10%,var(--danger-surface))}}
+/* Input group: one field, one fill. The brand recipe filled the inner input while the group kept shadcn's translucent grey, so the addons looked like a second box. */
+.style-vega.style-vega [data-slot="input-group"]{background:var(--component-input-background);border-color:var(--component-input-border)}
+.style-vega.style-vega [data-slot="input-group"]>[data-slot="input-group-control"]{background:transparent;border:0;box-shadow:none}
+.style-vega.style-vega [data-slot="input-group-addon"]{color:var(--muted-foreground)}
+/* Mirrored fills (Alex, 2026-12-02): anything placed on a surface steps toward the text colour in both themes, so Dark does the
+   opposite of Light. Outline items are clear with a border (the container shows through in both themes); fields use the theme fill (muted). */
+.style-vega.style-vega :is(.cn-button-variant-outline,.cn-bubble-variant-outline>[data-slot=bubble-content],.cn-questionnaire-shortcut,[data-slot=code-block]>.cn-code-block-actions>button){background-color:transparent;border-color:var(--border)}
+.style-vega.style-vega :is(.cn-button-variant-outline,.cn-bubble-variant-outline>[data-slot=bubble-content]:is(button,a)):is(:hover,[aria-expanded=true]){background-color:var(--accent)}
+.style-vega.style-vega :is(.cn-input,.cn-textarea,.cn-select-trigger,.cn-native-select,.cn-input-otp-slot,.cn-combobox-chips,.cn-questionnaire-input){background-color:var(--component-input-background)}
+.style-vega.style-vega :is(.cn-select-trigger,.cn-native-select):hover{background-color:var(--accent)}
+.style-vega.style-vega .cn-code-block-variant-default{background-color:var(--syntax-background)}
+.style-vega.style-vega [class*=syntax-language] select{background:var(--component-input-background)}
+.style-vega.style-vega :is(.cn-checkbox,.cn-radio-group-item):not([data-state=checked]):not([data-checked]):not([data-selected]){background-color:var(--component-input-background)}
+.style-vega.style-vega .cn-questionnaire-choice{background-color:transparent}
+.style-vega.style-vega .cn-questionnaire-choice:hover{background-color:var(--accent)}
+.style-vega.style-vega .cn-questionnaire-choice:is([data-state=checked],[data-checked]:not([data-checked=false])){background-color:var(--muted)}
+.style-vega.style-vega .cn-questionnaire-choice:not([data-state=checked]) .cn-questionnaire-choice-indicator{background-color:var(--component-input-background)}
+/* Chart bars: the gallery example strokes bars in black; marks are separated by a 2px surface gap instead, never an outline. */
+.style-vega.style-vega .lc-bars-bar{stroke:var(--card);stroke-width:2px}
+/* Floating elements are lit like menus: the chart tooltip sits on the popover surface, not the page. */
+.style-vega.style-vega .cn-chart-tooltip{background-color:var(--popover)}
+/* Shape (Alex, 2026-12-02): three corner sizes. Controls 5px (radius-md), surfaces 10px (radius-xl: cards, dialogs,
+   menus, popovers, alerts, code, toasts), pills for badges, chips and round controls. Rounded contours read as warmer and
+   more pleasant (Palumbo et al. 2015; Zhuo & Oh 2025). Items inside a padded surface follow its curve: inner = outer - padding. */
+.style-vega.style-vega :is(.cn-popover-content,.cn-popover-content-aria,.cn-dropdown-menu-content,.cn-dropdown-menu-content-aria,.cn-dropdown-menu-sub-content,.cn-dropdown-menu-sub-content-aria,.cn-context-menu-content,.cn-context-menu-content-aria,.cn-context-menu-sub-content,.cn-context-menu-sub-content-aria,.cn-menubar-content,.cn-menubar-sub-content,.cn-select-content,.cn-select-content-aria,.cn-combobox-content,.cn-combobox-content-aria,.cn-hover-card-content,.cn-hover-card-content-aria,.cn-navigation-menu-content,.cn-navigation-menu-popup,.cn-navigation-menu-viewport,.cn-chart-tooltip,.cn-alert,.cn-code-block,.cn-empty,.cn-sidebar-inner){border-radius:var(--radius-xl)}
+.style-vega.style-vega :is(.cn-dropdown-menu-item,.cn-dropdown-menu-checkbox-item,.cn-dropdown-menu-radio-item,.cn-dropdown-menu-sub-trigger,.cn-context-menu-item,.cn-context-menu-checkbox-item,.cn-context-menu-radio-item,.cn-context-menu-sub-trigger,.cn-menubar-item,.cn-menubar-checkbox-item,.cn-menubar-radio-item,.cn-menubar-sub-trigger,.cn-select-item,.cn-combobox-item){border-radius:calc(var(--radius-xl) - var(--spacing))}
+.style-vega.style-vega :is(.cn-command-item,.cn-command-input-group){border-radius:calc(var(--radius-xl) - var(--spacing))!important}
+.style-vega.style-vega .cn-navigation-menu-link{border-radius:calc(var(--radius-xl) - var(--spacing) * 2)}
+.style-vega.style-vega .cn-menubar-trigger{border-radius:calc(var(--radius-md) - var(--spacing))}
+.style-vega.style-vega .cn-tabs-trigger{border-radius:calc(var(--radius-lg) - 3px)}
+.style-vega.style-vega :is(.cn-tooltip-content,.cn-tooltip-content-aria){border-radius:var(--radius-md)}
+.style-vega.style-vega .cn-badge{border-radius:9999px}
+[data-recipes=true] [data-link-icons] :is(a,button),[data-recipes=true] :is([data-code],[data-picture]){border-radius:var(--radius-md)}
+/* Tabler icons draw at a 1.75 stroke, closer to Space Grotesk's stems than the default 2. */
+svg[data-icon-family=tabler]{stroke-width:var(--icon-stroke-width)}
+/* Browser surfaces (polish): selection and the text caret take Pacific, the brand's colour for focus and selection,
+   instead of the grey primary. Selected text turns foreground, so muted text stays readable: on the tint over any
+   surface step it reads at least 5.2:1 in Dark and 9.1:1 in Light. */
+.style-vega.style-vega ::selection,.style-vega.style-vega::selection{background-color:color-mix(in oklab,var(--ring) 32%,transparent);color:var(--foreground)}
+.style-vega.style-vega :is(input,textarea,[contenteditable=true]){caret-color:var(--ring)}
+/* Measure (polish): descriptions under a title stop near 70 characters a line (the detector found 88 in a card). */
+.style-vega.style-vega :is(.cn-card-description,.cn-field-description,.cn-alert-description,.cn-dialog-description,.cn-alert-dialog-description,.cn-sheet-description,.cn-drawer-description,.cn-empty-description){max-width:70ch}
+/* Selected states (polish). Hover and pressed were the same muted fill, so a pressed toggle looked hovered: pressed
+   now takes accent, one step further toward the text colour. A selected segment rises off its muted track: white
+   card in Light (background was only 0.025 L above the track), the input wash with a border in Dark as upstream. */
+.style-vega.style-vega :is(.cn-toggle[aria-pressed=true],.cn-toggle-group-item[data-state=on]){background-color:var(--accent);color:var(--accent-foreground)}
+.style-vega.style-vega [data-slot=tabs-list][data-variant=default] [data-slot=tabs-trigger]:is([data-state=active],[data-active]:not([data-active=false])){background-color:var(--card)}
+.style-vega.style-vega [data-slot=tabs-list][data-variant=default] [data-slot=tabs-trigger]:is([data-state=active],[data-active]:not([data-active=false])){@variant dark {background-color:color-mix(in oklab,var(--input) 30%,transparent)}}

@@ -17,7 +17,17 @@
     {
       "path": "../../src/adapters/typeset.css",
       "upstreamPath": "docs/src/lib/styles/typeset.css",
-      "sha256": "ca05b044b077484f4e3839777b40cd79e52c4306b0213456180002e0a9b74fb6"
+      "sha256": "ca05b044b077484f4e3839777b40cd79e52c4306b0213456180002e0a9b74fb6",
+      "adaptations": [
+        {
+          "from": "font-weight: 500;",
+          "to": "font-weight: var(--font-weight-medium);"
+        },
+        {
+          "from": "font-weight: 600;",
+          "to": "font-weight: var(--font-weight-semibold);"
+        }
+      ]
     },
     {
       "path": "src/lib/registry/examples/accordion-demo.svelte",
