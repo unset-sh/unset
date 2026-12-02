@@ -196,6 +196,7 @@ const auth = createAuth({
       {
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
+        chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
         facts,
@@ -203,6 +204,8 @@ const auth = createAuth({
       member,
       deadline,
     ),
+  // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
+  drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   log,
 });
 
@@ -399,7 +402,7 @@ const sessionEnds =
       )
     : undefined;
 const chatAccounts = createChatAccountStore(pool);
-// shortcut: without the homeserver, rows drawn at sign-up stay pending until the first chat ticket marks them ready.
+// Without the homeserver no row is drawn at sign-up (drawChatAccount above), and nothing is made.
 const chatAccountMaker = chatServer ? createChatAccountMaker(chatAccounts, chatServer) : undefined;
 // Account deletion's chat side: the homeserver deactivates and erases the Matrix user, and the door deletes the
 // browsers, lock keys and passkeys it keeps for them (on its count listener, signed with the ticket key). Without

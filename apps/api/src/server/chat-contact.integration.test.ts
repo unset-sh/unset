@@ -92,16 +92,19 @@ beforeAll(async () => {
     await accounts.draw(member, localpart);
     await accounts.markReady(member);
   }
-  // Sign-up as Better Auth writes it (atproto-plugin.ts createOAuthUser); the trigger draws the chat row, and the
-  // sweep, against a stand-in homeserver, makes it ready.
+  // Sign-up as Better Auth writes it (atproto-plugin.ts createOAuthUser), then the chat row the API draws after it
+  // where chat is configured (better-auth.ts drawChatAccount), and the sweep, against a stand-in homeserver, makes it
+  // ready.
+  const maker = createChatAccountMaker(accounts, { create: async () => true });
   for (const member of [NEW_PUBLIC, NEW_PRIVATE]) {
     await postgres.sql(
       database,
       `WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${placeholderEmail(member)}', false) RETURNING id)
        INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") SELECT '${member}', 'atproto', id, now() FROM u`,
     );
+    await maker.draw(member);
   }
-  await createChatAccountMaker(accounts, { create: async () => true }).sweep();
+  await maker.sweep();
 
   const chat = createChat({
     viewerOf: async () => null,

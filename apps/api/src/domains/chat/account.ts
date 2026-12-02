@@ -1,6 +1,7 @@
 // A member's chat account. Their Matrix user is an opaque random localpart,
 // never derived from the DID or handle, so a Synapse key query cannot confirm who has chat. The API keeps the DID to
-// localpart mapping. The row is drawn with the unset.sh account (migration chat_account_on_sign_up) and the API then
+// localpart mapping. Where chat is configured, the row is drawn right after the unset.sh account (createChatAccountMaker
+// `draw`, from Better Auth's account hook) and the API then
 // makes the Matrix user with a server sign-in (apps/chat-server-policy ticket_login.py), so others can send a message
 // request before the member opens chat; a member from before that gets the row from their first chat ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted
 // account gets no ticket, so no new sign-in, and its devices are ended through the homeserver's client API.
@@ -110,7 +111,7 @@ const PER_SWEEP = 50;
  * session sweep. A homeserver that is down leaves the row pending; it never fails or slows the sign-in.
  */
 export function createChatAccountMaker(
-  store: Pick<ChatAccountStore, "find" | "markReady"> & PendingChatAccounts,
+  store: Pick<ChatAccountStore, "find" | "markReady" | "draw"> & PendingChatAccounts,
   server: Pick<ChatServer, "create">,
 ) {
   const make = async (did: Did, localpart: Localpart): Promise<boolean> => {
@@ -119,6 +120,17 @@ export function createChatAccountMaker(
     return true;
   };
   return {
+    /**
+     * A new member's pending row, drawn at sign-up where chat is configured (adapters/auth `drawChatAccount`), so
+     * others can send them a request before they open chat. A failure is left to their first ticket's ensureAccount.
+     */
+    async draw(did: Did): Promise<void> {
+      try {
+        await store.draw(did, newLocalpart());
+      } catch {
+        // No row yet: the first chat ticket draws it.
+      }
+    },
     /** One member's try after their sign-in; the row stays pending for the sweep when this fails. */
     async now(did: Did): Promise<void> {
       try {

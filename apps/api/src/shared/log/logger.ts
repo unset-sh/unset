@@ -68,6 +68,9 @@ const EVENTS = [
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
+  // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
+  // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
+  "account.erase_chat_unconfigured",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",
