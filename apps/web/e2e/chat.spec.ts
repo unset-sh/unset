@@ -2,6 +2,7 @@
 // the box framed from unset.cc, message each other, and come back in new browsers. Runs against
 // deploy/environments/chatbrowser (its up.sh), with a virtual WebAuthn authenticator per member that has PRF, so the
 // passkeys the app asks for are real WebAuthn ceremonies. Screenshots go to .agents/artifacts/private-chat/browser/.
+import AxeBuilder from "@axe-core/playwright";
 import {
   type Browser,
   type BrowserContext,
@@ -252,6 +253,43 @@ test("5. A fresh browser unlocks with the recovery key instead", async () => {
   await frame.getByRole("listitem").getByRole("button").first().click();
   await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
   await shot(a.page, "5-a-unlocked-history");
+});
+
+/** WCAG 2.2 AA, every rule axe tags for it, on `page` and its frames (the box included) in light and in dark. */
+async function noViolations(page: Page, name: string) {
+  for (const theme of ["light", "dark"]) {
+    // Colors ease between themes; axe reads contrast only once every transition has ended.
+    for (const frame of page.frames())
+      await frame.evaluate(async (t) => {
+        document.documentElement.setAttribute("data-theme", t);
+        await Promise.all(document.getAnimations().map((a) => a.finished));
+      }, theme);
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    const found = violations
+      .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" >> ")} ${n.failureSummary}`))
+      // shortcut: axe reads the account button's avatar glyphs (aria-hidden SVG text, random per DID) as its visible
+      // label; drop this once generated-avatar.svelte's glyphs stop counting as text, or axe skips aria-hidden SVG.
+      .filter((f) => !f.startsWith("label-content-name-mismatch: .rounded-full "));
+    expect.soft(found, `${name}, ${theme}`).toEqual([]);
+  }
+}
+
+test("7. axe: the shell with the box open, and the chat page in a tab, in both themes", async () => {
+  await noViolations(a.page, "unset.sh with the box open on a chat");
+  const tab = await a.context.newPage();
+  await tab.goto(`${CHAT}/`);
+  const unlock = tab.getByRole("button", { name: "Use my passkey" });
+  const list = tab.getByRole("heading", { name: "Messages", level: 1 });
+  await expect(unlock.or(list).first()).toBeVisible({ timeout: 15_000 });
+  if (await unlock.isVisible()) {
+    await noViolations(tab, "the chat tab, locked");
+    await unlock.click();
+    await expect(list).toBeVisible();
+  }
+  await noViolations(tab, "the chat tab, on its list");
+  await tab.close();
 });
 
 test("8. Keyboard: Tab goes into the box, through the composer, and back out", async () => {

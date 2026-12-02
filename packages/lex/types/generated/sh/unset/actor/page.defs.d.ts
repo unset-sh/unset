@@ -10,9 +10,9 @@ type Main = {
      */
     cards?: CardRef[];
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
-    visibility?: 'public' | 'signed-in' | 'owner-only' | l.UnknownString;
+    visibility?: 'public' | 'followers' | 'friends' | 'chosen' | 'only-me' | 'signed-in' | 'owner-only' | l.UnknownString;
     /**
      * When the page was first created.
      */
@@ -32,20 +32,20 @@ export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
         cards?: CardRef[]
         /**
-         * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+         * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
          */
          | undefined;
-        visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+        visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
         createdAt?: l.DatetimeString | undefined;
         $type: "sh.unset.actor.page";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
         cards?: CardRef[]
         /**
-         * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+         * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
          */
          | undefined;
-        visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+        visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
         createdAt?: l.DatetimeString | undefined;
         $type: "sh.unset.actor.page";
     };
@@ -53,10 +53,10 @@ export declare const $build: {
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
@@ -64,70 +64,70 @@ export declare const $check: (input: unknown, options?: l.ValidateOptions) => vo
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     cards?: CardRef[]
     /**
-     * Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
+     * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public.
      */
      | undefined;
-    visibility?: ("public" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
+    visibility?: ("public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only" | l.UnknownString) | undefined;
     createdAt?: l.DatetimeString | undefined;
     $type: "sh.unset.actor.page";
 }>;
@@ -145,7 +145,7 @@ type CardRef = {
     /**
      * Who this card is shown to, within the page's own visibility: readers show it only to viewers both allow, so the stricter one wins. Absent means the same as the page; an unknown value means owner-only.
      */
-    visibility?: 'public' | 'signed-in' | 'owner-only' | l.UnknownString;
+    visibility?: 'public' | 'followers' | 'friends' | 'chosen' | 'only-me' | 'signed-in' | 'owner-only' | l.UnknownString;
 };
 export type { CardRef };
 /** One place in the page order, and where the card sits on the page's grid. */

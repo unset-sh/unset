@@ -78,8 +78,11 @@ export type DocumentSave = {
  */
 export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
 
-/** Who sees a member's profile: everyone, signed-in members, or only them. */
-export type Visibility = "public" | "signed-in" | "owner-only";
+/**
+ * Who sees a member's profile: everyone, their followers, their friends, the people they picked by hand ("People I
+ * choose"), or only them; `signed-in` and `owner-only` are the earlier levels, `owner-only` the same as `only-me`.
+ */
+export type Visibility = "public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only";
 
 /** A passkey or security key, as the Security page lists it. */
 export type Passkey = {
@@ -141,7 +144,7 @@ export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly
  * for a refused profile edit, the field it was about.
  */
 /** A card's own level (sh.unset.actor.page#cardRef `visibility`). */
-export type CardLevel = "public" | "signed-in" | "owner-only";
+export type CardLevel = Visibility;
 
 export type Refusal = {
   readonly ok: false;

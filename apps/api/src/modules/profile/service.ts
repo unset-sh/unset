@@ -1,5 +1,6 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
+import type { Visibility } from "../../domains/profile/visibility.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
 
@@ -36,7 +37,7 @@ export type PublicProfilesPort = {
         profile: PublicProfileView;
         cards: readonly PublicCard[];
         /** Who the member lets see their page: its cards and the private cards they marked. */
-        visibility: "public" | "signed-in" | "owner-only";
+        visibility: Visibility;
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
     /** The account resolves but holds neither an unset profile nor a page. */

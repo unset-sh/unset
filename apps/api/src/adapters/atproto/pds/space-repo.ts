@@ -276,3 +276,35 @@ export function createPrivateImages(pdsCall: PdsCall) {
     },
   };
 }
+
+/**
+ * One record under a fixed key in the member's personal space (their preferences), read and written with their own
+ * grant; the space is created on the first write. shortcut: the write takes no swap (com.atproto.space.putRecord
+ * has none), so of two saves at once the later wins whole; add one when the space API does.
+ */
+export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: string) {
+  return {
+    async load(did: Did): Promise<{ ok: true; value: unknown } | { ok: false; failure: StoreFailure }> {
+      const result = await pdsCall(context(), did, (agent) => getRecord(agent, did, collection, rkey), {
+        idempotent: true,
+      });
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      return { ok: true, value: result.value === null ? null : result.value.value };
+    },
+    async save(
+      did: Did,
+      record: Readonly<Record<string, unknown>>,
+    ): Promise<{ ok: true } | { ok: false; failure: StoreFailure }> {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const space = await ensureSpace(agent, did);
+          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } });
+        },
+        { idempotent: true },
+      );
+      return result.kind === "ok" ? { ok: true } : { ok: false, failure: failureOf(result) };
+    },
+  };
+}

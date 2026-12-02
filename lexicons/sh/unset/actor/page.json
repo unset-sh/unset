@@ -21,8 +21,8 @@
           "visibility": {
             "type": "string",
             "maxLength": 32,
-            "knownValues": ["public", "signed-in", "owner-only"],
-            "description": "Who apps should show this page to. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public."
+            "knownValues": ["public", "followers", "friends", "chosen", "only-me", "signed-in", "owner-only"],
+            "description": "Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. A request to apps, not access control: the records stay public."
           },
           "createdAt": {
             "type": "string",
@@ -50,7 +50,7 @@
         "visibility": {
           "type": "string",
           "maxLength": 32,
-          "knownValues": ["public", "signed-in", "owner-only"],
+          "knownValues": ["public", "followers", "friends", "chosen", "only-me", "signed-in", "owner-only"],
           "description": "Who this card is shown to, within the page's own visibility: readers show it only to viewers both allow, so the stricter one wins. Absent means the same as the page; an unknown value means owner-only."
         }
       }

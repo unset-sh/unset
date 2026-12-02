@@ -1,3 +1,4 @@
+export * as chosen from './space/chosen.ts';
 export * as followers from './space/followers.ts';
 export * as friends from './space/friends.ts';
 export * as inbox from './space/inbox.ts';

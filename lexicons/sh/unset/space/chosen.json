@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.space.chosen",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "title": "Pages for the people you chose",
+      "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+      "description": "A member space whose member list is the people the owner picked by hand, from anyone on the network (shown as \"People I choose\"), each with read only. Holds the owner's page for them."
+    }
+  }
+}

@@ -159,6 +159,7 @@ export function testDeps(
     searchWeb: unused("searchWeb"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },
+    preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
     ...overrides,
     sessions,
     profiles,

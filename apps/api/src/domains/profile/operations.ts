@@ -22,6 +22,7 @@ import {
 } from "./profile.ts";
 import type { RecordStore, StoreFailure } from "./store.ts";
 import {
+  authzLevel,
   narrows,
   type PageError,
   type PageRecord,
@@ -173,7 +174,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
   const { store, facts } = options;
   /** Records the level; false when the authorizer could not take it. */
   const recorded = (did: Did, visibility: Visibility) =>
-    facts.recordProfileVisibility(did, visibility).then(
+    facts.recordProfileVisibility(did, authzLevel(visibility)).then(
       () => true,
       () => false,
     );
