@@ -4,6 +4,7 @@
   // the AT Protocol account itself is the sign-in server's. There is no "sign out everywhere".
   // Sign out is a plain form that posts with no script.
   import { Icon } from "#lib/components/icon/index.js";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import type { PageProps } from "./$types";
@@ -42,7 +43,7 @@
         </div>
       </dl>
     {:else}
-      <p role="alert">{data.error}</p>
+      <Alert.Root variant="destructive"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
     {/if}
   </Card.Content>
 </Card.Root>

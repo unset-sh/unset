@@ -6,6 +6,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { Icon } from "#lib/components/icon/index.js";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
@@ -31,7 +32,7 @@
   <p class="text-sm text-muted-foreground">Your notifications could not be loaded right now. Try again.</p>
 {:else}
   {#if form?.error}
-    <p class="mb-4 text-sm text-destructive" role="alert">{form.error}</p>
+    <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
   {/if}
   {#if entries.length === 0}
     <p class="text-sm text-muted-foreground">No notifications.</p>

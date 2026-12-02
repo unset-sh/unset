@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings › Appearance: dark or light, as a plain form, so it works with no script. The page the save reloads is
   // drawn in the new theme by the server. "System" follows the device's light or dark preference (brand's system theme).
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -37,7 +38,9 @@
           {/each}
         </Field.Group>
       </Field.Set>
-      {#if form?.error}<p role="alert" class="mt-4">{form.error}</p>{/if}
+      {#if form?.error}<Alert.Root variant="destructive" class="mt-4"
+          ><Alert.Description>{form.error}</Alert.Description></Alert.Root
+        >{/if}
       {#if form?.saved}<p role="status" class="mt-4">Saved.</p>{/if}
     </form>
   </Card.Content>

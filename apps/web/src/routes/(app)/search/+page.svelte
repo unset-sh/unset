@@ -3,6 +3,7 @@
   page with the query on Enter. Result links send no referrer, so a site never learns the member came from Unset.
 -->
 <script lang="ts">
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import type { PageProps } from "./$types";
@@ -21,7 +22,7 @@
 </form>
 
 {#if data.error !== null}
-  <p class="text-sm text-destructive" role="alert">{data.error}</p>
+  <Alert.Root variant="destructive"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
 {:else if data.results !== null}
   {#if data.results.length === 0}
     <p class="text-sm text-muted-foreground">No results.</p>

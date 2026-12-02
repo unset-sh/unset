@@ -2,6 +2,7 @@
   // Who sees the member's profile, with no script: three choices and a save button. The choice is advisory for now:
   // it is saved but not enforced, and everything on the profile is public until AT Protocol
   // private spaces arrive. The page says so plainly instead of promising a restriction it does not apply.
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -73,11 +74,13 @@
             {/each}
           </Field.Group>
         </Field.Set>
-        {#if error !== null}<p role="alert" class="mt-4">{error}</p>{/if}
+        {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
+            ><Alert.Description>{error}</Alert.Description></Alert.Root
+          >{/if}
         {#if form?.saved}<p role="status" class="mt-4">Saved.</p>{/if}
       </form>
     {:else if error !== null}
-      <p role="alert">{error}</p>
+      <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
     {/if}
   </Card.Content>
   <Card.Footer>

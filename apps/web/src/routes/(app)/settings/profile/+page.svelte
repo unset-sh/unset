@@ -2,6 +2,7 @@
   // The member's profile, with no script: who they are, and a form to change their display name and description.
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
@@ -85,12 +86,14 @@
             >
             {#if descriptionError !== null}<Field.Error id="description-error">{descriptionError}</Field.Error>{/if}
           </Field.Field>
-          {#if formError !== null}<p role="alert" tabindex="-1" {@attach focus}>{formError}</p>{/if}
+          {#if formError !== null}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+              ><Alert.Description>{formError}</Alert.Description></Alert.Root
+            >{/if}
           {#if form?.saved}<p role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
         </Field.Group>
       </form>
     {:else if error !== null}
-      <p role="alert">{error}</p>
+      <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
     {/if}
   </Card.Content>
   <Card.Footer>

@@ -3,6 +3,7 @@
   // This browser signs out with the usual Sign out, which also ends the AT Protocol grant with the last session. Plain
   // forms, so the page works with no script.
   import { Icon } from "#lib/components/icon/index.js";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import type { PageProps } from "./$types";
@@ -59,7 +60,9 @@
         {/each}
       </ul>
     {/if}
-    {#if error !== null}<p role="alert" class="mt-4">{error}</p>{/if}
+    {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
+        ><Alert.Description>{error}</Alert.Description></Alert.Root
+      >{/if}
     {#if signInAgain}
       <form method="POST" action="/logout" class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>

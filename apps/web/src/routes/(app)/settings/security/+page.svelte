@@ -6,6 +6,7 @@
   // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
   // the answer back. Renaming and removing are plain forms that work with no script.
   import { Icon } from "#lib/components/icon/index.js";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -134,7 +135,9 @@
         </ul>
       {/if}
     {/if}
-    {#if error !== null}<p role="alert" class="mt-4">{error}</p>{/if}
+    {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
+        ><Alert.Description>{error}</Alert.Description></Alert.Root
+      >{/if}
     {#if form?.signInAgain}
       <form method="POST" action="/logout" class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
@@ -145,7 +148,10 @@
       {form?.added ? "Passkey added." : form?.renamed ? "Renamed." : form?.removed ? "Passkey removed." : ""}
     </p>
     {#if form?.options && !supported}
-      <p role="alert" class="mt-4">Adding a passkey needs JavaScript and a browser that supports passkeys.</p>
+      <Alert.Root class="mt-4"
+        ><Alert.Description>Adding a passkey needs JavaScript and a browser that supports passkeys.</Alert.Description
+        ></Alert.Root
+      >
     {/if}
   </Card.Content>
   <Card.Footer class="flex flex-col items-start gap-2">
