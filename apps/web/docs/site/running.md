@@ -140,7 +140,10 @@ navigation; labels and keywords are searchable. Group prefixes (`/` or `>`) and 
 are not supported search syntax, and there are no nested command menus. For a member, any search also offers **Find
 people named …**, which opens Explore (`/explore`): every active member with an unset profile whose handle or display
 name holds the words, drawn from the AppView's index and showing only the profile's public name, avatar and
-description; with no words it lists the latest profile edits. Searching posts is coming soon; without script, the
+description; with no words it lists the latest profile edits. After three letters and a pause the palette also
+lists the first people it finds, from that index. **Search the web for …** opens `/search`; typed words are sent to the
+web search only when the member picks it. A live suggestion that the gate refuses or redirects (a session that ended,
+an email not confirmed) shows a line in the palette and never leaves the page. Searching posts is coming soon; without script, the
 search buttons open a panel that says search is coming. The shell's pages run SvelteKit's browser script under the app's strict
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.

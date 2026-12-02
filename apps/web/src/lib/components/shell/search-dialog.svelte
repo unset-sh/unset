@@ -7,11 +7,14 @@
   Brand's pinned wrappers provide the styling. Groups are composed as brand's command-group.svelte because its
   wrapper does not type-check under web's exactOptionalPropertyTypes. Every entry opens a page, posts a real
   form to its route, which checks its own policy, or runs an action the open page offers (commands.ts
-  `offerPageAction`). For a member, a search with no prefix also offers people and the web: "Find people named …"
-  opens /explore, "Search the web for …" opens /search, and once typing pauses (commands.ts WEB_MIN_CHARS, WEB_PAUSE_MS) the first results are fetched from
-  /search/web and listed as links that send no referrer. Searching posts is not built yet.
+  `offerPageAction`). For a member, a search with no prefix also offers people and the web. "Find people named …" opens
+  /explore, and once typing pauses (commands.ts PEOPLE_MIN_CHARS, PEOPLE_PAUSE_MS) the first people are fetched from
+  /search/people, Unset's own index, and listed as links to their pages. "Search the web for …" opens /search: typed
+  words leave for the web only when the member picks it. A live answer never navigates: a gate's redirect (session
+  ended, email not confirmed) or refusal shows as a line in the palette. Searching posts is not built yet.
 -->
 <script lang="ts">
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import Command from "@unset-sh/ui/components/ui/command/command.svelte";
   import CommandEmpty from "@unset-sh/ui/components/ui/command/command-empty.svelte";
@@ -30,8 +33,8 @@
     type PageAction,
     pageActions,
     parseSearch,
-    WEB_MIN_CHARS,
-    WEB_PAUSE_MS,
+    PEOPLE_MIN_CHARS,
+    PEOPLE_PAUSE_MS,
     WEB_VALUE,
     webWords,
   } from "#lib/shell/commands.ts";
@@ -61,35 +64,46 @@
   const help = $derived(parseSearch(search).group === "help");
   const forms: Record<string, HTMLFormElement | undefined> = $state({});
 
-  type WebResult = { title: string; url: string; snippet: string };
-  /** What to search the web for: a member's search with no prefix. */
+  type Person = { did: string; handle?: string; displayName?: string; avatar?: string };
+  /** What to search for: a member's search with no prefix. */
   const words = $derived(signedIn ? webWords(search) : "");
   /** The last live answer, for the words it answered. */
-  let web = $state<{ words: string; results: WebResult[] } | { words: string; error: string } | null>(null);
-  const live = $derived(web?.words === words ? web : null);
+  let found = $state<{ words: string; people: Person[] } | { words: string; error: string } | null>(null);
+  const live = $derived(found?.words === words ? found : null);
   const webPage = $derived(`${resolve("/(app)/search")}?${new URLSearchParams({ q: words })}`);
   const peoplePage = $derived(`${resolve("/(app)/explore")}?${new URLSearchParams({ q: words })}`);
 
   // Each change of words cancels the search waiting or running for the old ones, so only a pause sends one.
   $effect(() => {
     const query = words;
-    if (query.length < WEB_MIN_CHARS) return;
+    if (query.length < PEOPLE_MIN_CHARS) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/search/web?${new URLSearchParams({ q: query })}`, {
+        // A gate's redirect is not followed: the palette says so and the member stays where they are.
+        const response = await fetch(`/search/people?${new URLSearchParams({ q: query })}`, {
           signal: controller.signal,
+          redirect: "manual",
         });
-        // A session that ended is sent to sign in; follow it there.
-        if (response.redirected) return window.location.assign(response.url);
-        const body = (await response.json()) as { results?: WebResult[]; error?: string };
-        web = Array.isArray(body.results)
-          ? { words: query, results: body.results }
-          : { words: query, error: messageForString(body.error ?? "search.unavailable") };
+        if (response.type === "opaqueredirect") {
+          found = { words: query, error: T.peopleNeedsAccount };
+          return;
+        }
+        const text = await response.text();
+        let body: { results?: Person[]; error?: string } = {};
+        try {
+          body = JSON.parse(text) as typeof body;
+        } catch {
+          // The gate refuses in plain text: its catalog code.
+          body = { error: text.trim() };
+        }
+        found = Array.isArray(body.results)
+          ? { words: query, people: body.results }
+          : { words: query, error: messageForString(body.error ?? "people.unavailable") };
       } catch {
-        if (!controller.signal.aborted) web = { words: query, error: messageForString("search.unavailable") };
+        if (!controller.signal.aborted) found = { words: query, error: messageForString("people.unavailable") };
       }
-    }, WEB_PAUSE_MS);
+    }, PEOPLE_PAUSE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -228,6 +242,30 @@
                 <CommandLinkItem value="{WEB_VALUE}people" href={peoplePage} onSelect={close}>
                   <Icon name="profile" />{T.findPeople(words)}
                 </CommandLinkItem>
+                {#if live !== null && "people" in live}
+                  {#each live.people as person (person.did)}
+                    {@const actor = person.handle ?? person.did}
+                    <CommandLinkItem
+                      value="{WEB_VALUE}person:{person.did}"
+                      href={resolve("/(app)/@[actor=actor]", { actor })}
+                      onSelect={close}
+                    >
+                      <span class="relative flex size-6 shrink-0 overflow-hidden rounded-full">
+                        <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} />
+                      </span>
+                      <span class="flex min-w-0 flex-col">
+                        <span class="truncate">{person.displayName ?? person.handle ?? person.did}</span>
+                        {#if person.handle !== undefined}
+                          <span class="truncate text-xs text-muted-foreground">@{person.handle}</span>
+                        {/if}
+                      </span>
+                    </CommandLinkItem>
+                  {/each}
+                {:else if live !== null}
+                  <p class="px-2 py-1.5 text-sm text-muted-foreground">{live.error}</p>
+                {:else if words.length >= PEOPLE_MIN_CHARS}
+                  <p class="px-2 py-1.5 text-sm text-muted-foreground">{T.peopleSearching}</p>
+                {/if}
               </CommandPrimitive.GroupItems>
             </CommandPrimitive.Group>
             <CommandSeparator />
@@ -239,26 +277,6 @@
                 <CommandLinkItem value="{WEB_VALUE}page" href={webPage} onSelect={close}>
                   <Icon name="search" />{T.searchWeb(words)}
                 </CommandLinkItem>
-                {#if live !== null && "results" in live}
-                  {#each live.results as result, index (index)}
-                    <CommandLinkItem
-                      value="{WEB_VALUE}{index}"
-                      href={result.url}
-                      rel="external noopener noreferrer nofollow"
-                      referrerpolicy="no-referrer"
-                      onSelect={close}
-                    >
-                      <span class="flex min-w-0 flex-col">
-                        <span class="truncate">{result.title}</span>
-                        <span class="truncate text-xs text-muted-foreground">{result.url}</span>
-                      </span>
-                    </CommandLinkItem>
-                  {/each}
-                {:else if live !== null}
-                  <p class="px-2 py-1.5 text-sm text-muted-foreground">{live.error}</p>
-                {:else if words.length >= WEB_MIN_CHARS}
-                  <p class="px-2 py-1.5 text-sm text-muted-foreground">{T.webSearching}</p>
-                {/if}
               </CommandPrimitive.GroupItems>
             </CommandPrimitive.Group>
           {/if}

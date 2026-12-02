@@ -92,9 +92,12 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
 
 /** The value prefix of the palette's web-search items, which match any search with no prefix (search-dialog.svelte). */
 export const WEB_VALUE = "web:";
-/** Live web results wait for this many characters, and for typing to pause (search-dialog.svelte). */
-export const WEB_MIN_CHARS = 3;
-export const WEB_PAUSE_MS = 400;
+/**
+ * Live people suggestions wait for this many characters, and for typing to pause (search-dialog.svelte). They come
+ * from Unset's own index; the web is searched only when the member picks "Search the web for …".
+ */
+export const PEOPLE_MIN_CHARS = 3;
+export const PEOPLE_PAUSE_MS = 400;
 
 /** The words to search the web for, or "" when the search has a prefix or is empty. */
 export function webWords(search: string): string {
