@@ -1,16 +1,31 @@
 <!--
-  The conversation list and the open conversation. Requests come first, with the person's name; a Message link
-  (`/dm/<did>`, `?with=<did>`, or the shell's open) opens the conversation already had with that person, or offers to
-  send them a request, which makes the room only on that press. A member the door does not answer for reads the same
-  as one who cannot be messaged, so the page never says whether someone has chat. On a narrow screen, and in the box,
-  one of the two shows at a time.
+  The conversations: the recent-chat rows and one open conversation. A Message link (`/dm/<did>`, `?with=<did>`, or
+  the shell's open) opens the conversation already had with that person, or offers to send them a request, which makes
+  the room only on that press. A member the door does not answer for reads the same as one who cannot be messaged, so
+  the page never says whether someone has chat.
+  In the box (`dock`, Figma 18:6267–18:10579) the rows are the menu (dock-menu.svelte), which the shell's chat icon
+  opens and closes through `menu`, and the conversation is one window (dock-window.svelte) that the menu opens over,
+  that minimises to a 228×64 tab, and that keeps each conversation's unsent text while the member switches. This
+  component reports what it shows to the shell (`box.layout`); nothing of a conversation crosses. In a tab, the rows
+  and the conversation sit side by side, one at a time on a narrow screen.
 -->
 <script lang="ts">
-  import type { Conversation as Item, ConversationId, Conversations } from "../../../core/conversations.ts";
-  import type { DockLayout } from "../../../core/dock.ts";
+  import { SvelteMap } from "svelte/reactivity";
+  import { tick } from "svelte";
+  import {
+    ago,
+    type Conversation as Item,
+    type ConversationId,
+    type Conversations,
+  } from "../../../core/conversations.ts";
+  import type { DockLayout, DockWindow as WindowState } from "../../../core/dock.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import Avatar from "./avatar.svelte";
   import Conversation from "./conversation.svelte";
+  import DockMenu from "./dock-menu.svelte";
+  import DockWindow from "./dock-window.svelte";
   import PersonName from "./person-name.svelte";
 
   let {
@@ -19,11 +34,8 @@
     openWith,
     openAt,
     dock,
-    layout,
-    onOpened,
-    onMinimise,
-    onRestore,
-    onClose,
+    box = null,
+    menu = $bindable(false),
   }: {
     conversations: Conversations;
     names: (chatId: string) => Promise<string | null>;
@@ -31,150 +43,259 @@
     openWith: string | null;
     openAt: number;
     dock: boolean;
-    layout: DockLayout;
-    onOpened: (id: ConversationId | null) => void;
-    onMinimise: () => void;
-    onRestore: () => void;
-    onClose: () => void;
+    /** The box's line to the shell (boot.ts Box); null in a tab. */
+    box?: { readonly layout: (layout: DockLayout) => void } | null;
+    /** The recent-chat menu is open (box only): the shell's chat icon sets it, and choosing or dismissing clears it. */
+    menu?: boolean;
   } = $props();
+
+  // shortcut: the screen's width stands for the shell's phone layout, since the frame's own width is the window's;
+  // a desktop window narrower than 40rem gets the desktop header. Upgrade if the shell starts telling the box.
+  const phone = $derived(dock && window.screen.width < 640);
 
   let list: readonly Item[] = $state([]);
   let open: ConversationId | null = $state(null);
   /** The person a request would go to, while nothing is made yet. */
-  let draft: string | null = $state(null);
+  let asking: string | null = $state(null);
+  let minimised = $state(false);
   let starting = $state(false);
   let problem: string | null = $state(null);
-  const requests = $derived(list.filter((c) => c.request));
-  const talks = $derived(list.filter((c) => !c.request));
+  let now = $state(Date.now());
+  let windowRef: HTMLElement | undefined = $state();
+  let tabRef: HTMLElement | undefined = $state();
+  const drafts = new SvelteMap<ConversationId, string>();
+
+  const rows = $derived([...list.filter((c) => c.request), ...list.filter((c) => !c.request)]);
   const openItem = $derived(list.find((c) => c.id === open));
+  const windowState: WindowState = $derived(
+    open === null && asking === null ? "none" : minimised ? "minimised" : "open",
+  );
 
   $effect(() => conversations.watchList((next) => (list = next)));
+
+  $effect(() => {
+    const timer = window.setInterval(() => (now = Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  });
+
+  $effect(() => {
+    if (dock) box?.layout({ menu, window: windowState });
+  });
 
   $effect(() => {
     void openAt;
     const chatId = openWith;
     if (chatId === null) return;
-    if (chatId === "not_found") {
-      problem = "This member cannot be messaged.";
-      return;
-    }
-    if (chatId === "rate_limited") {
-      problem = "Too many tries, wait a minute.";
+    if (chatId === "not_found" || chatId === "rate_limited") {
+      problem = chatId === "not_found" ? "This member cannot be messaged." : "Too many tries, wait a minute.";
+      open = null;
+      asking = null;
+      menu = dock;
       return;
     }
     void conversations.find(chatId).then((found) => {
-      if (found === null) draft = chatId;
-      else select(found);
+      if (found !== null) return select(found);
+      open = null;
+      asking = chatId;
+      minimised = false;
+      menu = false;
     });
   });
 
-  function select(id: ConversationId | null) {
+  function select(id: ConversationId) {
     open = id;
-    draft = null;
+    asking = null;
     problem = null;
-    onOpened(id);
+    minimised = false;
+    menu = false;
+  }
+
+  /** Back to the rows: in the box, the menu (the window closes on a phone and stays on a wider screen). */
+  function back() {
+    if (!dock || phone) {
+      open = null;
+      asking = null;
+    }
+    if (dock) menu = true;
+  }
+
+  function closeWindow() {
+    open = null;
+    asking = null;
+    minimised = false;
+  }
+
+  function closeMenu() {
+    menu = false;
+    // The menu was over a window: focus goes back to it.
+    void tick().then(() => (minimised ? tabRef : windowRef)?.focus());
+  }
+
+  function minimise() {
+    minimised = true;
+    void tick().then(() => tabRef?.focus());
+  }
+
+  function restore() {
+    minimised = false;
+    void tick().then(() => windowRef?.focus());
   }
 
   async function sendRequest() {
-    if (draft === null || starting) return;
+    if (asking === null || starting) return;
     starting = true;
-    const started = await conversations.start(draft);
+    const started = await conversations.start(asking);
     starting = false;
     if (started === null) problem = "The request could not be sent. Try again in a moment.";
     else select(started);
   }
+
+  const other = $derived(openItem?.with ?? asking);
 </script>
 
-{#snippet controls()}
-  {#if dock}
-    {#if open !== null}
-      <Button variant="ghost" size="sm" onclick={onMinimise}>Minimise</Button>
-    {/if}
-    <Button variant="ghost" size="sm" onclick={onClose}>Close</Button>
+{#snippet rowList()}
+  {#if problem !== null && windowState === "none"}
+    <Alert.Root><Alert.Description>{problem}</Alert.Description></Alert.Root>
+  {/if}
+  {#if rows.length === 0}
+    <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">
+      No conversations yet. Use Message on someone's unset.sh profile to start one.
+    </p>
+  {:else}
+    <ul class="flex flex-col gap-1">
+      {#each rows as item (item.id)}
+        <li>
+          <button
+            type="button"
+            class="flex w-full items-center gap-3 rounded-md p-3 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=true]:bg-muted"
+            aria-current={item.id === open ? "true" : undefined}
+            data-menu-item
+            onclick={() => select(item.id)}
+          >
+            <Avatar {names} chatId={item.with} />
+            <span class="flex min-w-0 flex-1 flex-col gap-1">
+              <span class="flex items-center gap-2">
+                <span class="min-w-0 flex-1 truncate text-sm font-medium"
+                  ><PersonName {names} chatId={item.with} /></span
+                >
+                {#if item.lastActiveAt > 0}
+                  <time
+                    class="shrink-0 text-xs text-muted-foreground"
+                    datetime={new Date(item.lastActiveAt).toISOString()}>{ago(item.lastActiveAt, now)}</time
+                  >
+                {/if}
+              </span>
+              <span class="flex items-center gap-2">
+                <span class="line-clamp-2 min-w-0 flex-1 text-sm text-muted-foreground"
+                  >{item.request ? "Wants to message you" : (item.preview ?? "")}</span
+                >
+                {#if item.unread > 0}
+                  <span
+                    class="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-xs text-primary-foreground"
+                    ><span class="sr-only">,</span>{item.unread}<span class="sr-only"> new</span></span
+                  >
+                {/if}
+              </span>
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ul>
   {/if}
 {/snippet}
 
-{#if dock && layout === "minimised" && openItem !== undefined}
-  <Button class="size-full" onclick={onRestore}>
-    <PersonName {names} chatId={openItem.with} />
-    {#if openItem.unread > 0}<span>({openItem.unread} new)</span>{/if}
-  </Button>
-{:else}
-  <div class={["flex min-h-0 flex-1 gap-4", dock && "p-2"]}>
-    <nav
-      aria-labelledby="messages-heading"
-      class={[
-        "flex w-full flex-col gap-3 md:w-64 md:shrink-0",
-        (open !== null || draft !== null) && (dock ? "hidden" : "max-md:hidden"),
-      ]}
-    >
-      <header class="flex items-center gap-2">
-        <h1 id="messages-heading" class="flex-1 text-lg font-medium">Messages</h1>
-        {@render controls()}
-      </header>
-      {#if problem !== null && open === null}
+{#snippet windowTitle()}
+  {#if other !== null}
+    <Avatar {names} chatId={other} />
+    <span class="flex min-w-0 flex-col">
+      <span class="truncate font-medium"><PersonName {names} chatId={other} /></span>
+      {#if !phone}<span class="text-xs font-normal text-muted-foreground">Messages</span>{/if}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet openInTab()}
+  {#if dock}
+    <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-12" href="/" target="_blank" rel="noopener">
+      <Icon name="external" size={20} label="Open messages in a tab" />
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet windowBody()}
+  {#if open !== null}
+    {#key open}
+      <Conversation {conversations} {names} id={open} {drafts} onDeclined={closeWindow} />
+    {/key}
+  {:else if asking !== null}
+    <div class="flex flex-1 flex-col gap-4 p-4">
+      <p>Messages are end-to-end encrypted. Send a request first; you can write to each other once it is accepted.</p>
+      {#if problem !== null}
         <Alert.Root><Alert.Description>{problem}</Alert.Description></Alert.Root>
       {/if}
-      {#if list.length === 0}
-        <p class="text-sm">No conversations yet. Use Message on someone's unset.sh profile to start one.</p>
-      {/if}
-      {#if requests.length > 0}
-        <h2 class="text-sm font-medium">Requests</h2>
-        <ul class="flex flex-col gap-1">
-          {#each requests as item (item.id)}
-            <li>
-              <Button
-                variant={item.id === open ? "secondary" : "ghost"}
-                class="w-full justify-start"
-                onclick={() => select(item.id)}
-              >
-                <PersonName {names} chatId={item.with} />
-                <span class="ms-auto text-xs">wants to message you</span>
-              </Button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      {#if talks.length > 0}
-        <h2 class="text-sm font-medium">Conversations</h2>
-        <ul class="flex flex-col gap-1">
-          {#each talks as item (item.id)}
-            <li>
-              <Button
-                variant={item.id === open ? "secondary" : "ghost"}
-                class="w-full justify-start"
-                aria-current={item.id === open ? "true" : undefined}
-                onclick={() => select(item.id)}
-              >
-                <PersonName {names} chatId={item.with} />
-                {#if item.unread > 0}<span class="ms-auto text-xs">{item.unread} new</span>{/if}
-              </Button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </nav>
+      <Button class="self-start" disabled={starting} onclick={sendRequest}>
+        {starting ? "Sending…" : "Send a request"}
+      </Button>
+    </div>
+  {/if}
+{/snippet}
 
-    {#if open !== null}
-      {#key open}
-        <Conversation {conversations} {names} id={open} onBack={() => select(null)} {controls} />
-      {/key}
-    {:else if draft !== null}
-      <section aria-labelledby="draft-heading" class="flex flex-1 flex-col gap-4">
-        <header class="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onclick={() => select(null)}>Back</Button>
-          <h2 id="draft-heading" class="flex-1 font-medium"><PersonName {names} chatId={draft} /></h2>
-          {@render controls()}
-        </header>
-        <p>Messages are end-to-end encrypted. Send a request first; you can write to each other once it is accepted.</p>
-        {#if problem !== null}
-          <Alert.Root><Alert.Description>{problem}</Alert.Description></Alert.Root>
-        {/if}
-        <Button class="self-start" disabled={starting} onclick={sendRequest}>
-          {starting ? "Sending…" : "Send a request"}
-        </Button>
-      </section>
-    {:else if !dock}
+{#if dock}
+  <div class="relative size-full">
+    {#if menu}
+      <DockMenu onClose={closeMenu}>{@render rowList()}</DockMenu>
+    {/if}
+    {#if windowState !== "none"}
+      {#if minimised && other !== null}
+        <button
+          bind:this={tabRef}
+          type="button"
+          data-dock-chrome
+          class={[
+            "flex items-center gap-3 overflow-hidden rounded-xl border bg-card px-3 text-left text-card-foreground shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            menu ? "absolute right-5.5 bottom-4 h-16 w-57" : "size-full",
+          ]}
+          onclick={restore}
+        >
+          <Avatar {names} chatId={other} />
+          <span class="flex min-w-0 flex-col">
+            <span class="truncate text-sm font-medium"><PersonName {names} chatId={other} /></span>
+            <span class="text-xs text-muted-foreground">
+              {open !== null && (drafts.get(open) ?? "") !== "" ? "Draft saved" : "Open conversation"}
+            </span>
+          </span>
+        </button>
+      {/if}
+      <!-- Kept while minimised, hidden, so the scroll and the composer come back as they were. -->
+      <DockWindow
+        bind:ref={windowRef}
+        title={windowTitle}
+        actions={openInTab}
+        floating={menu}
+        hidden={minimised}
+        {phone}
+        onBack={phone ? back : undefined}
+        onMinimise={minimise}
+        onClose={closeWindow}
+      >
+        {@render windowBody()}
+      </DockWindow>
+    {/if}
+  </div>
+{:else}
+  <div class="flex min-h-0 flex-1 gap-4">
+    <nav
+      aria-labelledby="messages-heading"
+      class={["flex w-full flex-col gap-3 md:w-80 md:shrink-0", windowState !== "none" && "max-md:hidden"]}
+    >
+      <h1 id="messages-heading" class="px-3 text-lg font-medium">Messages</h1>
+      {@render rowList()}
+    </nav>
+    {#if windowState !== "none"}
+      <div class="flex min-h-[min(35rem,80dvh)] flex-1">
+        <DockWindow title={windowTitle} onBack={back}>{@render windowBody()}</DockWindow>
+      </div>
+    {:else}
       <p class="hidden flex-1 items-center justify-center text-sm md:flex">Choose a conversation.</p>
     {/if}
   </div>
