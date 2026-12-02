@@ -27,5 +27,6 @@ export const auth = createAuth({
   webOrigin: "http://127.0.0.1:5173",
   grant: {} as Grant,
   facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
+  erase: async () => undefined,
   log,
 });

@@ -105,6 +105,11 @@ const chatFields = {
   /** Synapse's client listener, http://synapse:8008 on network `chat`. */
   CHAT_SERVER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
   CHAT_TICKET_SIGNING_KEY: withRule(ed25519KeyFile(), chatHolds),
+  /**
+   * The erase key (kid `erase`), whose public half Synapse holds as chat_erase_public_key: it signs only the deactivation
+   * that deletes a member's chat account. Unset, account deletion stops for a member who has chat.
+   */
+  CHAT_ERASE_SIGNING_KEY: ed25519KeyFile(),
   /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
   CHAT_DOOR_PUBLIC_KEY: withRule(doorPublicKey, chatHolds),
   /** The door's internal count port; unset, the count is null. */

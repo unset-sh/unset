@@ -34,12 +34,8 @@ table features. These routes do not select additional libraries.
 
 ## Publication
 
-The package moved from `unset-sh/brand` with history; that repository still publishes package and guide
-until the owner-approved release move is verified. Web uses the workspace package; other consumers use
-exact releases. Verify consumer changes before claiming migration.
-
-Add a changeset for package changes. Preserve protected publication, version validation, attestation and
-main-only Pages deployment; source changes here do not publish a release.
+None. The package is private and lives only here (decision 0004): no release, registry, sync or Pages
+deployment. Workspace consumers use `workspace:*`. Note user-facing changes in `CHANGELOG.md` under Unreleased.
 
 ## Completion checks
 

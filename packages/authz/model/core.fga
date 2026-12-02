@@ -31,3 +31,5 @@ type account
     # The member's notification inbox. Reading and changing it are the owner's alone, like the rest of the account.
     define can_manage_notifications: owner
     define can_read_notifications: can_manage_notifications
+    # Deleting the unset.sh account: the member's alone, like its security.
+    define can_delete: owner

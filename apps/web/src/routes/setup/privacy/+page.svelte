@@ -9,8 +9,8 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  const error = $derived(form?.error ?? data.error);
-  const current = $derived(form?.saved ?? data.visibility);
+  const error = $derived(form && "error" in form ? (form.error ?? null) : data.error);
+  const current = $derived(form && "saved" in form ? (form.saved ?? null) : data.visibility);
 </script>
 
 <SetupPage
@@ -19,7 +19,7 @@
   description="Choose who can see new pages. You can change this on each page."
 >
   {#if current !== null}
-    <form method="POST" id="privacy-form" class="grid gap-4">
+    <form method="POST" action="?/visibility" id="privacy-form" class="grid gap-4">
       <AudienceFields {current} lists={data.lists} listsError={data.listsError} onlyMe={false} />
     </form>
     <p class="m-0 text-sm text-muted-foreground">Your name, picture and bio stay public on the network.</p>

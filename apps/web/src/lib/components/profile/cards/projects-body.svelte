@@ -142,7 +142,8 @@
           {#if href === undefined}
             <strong>{item.title}</strong>
           {:else}
-            <a {href} rel="external noopener noreferrer" target="_blank" aria-describedby={NEW_TAB_NOTE}>{item.title}</a
+            <a {href} rel="external noopener noreferrer nofollow ugc" target="_blank" aria-describedby={NEW_TAB_NOTE}
+              >{item.title}</a
             >
           {/if}
           {#if card.show !== "titles" && item.description !== undefined}

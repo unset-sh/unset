@@ -1,5 +1,6 @@
 // What the session routes call: the Unset session over Better Auth, implemented by src/adapters/auth/index.ts
 // `createSessions`. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
+import type { EmailCheck } from "../../domains/identity/email.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
 /** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
@@ -68,6 +69,12 @@ export type SessionsPort = {
     userAgent: string | undefined,
   ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
+  /**
+   * Whether the caller's email is confirmed, as their PDS says: the cached answer, or a new one when it is stale or
+   * `fresh` is set (domains/identity/email.ts). Null when there is no session; status `ended` when the PDS showed the
+   * grant was revoked, which has already ended every session on it.
+   */
+  email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
   signOut(headers: Headers): Promise<"ok" | "no_session" | "failed">;
   /**
    * The member's signed-in browsers, newest first. `sign_in_again`: the session started more than a day ago (Better

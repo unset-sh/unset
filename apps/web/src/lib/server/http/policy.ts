@@ -23,10 +23,12 @@ export type RoutePolicy = Readonly<{
   /** This route's own deadline; otherwise REQUEST_DEADLINE_MS. */
   deadlineMs?: number;
   /**
-   * Whether the route reads the member's session (one call to backend). `required`: a visitor goes to /login.
-   * `optional`: anyone may see the page, and a member sees it as signed in. Absent: no session is read.
+   * Whether the route reads the member's session (one call to backend). `required`: a visitor goes to /login, and a
+   * member whose email is not confirmed goes to /verify-email (sign-in/email-gate.ts). `onboarding`: as required,
+   * without the email gate, for the pages that gate sends members to. `optional`: anyone may see the page, and a
+   * member sees it as signed in. Absent: no session is read.
    */
-  session?: "required" | "optional";
+  session?: "required" | "onboarding" | "optional";
   /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
   framable?: true;
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */

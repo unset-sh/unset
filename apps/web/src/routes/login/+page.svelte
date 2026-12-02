@@ -1,5 +1,6 @@
 <script lang="ts">
   // The sign-in form, with no script: a handle, then the member's own server asks for their password.
+  import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
@@ -46,5 +47,9 @@
         <Button type="submit">Sign in</Button>
       </Card.Footer>
     </form>
+    <p class="px-6 pb-6 text-sm text-muted-foreground">
+      Read the <a class="underline" href={resolve("/legal/[document=legal]", { document: "terms" })}>terms</a> and the
+      <a class="underline" href={resolve("/legal/[document=legal]", { document: "privacy" })}>privacy notice</a>.
+    </p>
   </Card.Root>
 </main>

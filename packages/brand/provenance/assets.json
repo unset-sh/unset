@@ -53,38 +53,18 @@
     },
     {
       "path": "icons/unset-app-icon.svg",
-      "sha256": "4b8a65ed34df2a2aec8b86329fef458765370ea5ad7fbda27fea9ff4de84bc60",
-      "origin": "brand@0.1.0"
+      "sha256": "7870640d0ba3f5c58a7c8db9451a6c1036f9aac3fa30c9d3a847b247903df954",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "icons/unset-apple-touch-icon.png",
-      "sha256": "0f793a1edbf1780d5df0a6d5540056a2de58672d5a72cd07b5dd0c411ecbf860",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-favicon-16.png",
-      "sha256": "4f0d352ae3aaaff291c8dbe9b48f2986a9a22af8df326bc63dee87ee0ca22244",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-favicon-32.png",
-      "sha256": "044b95e98d0eed77832925af310fb5499c6ad041a5b584ef4081ba70bcc6cacd",
-      "origin": "brand@0.1.0"
+      "sha256": "82c3300bb9a55a8c21199ba68bb6eb4473898f23b69814fc24ec9763198786ec",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "icons/unset-favicon.svg",
-      "sha256": "ac615ddb2ca1ba9b973079e9d482aa32aad474231a25c09e97b036dc21a1d91a",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-icon-192.png",
-      "sha256": "69575d3595edafb59b8bc5213e489b42100e6e91f12506a8f1934d1b39a2abe7",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-icon-512.png",
-      "sha256": "4fa78ea62201ff61ae319b31da8671ef8e02ff30cd322f6b270e76c95b6a2300",
-      "origin": "brand@0.1.0"
+      "sha256": "1218f4186d44c65d098c20f856829d609ccc291afbc243cd084d7ebbd5c2b8a9",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "logo/unset-link-card.png",
@@ -97,24 +77,24 @@
       "origin": "brand@0.1.0"
     },
     {
-      "path": "logo/unset-mark-on-black.svg",
-      "sha256": "75440309513effd0675250acf2e0b48c4fe873f49e49da206035173ce75bd44d",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-white.svg",
+      "sha256": "63eb691905a1949b433d51dcb17ed6661bd00687d75baa4df5eadd177f63a75a",
+      "origin": "transparent-background (decision 0005)"
     },
     {
-      "path": "logo/unset-mark-on-onyx.svg",
-      "sha256": "cb029232aac4657f9f592d6bb6450a9b7519206e59b5aca076dbc42d0352ef50",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-platinum.svg",
+      "sha256": "93f8950a2c0db8bc53ef338bb6ca5f965a1fc3b462dd221ccbfa5833683b0e11",
+      "origin": "transparent-background (decision 0005)"
     },
     {
-      "path": "logo/unset-mark-on-platinum.svg",
-      "sha256": "69ef7c549b787a8fb958105b277137a90e09dbd35b1f1427d512e7c16ff2bae2",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-onyx.svg",
+      "sha256": "7edcc0494649bfa5f22599ab5102bbe345e78c39a95268ca25b4db71b8ae5b57",
+      "origin": "transparent-background (decision 0005)"
     },
     {
-      "path": "logo/unset-mark-on-white.svg",
-      "sha256": "fa72d7ffff0c952532010ad9e5e5f0e047381502559cba16f75d946e6dd3099e",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-black.svg",
+      "sha256": "931f9bdcb0be8207787e5102259d9a0a468c79a4dc6bfdc09c868d7cc3e48a23",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "logo/unset-mark-onyx.svg",

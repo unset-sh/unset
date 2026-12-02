@@ -118,7 +118,7 @@
         <li>
           <a
             {href}
-            rel="external noopener noreferrer"
+            rel="external noopener noreferrer nofollow ugc"
             target="_blank"
             aria-describedby={NEW_TAB_NOTE}
             aria-label={show === "icons" ? linkLabel(item) : undefined}

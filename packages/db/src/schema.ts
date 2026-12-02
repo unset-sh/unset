@@ -135,6 +135,35 @@ export const chatSessionEnd = app.table("chat_session_end", {
     .default(sql`now()`),
 });
 
+/**
+ * A member's "Search and AI" choices (Settings › Privacy): may search engines list their public page, may the named AI
+ * search crawlers show it, and an optional title and description for search results. How unset.sh serves the page to
+ * crawlers, not who may read it, and the override must not be public before the member opts in, so it is app data
+ * rather than a PDS record. No row is all off; saving all off deletes the row. The lengths are code points, as
+ * `char_length` counts them and as the API's domain (domains/profile/discoverability.ts) checks them.
+ */
+export const discoverability = app.table(
+  "discoverability",
+  {
+    did: did().primaryKey(),
+    searchEngines: boolean("search_engines").notNull(),
+    aiSearch: boolean("ai_search").notNull(),
+    searchTitle: text("search_title"),
+    searchDescription: text("search_description"),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    check(
+      "discoverability_title",
+      sql`${table.searchTitle} IS NULL OR (char_length(${table.searchTitle}) BETWEEN 1 AND 70 AND ${table.searchTitle} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "discoverability_description",
+      sql`${table.searchDescription} IS NULL OR (char_length(${table.searchDescription}) BETWEEN 1 AND 200 AND ${table.searchDescription} !~ '[[:cntrl:]]')`,
+    ),
+  ],
+);
+
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");
 

@@ -1,0 +1,104 @@
+// Settings › Account's delete action (+page.server.ts) over a stand-in backend: the typed confirmation is checked
+// against the account the session belongs to, a refusal is the page's message, and a deletion drops the cookies and
+// lands on the signed-out page.
+import { isActionFailure, isRedirect } from "@sveltejs/kit";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { Accounts, Refusal } from "#lib/server/accounts/index.ts";
+import { messageOf } from "#lib/errors/index.ts";
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const TOKEN = "s".repeat(32);
+
+let profile: Awaited<ReturnType<Accounts["profile"]>>;
+let deleted: { ok: true } | Refusal;
+const calls: string[] = [];
+
+vi.mock("#lib/server/compose.ts", () => ({
+  services: () => ({
+    log: { info: () => undefined },
+    accounts: {
+      profile: async () => profile,
+      deleteAccount: async (token: string) => {
+        calls.push(`delete ${token}`);
+        return deleted;
+      },
+    },
+  }),
+}));
+
+// The form helpers sit beside the sign-in code, which reads the process configuration when loaded.
+vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
+
+const { actions } = await import("./+page.server.ts");
+
+/** Runs the delete action with `confirm` typed; answers what it returned or threw, the cookies it dropped and headers. */
+async function run(confirm: string) {
+  const dropped: string[] = [];
+  const headers: Record<string, string> = {};
+  const event = {
+    request: new Request("http://web/settings/account?/delete", {
+      method: "POST",
+      body: new URLSearchParams({ confirm }),
+    }),
+    locals: { member: { did: DID, token: TOKEN }, deadline: AbortSignal.timeout(5_000) },
+    cookies: { delete: (name: string) => dropped.push(name) },
+    setHeaders: (set: Record<string, string>) => Object.assign(headers, set),
+  };
+  const outcome = await (actions.delete as (event: unknown) => Promise<unknown>)(event).catch(
+    (thrown: unknown) => thrown,
+  );
+  return { outcome, dropped, headers };
+}
+
+beforeEach(() => {
+  calls.length = 0;
+  profile = { ok: true, profile: { did: DID, handle: "alice.example.com" } };
+  deleted = { ok: true };
+});
+
+describe("deleting the account", () => {
+  test("the member's handle deletes it, drops the cookies and goes to the signed-out page", async () => {
+    const { outcome, dropped, headers } = await run(" @Alice.example.com ");
+    expect(calls).toEqual([`delete ${TOKEN}`]);
+    expect(isRedirect(outcome) && [outcome.status, outcome.location]).toEqual([303, "/signed-out?deleted=1"]);
+    expect(dropped).toEqual(["__Host-sid", "__Host-oauth_nonce", "__Host-login_target"]);
+    expect(headers).toEqual({ "clear-site-data": '"storage"' });
+  });
+
+  test("anything but the account's own handle deletes nothing", async () => {
+    for (const typed of ["", "bob.example.com", DID, "delete"]) {
+      const { outcome, dropped } = await run(typed);
+      expect(isActionFailure(outcome) && [outcome.status, outcome.data]).toEqual([
+        400,
+        { deleteError: messageOf("account.confirm_mismatch"), signInAgain: false },
+      ]);
+      expect(dropped).toEqual([]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("without a verified handle the DID is what confirms it", async () => {
+    profile = { ok: true, profile: { did: DID } };
+    expect(isActionFailure((await run("alice.example.com")).outcome)).toBe(true);
+    expect(isRedirect((await run(DID)).outcome)).toBe(true);
+  });
+
+  test("a refusal keeps the session and says why; an old sign-in offers to sign in again", async () => {
+    for (const code of ["account.sign_in_again", "account.delete_failed", "account.unavailable"] as const) {
+      deleted = { ok: false, code };
+      const { outcome, dropped } = await run("alice.example.com");
+      expect(isActionFailure(outcome) && outcome.data).toEqual({
+        deleteError: messageOf(code),
+        signInAgain: code === "account.sign_in_again",
+      });
+      expect(dropped).toEqual([]);
+    }
+  });
+
+  test("a session that ended drops the cookie and goes to sign in", async () => {
+    deleted = { ok: false, code: "login.session_ended", sessionEnded: true };
+    const { outcome, dropped } = await run("alice.example.com");
+    expect(isRedirect(outcome) && outcome.location).toBe("/login?error=login.session_ended");
+    expect(dropped).toEqual(["__Host-sid"]);
+  });
+});

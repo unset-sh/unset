@@ -41,6 +41,17 @@ export const PRIVATE_SPACE = "sh.unset.space.private";
  */
 export const SPACES_SCOPE = "include:sh.unset.authSpaces";
 
+/**
+ * Whether the member's email is confirmed (domains/identity/email.ts, adapters/atproto/pds/email-check.ts): reading it
+ * from the PDS's com.atproto.server.getSession, which leaves `email` and `emailConfirmed` out of its answer unless the
+ * grant allows `account:email` read (bluesky-social/atproto packages/pds/src/api/com/atproto/server/getSession.ts
+ * `output()`, `allowsAccount({ attr: 'email', action: 'read' })`). @atproto/oauth-scopes 0.5.16 AccountPermission
+ * parses it, with `action` read by default. Asked for, not part of REQUIRED_GRANT: a member signed in before it was asked
+ * for keeps their session, and their email reads as unknown until they sign in again. The address itself is never
+ * kept or logged; only the confirmation is.
+ */
+export const ACCOUNT_EMAIL_SCOPE = "account:email";
+
 /** What the client requests and declares in its metadata. */
 export const SCOPE = [
   "atproto",
@@ -48,6 +59,7 @@ export const SCOPE = [
   AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
   SPACES_SCOPE,
+  ACCOUNT_EMAIL_SCOPE,
 ].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };

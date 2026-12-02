@@ -13,9 +13,12 @@ export type Resources = {
   readonly profile: { readonly actions: "read" | "read_signed_in" | "update" };
   /**
    * A member's unset.sh account; its id is the owner's DID. `manage_security`: their passkeys and signed-in browsers.
-   * `read_notifications` and `manage_notifications`: their inbox. The inbox is not the devices list.
+   * `read_notifications` and `manage_notifications`: their inbox. The inbox is not the devices list. `delete`: erasing
+   * the account (domains/account/erasure.ts).
    */
-  readonly account: { readonly actions: "manage_security" | "read_notifications" | "manage_notifications" };
+  readonly account: {
+    readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete";
+  };
 };
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
@@ -50,6 +53,11 @@ export type AuthzFacts = {
   recordAccountOwner(did: Did): Promise<void>;
   /** Who sees the profile from now on; replaces the level recorded before, in one write. */
   recordProfileVisibility(did: Did, visibility: ProfileVisibility): Promise<void>;
+  /**
+   * Retracts everything recorded about the member: that they own their profile and account, and who sees the profile.
+   * For an account being erased. Retracting what is already gone is harmless, so a failed erasure can be run again.
+   */
+  forgetMember(did: Did): Promise<void>;
 };
 
 /** The principal for a session, or the anonymous one without. */

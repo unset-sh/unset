@@ -53,6 +53,9 @@ const state = {
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
+  /** The member's Search and AI choices, as `/me/discoverability` keeps them. */
+  search: { searchEngines: false, aiSearch: false } as Record<string, unknown>,
+  searchRecordBroken: false,
   documents: [
     {
       rkey: "3jzfcijpj2z2a",
@@ -85,6 +88,14 @@ const state = {
   ticketRefusal: null as [number, string] | null,
   /** What `GET /me/chat/count` answers: a count, null, or a failure. */
   chatCount: 0 as number | null | "broken",
+  /** Whether the member's email is confirmed, as `/me/session` says, and what `POST /me/email/check` finds. */
+  email: "confirmed" as string,
+  /**
+   * The DID `/me/session` answers. Web's per-member write limit is keyed on it, so a block that posts many forms signs
+   * in as its own member and leaves the others' bucket alone.
+   */
+  sessionDid: DID,
+  emailCheck: undefined as { status: number; body: unknown } | undefined,
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -118,6 +129,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "handle.invalid",
       cards: [],
       ...(state.restricted ? { restricted: true } : {}),
+      search: { indexable: false },
     });
   }
   if (method === "GET" && decodeURIComponent(path) === `/users/${DID}/profile`) {
@@ -131,6 +143,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       ...(shown.description ? { description: shown.description } : {}),
       cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
       ...(state.restricted ? { restricted: true } : {}),
+      search: { indexable: false },
     });
   }
   const live = token !== undefined && state.tokens.has(token);
@@ -140,7 +153,14 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (!live) return problem(401, "no_session");
-  if (method === "GET" && path === "/me/session") return json(200, { did: DID, expiresAt: state.expiresAt });
+  if (method === "GET" && path === "/me/session") {
+    return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email });
+  }
+  if (method === "POST" && path === "/me/email/check") {
+    const checked = state.emailCheck ?? { status: 200, body: { email: state.email } };
+    if (checked.status === 200) state.email = (checked.body as { email: string }).email;
+    return checked.status === 200 ? json(200, checked.body) : { ...checked, type: "application/problem+json" };
+  }
   const profile = () => ({
     did: DID,
     handle: "alice.example.com",
@@ -222,6 +242,19 @@ function answer(method: string, path: string, token: string | undefined, body: R
       .map(({ rkey, index }) => ({ rkey, index, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }));
     const deleted = entries.filter((entry) => entry.remove).map(({ rkey, index }) => ({ rkey, index }));
     return json(200, { saved, deleted, conflicts: [], refused: [], unsaved: [] });
+  }
+  if (method === "GET" && path === "/me/discoverability") return json(200, state.search);
+  if (method === "PUT" && path === "/me/discoverability") {
+    const sent = body as unknown as Record<string, unknown>;
+    if (typeof sent.title === "string" && [...sent.title.trim()].length > 70) {
+      const refused = problem(400, "text_too_long");
+      return { ...refused, body: { ...refused.body, field: "title" } };
+    }
+    if (state.searchRecordBroken && (sent.searchEngines === true || sent.aiSearch === true)) {
+      return problem(503, "authorization_unavailable");
+    }
+    state.search = sent;
+    return json(200, sent);
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
@@ -387,12 +420,18 @@ beforeEach(() => {
   state.profileReadDropped = false;
   state.notifications = [];
   state.notificationsMissing = false;
+  state.email = "confirmed";
+  state.sessionDid = DID;
+  state.emailCheck = undefined;
   state.publicPage = undefined;
   state.publicPageBroken = false;
   state.restricted = false;
   state.ticketRefusal = null;
   state.chatCount = 0;
   state.avatar = undefined;
+  state.visibility = "public";
+  state.search = { searchEngines: false, aiSearch: false };
+  state.searchRecordBroken = false;
   state.calls.length = 0;
 });
 
@@ -647,7 +686,7 @@ describe("who sees the profile", () => {
     expect(page.status).toBe(200);
     // The older owner-only reads as Only me.
     expect(page.body).toMatch(/value="only-me"[^>]*checked/);
-    const saved = await browser.call("/settings/privacy", {
+    const saved = await browser.call("/settings/privacy?/visibility", {
       form: { visibility: "followers", lists: "", publicFriends: "on" },
     });
     expect(saved.status).toBe(200);
@@ -659,7 +698,7 @@ describe("who sees the profile", () => {
   test("the_audience_saves_without_the_lists_when_the_form_did_not_show_them", async () => {
     state.preferences = { publicFollows: true, publicFriends: true };
     const browser = await signedIn();
-    const saved = await browser.call("/settings/privacy", { form: { visibility: "public" } });
+    const saved = await browser.call("/settings/privacy?/visibility", { form: { visibility: "public" } });
     expect(saved.status).toBe(200);
     expect(state.preferences).toMatchObject({ publicFollows: true, publicFriends: true });
   });
@@ -668,7 +707,7 @@ describe("who sees the profile", () => {
     state.visibility = "public";
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy", { form: { visibility: "signed-in" } });
+    const refused = await browser.call("/settings/privacy?/visibility", { form: { visibility: "signed-in" } });
     expect(refused.status).toBe(400);
     // The page is read again to show the form; nothing is sent to change it.
     expect(
@@ -691,7 +730,7 @@ describe("first-run setup", () => {
     const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
     expect(saved.headers.location).toBe("/setup/privacy");
     // Saving privacy goes to the first required step left: the passkey.
-    const privacy = await browser.call("/setup/privacy", { form: { visibility: "friends", lists: "" } });
+    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends", lists: "" } });
     expect(privacy.headers.location).toBe("/setup/passkey");
     expect((await browser.call("/setup")).body).toContain("Pick up where you left off");
     state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
@@ -701,6 +740,76 @@ describe("first-run setup", () => {
 
   test("a_visitor_goes_to_sign_in", async () => {
     expect((await new Browser().call("/setup")).headers.location).toBe("/login");
+  });
+});
+
+describe("search and AI", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  });
+
+  const saves = () =>
+    state.calls.filter((call) => call.path === "/me/discoverability" && Object.keys(call.body as object).length > 0);
+
+  test("both_switches_start_off_and_a_save_sends_the_full_choice", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/settings/privacy");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Search and AI");
+    expect(page.body).not.toMatch(/name="searchEngines"[^>]*checked/);
+    expect(page.body).toContain("robots.txt");
+    const saved = await browser.call("/settings/privacy?/search", {
+      form: { searchEngines: "on", title: "  Ada  ", description: "" },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toContain("Saved.");
+    expect(saves().at(-1)?.body).toEqual({ searchEngines: true, aiSearch: false, title: "  Ada  " });
+    expect(saved.body).toMatch(/name="searchEngines"[^>]*checked/);
+  });
+
+  test("a_refused_title_names_its_field_and_keeps_what_was_typed", async () => {
+    const browser = await signedIn();
+    const long = "x".repeat(71);
+    const refused = await browser.call("/settings/privacy?/search", { form: { aiSearch: "on", title: long } });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toContain('id="search-title-error"');
+    expect(refused.body).toContain(`value="${long}"`);
+    expect(refused.body).toMatch(
+      /id="search-title-input"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*id="search-title-input"/,
+    );
+  });
+
+  test("a_switch_that_is_not_a_checkbox_never_reaches_backend", async () => {
+    const browser = await signedIn();
+    state.calls.length = 0;
+    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "yes" } });
+    expect(refused.status).toBe(400);
+    expect(saves()).toEqual([]);
+  });
+
+  test("a_level_that_could_not_be_recorded_says_nothing_was_saved", async () => {
+    const browser = await signedIn();
+    state.searchRecordBroken = true;
+    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    expect(refused.status).toBe(503);
+    expect(refused.body).toContain("could not be read or saved");
+    expect(state.search).toEqual({ searchEngines: false, aiSearch: false });
+  });
+
+  test("a_page_that_is_not_public_shows_the_choices_disabled_and_explains_why", async () => {
+    state.visibility = "signed-in";
+    state.search = { searchEngines: true, aiSearch: false };
+    const browser = await signedIn();
+    const page = await browser.call("/settings/privacy");
+    expect(page.body).toMatch(/<fieldset[^>]*disabled/);
+    expect(page.body).toContain("apply only while your page is shown to everyone");
+    expect(page.body).toMatch(/name="searchEngines"[^>]*checked/);
+  });
+
+  test("a_visitor_cannot_save_choices", async () => {
+    const answer = await new Browser().call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    expect(answer.status).toBeGreaterThanOrEqual(300);
+    expect(saves()).toEqual([]);
   });
 });
 
@@ -864,6 +973,81 @@ describe("signing out", () => {
     await browser.call("/auth/callback?code=c&state=s");
     expect(browser.jar.get("__Host-sid")).not.toBe(first);
     expect(state.tokens.has(first)).toBe(false);
+  });
+});
+
+describe("the confirmed-email gate", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:cccccccccccccccccccccccc";
+  });
+
+  test("a_member_whose_server_says_not_confirmed_is_sent_to_confirm_from_member_pages_only", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    for (const path of ["/settings/profile", "/notifications"]) {
+      const answer = await browser.call(path);
+      expect({ path, status: answer.status, location: answer.headers.location }).toEqual({
+        path,
+        status: 303,
+        location: "/verify-email",
+      });
+    }
+    // A form post to a member route is sent too, before it reaches backend.
+    const before = state.calls.length;
+    expect((await browser.call("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
+      "/verify-email",
+    );
+    expect(state.calls.slice(before).map((call) => call.path)).toEqual(["/me/session"]);
+    // Pages anyone may see, deleting the account, and signing out still work.
+    expect((await browser.call("/home")).status).toBe(200);
+    expect((await browser.call("/settings/account")).status).toBe(200);
+    const page = await browser.call("/verify-email");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Confirm your email");
+    expect(page.body).toContain('action="/logout"');
+    expect(page.body).not.toContain("<script");
+    expect((await browser.call("/logout", { form: {} })).headers.location).toBe("/signed-out");
+  });
+
+  test("unknown_passes_and_a_member_with_nothing_to_confirm_leaves_the_verify_page", async () => {
+    const browser = await signedIn();
+    state.email = "unknown";
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+    expect((await browser.call("/verify-email")).headers.location).toBe("/settings/profile");
+  });
+
+  test("check_again_carries_on_once_confirmed_and_says_why_it_stays_otherwise", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    const still = await browser.call("/verify-email", { form: {} });
+    expect(still.status).toBe(200);
+    expect(still.body).toContain("still says your email is not confirmed");
+    state.emailCheck = { status: 503, body: { type: "about:blank", title: "x", status: 503, code: "pds_unreachable" } };
+    const down = await browser.call("/verify-email", { form: {} });
+    expect(down.status).toBe(503);
+    expect(down.body).toContain("did not answer just now");
+    state.emailCheck = { status: 200, body: { email: "confirmed" } };
+    const done = await browser.call("/verify-email", { form: {} });
+    expect(done.status).toBe(303);
+    expect(done.headers.location).toBe("/settings/profile");
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+    expect(state.calls.filter((call) => call.path === "/me/email/check").every((call) => call.authorization)).toBe(
+      true,
+    );
+  });
+
+  test("a_check_on_a_session_that_ended_signs_in_again", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    state.emailCheck = { status: 401, body: { type: "about:blank", title: "x", status: 401, code: "no_session" } };
+    const answer = await browser.call("/verify-email", { form: {} });
+    expect(answer.status).toBe(303);
+    expect(answer.headers.location).toBe("/login?error=login.session_ended");
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("a_visitor_is_sent_to_sign_in", async () => {
+    expect((await new Browser().call("/verify-email")).headers.location).toBe("/login");
   });
 });
 

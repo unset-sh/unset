@@ -8,10 +8,10 @@ import type { Actions } from "./$types";
 export { load } from "../../(app)/settings/privacy/+page.server.ts";
 
 // Settings' own save, run for this route; it reads only the request, locals and cookies, which are the same here.
-const save = privacy.default as unknown as Actions[string];
+const save = privacy.visibility as unknown as Actions[string];
 
 export const actions: Actions = {
-  default: async (event) => {
+  visibility: async (event) => {
     const result = await save(event);
     if (result === undefined || !("saved" in result) || result.unmoved > 0) return result;
     const read = await savedSetup(event.locals, event.cookies);

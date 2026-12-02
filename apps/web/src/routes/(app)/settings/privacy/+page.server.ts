@@ -1,11 +1,15 @@
-// GET and POST /settings/privacy: who sees the member's page, and whether their follows and friends have public copies,
-// and a form to choose. Backend keeps the audience on the member's main page (sh.unset.actor.page/self) and the two
-// opt-ins in their preferences, in their private space; a session that has ended sends the member to sign in again.
-// The opt-ins are read apart: a sign-in from before the private space was granted still sees and saves the audience.
+// GET and POST /settings/privacy: who sees the member's profile, whether their follows and friends have public copies,
+// and whether search engines and AI search may show it. Backend keeps who sees it on the member's main page
+// (sh.unset.actor.page/self) and with the authorizer, the two opt-ins in their preferences in their private space, and
+// the Search and AI choices in its own database (PUT /me/discoverability). Two forms, two named actions; a session that
+// has ended sends the member to sign in again. The opt-ins are read apart: a sign-in from before the private space was
+// granted, or backend failing to answer for them, still leaves the audience usable.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
-import type { Refusal, Visibility } from "#lib/server/accounts/index.ts";
+import { parseSearchForm } from "#lib/profile/search-choices.ts";
+import type { Refusal, SearchChoices, Visibility } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { config } from "#lib/server/runtime.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
@@ -31,25 +35,35 @@ function shown(refusal: Refusal, cookies: Cookies): string {
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
-  const accounts = services().accounts;
-  const [read, preferences] = await Promise.all([
-    accounts.visibility(member.token, locals.deadline),
-    // The opt-ins are optional here: backend failing to answer for them leaves the audience usable.
-    accounts.preferences(member.token, locals.deadline).catch(() => null),
+  const [read, search, preferences] = await Promise.all([
+    services().accounts.visibility(member.token, locals.deadline),
+    services().accounts.searchChoices(member.token, locals.deadline),
+    services()
+      .accounts.preferences(member.token, locals.deadline)
+      .catch(() => null),
   ]);
-  if (!read.ok) return { visibility: null, lists: null, listsError: null, error: shown(read, cookies) };
-  // Older values read as what they now mean: `owner-only` is only-me, and nobody new is offered `signed-in`.
-  const visibility = read.visibility === "owner-only" ? "only-me" : read.visibility;
-  if (preferences === null || !preferences.ok) {
-    const listsError = preferences === null ? messageOf("privacy.unavailable") : shown(preferences, cookies);
-    return { visibility, lists: null, listsError, error: null };
-  }
-  const { publicFollows, publicFriends } = preferences.preferences;
-  return { visibility, lists: { publicFollows, publicFriends }, listsError: null, error: null };
+  const lists =
+    preferences?.ok === true
+      ? { publicFollows: preferences.preferences.publicFollows, publicFriends: preferences.preferences.publicFriends }
+      : null;
+  const listsError =
+    preferences === null ? messageOf("privacy.unavailable") : preferences.ok ? null : shown(preferences, cookies);
+  // Search and AI listing off for the whole site (staging): the choices are kept and do nothing yet, and the page says so.
+  const siteListed = config.SEARCH_LISTING === "on";
+  return {
+    // Older values read as what they now mean: `owner-only` is only-me, and nobody new is offered `signed-in`.
+    visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
+    lists,
+    listsError,
+    error: read.ok ? null : shown(read, cookies),
+    search: search.ok ? search.choices : null,
+    searchError: search.ok ? null : shown(search, cookies),
+    siteListed,
+  };
 };
 
 export const actions: Actions = {
-  default: async ({ request, locals, cookies }) => {
+  visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
     const chosen = single(form, "visibility");
@@ -66,5 +80,28 @@ export const actions: Actions = {
       if (!lists.ok) return fail(ERROR_CODES[lists.code].status, { error: shown(lists, cookies) });
     }
     return { saved: saved.visibility, unmoved: saved.unmoved ?? 0 };
+  },
+
+  search: async ({ request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const parsed = parseSearchForm(await request.formData());
+    if (parsed === null) return fail(400, { searchError: messageOf("profile.invalid"), searchField: null });
+    const choices: SearchChoices = {
+      searchEngines: parsed.searchEngines,
+      aiSearch: parsed.aiSearch,
+      ...(parsed.title === "" ? {} : { title: parsed.title }),
+      ...(parsed.description === "" ? {} : { description: parsed.description }),
+    };
+    const saved = await services().accounts.setSearchChoices(member.token, choices, locals.deadline);
+    if (!saved.ok) {
+      const field = saved.field === "title" || saved.field === "description" ? saved.field : null;
+      // The texts as typed come back, so a refused one can be corrected without retyping the other.
+      return fail(ERROR_CODES[saved.code].status, {
+        searchError: shown(saved, cookies),
+        searchField: field,
+        searchValues: parsed,
+      });
+    }
+    return { searchSaved: saved.choices };
   },
 };

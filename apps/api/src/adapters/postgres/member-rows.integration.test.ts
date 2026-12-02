@@ -1,0 +1,87 @@
+// The rows erasure deletes (member-rows.ts) against real Postgres, connected as `backend`: one member's go, another's
+// stay, and running it twice is harmless. The catalog check fails when a table in `app` gains a column that names a
+// member (a DID, a user id or a session id) that erasure does not cover yet.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
+import { createMemberRows } from "./member-rows.ts";
+import type { Pool } from "./pool.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+let postgres: TestPostgres;
+let database: string;
+let backend: Pool;
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend");
+});
+afterAll(() => postgres.stop());
+
+const admin = (text: string) => postgres.sql(database, text);
+
+/** One member's rows in every table erasure covers; the ids are synthetic. */
+async function seed(letter: string) {
+  const member = {
+    userId: crypto.randomUUID(),
+    did: `did:plc:${letter.repeat(24)}` as Did,
+    sessionIds: [crypto.randomUUID(), crypto.randomUUID()],
+  };
+  const localpart = letter.repeat(24);
+  await admin(`
+    INSERT INTO app.notification (user_id, reason) VALUES ('${member.userId}', 'sign_in');
+    INSERT INTO app.notification_account_seen (user_id, seen_at) VALUES ('${member.userId}', now());
+    INSERT INTO app.notification_session_seen (session_id, seen_at)
+      VALUES ('${member.sessionIds[0]}', now()), ('${member.sessionIds[1]}', now());
+    INSERT INTO app.chat_account (did, localpart, state) VALUES ('${member.did}', '${localpart}', 'ready');
+    INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${member.did}', true, false, now());
+  `);
+  return member;
+}
+
+const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
+  admin(`SELECT
+    (SELECT count(*) FROM app.notification WHERE user_id = '${member.userId}'),
+    (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${member.userId}'),
+    (SELECT count(*) FROM app.notification_session_seen
+      WHERE session_id IN ('${member.sessionIds[0]}', '${member.sessionIds[1]}')),
+    (SELECT count(*) FROM app.chat_account WHERE did = '${member.did}'),
+    (SELECT count(*) FROM app.discoverability WHERE did = '${member.did}')`);
+
+describe("member rows", () => {
+  test("forgets every row of one member and none of another's, and forgetting again is harmless", async () => {
+    const [gone, kept] = [await seed("a"), await seed("b")];
+    const rows = createMemberRows(backend);
+    await rows.forget(gone);
+    await rows.forget(gone);
+    expect(await countsOf(gone)).toBe("0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|2|1|1");
+  });
+
+  test("a member with no session left still loses the rest", async () => {
+    const member = await seed("c");
+    await createMemberRows(backend).forget({ ...member, sessionIds: [] });
+    expect(await countsOf(member)).toBe("0|0|2|0|0");
+  });
+
+  test("every column in `app` that names a member is one erasure covers", async () => {
+    // A DID column, or a Better Auth user or session id, in a table that is not erasure's own list. oauth_session is
+    // the AT Protocol token set, which the grant's end deletes (domains/account/erasure.ts). chat_session_end holds the
+    // ended sessions the door has yet to end, keyed by a session that no longer exists; the door's answer deletes each.
+    const found = await admin(`
+      SELECT c.table_name || '.' || c.column_name
+        FROM information_schema.columns c
+       WHERE c.table_schema = 'app'
+         AND (c.domain_name = 'did' OR c.column_name IN ('user_id', 'session_id'))
+       ORDER BY 1`);
+    expect(found.split("\n")).toEqual([
+      "chat_account.did",
+      "chat_session_end.session_id",
+      "discoverability.did",
+      "notification.user_id",
+      "notification_account_seen.user_id",
+      "notification_session_seen.session_id",
+      "oauth_session.did",
+    ]);
+  });
+});

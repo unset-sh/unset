@@ -1,7 +1,8 @@
 // The Authorizer port (domains/authz) and the facts it decides from, on OpenFGA through packages/authz.
 // The only folder here that imports @unset-sh/authz/openfga; @openfga/sdk itself stays inside that package.
 // Every failure is `unavailable` there (packages/authz src/openfga/index.ts `openFgaAuthorizer`); this adds the log
-// line, readiness, the owner facts recorded at sign-in and the visibility the member chooses.
+// line, readiness, the owner facts recorded at sign-in, the visibility the member chooses, and their retraction when
+// the member deletes their account.
 import type * as Engine from "@unset-sh/authz";
 import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/authz/openfga";
 import type * as Domain from "../../domains/authz/index.ts";
@@ -93,6 +94,15 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): { authorizer: Autho
       recordAccountOwner: (did) => record(() => writer.record({ kind: "account-owner", did })),
       recordProfileVisibility: (did, visibility) =>
         record(() => writer.record({ kind: "profile-visibility", did, visibility })),
+      // Retracting the `public` level deletes every viewer tuple a level can write (packages/authz
+      // src/openfga/index.ts `visibilityTuples`: public is the other two levels' tuples and more), whichever level was
+      // recorded. Each retraction ignores a tuple already gone, so an erasure cut short finishes on its next try.
+      forgetMember: (did) =>
+        record(async () => {
+          await writer.retract({ kind: "profile-visibility", did, visibility: "public" });
+          await writer.retract({ kind: "profile-owner", did });
+          await writer.retract({ kind: "account-owner", did });
+        }),
     },
   };
 }

@@ -34,6 +34,8 @@ export const ERROR_CODES = {
   "login.account_mismatch": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
+  /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
+  "email.unavailable": { status: 503, public: true },
   "prefs.invalid": { status: 400, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
@@ -62,6 +64,8 @@ export const ERROR_CODES = {
   "privacy.unavailable": { status: 503, public: true },
   /** The member signed in before unset.sh asked for their private space (GET/PATCH /me/preferences `scope_missing`). */
   "privacy.sign_in_again": { status: 403, public: true },
+  // Search and AI (Settings › Privacy).
+  "discoverability.unavailable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
   "security.expired": { status: 400, public: true },
@@ -82,6 +86,12 @@ export const ERROR_CODES = {
   "devices.not_found": { status: 404, public: true },
   "devices.forbidden": { status: 403, public: true },
   "devices.unavailable": { status: 503, public: true },
+  // Deleting the unset.sh account (Settings › Account).
+  "account.confirm_mismatch": { status: 400, public: true },
+  "account.sign_in_again": { status: 403, public: true },
+  "account.forbidden": { status: 403, public: true },
+  "account.unavailable": { status: 503, public: true },
+  "account.delete_failed": { status: 503, public: true },
   // The notification inbox.
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },

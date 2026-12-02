@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -254,11 +255,88 @@ describe("every refusal is an RFC 9457 problem document", () => {
       testDeps({
         sessions: {
           current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+          email: async () => ({ status: "unknown", asked: null }),
         },
       }),
     );
     const response = await app.handle(new Request("http://backend/me/session"));
     expect(response.headers.get("content-type")).toStartWith("application/json");
+  });
+});
+
+describe("the caller's email confirmation", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const EXPIRES = new Date("2026-12-09T12:00:00.000Z");
+  /** A signed-in caller whose email check answers `check`, recording whether each read was asked to be fresh. */
+  function withEmail(check: EmailCheck | null) {
+    const fresh: boolean[] = [];
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: {
+          current: async () => ({ did: ME, expiresAt: EXPIRES }),
+          email: async (_headers, isFresh) => {
+            fresh.push(isFresh);
+            return check;
+          },
+        },
+        authorizer: {
+          may: async (...args) => {
+            asked.push(args);
+            return "deny";
+          },
+        },
+      }),
+    );
+    return { app, fresh, asked };
+  }
+  const read = (app: ReturnType<typeof internalApi>) => app.handle(new Request("http://backend/me/session"));
+  const recheck = (app: ReturnType<typeof internalApi>) =>
+    app.handle(new Request("http://backend/me/email/check", { method: "POST" }));
+
+  test("the session read answers the cached or rechecked status, never forcing a PDS read", async () => {
+    for (const status of ["confirmed", "unconfirmed", "unknown"] as const) {
+      const { app, fresh, asked } = withEmail({ status, asked: null });
+      const response = await read(app);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ did: ME, expiresAt: EXPIRES.toISOString(), email: status });
+      expect(fresh).toEqual([false]);
+      expect(asked).toEqual([]);
+    }
+  });
+
+  test("a grant found revoked, or a session gone between the reads, is no session", async () => {
+    for (const check of [{ status: "ended", asked: "ended" } as const, null]) {
+      const response = await read(withEmail(check).app);
+      expect(response.status).toBe(401);
+      expect(((await problemOf(response)) as { code: string }).code).toBe("no_session");
+    }
+  });
+
+  test("a check asks the PDS now and answers the status; the caller's own, so the authorizer is not asked", async () => {
+    const { app, fresh, asked } = withEmail({ status: "confirmed", asked: "confirmed" });
+    const response = await recheck(app);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ email: "confirmed" });
+    expect(fresh).toEqual([true]);
+    expect(asked).toEqual([]);
+    // A grant without account:email cannot say: unknown, which web lets through.
+    expect(await (await recheck(withEmail({ status: "unknown", asked: "unknown_scope" }).app)).json()).toEqual({
+      email: "unknown",
+    });
+  });
+
+  test("a PDS that does not answer is 503 pds_unreachable, even with a cached answer", async () => {
+    const response = await recheck(withEmail({ status: "unconfirmed", asked: "unavailable" }).app);
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("pds_unreachable");
+  });
+
+  test("a check without a session, or on a revoked grant, is 401", async () => {
+    expect((await recheck(withEmail({ status: "ended", asked: "ended" }).app)).status).toBe(401);
+    expect((await recheck(withEmail(null).app)).status).toBe(401);
+    const anonymous = internalApi(testDeps({ sessions: { current: async () => null } }));
+    expect((await recheck(anonymous)).status).toBe(401);
   });
 });
 
@@ -1186,6 +1264,82 @@ describe("the caller's signed-in browsers", () => {
   });
 });
 
+describe("deleting the caller's account", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const remove = (app: ReturnType<typeof internalApi>, headers: Record<string, string> = {}) =>
+    app.handle(new Request("http://backend/me/account", { method: "DELETE", headers }));
+
+  test("asks to delete the caller's own account, and a refusal deletes nothing", async () => {
+    for (const [decision, status, code] of [
+      ["deny", 403, "forbidden"],
+      ["unavailable", 503, "authorization_unavailable"],
+    ] as const) {
+      const asked: unknown[] = [];
+      // testDeps' accounts.delete fails the test if called, so reaching it fails here.
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: {
+            may: async (_principal, action, resource) => {
+              asked.push({ action, resource });
+              return decision;
+            },
+          },
+        }),
+      );
+      const response = await remove(app);
+      expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([status, code]);
+      expect(asked).toEqual([{ action: "delete", resource: { kind: "account", id: ME } }]);
+    }
+  });
+
+  test("without a session it is 401 before the authorizer is asked", async () => {
+    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
+    const response = await remove(app);
+    expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([401, "no_session"]);
+  });
+
+  test("each outcome is its answer, and the session's headers reach Better Auth", async () => {
+    for (const [outcome, status, code] of [
+      ["ok", 204, undefined],
+      ["no_session", 401, "no_session"],
+      ["sign_in_again", 403, "sign_in_again"],
+      ["failed", 503, "failed"],
+    ] as const) {
+      const seen: (string | null)[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          accounts: {
+            delete: async (headers) => {
+              seen.push(headers.get("authorization"));
+              return outcome;
+            },
+          },
+        }),
+      );
+      const response = await remove(app, { authorization: "Bearer t.s" });
+      expect(seen).toEqual(["Bearer t.s"]);
+      expect(response.status).toBe(status);
+      if (code === undefined) expect(await response.text()).toBe("");
+      else {
+        expect(response.headers.get("content-type")).toBe("application/problem+json");
+        expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+      }
+    }
+  });
+
+  test("a cookie from another origin is refused before anything runs", async () => {
+    const response = await remove(internalApi(testDeps()), { cookie: "x=1", origin: "https://evil.example" });
+    expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([
+      403,
+      "untrusted_origin",
+    ]);
+  });
+});
+
 describe("the caller's notification inbox", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
@@ -1417,6 +1571,7 @@ describe("route access", () => {
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
     "PATCH /me/preferences": { follows: "approval" },
+    "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PATCH /me/page/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
@@ -1521,7 +1676,8 @@ describe("route access", () => {
         .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
-        .concat(route === "GET /search/web" ? "?q=x" : "");
+        .concat(route === "GET /search/web" ? "?q=x" : "")
+        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");
       const response = await app.handle(
         new Request(`http://backend${sample}`, {
           method,

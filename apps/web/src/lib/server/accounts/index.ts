@@ -84,6 +84,30 @@ export type ImageDraft = { readonly id: string; readonly width: number; readonly
  */
 export type Visibility = "public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only";
 
+/**
+ * A member's Search and AI choices (Settings › Privacy): may search engines list their public page, may AI search show
+ * it, and an optional search title and description. They count only while the page is public.
+ */
+export type SearchChoices = {
+  readonly searchEngines: boolean;
+  readonly aiSearch: boolean;
+  readonly title?: string;
+  readonly description?: string;
+};
+/** The search choice texts a refused save can name. */
+export type SearchField = "title" | "description";
+
+/**
+ * How a public page meets search, as the API decides it per page: `indexable` only for a public page whose member let
+ * search engines list it; the override title and description once they opted into either listing.
+ */
+export type SearchPresence = { readonly indexable: boolean; readonly title?: string; readonly description?: string };
+
+/** Which listing: the sitemap's (search engines) or robots.txt's AI search Allow lines. */
+export type ListingKind = "search-engines" | "ai-search";
+/** A listed member: their DID and, when it verifies both ways, the handle their page is addressed by. */
+export type ListedMember = { readonly did: string; readonly handle?: string };
+
 /** A passkey or security key, as the Security page lists it. */
 /** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
 export type Preferences = {
@@ -159,8 +183,15 @@ export type Refusal = {
   readonly ok: false;
   readonly code: ErrorCode;
   readonly sessionEnded?: true;
-  readonly field?: ProfileField;
+  readonly field?: ProfileField | SearchField;
 };
+
+/**
+ * Whether the member's email is confirmed, as their sign-in server (their PDS) last said; backend asks it, caches the
+ * answer and never keeps the address. `unknown`: it has not said (a sign-in from before unset.sh asked to read it,
+ * or a server that has not answered yet).
+ */
+export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
@@ -179,9 +210,14 @@ export type Accounts = {
   ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
   signOut(token: string, deadline: AbortSignal): Promise<"ok" | "ended" | Refusal>;
-  /** The DID of a live session and when it ends unless used again, or null for none. Throws an AppError when backend
-   * cannot answer. */
-  memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
+  /** The DID of a live session, when it ends unless used again, and whether the member's email is confirmed, or null
+   * for none. Throws an AppError when backend cannot answer. */
+  memberOf(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ did: string; expiresAt: string; email: EmailStatus } | null>;
+  /** Asks the member's sign-in server again, now, whether their email is confirmed. */
+  checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
   /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
   publicProfile(
@@ -189,7 +225,9 @@ export type Accounts = {
     deadline: AbortSignal,
     /** The viewer's session, so the API shows them the private cards they may see; none reads as a visitor. */
     token?: string,
-  ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true } | Refusal>;
+  ): Promise<
+    { ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true; search: SearchPresence } | Refusal
+  >;
   /**
    * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
    * Backend checked it is that file and WebP; the bytes never change for that address. No session.
@@ -253,6 +291,19 @@ export type Accounts = {
     edit: Partial<Preferences>,
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
+  /** The member's Search and AI choices; both off until they turn one on. */
+  searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
+  /** Replaces them; a refused text names its `field`. */
+  setSearchChoices(
+    token: string,
+    choices: SearchChoices,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
+  /**
+   * The members whose page is public and who turned `kind` on, capped by the API. No session. Throws an AppError when
+   * the list cannot be had, so a caller never mistakes a failure for nobody.
+   */
+  listedMembers(kind: ListingKind, deadline: AbortSignal): Promise<readonly ListedMember[]>;
   passkeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: Passkey[] } | Refusal>;
   /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
   startPasskey(
@@ -296,6 +347,11 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
+   * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
+   */
+  deleteAccount(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The caller's notifications, newest first, at most `limit`. */
   notifications(
     token: string,

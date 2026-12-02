@@ -14,6 +14,8 @@ import {
   CompleteRefused,
   CurrentSession,
   DevicesRefused,
+  EmailInfo,
+  EmailUnavailable,
   NoSession,
   SessionId,
   SessionInfo,
@@ -164,15 +166,45 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         caller: true,
         response: { 200: SessionInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
-          summary: "The caller's session: whose it is and when it ends",
+          summary: "The caller's session: whose it is, when it ends, and whether their email is confirmed",
           description:
             "Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers " +
             "the DID and the session's current end, which moves forward while it is used, so web's cookie can end " +
-            "with it. Web never sees Better Auth's session or user objects.",
+            "with it. `email` is their PDS's answer on whether the email is confirmed, cached for 15 minutes and " +
+            "asked again when older (domains/identity/email.ts). Web never sees Better Auth's session or user objects.",
           tags: ["auth"],
         },
       },
-      ({ session }) => ({ did: session.did, expiresAt: session.expiresAt.toISOString() }),
+      async ({ session, request, status }) => {
+        const checked = await sessions.email(request.headers, false);
+        // The session ended between the two reads, or the PDS showed its grant was revoked (which ended it).
+        if (checked === null || checked.status === "ended") return status(401, problem(401, "no_session"));
+        return { did: session.did, expiresAt: session.expiresAt.toISOString(), email: checked.status };
+      },
+    )
+    .post(
+      "/me/email/check",
+      {
+        // The caller's own answer, nothing more than GET /me/session already tells them: no resource to authorize, and
+        // no dependency on the authorizer, so an authorizer outage cannot hold a member on the verify page.
+        caller: true,
+        response: { 200: EmailInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Ask the caller's PDS again whether their email is confirmed",
+          description:
+            "Reads `emailConfirmed` from the member's PDS (com.atproto.server.getSession) now, whatever the cached " +
+            "answer's age, and stores the answer on Better Auth's user (`emailVerified`, `emailCheckedAt`); the " +
+            "address itself is never read or kept. `unknown`: the grant does not allow `account:email`. " +
+            "`pds_unreachable`: the PDS did not answer in time, and the cached answer stays.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, status }) => {
+        const checked = await sessions.email(request.headers, true);
+        if (checked === null || checked.status === "ended") return status(401, problem(401, "no_session"));
+        if (checked.asked === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        return { email: checked.status };
+      },
     )
     .get(
       "/me/sessions",

@@ -35,6 +35,7 @@ beforeAll(async () => {
     webOrigin: "https://web.test",
     grant: {} as Grant,
     facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
+    erase: async () => undefined,
     log,
   });
 });

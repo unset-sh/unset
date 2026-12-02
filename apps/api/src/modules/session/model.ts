@@ -22,7 +22,20 @@ export const SessionToken = closed({
 });
 /** Whose session it is, and when it ends unless used again (Better Auth slides it forward on use), so web's cookie
  * can end with it. */
-export const SessionInfo = closed({ did: t.String({ minLength: 1 }), expiresAt: t.String({ format: "date-time" }) });
+/**
+ * Whether the member's email is confirmed, as their PDS last said (domains/identity/email.ts). `unknown`: it has not
+ * said, because the grant does not allow reading it or the PDS has not answered yet.
+ */
+const EmailStatus = t.Union([t.Literal("confirmed"), t.Literal("unconfirmed"), t.Literal("unknown")]);
+export const SessionInfo = closed({
+  did: t.String({ minLength: 1 }),
+  expiresAt: t.String({ format: "date-time" }),
+  email: EmailStatus,
+});
+/** The answer of a check the member asked for. */
+export const EmailInfo = closed({ email: EmailStatus });
+/** The PDS did not answer in time; the cached answer stays. */
+export const EmailUnavailable = Problem(503, ["pds_unreachable"]);
 
 /** OAuth discovery is public protocol data; the closed key schema cannot serialize private coordinates. */
 export const ClientMetadata = closed({

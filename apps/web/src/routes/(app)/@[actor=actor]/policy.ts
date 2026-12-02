@@ -1,8 +1,10 @@
 import { definePolicy } from "#lib/server/http/policy.ts";
 
 // A public profile: anyone may read it, and a member sees it inside their own shell, so the page reads the session.
+// It may be indexed when its load says so: the member's page is public and they let search engines list it.
 export const policy = definePolicy({
   group: "app",
   limit: "default",
+  search: true,
   session: "optional",
 });
