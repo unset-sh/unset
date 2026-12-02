@@ -3,6 +3,7 @@
   import GeneratedAvatar from "#lib/components/avatar/generated-avatar.svelte";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import * as CodeBlock from "#lib/components/ui/code-block/index.ts";
 
   let {
     name,
@@ -13,6 +14,7 @@
     /** Whether the public preview is showing rather than the editor. */
     previewing = false,
     ownPage,
+    origin,
   }: {
     name: string;
     handle?: string;
@@ -22,7 +24,12 @@
     previewing?: boolean;
     /** The member's own page (`/me/@<actor>`), to offer its other view: the public preview, or editing. */
     ownPage?: string;
+    /** This site's origin, on the member's own page: their public address shows, with a copy button. */
+    origin?: string;
   } = $props();
+
+  // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
+  const publicActor = $derived(handle && handle !== "handle.invalid" ? handle : did);
 
   const panelId = $props.id();
   const titleId = `${panelId}-title`;
@@ -53,7 +60,16 @@
       <h1 class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9">
         {name}
       </h1>
-      {#if handle}
+      {#if origin !== undefined}
+        <p data-profile-handle class="flex items-center gap-1">
+          <a href={resolve("/(app)/@[actor=actor]", { actor: publicActor })}>{new URL(origin).host}/@{publicActor}</a>
+          <CodeBlock.CopyButton
+            type="button"
+            value={new URL(`/@${publicActor}`, origin).href}
+            aria-label="Copy your page's address"
+          />
+        </p>
+      {:else if handle}
         <p data-profile-handle>@{handle}</p>
       {/if}
     </div>
@@ -70,7 +86,7 @@
           href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
           variant={previewing ? "secondary" : "ghost"}
           size="sm"
-          aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Public</Button
+          aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Preview</Button
         >
       </nav>
     {/if}

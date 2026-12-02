@@ -1,5 +1,5 @@
 // profile-header.svelte as the server renders it (svelte/server render(), Svelte 5): on the member's own page the
-// Edit | Public switch shows each view with its icon (brand's Tabler pencil and eye, through the "edit" and "show"
+// Edit | Preview switch shows each view with its icon (brand's Tabler pencil and eye, through the "edit" and "show"
 // aliases), hidden from assistive technology so each link's name stays its word.
 import { render } from "svelte/server";
 import { expect, test } from "vitest";
@@ -16,7 +16,7 @@ test("each view in the switch carries its icon, hidden, before its word", () => 
   const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID, ownPage: DID } });
   for (const [word, drawing] of [
     ["Edit", "pencil"],
-    ["Public", "eye"],
+    ["Preview", "eye"],
   ] as const) {
     const link = linkOf(body, word);
     expect(link).toMatch(
@@ -51,4 +51,19 @@ test("without a handle the header shows no handle line", () => {
   const header = headerOf(body);
   expect(header).not.toContain("data-profile-handle");
   expect(header).not.toContain("data-view-switch");
+});
+
+test("on the member's own page the header links the public address and offers to copy it", () => {
+  const { body } = render(ProfileHeader, {
+    props: {
+      name: "Ada",
+      did: DID,
+      handle: "ada.example.com",
+      ownPage: "ada.example.com",
+      origin: "https://unset.sh",
+    },
+  });
+  const header = headerOf(body);
+  expect(header).toMatch(/<a href="\/@ada\.example\.com"[^>]*>unset\.sh\/@ada\.example\.com<\/a>/);
+  expect(header).toMatch(/<button[^>]*type="button"[^>]*aria-label="Copy your page's address"/);
 });

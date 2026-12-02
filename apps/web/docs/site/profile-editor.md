@@ -15,12 +15,13 @@ The editor is the page at `/me/@<actor>`, in
 
 ## Edit mode and the public view
 
-The header shows your name with your handle under it, and at the far end of the row two links, **Edit** (with a
-pencil) and **Public** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
+The header shows your name with your page's public address under it (`/@your-handle`, with a button that copies
+it), and at the far end of the row two links, **Edit** (with a pencil) and **Preview** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
 your own page; a visitor's header has the name and handle alone. Brand's profile header recipe lays the row out.
 
-- **Edit** shows your cards as drafts. Nothing you change is stored until you save.
-- **Public** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your
+- **Edit** shows your cards as drafts. Nothing you change is stored until you save, and a save is public at once:
+  there is no separate publish step. The editor's own address is `/me/@your-handle`; `/me/@<your DID>` goes there.
+- **Preview** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your
   own read of the page, so a card a visitor can't see is not shown there. You can't edit in this view, and your
   drafts are kept while you look.
 

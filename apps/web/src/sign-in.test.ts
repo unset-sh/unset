@@ -898,7 +898,10 @@ describe("the owner's page", () => {
     expect((await new Browser().call(`/me/@${DID}`)).status).toBe(303);
     const browser = await signedIn();
     state.displayName = "Ada";
-    const own = await browser.call(`/me/@${DID}`);
+    const byDid = await browser.call(`/me/@${DID}?view=public`);
+    expect(byDid.status).toBe(303);
+    expect(byDid.headers.location).toBe("/me/@alice.example.com?view=public");
+    const own = await browser.call("/me/@alice.example.com");
     expect(own.status).toBe(200);
     expect(own.body).toContain("Ada");
     expect(own.body).toContain("alice.example.com");
@@ -915,7 +918,7 @@ describe("the owner's page", () => {
   test("save posts only the changed markdown and stays on the page", async () => {
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -935,7 +938,7 @@ describe("the owner's page", () => {
   test("save posts a card's layout and surface, a place and a delete in the order sent", async () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -980,7 +983,7 @@ describe("the owner's page", () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", ""],
@@ -1012,7 +1015,7 @@ describe("the owner's page", () => {
       ["surface", ""],
       ["content", json],
     ];
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(content))),
     });
     expect(saved.status).toBe(200);
@@ -1020,7 +1023,7 @@ describe("the owner's page", () => {
       [{ rkey: "3jzfcijpj2z2d", cid: CID, content, layout: { x: 0, y: 2, w: 2, h: 2 } }],
     ]);
     const unknown = { ...content, items: [{ uri: "https://a.example/", icon: "twitter" }] };
-    const refused = await browser.call(`/me/@${DID}?/save`, {
+    const refused = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(unknown))),
     });
     expect(refused.status).toBe(400);
@@ -1034,7 +1037,7 @@ describe("the owner's page", () => {
       ["3jzfcijpj2z2a", ""],
       ["", CID],
     ] as const) {
-      const refused = await browser.call(`/me/@${DID}?/save`, {
+      const refused = await browser.call(`/me/@alice.example.com?/save`, {
         form: new URLSearchParams([
           ["op", "edit"],
           ["rkey", rkey],
@@ -1055,7 +1058,7 @@ describe("the owner's page", () => {
     state.displayName = "Ada Private";
     state.description = "Only I see this description.";
     state.publicPage = { displayName: "Ada", documents: [{ text: "Public **words**." }] };
-    const preview = await browser.call(`/me/@${DID}?view=public`);
+    const preview = await browser.call(`/me/@alice.example.com?view=public`);
     expect(preview.status).toBe(200);
     expect(preview.body.replaceAll(/<!--[\s\S]*?-->/g, "")).toMatch(/Public <strong[^>]*>words<\/strong>/);
     expect(preview.body).toContain("About Ada");
@@ -1070,7 +1073,7 @@ describe("the owner's page", () => {
     state.displayName = "Ada Private";
     state.description = "Only I see this description.";
     state.publicPageBroken = true;
-    const preview = await browser.call(`/me/@${DID}?view=public`);
+    const preview = await browser.call(`/me/@alice.example.com?view=public`);
     expect(preview.status).toBe(200);
     expect(preview.body).toContain("Back to editing");
     for (const hidden of ["Ada Private", "Only I see this description.", state.documents[0]?.text ?? "?"]) {

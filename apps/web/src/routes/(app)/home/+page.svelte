@@ -25,7 +25,9 @@
         {:else}
           {@const own = resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })}
           <Button href={own}>Edit your page</Button>
-          <Button href={`${own}?view=public`} variant="outline">View it as the public sees it</Button>
+          <Button href={resolve("/(app)/@[actor=actor]", { actor: data.ownActor })} variant="outline"
+            >View your public page</Button
+          >
         {/if}
       {:else}
         <Button href={resolve("/login")}>Sign in</Button>

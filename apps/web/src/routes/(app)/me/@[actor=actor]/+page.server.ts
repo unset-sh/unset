@@ -3,13 +3,13 @@
 // and surface when they changed. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor
 // stores next. A save that fails, or a session that ended, stays on the page with the words unsaved. `?view=public`
 // previews the public read.
-import { error, fail } from "@sveltejs/kit";
+import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { layoutField } from "#lib/card-board/layout.ts";
 import type { DocumentSave } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
-import { profileName } from "../../@[actor=actor]/path.ts";
+import { profileName, profilePath } from "../../@[actor=actor]/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
@@ -35,6 +35,9 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       error: messageOf(read.code),
     };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
+  // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
+  const path = `/me${profilePath(read.profile)}`;
+  if (url.pathname !== path) redirect(303, `${path}${url.search}`);
   const asPublic = url.searchParams.get("view") === "public";
   if (asPublic) {
     // The preview shows only what the public read returns, the profile included: never the owner's own read.

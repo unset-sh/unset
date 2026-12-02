@@ -982,7 +982,8 @@
       description={data.profile.description}
       editHref={data.asPublic ? undefined : "/settings/profile"}
       previewing={data.asPublic}
-      ownPage={data.profile.did}
+      ownPage={page.params.actor}
+      origin={page.url.origin}
     />
     {#if data.asPublic}
       {#if data.publicCards.length > 0}
@@ -993,7 +994,7 @@
         </CardBoard>
         <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>
       {:else}
-        <p>Nothing on this page is public.</p>
+        <p>No cards saved yet. The cards you save show here, to everyone.</p>
       {/if}
     {:else}
       {#each changed as entry (entry.id)}
@@ -1238,7 +1239,11 @@
         {:else if saved}
           <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success" data-elevated>
             <Alert.Title>Saved</Alert.Title>
-            <Alert.Description>Your page is up to date.</Alert.Description>
+            <Alert.Description
+              >Your page is live at <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}
+                >{page.url.host}/@{page.params.actor}</a
+              >.</Alert.Description
+            >
           </Alert.Root>
         {/if}
       </div>
