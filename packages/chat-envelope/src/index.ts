@@ -1,7 +1,8 @@
-// Signed, single-use, short-lived envelopes between the chat services: a flat body of strings and safe integers,
-// signed with WebCrypto Ed25519 over its JCS (RFC 8785) bytes. For a flat body JCS is the keys in UTF-16 order and each
-// value as JSON.stringify writes it; no float or nesting is allowed, so its number and recursion rules never apply.
-// The token is `<body base64url>.<signature base64url>`, and the body carries the signer's `kid`, so the key id is signed.
+// Signed, single-use, short-lived envelopes between the chat services: a JWS compact token (RFC 7515) signed with
+// Ed25519 (RFC 9864 alg `Ed25519`) through jose, whose protected header is exactly `{alg, kid}`, so the key id is
+// signed, and whose payload is a flat JSON object of strings and safe integers.
+
+import { CompactSign, compactVerify, errors, type ProtectedHeaderParameters } from "jose";
 
 export type EnvelopeValue = string | number;
 /** `exp` is seconds since the epoch; `jti` is unique per envelope, and the receiver accepts it once. */
@@ -28,30 +29,25 @@ export class EnvelopeError extends Error {
 
 /** The longest an envelope may live; a body whose `exp` is further out is refused. */
 export const MAX_LIFETIME_SECONDS = 60;
+const ALG = "Ed25519";
 const CLOCK_SKEW_SECONDS = 5;
 const MAX_TOKEN_LENGTH = 4096;
 const JTI = /^[A-Za-z0-9_-]{16,64}$/;
-const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 const isValue = (value: unknown): value is EnvelopeValue =>
   typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value));
 
-function canonical(body: Readonly<Record<string, unknown>>): Uint8Array<ArrayBuffer> {
-  const keys = Object.keys(body).sort();
-  if (!keys.every((key) => isValue(body[key]))) throw new TypeError("an envelope holds only strings and safe integers");
-  return new TextEncoder().encode(
-    `{${keys.map((key) => `${JSON.stringify(key)}:${JSON.stringify(body[key])}`).join(",")}}`,
-  );
-}
-
 /** Signs `body` with an Ed25519 private key; `kid` names the public key the receiver checks it with. */
 export async function signEnvelope(key: CryptoKey, kid: string, body: EnvelopeBody): Promise<string> {
-  const bytes = canonical({ ...body, kid });
-  const signature = await crypto.subtle.sign("Ed25519", key, bytes);
-  return `${Buffer.from(bytes).toString("base64url")}.${Buffer.from(signature).toString("base64url")}`;
+  if (Object.hasOwn(body, "kid") || !Object.values(body).every(isValue)) {
+    throw new TypeError("an envelope holds only strings and safe integers, and no kid of its own");
+  }
+  return new CompactSign(new TextEncoder().encode(JSON.stringify(body)))
+    .setProtectedHeader({ alg: ALG, kid })
+    .sign(key);
 }
 
-function parseBody(bytes: Uint8Array): VerifiedEnvelope {
+function parseBody(bytes: Uint8Array, kid: string): VerifiedEnvelope {
   let body: unknown;
   try {
     body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -61,34 +57,42 @@ function parseBody(bytes: Uint8Array): VerifiedEnvelope {
   if (typeof body !== "object" || body === null || Array.isArray(body)) throw new EnvelopeError("malformed");
   const record = body as Record<string, unknown>;
   const shaped =
+    !Object.hasOwn(record, "kid") &&
     Object.values(record).every(isValue) &&
-    typeof record.kid === "string" &&
     typeof record.aud === "string" &&
     typeof record.jti === "string" &&
     JTI.test(record.jti) &&
     typeof record.exp === "number";
   if (!shaped) throw new EnvelopeError("malformed");
-  return record as VerifiedEnvelope;
+  return { ...(record as EnvelopeBody), kid };
 }
 
-/**
- * The envelope's body once its key, signature, audience and time all hold; otherwise throws `EnvelopeError`. Checks
- * nothing about `jti` beyond its form: the receiver records it before acting.
- */
-export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, now: Date): Promise<VerifiedEnvelope> {
-  const parts = token.length <= MAX_TOKEN_LENGTH ? token.split(".") : [];
-  const [encoded, signature] = parts;
-  if (parts.length !== 2 || !BASE64URL.test(encoded ?? "") || !BASE64URL.test(signature ?? "")) {
+/** The key for a header that is exactly `{alg, kid}` with a known kid; jose has already refused any other alg. */
+const keyFor = (keys: KeyMap) => (header: ProtectedHeaderParameters) => {
+  if (Object.keys(header).sort().join() !== "alg,kid" || typeof header.kid !== "string") {
     throw new EnvelopeError("malformed");
   }
-  const bytes = Buffer.from(encoded as string, "base64url");
-  const body = parseBody(bytes);
-  const key = keys.get(body.kid);
+  const key = keys.get(header.kid);
   if (key === undefined) throw new EnvelopeError("unknown_key");
-  // The signature before any claim is trusted.
-  if (!(await crypto.subtle.verify("Ed25519", key, Buffer.from(signature as string, "base64url"), bytes))) {
-    throw new EnvelopeError("signature");
+  return key;
+};
+
+/**
+ * The envelope's body and signed kid once its key, signature, audience and time all hold; otherwise throws
+ * `EnvelopeError`. Checks nothing about `jti` beyond its form: the receiver records it before acting.
+ */
+export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, now: Date): Promise<VerifiedEnvelope> {
+  if (token.length > MAX_TOKEN_LENGTH) throw new EnvelopeError("malformed");
+  let verified;
+  try {
+    // The signature before any claim is trusted.
+    verified = await compactVerify(token, keyFor(keys), { algorithms: [ALG] });
+  } catch (error) {
+    if (error instanceof EnvelopeError) throw error;
+    if (error instanceof errors.JWSSignatureVerificationFailed) throw new EnvelopeError("signature");
+    throw new EnvelopeError("malformed");
   }
+  const body = parseBody(verified.payload, String(verified.protectedHeader.kid));
   if (body.aud !== aud) throw new EnvelopeError("audience");
   const seconds = Math.floor(now.getTime() / 1000);
   if (seconds > body.exp || body.exp > seconds + MAX_LIFETIME_SECONDS + CLOCK_SKEW_SECONDS) {

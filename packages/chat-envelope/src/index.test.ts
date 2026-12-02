@@ -20,10 +20,10 @@ describe("envelopes", () => {
     expect(await verifyEnvelope(keys, token, "chat-admin", now)).toEqual({ ...body, kid: "api" });
   });
 
-  test("the body is the JCS bytes: keys sorted, values as JSON writes them", async () => {
-    const token = await signEnvelope(pair.privateKey, "api", { exp: 1, jti: "x".repeat(16), aud: "a", b: "é\n" });
-    const json = Buffer.from(token.split(".")[0] ?? "", "base64url").toString();
-    expect(json).toBe('{"aud":"a","b":"é\\n","exp":1,"jti":"xxxxxxxxxxxxxxxx","kid":"api"}');
+  test("the token is a JWS compact token whose protected header is exactly alg and kid", async () => {
+    const [header, payload] = (await signEnvelope(pair.privateKey, "api", body)).split(".");
+    expect(JSON.parse(Buffer.from(header ?? "", "base64url").toString())).toEqual({ alg: "Ed25519", kid: "api" });
+    expect(JSON.parse(Buffer.from(payload ?? "", "base64url").toString())).toEqual(body);
   });
 
   test("an unknown key, another key's signature or a changed body is refused", async () => {
@@ -33,9 +33,14 @@ describe("envelopes", () => {
     expect(
       await refusal(verifyEnvelope(keys, await signEnvelope(other.privateKey, "api", body), "chat-admin", now)),
     ).toBe("signature");
-    const [, signature] = (await signEnvelope(pair.privateKey, "api", body)).split(".");
-    const forged = Buffer.from(JSON.stringify({ ...body, kid: "api", user: "b".repeat(24) })).toString("base64url");
-    expect(await refusal(verifyEnvelope(keys, `${forged}.${signature}`, "chat-admin", now))).toBe("signature");
+    const [header, , signature] = (await signEnvelope(pair.privateKey, "api", body)).split(".");
+    const forged = Buffer.from(JSON.stringify({ ...body, user: "b".repeat(24) })).toString("base64url");
+    expect(await refusal(verifyEnvelope(keys, `${header}.${forged}.${signature}`, "chat-admin", now))).toBe("signature");
+    // A kid swapped in the header changes the signed bytes too.
+    const door = Buffer.from(JSON.stringify({ alg: "Ed25519", kid: "door" })).toString("base64url");
+    const both = new Map([...keys, ["door", other.publicKey]]);
+    const [, payload] = (await signEnvelope(pair.privateKey, "api", body)).split(".");
+    expect(await refusal(verifyEnvelope(both, `${door}.${payload}.${signature}`, "chat-admin", now))).toBe("signature");
   });
 
   test("another audience, an expired envelope or one living past 60 s is refused", async () => {
@@ -45,23 +50,42 @@ describe("envelopes", () => {
     expect(await refusal(verifyEnvelope(keys, await sign({ exp: at + 3600 }), "chat-admin", now))).toBe("time");
   });
 
-  test("anything but body.signature of a flat object is malformed", async () => {
+  test("anything but a compact JWS of a flat object, under exactly {alg, kid}, is malformed", async () => {
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const header = encode({ alg: "Ed25519", kid: "api" });
+    // A real signature over each payload, so only the shape can refuse it.
+    const signed = async (protectedHeader: object, payload: unknown) => {
+      const input = `${encode(protectedHeader)}.${encode(payload)}`;
+      const signature = await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode(input));
+      return `${input}.${Buffer.from(signature).toString("base64url")}`;
+    };
     for (const token of [
       "",
-      "a.b.c",
+      "a.b",
+      "a.b.c.d",
       "x".repeat(5000),
-      `${encode([1])}.AA`,
-      `${encode({ ...body, kid: "api", nested: { a: 1 } })}.AA`,
-      `${encode({ ...body, kid: "api", jti: "short" })}.AA`,
-      `${encode({ ...body, kid: "api", exp: 1.5 })}.AA`,
+      `${header}.${encode(body)}.%%`,
+      await signed({ alg: "Ed25519", kid: "api" }, [1]),
+      await signed({ alg: "Ed25519", kid: "api" }, { ...body, nested: { a: 1 } }),
+      await signed({ alg: "Ed25519", kid: "api" }, { ...body, jti: "short" }),
+      await signed({ alg: "Ed25519", kid: "api" }, { ...body, exp: 1.5 }),
+      await signed({ alg: "Ed25519", kid: "api" }, { ...body, kid: "door" }),
+      await signed({ alg: "Ed25519", kid: "api", typ: "JWT" }, body),
+      await signed({ alg: "Ed25519" }, body),
+      await signed({ alg: "EdDSA", kid: "api" }, body),
+      await signed({ alg: "none", kid: "api" }, body),
     ]) {
       expect(await refusal(verifyEnvelope(keys, token, "chat-admin", now))).toBe("malformed");
     }
+    expect(await refusal(verifyEnvelope(keys, await signed({ alg: "Ed25519", kid: "api" }, body), "chat-admin", now))).toBe(
+      "accepted",
+    );
   });
 
   test("signing refuses a value that is not a string or safe integer", async () => {
-    const signing = signEnvelope(pair.privateKey, "api", { ...body, exp: 0.5 });
-    expect(await signing.catch((error: unknown) => error)).toBeInstanceOf(TypeError);
+    for (const fields of [{ exp: 0.5 }, { kid: "door" }]) {
+      const signing = signEnvelope(pair.privateKey, "api", { ...body, ...fields });
+      expect(await signing.catch((error: unknown) => error)).toBeInstanceOf(TypeError);
+    }
   });
 });

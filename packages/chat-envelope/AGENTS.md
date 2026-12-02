@@ -9,8 +9,10 @@ through the [specialist guide](../../.agents/specialists/README.md).
 
 ## Local rules
 
-- WebCrypto Ed25519 only, and no runtime dependency: the API, the door and chat-admin all load it.
-- A body is flat: strings and safe integers, signed over its JCS (RFC 8785) bytes, with `kid` inside the signature.
+- A token is a JWS compact token signed by `jose` (its one runtime dependency, the version better-auth already
+  brings) with WebCrypto Ed25519 keys, `alg` `Ed25519` (RFC 9864). The protected header is exactly `{alg, kid}`,
+  so the key id is signed.
+- A body is flat: strings and safe integers, and no `kid` of its own.
 - `verifyEnvelope` checks the key, signature, audience and a lifetime of at most 60 s. Single use (`jti`) is the
   receiver's job, recorded before it acts.
 
