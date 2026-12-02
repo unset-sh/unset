@@ -1,16 +1,14 @@
 // What the client asks for and what a sign-in must have been granted.
 import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
-import { AVATAR_BLOB_SCOPE, grantCovers, PICTURE_SCOPES, SCOPE, SPACE_SCOPE } from "./scopes.ts";
+import { AVATAR_BLOB_SCOPE, grantCovers, PICTURE_SCOPES, SCOPE, SPACES_SCOPE } from "./scopes.ts";
 
 describe("scopes", () => {
   test("scopes_parse_all", () => {
     // An authorization server drops a token it cannot parse without an error (@atproto/oauth-provider
     // request-manager.ts), so a token the pinned parser refuses would silently never be granted.
-    // The space permission is newer than the pinned parser (0.5.16; @atproto/oauth-scopes 0.6.0 adds `space:`). A PDS
-    // without spaces drops it, and making a card private answers scope_missing there, which the save reports.
-    expect(SCOPE.split(" ").filter((token) => !isAtprotoOauthScope(token))).toEqual([SPACE_SCOPE]);
-    expect(SCOPE).not.toMatch(/transition:|include:|account:email/);
+    expect(SCOPE.split(" ").filter((token) => !isAtprotoOauthScope(token))).toEqual([]);
+    expect(SCOPE).not.toMatch(/transition:|account:email/);
   });
 
   test("grantCovers_what_we_ask_for", () => {
@@ -38,11 +36,10 @@ describe("scopes", () => {
     });
   });
 
-  test("only_the_collections_written_today_png_and_webp_uploads_and_the_private_space_are_asked_for", () => {
+  test("only_the_collections_written_today_png_and_webp_uploads_and_the_spaces_set_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
-        "blob:image/webp repo:sh.unset.embed.image space:sh.unset.space.private?collection=sh.unset.actor.page" +
-        "&collection=sh.unset.card&collection=sh.unset.embed.image&manage=create",
+        `blob:image/webp repo:sh.unset.embed.image ${SPACES_SCOPE}`,
     );
   });
 

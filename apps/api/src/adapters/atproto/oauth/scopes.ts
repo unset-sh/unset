@@ -32,14 +32,14 @@ export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] a
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
 /**
- * Private cards: read and write the private space's cards, page and pictures, and create the space once (@atproto/pds
- * 0.6.0 `space:` permission; the pinned 0.5.16 matcher does not parse it, so it is only asked for). Asked for, not
- * part of REQUIRED_GRANT, as the picture scopes: a member signed in before it was asked for keeps their session, and
- * making a card private stops with `scope_missing` until their next sign-in.
+ * Every unset.sh space, through the permission set the PDS resolves from the published lexicon
+ * (lexicons/sh/unset/authSpaces.json): the member's own private, inbox, followers and friends spaces, writing requests
+ * into others' inboxes, and reading the followers and friends spaces others admit them to. The PDS resolves the set
+ * at each token, so a space type added to it later reaches a member at their next refresh. Asked for, not part of
+ * REQUIRED_GRANT: without it, making a card private stops with `scope_missing`. A PDS refuses the whole sign-in while
+ * the set does not resolve, so the lexicons and their `_lexicon` DNS records are published before this ships.
  */
-export const SPACE_SCOPE = `space:${PRIVATE_SPACE}?${[...PAGE_NSIDS.slice(1), "sh.unset.embed.image"]
-  .map((collection) => `collection=${collection}`)
-  .join("&")}&manage=create`;
+export const SPACES_SCOPE = "include:sh.unset.authSpaces";
 
 /** What the client requests and declares in its metadata. */
 export const SCOPE = [
@@ -47,7 +47,7 @@ export const SCOPE = [
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
   AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
-  SPACE_SCOPE,
+  SPACES_SCOPE,
 ].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };
