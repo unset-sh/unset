@@ -15,8 +15,9 @@ The editor is the page at `/me/@<actor>`, in
 
 ## Edit mode and the public view
 
-The header has two links, **Edit** (with a pencil) and **Public** (with an eye)
-(`src/lib/components/profile/profile-header.svelte`).
+The header shows your name with your handle under it, and at the far end of the row two links, **Edit** (with a
+pencil) and **Public** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
+your own page; a visitor's header has the name and handle alone. Brand's profile header recipe lays the row out.
 
 - **Edit** shows your cards as drafts. Nothing you change is stored until you save.
 - **Public** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your

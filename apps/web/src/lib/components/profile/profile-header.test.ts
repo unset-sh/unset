@@ -29,3 +29,26 @@ test("a page that is not the member's own has no switch", () => {
   const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID } });
   expect(body).not.toContain('aria-label="Page view"');
 });
+
+/** The header's markup, without the hydration markers. */
+const headerOf = (body: string) =>
+  /<header\b[\s\S]*?<\/header>/.exec(body.replaceAll(/<!--[\s\S]*?-->/g, ""))?.[0] ?? "";
+
+test("brand's profile header holds the name with the @handle under it, and the switch last", () => {
+  const { body } = render(ProfileHeader, {
+    props: { name: "Ada", handle: "ada.example.com", did: DID, ownPage: DID },
+  });
+  const header = headerOf(body);
+  expect(header).toMatch(/^<header[^>]*\bdata-profile-header\b/);
+  expect(header).toMatch(
+    /<div[^>]*>\s*<h1[^>]*>\s*Ada\s*<\/h1>\s*<p data-profile-handle[^>]*>@ada\.example\.com<\/p>\s*<\/div>/,
+  );
+  expect(header).toMatch(/<nav[^>]*aria-label="Page view"[^>]*data-view-switch[^>]*>[\s\S]*<\/nav>\s*<\/header>$/);
+});
+
+test("without a handle the header shows no handle line", () => {
+  const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID } });
+  const header = headerOf(body);
+  expect(header).not.toContain("data-profile-handle");
+  expect(header).not.toContain("data-view-switch");
+});
