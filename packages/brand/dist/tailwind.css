@@ -20,6 +20,11 @@
   --color-danger-surface: var(--danger-surface);
   --color-danger-action: var(--danger-action);
   --color-on-danger-action: var(--on-danger-action);
+  --font-weight-light: var(--font-weight-light);
+  --font-weight-normal: var(--font-weight-normal);
+  --font-weight-medium: var(--font-weight-medium);
+  --font-weight-semibold: var(--font-weight-semibold);
+  --font-weight-bold: var(--font-weight-bold);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

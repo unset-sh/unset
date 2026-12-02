@@ -40,8 +40,8 @@
 <style>
  .syntax-study{width:100%;max-width:850px;min-width:0}
  .syntax-description{font-size:14px;line-height:1.6;margin-bottom:16px}
- .syntax-description strong{font-weight:500}.syntax-description p{color:var(--muted-foreground);margin:3px 0 0}
- .syntax-language{font-size:14px;font-weight:500;display:flex;align-items:center;gap:12px;margin-bottom:12px}
+ .syntax-description strong{font-weight:var(--font-weight-medium)}.syntax-description p{color:var(--muted-foreground);margin:3px 0 0}
+ .syntax-language{font-size:14px;font-weight:var(--font-weight-medium);display:flex;align-items:center;gap:12px;margin-bottom:12px}
  .syntax-language select{border:1px solid var(--input);border-radius:var(--radius);padding:8px 30px 8px 12px;background:var(--background);color:var(--foreground);min-height:40px;max-width:100%}
  .syntax-key{display:flex;flex-wrap:wrap;gap:9px 16px;margin-top:16px;font-size:12px;color:var(--muted-foreground)}
  .syntax-key span{display:flex;align-items:center;gap:6px}.syntax-key i{display:block;width:8px;height:8px;border-radius:50%}

@@ -88,7 +88,7 @@
     },
     {
       "path": "logo/unset-link-card.png",
-      "sha256": "b23c7ed96874d9b92238d79f45707c3dae2c684146fe26f094e595cb757bbdb9",
+      "sha256": "d61dbd620e0edd59a7ada3471b1f39c0137580676f87cb19deb405488fd0dd7b",
       "origin": "scripts/build-link-card.mjs"
     },
     {
