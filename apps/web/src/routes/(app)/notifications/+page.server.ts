@@ -26,10 +26,13 @@ export const load: PageServerLoad = async ({ parent, url, locals }) => {
   const data = await parent();
   const chosen = url.searchParams.get("n");
   // Follow and friend requests left in the member's inbox space, read now (flows 5 and 13); null when unreadable.
-  const requests = await services().accounts.inbox(memberOf(locals).token, locals.deadline);
+  // Any failure (a refusal, or no answer at all) shows the page without them and says so, never an error page.
+  const requests = await services()
+    .accounts.inbox(memberOf(locals).token, locals.deadline)
+    .catch(() => null);
   return {
     inbox: data.inbox,
-    requests: requests.ok ? requests.inbox.requests : null,
+    requests: requests?.ok ? requests.inbox.requests : null,
     chosen: chosen !== null && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null,
   };
 };

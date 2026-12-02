@@ -29,7 +29,11 @@
 
 <h1 class="mb-4 text-2xl font-semibold tracking-tight">Notifications</h1>
 
-{#if data.requests !== null && data.requests.length > 0}
+{#if data.requests === null}
+  <p role="status" class="text-muted-foreground mb-4 text-sm">
+    Follow and friend requests could not be loaded right now. Try again.
+  </p>
+{:else if data.requests.length > 0}
   <section aria-labelledby="requests-title" class="mb-6">
     <h2 id="requests-title" class="mb-2 text-lg font-semibold">Requests</h2>
     <ul class="m-0 flex list-none flex-col gap-2 p-0">

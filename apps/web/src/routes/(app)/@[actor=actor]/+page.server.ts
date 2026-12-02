@@ -33,7 +33,10 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
   const relations =
     member === undefined || member.did === read.profile.did
       ? null
-      : await services().accounts.relationship(member.token, read.profile.did, locals.deadline);
+      : // No answer leaves the actions out, never the page.
+        await services()
+          .accounts.relationship(member.token, read.profile.did, locals.deadline)
+          .catch(() => null);
   locals.searchVisible = indexable;
   return {
     profile: read.profile,

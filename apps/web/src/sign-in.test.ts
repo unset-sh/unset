@@ -210,6 +210,12 @@ function answer(method: string, path: string, token: string | undefined, body: R
     state.notifications = state.notifications.filter((entry) => !ids.includes(entry.id));
     return { status: 204, body: undefined, type: "" };
   }
+  if (method === "GET" && path === "/me/inbox") {
+    return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
+  }
+  if (method === "GET" && /^\/users\/did:[^/]+\/relationship$/.test(path)) {
+    return json(200, { follow: "none", friend: "none" });
+  }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   if (method === "GET" && path === "/me/page/documents") {
     const cards = state.documents.map((document) => ({ kind: "text", ...document }));
