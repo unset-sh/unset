@@ -32,8 +32,8 @@ export type ContextGroup = {
   actions: ContextAction[];
   /** Lays a radio group out as brand's menu grid of this many columns (data-menu-grid, data-columns 1 to 5). */
   columns?: number;
-  /** Folds the rows into a submenu opened from one row named by `heading` ("Turn into ▸"), so a long list does not
-   * push the rows after it off a phone's screen. */
+  /** Folds the rows (plain, radio or grid) into a submenu opened from one row named by `heading` ("Turn into ▸"), so
+   * a long list does not push the rows after it off a phone's screen. */
   submenu?: boolean;
 };
 

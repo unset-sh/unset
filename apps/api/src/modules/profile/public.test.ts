@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
+import type { PublicCard } from "../../domains/profile/public-page.ts";
 import type { PublicProfilesPort } from "./service.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -14,30 +15,81 @@ describe("GET /users/:actor/profile", () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "handle.invalid", displayName: "Ada" },
-      documents: [],
+      cards: [],
     }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       did: DID,
       handle: "handle.invalid",
       displayName: "Ada",
-      documents: [],
+      cards: [],
     });
   });
 
-  test("returns the markdown documents in order, as source text", async () => {
+  test("returns the markdown cards in order, as source text", async () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "ada.example.com", description: "Writes about coasts." },
-      documents: [{ text: "# First" }, { text: "Second, with *emphasis*." }],
+      cards: [
+        { kind: "text", text: "# First" },
+        { kind: "text", text: "Second, with *emphasis*." },
+      ],
     }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       did: DID,
       handle: "ada.example.com",
       description: "Writes about coasts.",
-      documents: [{ text: "# First" }, { text: "Second, with *emphasis*." }],
+      cards: [
+        { kind: "text", text: "# First" },
+        { kind: "text", text: "Second, with *emphasis*." },
+      ],
     });
+  });
+
+  test("returns every card kind by kind, in order, with its layout and surface", async () => {
+    const image = { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2a`, cid: "bafy" }, alt: "A shoreline" };
+    const cards: PublicCard[] = [
+      { kind: "text", layout: { x: 0, y: 0, w: 2, h: 2 }, text: "# First", images: [image] },
+      {
+        kind: "pictures",
+        surface: "outlined",
+        images: [{ ...image, crop: { aspect: "1:1", x: 0, y: 0, width: 5000, height: 5000 } }],
+        show: "mosaic",
+      },
+      {
+        kind: "links",
+        surface: "plain",
+        title: "Elsewhere",
+        show: "icons",
+        items: [{ uri: "https://a.example", icon: "github" }],
+      },
+      {
+        kind: "contact",
+        heading: "Say hello",
+        buttons: [
+          { type: "link", uri: "https://cal.example", preset: "book-call" },
+          { type: "email", address: "ada@example.com", label: "Write" },
+        ],
+      },
+      { kind: "code", surface: "outlined", fileName: "a.css", language: "css", text: "a { color: red }" },
+      { kind: "projects", show: "titles", items: [{ title: "A talk", tag: "2026", uri: "https://t.example", image }] },
+      { kind: "skills", items: ["Svelte", "Elysia"] },
+      {
+        kind: "article",
+        uri: "https://blog.example/a",
+        title: "On coasts",
+        cover: image,
+        publishedAt: "2026-11-30T10:00:00Z",
+      },
+    ];
+    const response = await get(DID, async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.example.com" },
+      cards,
+    }));
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { cards: unknown }).cards).toEqual(cards);
   });
 
   test("an unknown actor and a missing record are the same not_found", async () => {

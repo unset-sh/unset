@@ -55,6 +55,21 @@ export type CardKind = keyof typeof CARD_TYPES;
 /** The most rows any kind of card covers: a stored height past it is clamped, and a form refuses one. */
 export const MAX_SPAN = Math.max(...Object.values(CARD_TYPES).map((rules) => rules.max.h));
 
+const kinds = Object.values(CARD_TYPES);
+const least = cells(Math.min(...kinds.map((rules) => rules.min.w)), Math.min(...kinds.map((rules) => rules.min.h)));
+
+/**
+ * The limits of a card whose kind this version does not know (another app's, or one that breaks Unset's rules): any
+ * size some kind takes, from the smallest least to the largest most. It offers no surface, so it is never restyled.
+ */
+export const UNKNOWN_KIND: CardRules = {
+  min: least,
+  max: cells(Math.max(...kinds.map((rules) => rules.max.w)), MAX_SPAN),
+  initial: least,
+  stretches: false,
+  surfaces: [],
+};
+
 const within = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
 
 /** `size` inside `rules`' limits and no wider than `columns`. */

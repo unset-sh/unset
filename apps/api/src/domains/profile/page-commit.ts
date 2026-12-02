@@ -9,6 +9,7 @@
 // does not name (another card kind, another account's address, a card added elsewhere, a second entry for a card, a
 // card whose draft conflicted) keeps its place, so a save cannot move what the editor did not show. A deleted card's
 // entries are all removed first.
+import { sh } from "@unset-sh/lexicons";
 import { CARD_COLLECTION, type CardLayout, cardRef, parsedPage } from "./public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
@@ -20,7 +21,11 @@ export type CardWrite =
     }
   | { readonly op: "delete"; readonly rkey: string; readonly record?: never };
 
-export type DocumentWrite = CardWrite & { readonly collection: typeof CARD_COLLECTION | typeof PAGE_COLLECTION };
+/** The collections a save writes: cards, the page, and the library images new pictures become. */
+export const IMAGE_COLLECTION = sh.unset.embed.image.$nsid;
+export type DocumentWrite = CardWrite & {
+  readonly collection: typeof CARD_COLLECTION | typeof PAGE_COLLECTION | typeof IMAGE_COLLECTION;
+};
 
 /**
  * A card the save names, in its order: its layout, null to remove it, or absent to keep the stored one. A card not on

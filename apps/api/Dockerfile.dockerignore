@@ -5,6 +5,7 @@
 !bun.lock
 !bunfig.toml
 !apps/api/package.json
+!apps/image-worker/package.json
 !apps/web/package.json
 !packages/access/package.json
 !packages/avatar/package.json
@@ -12,6 +13,7 @@
 !packages/card-grid/package.json
 !packages/db/package.json
 !packages/lexicons/package.json
+!packages/picture-metadata/package.json
 !packages/rendering/package.json
 !apps/api/tsconfig.json
 !apps/api/src/

@@ -44,6 +44,9 @@
         "src/adapters/auth/cli-config.ts",
       ],
     },
+    "apps/image-worker": {
+      "entry": ["src/job.ts", "src/**/*.test.ts"],
+    },
     "apps/web": {
       // The shadcn-svelte files are pinned by hash (ui/source.json) and offer every part of a component, used or
       // not. They are entries, so what they import counts as used and their own exports are not reported.
@@ -68,6 +71,7 @@
       // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
       "ignoreDependencies": ["@atproto/lex"],
     },
+    "packages/picture-metadata": { "entry": ["src/**/*.test.ts"] },
     "packages/rendering": {
       // src/index.ts is the package entry: its exports map names dist/index.js, built from it.
       "entry": ["src/index.ts", "src/**/*.test.ts", "tests/**/*.test.ts"],

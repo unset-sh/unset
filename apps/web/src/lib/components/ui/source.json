@@ -182,7 +182,7 @@
     {
       "path": "src/lib/components/ui/code-block/code-block-content.svelte",
       "from": "site/gallery/src/lib/registry/ui/code-block/code-block-content.svelte",
-      "sha256": "7e935f521f321b94e83c4a30e3ab7ab67f22e59bd8494be9e05bac618000c7b5"
+      "sha256": "e4f8cc298788a2f23dda90b2d840e714da944c141b643616ac78ba0fc717d4dc"
     },
     {
       "path": "src/lib/components/ui/code-block/code-block-copy-button.svelte",
@@ -490,6 +490,41 @@
       "sha256": "843e6f031021c365665e0de10bb9862fa8dba12066336fbd3348fa0078028bcc"
     },
     {
+      "path": "src/lib/components/ui/empty/empty-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-content.svelte",
+      "sha256": "fe5eb5b53e5f49f6cfe31f9942bce2f739cf0d3a41e695334e16195e85eb5194"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-description.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-description.svelte",
+      "sha256": "c3d28a3737e2c104b0a2bba6538f9e4e696fb21066cf66535c2ce4b21c781ccd"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-header.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-header.svelte",
+      "sha256": "df3920f16c87bbb7ef4f92014213d75ebceb6b6238cbab64c75ebe13e4a91109"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-media.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-media.svelte",
+      "sha256": "323635cfe2254e06bcc7ca70be24411ea1dd32a022dd8150238ca95f18563dcb"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty-title.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty-title.svelte",
+      "sha256": "f344f64074aa2d338b36f7a3eb4528a081a6def6176225f734e41620b8dde757"
+    },
+    {
+      "path": "src/lib/components/ui/empty/empty.svelte",
+      "from": "site/gallery/src/lib/registry/ui/empty/empty.svelte",
+      "sha256": "71e266fd2f56e2ef463b61754d1fc55ec89e06a3338b1504c7565bedc9880c2c"
+    },
+    {
+      "path": "src/lib/components/ui/empty/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/empty/index.ts",
+      "sha256": "2969750549e68f2cf14e8a6f46bdaf93bdd4a6fe252b000e802805c94f4a0f26"
+    },
+    {
       "path": "src/lib/components/ui/field/field-content.svelte",
       "from": "site/gallery/src/lib/registry/ui/field/field-content.svelte",
       "sha256": "340d9cceb0e4ed43b24dd4bb4e29492e49975b750711baf119d13a26e7dcda6f"
@@ -615,6 +650,86 @@
       "sha256": "9ffcff650f61f1c19aae78b92c6af88d3b97eaf007a18b9020fc02c069605d05"
     },
     {
+      "path": "src/lib/components/ui/native-select/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/native-select/index.ts",
+      "sha256": "5b4a2b59e247be89e9586dd8e82e3e6578698be5ca03e5332d70383646ff201a"
+    },
+    {
+      "path": "src/lib/components/ui/native-select/native-select-opt-group.svelte",
+      "from": "site/gallery/src/lib/registry/ui/native-select/native-select-opt-group.svelte",
+      "sha256": "03a638c33a2c98a9e2b027404368e84d45b68a9052bffd5f26c12939c6b8053e"
+    },
+    {
+      "path": "src/lib/components/ui/native-select/native-select-option.svelte",
+      "from": "site/gallery/src/lib/registry/ui/native-select/native-select-option.svelte",
+      "sha256": "7e0484e0287f6000681b6278358af1a33d93078239f9276ff006e868b6adaf32"
+    },
+    {
+      "path": "src/lib/components/ui/native-select/native-select.svelte",
+      "from": "site/gallery/src/lib/registry/ui/native-select/native-select.svelte",
+      "sha256": "6d443bbb2db512347f59642488157d606fb2ada74eaebf08d08ddbae148e76b8"
+    },
+    {
+      "path": "src/lib/components/ui/popover/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/popover/index.ts",
+      "sha256": "6d1d43ce7deeebfa752727224c91962335fbc9fedd1ff007cffcdc4efc4e264f"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover-close.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover-close.svelte",
+      "sha256": "bec13457158cb16ba4a0d45789ef2a6b6f3b2c84e14c819ebfa8eca76baced77"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover-content.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover-content.svelte",
+      "sha256": "148ee673f92baa4d5832009a0bf358fde6bc6df384631b277349bcd8dc9e786b"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover-description.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover-description.svelte",
+      "sha256": "db1f0507b7ec871dd478de37c2018d4f110947d02deb5933f8bbd436e60d22ff"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover-header.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover-header.svelte",
+      "sha256": "b0a5d9c6cfe0a86ad6fbf50126c4d00daeb1de551bc323e0fb9aa2499abe88cc"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover-portal.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover-portal.svelte",
+      "sha256": "4db64c036aace1359a29d703a842998a6c74b17e84900eb6289cedc5f37ff43a"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover-title.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover-title.svelte",
+      "sha256": "b00c143783a0c8f183bd384c61069d5e4081a67aba6f640885e0467171d03610"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover-trigger.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover-trigger.svelte",
+      "sha256": "4ac9eba1497f42eab6934aaf7b58ce0485e9eb05aa3fea5733d7251d2705f5ca"
+    },
+    {
+      "path": "src/lib/components/ui/popover/popover.svelte",
+      "from": "site/gallery/src/lib/registry/ui/popover/popover.svelte",
+      "sha256": "9697cf96a4ab4970b93e0aafd3962aaa21a97d88d2976886f2a7dd22db87b1ca"
+    },
+    {
+      "path": "src/lib/components/ui/radio-group/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/radio-group/index.ts",
+      "sha256": "362d6e9a225a65e43e6f223a3a4b9aea4a3c3e6fe7f5d66464ee4df3e8df18f5"
+    },
+    {
+      "path": "src/lib/components/ui/radio-group/radio-group-item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/radio-group/radio-group-item.svelte",
+      "sha256": "037f33c9d4ecc6621ad07787abfb1c5666206aa8a2c1312a6a3986995b437ed3"
+    },
+    {
+      "path": "src/lib/components/ui/radio-group/radio-group.svelte",
+      "from": "site/gallery/src/lib/registry/ui/radio-group/radio-group.svelte",
+      "sha256": "bcb639300286b63be9f82e96bcd04a68e3af744b019dbf49d4cccdf963c39412"
+    },
+    {
       "path": "src/lib/components/ui/separator/index.ts",
       "from": "site/gallery/src/lib/registry/ui/separator/index.ts",
       "sha256": "beeaaaab286f1aeff1e43a8ef1c02a60de5e6349780d12af73e9646c6db98bf6"
@@ -633,6 +748,31 @@
       "path": "src/lib/components/ui/textarea/textarea.svelte",
       "from": "site/gallery/src/lib/registry/ui/textarea/textarea.svelte",
       "sha256": "d705ada7f302b7c5188768058596bc4f9cbaaa5103c21e9485897fb3bd4e13d5"
+    },
+    {
+      "path": "src/lib/components/ui/toggle-group/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/toggle-group/index.ts",
+      "sha256": "bf1fbf2a05265a8520afd79845049548688b1c040441892fec5d8fc8d4971585"
+    },
+    {
+      "path": "src/lib/components/ui/toggle-group/toggle-group-item.svelte",
+      "from": "site/gallery/src/lib/registry/ui/toggle-group/toggle-group-item.svelte",
+      "sha256": "1a8bf61f7927578070815ac8020ab5a19c60c0d63c38a3803009858942d2e1fa"
+    },
+    {
+      "path": "src/lib/components/ui/toggle-group/toggle-group.svelte",
+      "from": "site/gallery/src/lib/registry/ui/toggle-group/toggle-group.svelte",
+      "sha256": "ffb7c3dd00d87ba82e1331428b2371573e99f691c2f463610299170be7466867"
+    },
+    {
+      "path": "src/lib/components/ui/toggle/index.ts",
+      "from": "site/gallery/src/lib/registry/ui/toggle/index.ts",
+      "sha256": "96772363857f0c48a0b412dd27a84857a5940273e02b583ae03ebcf2aeda50ef"
+    },
+    {
+      "path": "src/lib/components/ui/toggle/toggle.svelte",
+      "from": "site/gallery/src/lib/registry/ui/toggle/toggle.svelte",
+      "sha256": "324c0a7c77844c729b16add969a4725524170e93380c0f427d63eb4387f36ab8"
     },
     {
       "path": "src/lib/utils.ts",

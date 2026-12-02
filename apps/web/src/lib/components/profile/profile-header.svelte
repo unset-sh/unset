@@ -31,49 +31,49 @@
 </script>
 
 <div class="group/profile">
-  <header class="flex flex-wrap items-center gap-4 md:gap-5">
-    <div class="flex min-w-0 items-center gap-4 md:gap-5">
-      <!-- A native popover: the button toggles it, Esc and a click outside close it (HTML popover, "auto"). -->
-      <button
-        type="button"
-        popovertarget={panelId}
-        popovertargetaction="toggle"
-        aria-label="About {name}"
-        class="relative flex shrink-0 cursor-pointer rounded-xl [anchor-name:--profile-avatar] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+  <!-- Brand's profile header: the avatar, the name with the handle under it, and the view switch at the far end. -->
+  <header data-profile-header>
+    <!-- A native popover: the button toggles it, Esc and a click outside close it (HTML popover, "auto"). -->
+    <button
+      type="button"
+      popovertarget={panelId}
+      popovertargetaction="toggle"
+      aria-label="About {name}"
+      class="relative flex shrink-0 cursor-pointer rounded-xl [anchor-name:--profile-avatar] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >
+      <GeneratedAvatar {did} size={64} class="md:size-20" />
+      <span
+        aria-hidden="true"
+        class="bg-card text-foreground absolute -end-0.5 -bottom-0.5 flex size-6 items-center justify-center rounded-full border-2 border-background"
       >
-        <GeneratedAvatar {did} size={64} class="md:size-20" />
-        <span
-          aria-hidden="true"
-          class="bg-card text-foreground absolute -end-0.5 -bottom-0.5 flex size-6 items-center justify-center rounded-full border-2 border-background"
-        >
-          <Icon name="open" size={16} class="transition-transform group-has-[:popover-open]/profile:rotate-180" />
-        </span>
-      </button>
-      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-        <h1
-          class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9"
-        >
-          {name}
-        </h1>
-        {#if ownPage !== undefined}
-          <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page. -->
-          <nav aria-label="Page view" class="bg-muted flex shrink-0 gap-0.5 rounded-lg p-0.5">
-            <Button
-              href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
-              variant={previewing ? "ghost" : "secondary"}
-              size="sm"
-              aria-current={previewing ? undefined : "page"}>Edit</Button
-            >
-            <Button
-              href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
-              variant={previewing ? "secondary" : "ghost"}
-              size="sm"
-              aria-current={previewing ? "page" : undefined}>Public</Button
-            >
-          </nav>
-        {/if}
-      </div>
+        <Icon name="open" size={16} class="transition-transform group-has-[:popover-open]/profile:rotate-180" />
+      </span>
+    </button>
+    <div class="min-w-0">
+      <h1 class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9">
+        {name}
+      </h1>
+      {#if handle}
+        <p data-profile-handle>@{handle}</p>
+      {/if}
     </div>
+    {#if ownPage !== undefined}
+      <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page. -->
+      <nav aria-label="Page view" data-view-switch class="bg-muted flex shrink-0 gap-0.5 rounded-lg p-0.5">
+        <Button
+          href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
+          variant={previewing ? "ghost" : "secondary"}
+          size="sm"
+          aria-current={previewing ? undefined : "page"}><Icon name="edit" size={16} />Edit</Button
+        >
+        <Button
+          href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
+          variant={previewing ? "secondary" : "ghost"}
+          size="sm"
+          aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Public</Button
+        >
+      </nav>
+    {/if}
   </header>
   <section
     id={panelId}

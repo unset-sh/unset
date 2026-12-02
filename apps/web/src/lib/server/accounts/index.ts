@@ -3,6 +3,9 @@
 // page may show, so no backend word reaches a route.
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
+import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
+import type { LibraryImageAddress } from "../../card-board/library-image.ts";
+import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
@@ -18,22 +21,12 @@ export type Profile = {
   readonly description?: string;
 };
 
-/** One markdown card on a public page. The text is the document source; `layout` is its place on the page's grid. */
-export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
-
-/** One markdown card the owner can save, with the CID the editor opened, its place on the grid and its surface. */
-export type OwnedDocument = {
-  readonly rkey: string;
-  readonly cid: string;
-  readonly text: string;
-  readonly layout?: CardLayout;
-  readonly surface?: Surface;
-};
-
 /**
- * One card in a save, in the page's reading order. An edit with an empty rkey and CID creates the card; an absent
- * layout or surface keeps the stored one. A place only orders and lays out a saved card, without its words. A delete
- * names the CID it opened.
+ * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
+ * creates the card; an absent layout or surface keeps the stored one. A place only orders and lays out a saved card of
+ * any kind. A restyle changes only its surface (and its layout when one is given). A content entry writes what a saved
+ * card of any kind but text holds (#lib/card-board/content.ts), and its surface when one is given; with an empty rkey
+ * and CID it creates a card of that kind, with its layout and surface. A delete names the CID it opened.
  */
 export type DocumentDraft =
   | {
@@ -44,6 +37,20 @@ export type DocumentDraft =
       readonly surface?: Surface;
     }
   | { readonly rkey: string; readonly cid: string; readonly place: true; readonly layout?: CardLayout }
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly content: ItemContent;
+      readonly layout?: CardLayout;
+      readonly surface?: Surface;
+    }
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly restyle: true;
+      readonly surface: Surface;
+      readonly layout?: CardLayout;
+    }
   | { readonly rkey: string; readonly cid: string; readonly delete: true };
 
 export type DocumentSave = {
@@ -51,11 +58,23 @@ export type DocumentSave = {
   readonly deleted: readonly { readonly rkey: string; readonly index: number }[];
   /** Changed since the editor opened it, or a commit that may have landed: reload before saving again. */
   readonly conflicts: readonly { readonly rkey: string; readonly index: number }[];
-  readonly refused: readonly { readonly rkey: string; readonly code: string; readonly index: number }[];
+  /** `field`, for a content entry, names the field refused inside its content ("items/3/uri"). */
+  readonly refused: readonly {
+    readonly rkey: string;
+    readonly code: string;
+    readonly index: number;
+    readonly field?: string;
+  }[];
   /** Not written; saving again is safe. A new card's rkey is empty in every list but `saved`. */
   readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
+
+/**
+ * A picture the API converted and keeps for a day (POST /me/images): the id a save's image use names as `draft`, and
+ * the stored file's size in pixels.
+ */
+export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
 
 /** Who sees a member's profile: everyone, signed-in members, or only them. */
 export type Visibility = "public" | "signed-in" | "owner-only";
@@ -143,21 +162,26 @@ export type Accounts = {
    * cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** A public profile for a DID or handle, and the markdown cards on its public page. No session. */
+  /** A public profile for a DID or handle, and every card on its public page that web can draw, in page order. No session. */
   publicProfile(
     actor: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; profile: Profile; documents: readonly PublicDocument[] } | Refusal>;
+  ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[] } | Refusal>;
+  /**
+   * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
+   * Backend checked it is that file and WebP; the bytes never change for that address. No session.
+   */
+  libraryImage(image: LibraryImageAddress, deadline: AbortSignal): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** The member's markdown cards, including ones a public page would hide. */
-  ownDocuments(
-    token: string,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true; documents: readonly OwnedDocument[] } | Refusal>;
+  /**
+   * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
+   * of a kind web does not know as `unknown`.
+   */
+  ownCards(token: string, deadline: AbortSignal): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
   /**
    * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
    * answer's rkey and CID replace the draft's.
@@ -167,6 +191,11 @@ export type Accounts = {
     documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
+  /**
+   * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+   * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
+   */
+  uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
   visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
   setVisibility(

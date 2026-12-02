@@ -778,15 +778,173 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             handle: string;
                             displayName?: string;
                             description?: string;
-                            documents: {
+                            cards: ({
+                                kind: "text";
+                                surface?: "filled" | "outlined" | "plain";
                                 text: string;
+                                images?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
-                            }[];
+                            } | {
+                                images: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
+                                show?: "carousel" | "mosaic" | "one";
+                                kind: "pictures";
+                                surface: "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                title?: string;
+                                show?: "icons" | "list";
+                                items: {
+                                    uri: string;
+                                    label?: string;
+                                    description?: string;
+                                    icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
+                                }[];
+                                kind: "links";
+                                surface?: "filled" | "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                heading?: string;
+                                text?: string;
+                                buttons: ({
+                                    type: "link";
+                                    uri: string;
+                                    preset?: "book-call" | "hire" | "subscribe";
+                                    label?: string;
+                                } | {
+                                    type: "email";
+                                    address: string;
+                                    label?: string;
+                                })[];
+                                kind: "contact";
+                                surface?: "filled" | "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                fileName?: string;
+                                language?: string;
+                                text: string;
+                                kind: "code";
+                                surface: "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                title?: string;
+                                show?: "full" | "titles";
+                                items: {
+                                    title: string;
+                                    tag?: string;
+                                    description?: string;
+                                    uri?: string;
+                                    image?: {
+                                        image: {
+                                            uri: string;
+                                            cid: string;
+                                        };
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
+                                    };
+                                }[];
+                                kind: "projects";
+                                surface?: "filled" | "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                items: string[];
+                                kind: "skills";
+                                surface?: "filled" | "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                uri: string;
+                                title: string;
+                                description?: string;
+                                cover?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                };
+                                publishedAt?: string;
+                                kind: "article";
+                                surface?: "filled" | "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            })[];
                         };
                         400: {
                             type: "about:blank";
@@ -862,18 +1020,200 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     headers: unknown;
                     response: {
                         200: {
-                            documents: {
+                            cards: ({
+                                kind: "text";
+                                surface?: "filled" | "outlined" | "plain";
+                                text: string;
+                                images?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
                                 rkey: string;
                                 cid: string;
-                                text: string;
                                 layout?: {
                                     x: number;
                                     y: number;
                                     w: number;
                                     h: number;
                                 };
+                            } | {
+                                images: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                }[];
+                                show?: "carousel" | "mosaic" | "one";
+                                kind: "pictures";
+                                surface: "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                title?: string;
+                                show?: "icons" | "list";
+                                items: {
+                                    uri: string;
+                                    label?: string;
+                                    description?: string;
+                                    icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
+                                }[];
+                                kind: "links";
                                 surface?: "filled" | "outlined" | "plain";
-                            }[];
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                heading?: string;
+                                text?: string;
+                                buttons: ({
+                                    type: "link";
+                                    uri: string;
+                                    preset?: "book-call" | "hire" | "subscribe";
+                                    label?: string;
+                                } | {
+                                    type: "email";
+                                    address: string;
+                                    label?: string;
+                                })[];
+                                kind: "contact";
+                                surface?: "filled" | "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                fileName?: string;
+                                language?: string;
+                                text: string;
+                                kind: "code";
+                                surface: "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                title?: string;
+                                show?: "full" | "titles";
+                                items: {
+                                    title: string;
+                                    tag?: string;
+                                    description?: string;
+                                    uri?: string;
+                                    image?: {
+                                        image: {
+                                            uri: string;
+                                            cid: string;
+                                        };
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
+                                    };
+                                }[];
+                                kind: "projects";
+                                surface?: "filled" | "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                items: string[];
+                                kind: "skills";
+                                surface?: "filled" | "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                uri: string;
+                                title: string;
+                                description?: string;
+                                cover?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                };
+                                publishedAt?: string;
+                                kind: "article";
+                                surface?: "filled" | "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                            } | {
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                kind: "unknown";
+                                surface?: "filled" | "outlined" | "plain";
+                            })[];
                         };
                         400: {
                             type: "about:blank";
@@ -955,6 +1295,151 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                         } | {
                             rkey: string;
                             cid: string;
+                            content: {
+                                title?: string;
+                                show?: "icons" | "list";
+                                items: {
+                                    uri: string;
+                                    label?: string;
+                                    description?: string;
+                                    icon?: "bluesky" | "email" | "github" | "leaflet" | "link" | "mastodon" | "matrix" | "tangled" | "website";
+                                }[];
+                                kind: "links";
+                            } | {
+                                heading?: string;
+                                text?: string;
+                                buttons: ({
+                                    type: "link";
+                                    uri: string;
+                                    preset?: "book-call" | "hire" | "subscribe";
+                                    label?: string;
+                                } | {
+                                    type: "email";
+                                    address: string;
+                                    label?: string;
+                                })[];
+                                kind: "contact";
+                            } | {
+                                fileName?: string;
+                                language?: string;
+                                text: string;
+                                kind: "code";
+                            } | {
+                                items: string[];
+                                kind: "skills";
+                            } | {
+                                title?: string;
+                                show?: "full" | "titles";
+                                items: {
+                                    title: string;
+                                    tag?: string;
+                                    description?: string;
+                                    uri?: string;
+                                    image?: {
+                                        image: {
+                                            uri: string;
+                                            cid: string;
+                                        };
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
+                                    } | {
+                                        draft: string;
+                                        alt: string;
+                                        crop?: {
+                                            aspect: "16:9" | "1:1" | "9:16";
+                                            x: number;
+                                            y: number;
+                                            width: number;
+                                            height: number;
+                                        };
+                                    };
+                                }[];
+                                kind: "projects";
+                            } | {
+                                uri: string;
+                                title: string;
+                                description?: string;
+                                cover?: {
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                } | {
+                                    draft: string;
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                };
+                                publishedAt?: string;
+                                kind: "article";
+                            } | {
+                                images: ({
+                                    image: {
+                                        uri: string;
+                                        cid: string;
+                                    };
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                } | {
+                                    draft: string;
+                                    alt: string;
+                                    crop?: {
+                                        aspect: "16:9" | "1:1" | "9:16";
+                                        x: number;
+                                        y: number;
+                                        width: number;
+                                        height: number;
+                                    };
+                                })[];
+                                show?: "carousel" | "mosaic" | "one";
+                                kind: "pictures";
+                            };
+                            surface?: "filled" | "outlined" | "plain";
+                            layout?: {
+                                x: number;
+                                y: number;
+                                w: number;
+                                h: number;
+                            } | null;
+                        } | {
+                            rkey: string;
+                            cid: string;
+                            restyle: true;
+                            surface: "filled" | "outlined" | "plain";
+                            layout?: {
+                                x: number;
+                                y: number;
+                                w: number;
+                                h: number;
+                            } | null;
+                        } | {
+                            rkey: string;
+                            cid: string;
                             place: true;
                             layout?: {
                                 x: number;
@@ -984,8 +1469,9 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                             }[];
                             refused: {
                                 rkey: string;
-                                code: "card_repeated" | "document_empty" | "document_invalid" | "image_address" | "image_repeat" | "layout_invalid" | "not_listed" | "page_full" | "page_invalid";
+                                code: "card_repeated" | "content_invalid" | "document_empty" | "document_invalid" | "email_invalid" | "image_address" | "image_draft_missing" | "image_new" | "image_repeat" | "kind_mismatch" | "layout_invalid" | "list_too_long" | "not_listed" | "page_full" | "page_invalid" | "surface_invalid" | "text_too_long" | "uri_scheme";
                                 index: number;
+                                field?: string;
                             }[];
                             unsaved: {
                                 rkey: string;
@@ -1193,6 +1679,164 @@ declare function routes(): import("elysia").Elysia<"", "local", {
                     };
                 };
                 error: never;
+            };
+        };
+    };
+} & {
+    me: {
+        images: {
+            post: {
+                body: ArrayBuffer;
+                params: {};
+                query: unknown;
+                headers: unknown;
+                response: {
+                    201: {
+                        id: string;
+                        width: number;
+                        height: number;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session" | "session_ended";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "untrusted_origin" | "uploads_off";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    413: {
+                        type: "about:blank";
+                        title: "Content Too Large";
+                        status: 413;
+                        code: "payload_too_large" | "too_large";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "animated" | "invalid_request" | "too_detailed" | "unreadable" | "unsupported";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    429: {
+                        type: "about:blank";
+                        title: "Too Many Requests";
+                        status: 429;
+                        code: "too_many";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable" | "busy" | "unavailable";
+                    };
+                };
+                error: never;
+            };
+        };
+    };
+    users: {
+        ":actor": {
+            images: {
+                ":rkey": {
+                    ":cid": {
+                        get: {
+                            body: unknown;
+                            params: {
+                                actor: string;
+                                rkey: string;
+                                cid: string;
+                            };
+                            query: unknown;
+                            headers: unknown;
+                            response: {
+                                200: ArrayBuffer;
+                                400: {
+                                    type: "about:blank";
+                                    title: "Bad Request";
+                                    status: 400;
+                                    code: "invalid_request";
+                                };
+                                403: {
+                                    readonly type: "about:blank";
+                                    readonly title: "Forbidden";
+                                    readonly status: 403;
+                                    readonly code: "untrusted_origin";
+                                };
+                                404: {
+                                    type: "about:blank";
+                                    title: "Not Found";
+                                    status: 404;
+                                    code: "not_found";
+                                };
+                                422: {
+                                    type: "about:blank";
+                                    title: "Unprocessable Content";
+                                    status: 422;
+                                    code: "invalid_request";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Unprocessable Content";
+                                    readonly status: 422;
+                                    readonly code: "invalid_request";
+                                };
+                                500: {
+                                    type: "about:blank";
+                                    title: "Internal Server Error";
+                                    status: 500;
+                                    code: "failed";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Internal Server Error";
+                                    readonly status: 500;
+                                    readonly code: "failed";
+                                };
+                                502: {
+                                    type: "about:blank";
+                                    title: "Bad Gateway";
+                                    status: 502;
+                                    code: "failed";
+                                };
+                                503: {
+                                    type: "about:blank";
+                                    title: "Service Unavailable";
+                                    status: 503;
+                                    code: "pds_unreachable";
+                                };
+                            };
+                            error: never;
+                        };
+                    };
+                };
             };
         };
     };

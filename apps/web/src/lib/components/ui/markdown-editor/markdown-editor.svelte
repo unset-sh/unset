@@ -19,8 +19,6 @@
 		/** The editable text's accessible name, or the id of the element that names it. */
 		label?: string;
 		labelledby?: string;
-		/** Put the caret in the editor once it has been created, as for a card just added. */
-		autofocus?: boolean;
 		/** What the card's right-click menu runs on the words; null until the editor exists. */
 		actions?: WordsActions | null | undefined;
 	};
@@ -34,7 +32,6 @@
 		readonly = false,
 		label,
 		labelledby,
-		autofocus = false,
 		actions = $bindable(null),
 		class: className,
 		"data-slot": dataSlot = "markdown-editor",
@@ -143,6 +140,11 @@
 					[Crepe.Feature.TopBar]: false,
 				},
 				featureConfigs: {
+					// No virtual cursor. prosemirror-virtual-cursor 0.4.2 draws its div from the selection alone and has no
+					// option to hide it on blur (dist/index.js: the decoration needs only a text selection), so it stayed
+					// on screen after focus left. Crepe's `virtual: false` (crepe 7.23.0 lib/esm/feature/cursor/index.js)
+					// leaves the browser's own caret, which is only shown while the editor has focus.
+					[Crepe.Feature.Cursor]: { virtual: false },
 					[Crepe.Feature.Placeholder]: {
 						text: placeholder,
 						mode: "block",
@@ -213,7 +215,6 @@
 			naming = repairAccessibility(root);
 			live = { crepe, replaceAll };
 			actions = createWordsActions(crepe, { editorViewCtx, callCommand, commonmark, selectAll });
-			if (autofocus) crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 		})();
 
 		return () => {
@@ -239,8 +240,8 @@
 <style>
   /* Crepe's sheet pads the words by 120px a side and paints a white page. The old editor
      filled the card and used the page's own type, so the words run the width of the card.
-     The caret, the selection bar and the slash menu read Crepe's color variables. Those
-     stay on the page's own tokens, and the caret is not stretched with the paragraphs. */
+     The selection bar and the slash menu read Crepe's color variables. Those
+     stay on the page's own tokens. */
   /* Crepe hangs its slash menu under the caret, absolutely placed in the editor. A brand card clips its overflow,
      which would cut it off; this stays until brand offers a card that does not clip. */
   :global([data-slot="card"]:has(.markdown-editor-host)) {
@@ -283,7 +284,6 @@
     --crepe-font-title: var(--font-heading);
     --crepe-font-code: var(--font-mono);
     --crepe-shadow-1: 0 1px 2px rgb(0 0 0 / 0.24);
-    --prosemirror-virtual-cursor-color: var(--foreground);
   }
 
   .markdown-editor-host :global(.milkdown .ProseMirror) {
@@ -295,13 +295,6 @@
   .markdown-editor-host :global(.milkdown .milkdown-slash-menu) {
     overflow: auto;
     overscroll-behavior: contain;
-  }
-
-  /* The words show where the keyboard is (WCAG 2.4.7): Crepe draws only a caret. */
-  .markdown-editor-host :global(.milkdown .ProseMirror:focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: 4px;
-    border-radius: var(--radius-sm);
   }
 
   /* The code block's language picker and Copy button: a target of at least 24px (WCAG 2.5.8; Crepe draws 20px) that
@@ -318,11 +311,7 @@
     outline-offset: 2px;
   }
 
-  .markdown-editor-host :global(.milkdown .ProseMirror-focused) {
-    --prosemirror-virtual-cursor-color: var(--foreground);
-  }
-
-  .markdown-editor-host :global(.milkdown .ProseMirror > :not(.prosemirror-virtual-cursor)) {
+  .markdown-editor-host :global(.milkdown .ProseMirror > *) {
     width: 100%;
     max-width: none;
   }

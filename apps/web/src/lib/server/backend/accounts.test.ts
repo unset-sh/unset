@@ -275,13 +275,38 @@ describe("backend accounts", () => {
     ).rejects.toThrow(AppError);
   });
 
+  test("the owner's cards are every card on the page, an unknown one included, and nothing web cannot edit", async () => {
+    const cards = [
+      { kind: "text", text: "", rkey: "3jzfcijpj2z2a", cid: "bafyone" },
+      { kind: "skills", items: [], rkey: "3jzfcijpj2z2b", cid: "baftwo", layout: { x: 0, y: 2, w: 2, h: 1 } },
+      { kind: "unknown", rkey: "3jzfcijpj2z2c", cid: "bafthree", surface: "plain" },
+    ];
+    const { accounts, seen } = over(200, { cards });
+    expect(await accounts.ownCards(TOKEN, deadline())).toEqual({ ok: true, cards });
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/me/page/documents");
+    for (const odd of [
+      { kind: "poll", rkey: "3jzfcijpj2z2d", cid: "baffour" },
+      { kind: "toString", rkey: "3jzfcijpj2z2d", cid: "baffour" },
+      { kind: "skills", items: [], rkey: "", cid: "baffour" },
+      { kind: "skills", items: [], rkey: "3jzfcijpj2z2d", cid: "" },
+    ]) {
+      await expect(over(200, { cards: [odd] }).accounts.ownCards(TOKEN, deadline())).rejects.toThrow(AppError);
+    }
+  });
+
   test("a public profile is read with no session", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "handle.invalid", displayName: "Ada" };
-    const documents = [{ text: "A day on the coast." }];
-    const { accounts, seen } = over(200, { ...profile, documents });
-    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, documents });
+    const cards = [
+      { kind: "text", text: "A day on the coast." },
+      { kind: "skills", items: ["Svelte"], layout: { x: 0, y: 2, w: 2, h: 1 } },
+    ];
+    const { accounts, seen } = over(200, { ...profile, cards });
+    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards });
     expect(seen[0]?.headers.has("authorization")).toBe(false);
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
+    await expect(
+      over(200, { ...profile, cards: [{ kind: "text", text: " " }] }).accounts.publicProfile("x", deadline()),
+    ).rejects.toThrow(AppError);
     const missing = over(404, problem(404, "not_found")).accounts;
     expect(await missing.publicProfile("missing.example", deadline())).toEqual({ ok: false, code: "http.not_found" });
     await expect(over(400, problem(400, "invalid_request")).accounts.publicProfile("x", deadline())).resolves.toEqual({
@@ -294,6 +319,37 @@ describe("backend accounts", () => {
       ok: false,
       code: "service.unavailable",
     });
+  });
+
+  test("a_library_image_is_its_bytes_from_the_address_with_no_session", async () => {
+    const file = new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80]);
+    const image = {
+      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+      rkey: "3jzfcijpj2z2i",
+      cid: "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm",
+    };
+    const seen: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(String(input));
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      return new Response(file, { headers: { "content-type": "application/octet-stream" } });
+    }) as typeof fetch;
+    const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
+    const read = await accounts.libraryImage(image, deadline());
+    expect(read.ok && new Uint8Array(read.bytes)).toEqual(file);
+    expect(seen).toEqual([
+      `http://backend.internal:3000/users/${encodeURIComponent(image.did)}/images/${image.rkey}/${image.cid}`,
+    ]);
+    expect(await over(404, problem(404, "not_found")).accounts.libraryImage(image, deadline())).toEqual({
+      ok: false,
+      code: "http.not_found",
+    });
+    expect(await over(502, problem(502, "failed")).accounts.libraryImage(image, deadline())).toEqual({
+      ok: false,
+      code: "service.unavailable",
+    });
+    // A JSON answer to an image is out of contract.
+    await expect(over(200, { bytes: [] }).accounts.libraryImage(image, deadline())).rejects.toThrow(AppError);
   });
 
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
@@ -423,5 +479,64 @@ describe("backend accounts", () => {
     await expect(refused).rejects.toThrow("service.unavailable");
     await expect(down.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     expect(await down.signOut(TOKEN, deadline())).toEqual({ ok: false, code: "logout.failed" });
+  });
+
+  test("a_picture_goes_as_its_bytes_with_the_bearer_and_comes_back_as_a_draft", async () => {
+    const draft = { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 2560, height: 1440 };
+    const { accounts, seen } = over(201, draft);
+    const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
+    const signal = deadline();
+    expect(await accounts.uploadImage(TOKEN, bytes, signal)).toEqual({ ok: true, draft });
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/me/images");
+    expect(seen[0]?.method).toBe("POST");
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.get("content-type")).toBe("application/octet-stream");
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.body).toBe(bytes);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("each_picture_refusal_is_mapped_and_an_answer_outside_the_contract_is_unavailable", async () => {
+    for (const [status, code, mapped] of [
+      [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [403, "forbidden", { ok: false, code: "picture.forbidden" }],
+      [403, "uploads_off", { ok: false, code: "picture.off" }],
+      [413, "too_large", { ok: false, code: "picture.too_large" }],
+      [413, "payload_too_large", { ok: false, code: "picture.too_large" }],
+      [422, "unsupported", { ok: false, code: "picture.unsupported" }],
+      [422, "animated", { ok: false, code: "picture.animated" }],
+      [422, "unreadable", { ok: false, code: "picture.unreadable" }],
+      [422, "too_detailed", { ok: false, code: "picture.too_detailed" }],
+      [422, "invalid_request", { ok: false, code: "picture.unsupported" }],
+      [429, "too_many", { ok: false, code: "picture.too_many" }],
+      [503, "busy", { ok: false, code: "picture.busy" }],
+      [503, "unavailable", { ok: false, code: "picture.unavailable" }],
+      [503, "authorization_unavailable", { ok: false, code: "picture.unavailable" }],
+      [500, "failed", { ok: false, code: "picture.unavailable" }],
+    ] as const) {
+      expect(
+        await over(status, problem(status, code)).accounts.uploadImage(
+          TOKEN,
+          new Blob([new Uint8Array(1)]),
+          deadline(),
+        ),
+      ).toEqual(mapped);
+    }
+    for (const [status, body] of [
+      [403, problem(403, "untrusted_origin")],
+      [201, { id: "not-a-uuid", width: 1, height: 1 }],
+      [201, { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 9999, height: 1 }],
+      [500, "not json"],
+    ] as const) {
+      await expect(
+        over(status, body).accounts.uploadImage(TOKEN, new Blob([new Uint8Array(1)]), deadline()),
+      ).rejects.toThrow("service.unavailable");
+    }
+  });
+
+  test("a_save_from_a_sign_in_without_picture_scopes_asks_to_sign_in_again", async () => {
+    const { accounts } = over(403, problem(403, "scope_missing"));
+    expect(await accounts.saveDocuments(TOKEN, [], deadline())).toEqual({ ok: false, code: "profile.sign_in_again" });
   });
 });

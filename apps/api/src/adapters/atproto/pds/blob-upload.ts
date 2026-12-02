@@ -5,6 +5,7 @@
 // the first. The egress guard carries uploadBlob under its upload policy (adapters/egress/library-fetch.ts).
 import type { BlobRef } from "@atproto/api";
 import type { AvatarPorts, StoredBlob } from "../../../domains/profile/generated-avatar.ts";
+import type { Did } from "../../../domains/identity/index.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { failureOf, operationContext, RECORD_OPERATION_MS } from "./record-store.ts";
 import type { PdsCall } from "./repo-record.ts";
@@ -22,6 +23,27 @@ const stored = (blob: BlobRef): StoredBlob => ({
   mimeType: blob.mimeType,
   size: blob.size,
 });
+
+/**
+ * The card picture port (domains/profile/card-repo.ts `uploadPicture`): one WebP a draft holds, to the member's own
+ * PDS, under `blob:image/webp` (oauth/scopes.ts). Its own deadline, as one avatar upload has.
+ */
+export function createWebpUpload(pdsCall: PdsCall, operationMs = AVATAR_UPLOAD_MS) {
+  return async (
+    did: Did,
+    webp: Uint8Array,
+  ): Promise<
+    { readonly ok: true; readonly file: StoredBlob } | { readonly ok: false; readonly failure: StoreFailure }
+  > => {
+    const result = await pdsCall(
+      operationContext(operationMs),
+      did,
+      async (agent) => (await agent.com.atproto.repo.uploadBlob(webp, { encoding: "image/webp" })).data.blob,
+      { idempotent: true },
+    );
+    return result.kind === "ok" ? { ok: true, file: stored(result.value) } : { ok: false, failure: failureOf(result) };
+  };
+}
 
 export function createPictureUpload(pdsCall: PdsCall, operationMs = AVATAR_UPLOAD_MS): AvatarPorts["upload"] {
   return async (did, pictures) => {

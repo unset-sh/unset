@@ -3,7 +3,7 @@
 import { Elysia } from "elysia";
 import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -25,6 +25,8 @@ export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
   readonly cards: CardRepo;
+  /** The member's uploaded drafts (domains/image/upload.ts), which a content write may publish. */
+  readonly images: DraftPictures;
   readonly authorizer: Authorizer;
 };
 
@@ -36,7 +38,7 @@ export const PAGE_ACCESS = {
   "PATCH /me/page/documents": { resource: "profile", action: "update" },
 } as const;
 
-export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
+export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageDeps) {
   return new Elysia({ name: "page" })
     .get(
       "/me/page/documents",
@@ -50,10 +52,11 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           ...ALWAYS,
         },
         detail: {
-          summary: "The caller's markdown cards",
+          summary: "The caller's cards",
           description:
-            "Reads the caller's main page and the markdown cards it lists, including a page that is not public. " +
-            "Each document carries the card's record key and the CID a later save must swap on.",
+            "Reads the caller's main page and the cards it lists, including a page that is not public. `cards` " +
+            "holds every card a reader would show, in page order, in the public profile's shape (`kind`, `surface`, " +
+            "the typed body, `layout`), each with its record key and the CID a later save must swap on.",
           tags: ["page"],
         },
       },
@@ -64,7 +67,9 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         if (decision === "deny") return status(403, problem(403, "forbidden"));
         const result = await readOwnedDocuments(cards, session.did);
-        if (result.ok) return { documents: result.documents.map((document) => ({ ...document })) };
+        if (result.ok) {
+          return { cards: result.cards.map((card) => ({ ...card })) };
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":
@@ -94,13 +99,37 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           400: BadBody,
         },
         detail: {
-          summary: "Save markdown the caller changed",
+          summary: "Save the cards the caller changed",
           description:
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
-            "editor opened. A text or `surface` change updates that card. `delete: true` deletes it and removes its " +
-            "page entries. `place: true`, with a rkey, CID and an optional `layout`, places the card without writing its " +
-            "record, so a save that only moves cards does not send their text. An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
+            "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
+            "card of any kind and removes its page entries. `place: true`, with a rkey, CID and an optional " +
+            "`layout`, places a card of any kind without writing its record, so a save that only moves cards " +
+            "does not send their content. `restyle: true`, with a rkey, CID, `surface` and an optional " +
+            "`layout`, places a card of any kind and writes its record with only `surface` changed; a surface " +
+            "its kind does not offer (filled on pictures or code), or a kind this version does not know, is " +
+            "`surface_invalid`. `content`, with a rkey and CID, writes the content of a card of any kind but " +
+            "markdown in the shape the read gives it (`kind` and its body, without `surface`), and places the card " +
+            "as `place` does. The body replaces every field the read shows, each item, button and image whole; a " +
+            "link, or a project item's address, that is not http or https, which the read leaves out, is dropped. " +
+            "The record's other fields, the " +
+            "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +
+            "after the written ones. Its kind must be the stored card's (`kind_mismatch`). An image use names a " +
+            "library image already on the card (`image_new` otherwise), or a draft from `POST /me/images` as " +
+            "`{draft, alt, crop?}`: the save sends the draft's file to the caller's PDS and creates its library " +
+            "image (sh.unset.embed.image) in the same commit as the card, one image per draft however often it is " +
+            "used. A draft that expired or is not the caller's is `image_draft_missing`; a draft store that does not " +
+            "answer leaves the card unsaved. A picture is listed once " +
+            "(`image_repeat`): a pictures card stored with the same picture twice refuses every change that keeps " +
+            "both until the duplicate is removed. The whole record is checked against the lexicon; a refusal names the first refused " +
+            "`field` inside the content (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`): a " +
+            "link that is not http or https (`uri_scheme`), an email that is not one plain address " +
+            "(`email_invalid`), a lexicon length (`text_too_long`, `list_too_long`) or another lexicon rule, such " +
+            "as a `publishedAt` that is not a datetime (`content_invalid`). Content sent back as it was read " +
+            "writes nothing. A layout the save " +
+            "changes must fit the board at that card's kind's sizes " +
+            "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
             "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
@@ -127,7 +156,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           }
           seen.add(rkey);
         }
-        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString());
+        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString(), images);
         return {
           saved: result.saved.map((document) => ({ ...document })),
           deleted: result.deleted.map((document) => ({ ...document })),

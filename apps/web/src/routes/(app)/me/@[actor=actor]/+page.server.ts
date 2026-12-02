@@ -1,5 +1,5 @@
-// GET and POST /me/@<actor>: the signed-in member's page. Save sends changed cards, new cards with an empty rkey,
-// deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
+// GET and POST /me/@<actor>: the signed-in member's page, every card of every kind. Save sends changed text cards, new
+// cards with an empty rkey, the content of cards whose items changed, restyled and deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
 // and surface when they changed. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor
 // stores next. A save that fails, or a session that ended, stays on the page with the words unsaved. `?view=public`
 // previews the public read.
@@ -13,7 +13,7 @@ import { profileName } from "../../@[actor=actor]/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
-import { draftsOfForm } from "./save-form.ts";
+import { draftsOfForm, opOf } from "./save-form.ts";
 
 function memberOf(locals: App.Locals): Member {
   if (locals.member === undefined) throw new Error("own page: reached without a session");
@@ -29,8 +29,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     return {
       profile: null,
       name: "",
-      documents: [],
-      publicDocuments: [],
+      cards: [],
+      publicCards: [],
       asPublic: false,
       error: messageOf(read.code),
     };
@@ -43,8 +43,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       return {
         profile: null,
         name: "",
-        documents: [],
-        publicDocuments: [],
+        cards: [],
+        publicCards: [],
         asPublic: true,
         error: messageOf(shown.code),
       };
@@ -52,18 +52,18 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     return {
       profile: shown.profile,
       name: profileName(shown.profile),
-      documents: [],
-      publicDocuments: shown.documents,
+      cards: [],
+      publicCards: shown.cards,
       asPublic: true,
       error: null,
     };
   }
-  const page = await services().accounts.ownDocuments(member.token, locals.deadline);
+  const page = await services().accounts.ownCards(member.token, locals.deadline);
   return {
     profile: read.profile,
     name: profileName(read.profile),
-    documents: page.ok ? page.documents : [],
-    publicDocuments: [],
+    cards: page.ok ? page.cards : [],
+    publicCards: [],
     asPublic: false,
     error: page.ok ? null : messageOf(page.code),
   };
@@ -77,28 +77,37 @@ export const actions = {
     // The body as the editor would send these entries, line ends already turned to `\n`.
     const body = new URLSearchParams();
     for (const document of documents) {
-      body.append("op", "delete" in document ? "delete" : "place" in document ? "place" : "edit");
+      body.append("op", opOf(document));
       body.append("rkey", document.rkey);
       body.append("cid", document.cid);
       body.append("text", "text" in document ? document.text : "");
       body.append("layout", "layout" in document && document.layout !== undefined ? layoutField(document.layout) : "");
       body.append("surface", "surface" in document && document.surface !== undefined ? document.surface : "");
+      body.append("content", "content" in document ? JSON.stringify(document.content) : "");
     }
     if (new TextEncoder().encode(body.toString()).length > MAX_SAVE_BYTES) {
       return fail(413, { error: messageOf("http.payload_too_large"), save: null });
     }
     const saved = await services().accounts.saveDocuments(member.token, documents, locals.deadline);
     if (!saved.ok) {
-      const save: DocumentSave | null = saved.sessionEnded
-        ? {
-            saved: [],
-            deleted: [],
-            conflicts: [],
-            refused: [],
-            unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
-            stopped: "session_ended",
-          }
-        : null;
+      // A sign-in that ended, or one from before pictures could be added, stops the whole save: nothing was written,
+      // and the page says to sign in again.
+      const stopped = saved.sessionEnded
+        ? "session_ended"
+        : saved.code === "profile.sign_in_again"
+          ? "scope_missing"
+          : undefined;
+      const save: DocumentSave | null =
+        stopped === undefined
+          ? null
+          : {
+              saved: [],
+              deleted: [],
+              conflicts: [],
+              refused: [],
+              unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
+              stopped,
+            };
       return fail(saved.sessionEnded ? 401 : ERROR_CODES[saved.code].status, {
         error: messageOf(saved.code),
         save,

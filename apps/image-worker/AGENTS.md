@@ -1,0 +1,26 @@
+# Image worker
+
+Apply the [root instructions](../../AGENTS.md). This app turns one uploaded picture into the file an
+`sh.unset.embed.image` library record holds: a WebP of at most 1,500,000 bytes, longest side 2560 px, sRGB, upright,
+with no metadata. Alex chose a separate worker on 2026-12-01 (thread "Upload profile pictures to the PDS"), so a
+decoder exploit never runs beside the API's keys, database roles or sessions; old ADR 0070 (`Undefined6799/unset`,
+accepted 2026-11-20) set the limits.
+
+Use `platform-engineer` for its image and Compose service, `code-security-reviewer` for the decoding boundary and
+`test-engineer` for its tests, through the [specialist guide](../../.agents/specialists/README.md).
+
+## Local rules
+
+- It holds only its own TLS identity: no database role, store key, session or other secret. Never add one. It answers
+  only over mutual TLS (`src/listen.ts`; plain loopback HTTP in dev and test alone), and its only caller is the API,
+  on an internal network with no route out (`deploy/services/image-worker/compose.yaml`).
+- sharp is imported only in `src/convert.ts`. Every libvips loader stays blocked except JPEG, PNG, WebP and the HEIF
+  loader for AVIF; HEIC is refused before decoding. Widening the list is a security change: ask first.
+- Each conversion runs in its own process (`src/job.ts`) with an empty environment, killed after its time limit; at
+  most two run at once and the next caller gets `busy`. Keep both limits within the service's 1 GiB.
+- The output must fit `sh.unset.embed.image`: change the limits with the lexicon, never past it.
+
+## Completion checks
+
+Run `bun run check` here (types and tests). After a Dockerfile or dependency change, build the image from the
+repository root (`docker build -f apps/image-worker/Dockerfile .`) and convert one picture through `POST /convert`.

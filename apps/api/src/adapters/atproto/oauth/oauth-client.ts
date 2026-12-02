@@ -25,6 +25,7 @@ import type { Logger } from "../../../shared/log/index.ts";
 import { ConfigError, type Secret } from "../../../shared/config/index.ts";
 import type { OAuthClientMetadata } from "../../../modules/session/service.ts";
 import type { Fetch } from "../../egress/index.ts";
+import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { didResolverForOAuth, handleResolverForOAuth } from "./identity-resolvers.ts";
 import { SCOPE } from "./scopes.ts";
 
@@ -229,9 +230,9 @@ export async function createOAuthClient(options: OAuthClientOptions) {
     sessionStore: withJwk<Session, SavedSession>(options.sessionStore),
     runtimeImplementation: runtimeImplementation(options.requestLock),
     // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; no @atproto package calls it, and a
-    // preconnect would open a socket outside the guard, so it does nothing here. The guard caps the body before the
-    // library parses it (egress/library-fetch.ts: 1 MiB, 10 s).
-    fetch: Object.assign(options.fetch.bind(undefined), {
+    // preconnect would open a socket outside the guard, so it does nothing here. boundAtprotoFetch counts the
+    // response before the library parses it, including when this fetch is already the egress guard's.
+    fetch: Object.assign(boundAtprotoFetch(options.fetch), {
       preconnect: () => undefined,
     }),
     handleResolver: handleResolverForOAuth(options.network),

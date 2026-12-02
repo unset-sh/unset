@@ -16,7 +16,8 @@ services:
     environment:
       POSTGRES_PASSWORD: local-only
     ports: ["127.0.0.1:5432:5432"]
-  # web's shared rate limits (apps/web/src/lib/server/valkey/). Valkey 9.0.8 by digest (docker.io/valkey/valkey, tag
+  # web's shared rate limits (apps/web/src/lib/server/valkey/) and the API's picture drafts
+  # (apps/api/src/adapters/valkey/). Valkey 9.0.8 by digest (docker.io/valkey/valkey, tag
   # digest read 2026-11-26), the image CI starts; nothing kept on disk. For the tests:
   # VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests
   valkey:

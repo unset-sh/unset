@@ -19,6 +19,7 @@ COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the server's production tree is installed, with no
 # lifecycle scripts (bunfig.toml).
 COPY apps/api/package.json apps/api/
+COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/
 COPY packages/avatar/package.json packages/avatar/
@@ -26,6 +27,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
+COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 

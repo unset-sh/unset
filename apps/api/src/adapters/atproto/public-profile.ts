@@ -4,10 +4,11 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { extractPdsUrl } from "@atproto/did";
-import { publicDocuments, type PublicDocument } from "../../domains/profile/public-page.ts";
+import { type PublicCard, publicPage } from "../../domains/profile/public-page.ts";
 import { readField } from "../../domains/profile/profile.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
+import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
 
 const PROFILE = { collection: "sh.unset.actor.profile", rkey: "self" } as const;
@@ -20,7 +21,11 @@ export type PublicProfile = {
 };
 
 export type PublicProfileResult =
-  | { readonly ok: true; readonly profile: PublicProfile; readonly documents: readonly PublicDocument[] }
+  | {
+      readonly ok: true;
+      readonly profile: PublicProfile;
+      readonly cards: readonly PublicCard[];
+    }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
 export type PublicProfileOptions = {
@@ -41,9 +46,9 @@ async function txtFor(hostname: string, timeoutMs: number): Promise<string[] | n
 }
 
 export function createPublicProfiles(options: PublicProfileOptions) {
-  // The resolvers and the Agent parse the response; the egress guard has capped it already (libraryFetch).
+  // The resolvers and the Agent parse the response, so it is capped first (bounded-fetch.ts).
   // Bun's Fetch type adds preconnect. Nothing here calls it, and a preconnect would open a socket outside the guard.
-  const fetch = Object.assign(options.fetch.bind(undefined), { preconnect: () => undefined });
+  const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
   const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
   const handles = new AtprotoHandleResolver({
     fetch,
@@ -67,10 +72,10 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       }
       const record = await readPublicRecord(fetch, service, resolved.did, PROFILE.collection, PROFILE.rkey);
       if (!record.ok) return record;
-      const documents = await publicDocuments(resolved.did, (collection, rkey) =>
+      const page = await publicPage(resolved.did, (collection, rkey) =>
         readPublicRecord(fetch, service, resolved.did, collection, rkey),
       );
-      if (!documents.ok) return documents;
+      if (!page.ok) return page;
       const displayName = readField("displayName", record.value);
       const description = readField("description", record.value);
       return {
@@ -81,7 +86,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           ...(displayName === undefined ? {} : { displayName }),
           ...(description === undefined ? {} : { description }),
         },
-        documents: documents.documents,
+        cards: page.cards,
       };
     },
   };

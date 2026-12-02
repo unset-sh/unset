@@ -1,6 +1,7 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { Did } from "../../domains/identity/index.ts";
+import type { PublicCard } from "../../domains/profile/public-page.ts";
 
 export type ProfileView = {
   readonly did: string;
@@ -23,16 +24,13 @@ export type ProfilesPort = {
 
 /** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
 export type PublicProfileView = ProfileView & { readonly handle: string };
-/** One markdown card on the public page, and its cell on the page's grid. Other card kinds are not in this read. */
-export type PublicDocumentView = {
-  readonly text: string;
-  readonly layout?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
-};
 export type PublicProfilesPort = {
-  read(
-    actor: string,
-  ): Promise<
-    | { ok: true; profile: PublicProfileView; documents: readonly PublicDocumentView[] }
+  read(actor: string): Promise<
+    | {
+        ok: true;
+        profile: PublicProfileView;
+        cards: readonly PublicCard[];
+      }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
   >;
 };

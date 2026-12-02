@@ -1,0 +1,150 @@
+// What a page's cards hold, by kind, as the API's public read sends them (GET /users/:actor/profile `cards`; apps/api
+// src/modules/profile/model.ts `PublicCard`). Web never reads the lexicon: the API names each card's content by `kind`,
+// keeps only http(s) addresses, and leaves out a card it cannot show. Only the fields web draws are named here; the
+// backend adapter returns the API's own type into this one, so a field renamed or dropped there fails web's type check.
+
+import { CARD_TYPES, type CardKind, type CardRules, type Surface, UNKNOWN_KIND } from "@unset-sh/card-grid";
+import type { CardLayout } from "./layout.ts";
+
+/** Pictures and code have no filled surface: the API sends a stored filled one as outlined. */
+export type FramedSurface = Exclude<Surface, "filled">;
+
+/** Where a crop cuts an image, in the stored file's pixels, and the aspect it keeps (sh.unset.embed.defs#crop). */
+export type Crop = {
+  readonly aspect: "1:1" | "9:16" | "16:9";
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+/**
+ * One use of a library image, as the API sends it (apps/api src/modules/profile/model.ts `ImageUse`): the library
+ * record it names (`image`, its uri and CID, which a save sends back unchanged), its description and its crop. There
+ * is no address to draw it from yet, only its description.
+ */
+export type ImageUse = {
+  readonly image: { readonly uri: string; readonly cid: string };
+  readonly alt: string;
+  readonly crop?: Crop;
+};
+
+/** A name from the reader's own icon set; absent is automatic, from the address. */
+export type LinkIconName =
+  "website" | "email" | "link" | "bluesky" | "github" | "tangled" | "leaflet" | "mastodon" | "matrix";
+
+export type LinkItem = {
+  readonly uri: string;
+  readonly label?: string;
+  readonly description?: string;
+  readonly icon?: LinkIconName;
+};
+
+export type ContactButton =
+  | {
+      readonly type: "link";
+      readonly uri: string;
+      readonly preset?: "book-call" | "hire" | "subscribe";
+      readonly label?: string;
+    }
+  /** The address as published: the reader checks it before making a mailto link of it. */
+  | { readonly type: "email"; readonly address: string; readonly label?: string };
+
+export type ProjectItem = {
+  readonly title: string;
+  readonly tag?: string;
+  readonly description?: string;
+  readonly uri?: string;
+  /** The project's picture, which the editor keeps as it is. */
+  readonly image?: ImageUse;
+};
+
+/** A card's body by kind. `show` is absent for the kind's default. */
+export type CardBody =
+  | { readonly kind: "text"; readonly surface?: Surface; readonly text: string }
+  | {
+      readonly kind: "pictures";
+      readonly surface: FramedSurface;
+      readonly images: readonly ImageUse[];
+      readonly show?: "one" | "carousel" | "mosaic";
+    }
+  | {
+      readonly kind: "links";
+      readonly surface?: Surface;
+      readonly title?: string;
+      readonly show?: "list" | "icons";
+      readonly items: readonly LinkItem[];
+    }
+  | {
+      readonly kind: "contact";
+      readonly surface?: Surface;
+      readonly heading?: string;
+      readonly text?: string;
+      readonly buttons: readonly ContactButton[];
+    }
+  | {
+      readonly kind: "code";
+      readonly surface: FramedSurface;
+      readonly fileName?: string;
+      readonly language?: string;
+      readonly text: string;
+    }
+  | {
+      readonly kind: "projects";
+      readonly surface?: Surface;
+      readonly title?: string;
+      readonly show?: "full" | "titles";
+      readonly items: readonly ProjectItem[];
+    }
+  | { readonly kind: "skills"; readonly surface?: Surface; readonly items: readonly string[] }
+  | {
+      readonly kind: "article";
+      readonly surface?: Surface;
+      readonly uri: string;
+      readonly title: string;
+      readonly description?: string;
+      readonly cover?: ImageUse;
+      readonly publishedAt?: string;
+    };
+
+/** One card on a public page, with its place on the page's grid when it has one. */
+export type PublicCard = CardBody & { readonly layout?: CardLayout };
+
+/** The card of one kind. */
+export type CardOf<K extends CardKind> = Extract<PublicCard, { readonly kind: K }>;
+
+/** Every kind the board's rules know has a body here, and no other: a kind added to one fails until the other has it. */
+type SameKinds<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const sameKinds: SameKinds<PublicCard["kind"], CardKind> = true;
+void sameKinds;
+
+/** The surface a card is drawn with: absent is filled. */
+export const surfaceOf = (card: { readonly surface?: Surface }): Surface => card.surface ?? "filled";
+
+/**
+ * A card the owner's read lists without a body (GET /me/page/documents `cards`): a kind this version does not know, or
+ * a card that breaks Unset's rules. The owner can move, resize and delete it, and nothing else.
+ */
+export type UnknownBody = { readonly kind: "unknown"; readonly surface?: Surface };
+
+/**
+ * One card as the owner's editor reads it: a public card's body (or an unknown one) with its record key, the CID a save
+ * swaps on, and its place. Unlike a public card it may be empty (blank words, no items), so the owner can fill or
+ * delete it.
+ */
+/** What an owner's card holds, apart from its keys and place. */
+export type OwnedBody = CardBody | UnknownBody;
+
+export type OwnedCard = OwnedBody & {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly layout?: CardLayout;
+};
+
+/** Whether `kind` is one the owner's read may send: a kind the board knows, or "unknown". */
+export const isOwnedKind = (kind: unknown): kind is OwnedCard["kind"] =>
+  kind === "unknown" || Object.hasOwn(CARD_TYPES, kind as string);
+
+/** The limits of a card of `kind` (@unset-sh/card-grid): its kind's, or the loosest for one this version does not know. */
+export const rulesOfKind = (kind: OwnedCard["kind"]): CardRules =>
+  kind === "unknown" ? UNKNOWN_KIND : CARD_TYPES[kind];

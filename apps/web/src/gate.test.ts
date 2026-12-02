@@ -212,6 +212,13 @@ describe("csp", () => {
       "default-src 'none'; frame-ancestors 'none'",
     );
   });
+
+  test("an_image_address_that_is_not_one_is_not_found_under_the_static_policy", async () => {
+    const answer = await call("/images/alice.test/3jzfcijpj2z2i/QmNotACid");
+    expect(answer.status).toBe(404);
+    expect(answer.headers["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
+    expect(answer.headers["x-content-type-options"]).toBe("nosniff");
+  });
 });
 
 describe("the welcome page", () => {
@@ -316,6 +323,29 @@ describe("requests", () => {
     expect(page.body).not.toContain("<script");
     const plain = await call("/", { method: "PUT", headers: { origin: ORIGIN } });
     expect(plain.body).toBe("http.method_not_allowed\n");
+  });
+});
+
+describe("picture uploads", () => {
+  // A declared body that is never sent: each request closes its connection, so none is reused for the next test.
+  const form = (length: number) => ({
+    connection: "close",
+    origin: ORIGIN,
+    "content-type": "multipart/form-data; boundary=x",
+    "content-length": String(length),
+  });
+
+  test("only_the_upload_route_takes_a_picture's_30_mb", async () => {
+    // 30 MB and the multipart envelope's 64 KiB (routes/(app)/me/images/limits.ts); one byte more is refused unread.
+    expect((await call("/me/images", { method: "POST", headers: form(30_000_000 + 65_536 + 1) })).status).toBe(413);
+    // The owner page's Save keeps its own small limit.
+    expect((await call("/me/@alice.example.com", { method: "POST", headers: form(1_000_000) })).status).toBe(413);
+  });
+
+  test("a_visitor's_upload_goes_to_sign_in", async () => {
+    const answer = await call("/me/images", { method: "POST", headers: form(1000) });
+    expect(answer.status).toBe(303);
+    expect(answer.headers.location).toBe("/login");
   });
 });
 

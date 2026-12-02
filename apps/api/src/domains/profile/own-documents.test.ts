@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { DocumentWrite } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { readOwnedDocuments, saveOwnedDocuments } from "./own-documents.ts";
+import { type DocumentDraft, type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "./own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -31,6 +31,12 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
     loadPage: async () => ({ ok: true, value: page }),
     loadCard: async () => ({ ok: true, value: card, cid: CID }),
     allocateRkey: () => NEW,
+    uploadPicture: () => {
+      throw new Error("no picture is uploaded");
+    },
+    recordCid: () => {
+      throw new Error("no record CID is computed");
+    },
     applyWrites: async () => ({ ok: true, records: [{ rkey: NEW, cid: NEXT }] }),
     ...overrides,
   };
@@ -39,13 +45,73 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
 describe("readOwnedDocuments", () => {
   test("each card carries its layout on the page", async () => {
     const placed = { ...page, cards: [{ uri: NOTE, layout: { x: 0, y: 0, w: 3, h: 2 } }] };
+    const layout = { x: 0, y: 0, w: 3, h: 2 };
     expect(await readOwnedDocuments(repo({ loadPage: async () => ({ ok: true, value: placed }) }), DID)).toEqual({
       ok: true,
-      documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", layout: { x: 0, y: 0, w: 3, h: 2 } }],
+      cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", layout }],
     });
     expect(await readOwnedDocuments(repo(), DID)).toEqual({
       ok: true,
-      documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore" }],
+      cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore" }],
+    });
+  });
+
+  test("every card is listed in page order with its rkey, CID and body, an unknown kind without one", async () => {
+    const LINKS = `at://${DID}/sh.unset.card/3jzfcijpj2z2l`;
+    const UNKNOWN = `at://${DID}/sh.unset.card/3jzfcijpj2z2u`;
+    const EMPTY = `at://${DID}/sh.unset.card/3jzfcijpj2z2e`;
+    const BROKEN = `at://${DID}/sh.unset.card/3jzfcijpj2z2x`;
+    const links = {
+      ...card,
+      surface: "plain",
+      content: { $type: "sh.unset.card.links", items: [{ uri: "https://example.com", label: "Site" }] },
+    };
+    const unknown = { ...card, surface: "outlined", content: { $type: "com.example.card", text: "?" } };
+    // A links card whose only link is not http(s): the link is dropped and the empty card is listed.
+    const empty = { ...card, content: { $type: "sh.unset.card.links", items: [{ uri: "javascript:alert(1)" }] } };
+    // A card that breaks the lexicon (links without items) stays hidden.
+    const broken = { ...card, content: { $type: "sh.unset.card.links" } };
+    const values: Record<string, unknown> = {
+      "3jzfcijpj2z2a": card,
+      "3jzfcijpj2z2l": links,
+      "3jzfcijpj2z2u": unknown,
+      "3jzfcijpj2z2e": empty,
+      "3jzfcijpj2z2x": broken,
+    };
+    const result = await readOwnedDocuments(
+      repo({
+        loadPage: async () => ({
+          ok: true,
+          value: {
+            ...page,
+            cards: [
+              { uri: LINKS, layout: { x: 0, y: 0, w: 1, h: 2 } },
+              { uri: UNKNOWN },
+              { uri: BROKEN },
+              { uri: EMPTY },
+              { uri: NOTE },
+            ],
+          },
+        }),
+        loadCard: async (_did, rkey) => ({ ok: true, value: values[rkey], cid: `bafyrei-${rkey}` }),
+      }),
+      DID,
+    );
+    expect(result).toEqual({
+      ok: true,
+      cards: [
+        {
+          kind: "links",
+          rkey: "3jzfcijpj2z2l",
+          cid: "bafyrei-3jzfcijpj2z2l",
+          surface: "plain",
+          layout: { x: 0, y: 0, w: 1, h: 2 },
+          items: [{ uri: "https://example.com", label: "Site" }],
+        },
+        { kind: "unknown", rkey: "3jzfcijpj2z2u", cid: "bafyrei-3jzfcijpj2z2u", surface: "outlined" },
+        { kind: "links", rkey: "3jzfcijpj2z2e", cid: "bafyrei-3jzfcijpj2z2e", items: [] },
+        { kind: "text", rkey: "3jzfcijpj2z2a", cid: "bafyrei-3jzfcijpj2z2a", text: "Shore" },
+      ],
     });
   });
 });
@@ -58,8 +124,53 @@ test("each card carries its surface when it is one this version knows", async ()
     const styled = { ...card, surface };
     expect(
       await readOwnedDocuments(repo({ loadCard: async () => ({ ok: true, value: styled, cid: CID }) }), DID),
-    ).toEqual({ ok: true, documents: [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", ...shown }] });
+    ).toEqual({
+      ok: true,
+      cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore", ...shown }],
+    });
   }
+});
+
+test("a blank markdown card is listed", async () => {
+  const blank = { ...card, content: { ...card.content, text: "  " } };
+  expect(await readOwnedDocuments(repo({ loadCard: async () => ({ ok: true, value: blank, cid: CID }) }), DID)).toEqual(
+    {
+      ok: true,
+      cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "  " }],
+    },
+  );
+});
+
+test("a card the lexicon accepts but whose body is broken is listed as unknown, and placed at the loosest limits", async () => {
+  const ARTICLE = `at://${DID}/sh.unset.card/3jzfcijpj2z2r`;
+  // Markdown whose picture is not a library image, and an article whose address is not http(s).
+  const values: Record<string, unknown> = {
+    "3jzfcijpj2z2a": { ...card, content: { ...card.content, text: "![x](https://example.com/x.png)" } },
+    "3jzfcijpj2z2r": {
+      ...card,
+      surface: "plain",
+      content: { $type: "sh.unset.card.article", uri: "javascript:alert(1)", title: "Essay" },
+    },
+  };
+  const broken = repo({
+    loadPage: async () => ({ ok: true, value: { ...page, cards: [{ uri: NOTE }, { uri: ARTICLE }] } }),
+    loadCard: async (_did, rkey) => ({ ok: true, value: values[rkey], cid: CID }),
+  });
+  expect(await readOwnedDocuments(broken, DID)).toEqual({
+    ok: true,
+    cards: [
+      { kind: "unknown", rkey: "3jzfcijpj2z2a", cid: CID },
+      { kind: "unknown", rkey: "3jzfcijpj2z2r", cid: CID, surface: "plain" },
+    ],
+  });
+  // An article is at least 2 wide; the loosest limits take 1×1.
+  const placed = await saveOwnedDocuments(
+    broken,
+    DID,
+    [{ rkey: "3jzfcijpj2z2r", cid: CID, place: true, layout: { x: 0, y: 0, w: 1, h: 1 } }],
+    NOW,
+  );
+  expect(placed.refused).toEqual([]);
 });
 
 describe("saveOwnedDocuments", () => {
@@ -179,6 +290,76 @@ describe("saveOwnedDocuments", () => {
       cards: [{ uri: NOTE }, { uri: `at://${DID}/sh.unset.card/${NEW}` }],
     });
     expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
+  });
+
+  test("content with an empty rkey creates a card of its kind, an empty list allowed, and answers its rkey and CID", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async (_did, batch) => {
+          writes.push([...batch]);
+          return { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) };
+        },
+      }),
+      DID,
+      [
+        {
+          rkey: "",
+          cid: "",
+          content: { kind: "links", items: [] },
+          surface: "plain",
+          layout: { x: 0, y: 1, w: 1, h: 2 },
+        },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.collection} ${write.rkey}`)).toEqual([
+      `create sh.unset.card ${NEW}`,
+      "update sh.unset.actor.page self",
+    ]);
+    expect(writes[0]?.[0]?.record).toEqual({
+      $type: "sh.unset.card",
+      content: { $type: "sh.unset.card.links", items: [] },
+      surface: "plain",
+      createdAt: NOW,
+    });
+    expect(writes[0]?.[1]?.record?.cards).toEqual([
+      { uri: NOTE },
+      { uri: `at://${DID}/sh.unset.card/${NEW}`, layout: { x: 0, y: 1, w: 1, h: 2 } },
+    ]);
+  });
+
+  test("a new card is refused as a content write is, or for a surface or size its kind does not take", async () => {
+    const writes: string[] = [];
+    const use = { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2i`, cid: CID }, alt: "A shoreline" };
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async () => {
+          writes.push("called");
+          return { ok: true, records: [] };
+        },
+      }),
+      DID,
+      [
+        { rkey: "", cid: "", content: { kind: "pictures", images: [use] } },
+        { rkey: "", cid: "", content: { kind: "article", uri: "ftp://example.com", title: "Essay" } },
+        { rkey: "", cid: "", content: { kind: "code", text: "let x = 1" }, surface: "filled" },
+        { rkey: "", cid: "", content: { kind: "skills", items: ["Svelte"] }, layout: { x: 0, y: 0, w: 5, h: 4 } },
+        { rkey: "", cid: "", content: { kind: "skills", items: ["x".repeat(2000)] } },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.saved).toEqual([]);
+    expect(result.refused).toEqual([
+      { rkey: "", index: 0, code: "image_new", field: "images/0" },
+      { rkey: "", index: 1, code: "uri_scheme", field: "uri" },
+      { rkey: "", index: 2, code: "surface_invalid" },
+      { rkey: "", index: 3, code: "layout_invalid" },
+      { rkey: "", index: 4, code: "text_too_long", field: "items/0" },
+    ]);
   });
 
   test("empty text is refused and writes nothing", async () => {
@@ -436,6 +617,28 @@ describe("saveOwnedDocuments", () => {
   const pageOf = (cards: readonly unknown[]): Partial<CardRepo> => ({
     loadPage: async () => ({ ok: true, value: { ...page, cards } }),
   });
+  const pictures = {
+    ...card,
+    content: {
+      $type: "sh.unset.card.pictures",
+      images: [{ image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2i`, cid: CID }, alt: "A shoreline" }],
+    },
+  };
+  const links = {
+    ...card,
+    content: { $type: "sh.unset.card.links", items: [{ uri: "https://example.com", label: "Site" }] },
+  };
+  const contact = {
+    ...card,
+    content: {
+      $type: "sh.unset.card.contact",
+      buttons: [{ $type: "sh.unset.card.contact#link", uri: "https://example.com" }],
+    },
+  };
+  /** The card under each rkey: markdown unless named. */
+  const cardsOf = (values: Readonly<Record<string, unknown>>): Partial<CardRepo> => ({
+    loadCard: async (_did, rkey) => ({ ok: true, value: values[rkey] ?? card, cid: CID }),
+  });
 
   test("a delete removes the card and its page entry in one commit", async () => {
     const writes: DocumentWrite[][] = [];
@@ -482,15 +685,10 @@ describe("saveOwnedDocuments", () => {
     expect(result.deleted).toEqual([]);
   });
 
-  test("a delete of a card not on the page, or not a markdown card, is refused", async () => {
+  test("a delete of a card not on the page is refused, and one of a links card deletes it", async () => {
     const writes: DocumentWrite[][] = [];
-    const pictures = { ...card, content: { $type: "sh.unset.card.pictures", images: [] } };
     const result = await saveOwnedDocuments(
-      repo({
-        ...pageOf([{ uri: NOTE }, PICTURE]),
-        loadCard: async (_did, rkey) => ({ ok: true, value: rkey === "3jzfcijpj2z2p" ? pictures : card, cid: CID }),
-        ...recording(writes),
-      }),
+      repo({ ...pageOf([{ uri: NOTE }, PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
       DID,
       [
         { rkey: "3jzfcijpj2z2p", cid: CID, delete: true },
@@ -498,11 +696,10 @@ describe("saveOwnedDocuments", () => {
       ],
       NOW,
     );
-    expect(writes).toEqual([]);
-    expect(result.refused).toEqual([
-      { rkey: "3jzfcijpj2z2p", code: "document_invalid", index: 0 },
-      { rkey: "not-on-the-page", code: "not_listed", index: 1 },
-    ]);
+    expect(result.refused).toEqual([{ rkey: "not-on-the-page", code: "not_listed", index: 1 }]);
+    expect(result.deleted).toEqual([{ rkey: "3jzfcijpj2z2p", index: 0 }]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.rkey}`)).toEqual(["delete 3jzfcijpj2z2p", "update self"]);
+    expect(writes[0]?.[1]?.record?.cards).toEqual([{ uri: NOTE }]);
   });
 
   test("a layout change alone rewrites the page and no card, and reports the card's CID unchanged", async () => {
@@ -733,29 +930,423 @@ describe("saveOwnedDocuments", () => {
     expect(writes[0]?.[0]?.record?.cards).toEqual([{ uri: NOTE }]);
   });
 
-  test("a place-only entry on a stale CID conflicts, and one on a card not listed or not markdown is refused", async () => {
+  test("a place-only entry on a stale CID conflicts, and one on a card not listed is refused", async () => {
     const writes: DocumentWrite[][] = [];
-    const pictures = { ...card, content: { $type: "sh.unset.card.pictures", images: [] } };
     const result = await saveOwnedDocuments(
-      repo({
-        ...pageOf([{ uri: NOTE }, PICTURE]),
-        loadCard: async (_did, rkey) => ({ ok: true, value: rkey === "3jzfcijpj2z2p" ? pictures : card, cid: CID }),
-        ...recording(writes),
-      }),
+      repo({ ...pageOf([{ uri: NOTE }, PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": pictures }), ...recording(writes) }),
       DID,
       [
         { rkey: "3jzfcijpj2z2a", cid: NEXT, place: true, layout: { x: 0, y: 0, w: 2, h: 2 } },
-        { rkey: "3jzfcijpj2z2p", cid: CID, place: true },
         { rkey: "not-on-the-page", cid: CID, place: true },
       ],
       NOW,
     );
     expect(writes).toEqual([]);
     expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
-    expect(result.refused).toEqual([
-      { rkey: "3jzfcijpj2z2p", code: "document_invalid", index: 1 },
-      { rkey: "not-on-the-page", code: "not_listed", index: 2 },
+    expect(result.refused).toEqual([{ rkey: "not-on-the-page", code: "not_listed", index: 1 }]);
+  });
+
+  test("a place-only entry lays out a links card at a links card's sizes, without writing it", async () => {
+    const writes: DocumentWrite[][] = [];
+    // 1×4 is below a text card's 2×2 minimum and inside a links card's 1×1 to 2×4.
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([{ uri: NOTE }, PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2p", cid: CID, place: true, layout: { x: 0, y: 0, w: 1, h: 4 } },
+        { rkey: "3jzfcijpj2z2a", cid: CID, place: true },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([
+      { rkey: "3jzfcijpj2z2p", cid: CID, index: 0 },
+      { rkey: "3jzfcijpj2z2a", cid: CID, index: 1 },
     ]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.map((write) => `${write.op} ${write.rkey}`)).toEqual(["update self"]);
+    expect(writes[0]?.[0]?.record?.cards).toEqual([
+      { uri: PICTURE.uri, layout: { x: 0, y: 0, w: 1, h: 4 } },
+      { uri: NOTE },
+    ]);
+  });
+
+  test("each kind's layout is checked against its own sizes, an unknown kind against the loosest of them", async () => {
+    const unknown = { ...card, content: { $type: "com.example.card", text: "?" } };
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([{ uri: NOTE }, PICTURE, { uri: OTHER }]),
+        ...cardsOf({ "3jzfcijpj2z2p": contact, "3jzfcijpj2z2b": unknown }),
+      }),
+      DID,
+      [
+        // A contact card is at most 3×1.
+        { rkey: "3jzfcijpj2z2p", cid: CID, place: true, layout: { x: 0, y: 0, w: 4, h: 1 } },
+        // A text card is at least 2×2.
+        { rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { x: 0, y: 1, w: 1, h: 1 } },
+        // No kind is taller than 4 rows (text, links).
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 2, w: 1, h: 5 } },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "layout_invalid", index: 0 },
+      { rkey: "3jzfcijpj2z2a", code: "layout_invalid", index: 1 },
+      { rkey: "3jzfcijpj2z2b", code: "layout_invalid", index: 2 },
+    ]);
+    // The loosest limits run from 1×1 (most kinds' minimum) to 5×4 (text's maximum), on the five-column board.
+    const unknownAt = (layout: { x: number; y: number; w: number; h: number }) =>
+      saveOwnedDocuments(
+        repo({ ...pageOf([{ uri: OTHER }]), ...cardsOf({ "3jzfcijpj2z2b": unknown }) }),
+        DID,
+        [{ rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout }],
+        NOW,
+      );
+    expect((await unknownAt({ x: 0, y: 0, w: 1, h: 1 })).refused).toEqual([]);
+    expect((await unknownAt({ x: 1, y: 0, w: 5, h: 4 })).refused).toEqual([
+      { rkey: "3jzfcijpj2z2b", code: "layout_invalid", index: 0 },
+    ]);
+    const fits = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": contact }) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, place: true, layout: { x: 0, y: 0, w: 3, h: 1 } }],
+      NOW,
+    );
+    expect(fits.refused).toEqual([]);
+  });
+
+  test("an unknown kind is placed and deleted like any card", async () => {
+    const unknown = { ...card, content: { $type: "com.example.card", text: "?" } };
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([{ uri: NOTE }, PICTURE, { uri: OTHER }]),
+        ...cardsOf({ "3jzfcijpj2z2p": unknown, "3jzfcijpj2z2b": unknown }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 0, w: 5, h: 4 } },
+        { rkey: "3jzfcijpj2z2p", cid: CID, delete: true },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2b", cid: CID, index: 0 }]);
+    expect(result.deleted).toEqual([{ rkey: "3jzfcijpj2z2p", index: 1 }]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.rkey}`)).toEqual(["delete 3jzfcijpj2z2p", "update self"]);
+    expect(writes[0]?.[1]?.record?.cards).toEqual([{ uri: NOTE }, { uri: OTHER, layout: { x: 0, y: 0, w: 5, h: 4 } }]);
+  });
+
+  test("a restyle writes only the surface, the content kept, and places the card", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE, { uri: NOTE }]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, restyle: true, surface: "outlined", layout: { x: 0, y: 0, w: 2, h: 2 } }],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2p", cid: cidOf("3jzfcijpj2z2p"), index: 0 }]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.collection} ${write.rkey}`)).toEqual([
+      "update sh.unset.card 3jzfcijpj2z2p",
+      "update sh.unset.actor.page self",
+    ]);
+    expect(writes[0]?.[0]?.record).toEqual({ ...links, surface: "outlined" });
+    expect(writes[0]?.[1]?.record?.cards).toEqual([
+      { uri: PICTURE.uri, layout: { x: 0, y: 0, w: 2, h: 2 } },
+      { uri: NOTE },
+    ]);
+  });
+
+  test("a restyle of a markdown card keeps its text, and one to the stored surface writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const styled = { ...card, surface: "plain" };
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([{ uri: NOTE }, PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": styled }), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, restyle: true, surface: "outlined" },
+        { rkey: "3jzfcijpj2z2p", cid: CID, restyle: true, surface: "plain" },
+      ],
+      NOW,
+    );
+    expect(result.saved).toEqual([
+      { rkey: "3jzfcijpj2z2a", cid: cidOf("3jzfcijpj2z2a"), index: 0 },
+      { rkey: "3jzfcijpj2z2p", cid: CID, index: 1 },
+    ]);
+    expect(writes).toEqual([
+      [{ op: "update", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: { ...card, surface: "outlined" } }],
+    ]);
+  });
+
+  test("filled on pictures or code, or a restyle of a kind this version does not know, is surface_invalid", async () => {
+    const writes: DocumentWrite[][] = [];
+    const code = { ...card, content: { $type: "sh.unset.card.code", text: "let x = 1" } };
+    const unknown = { ...card, content: { $type: "com.example.card", text: "?" } };
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE, { uri: NOTE }, { uri: OTHER }]),
+        ...cardsOf({ "3jzfcijpj2z2p": pictures, "3jzfcijpj2z2a": code, "3jzfcijpj2z2b": unknown }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2p", cid: CID, restyle: true, surface: "filled" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, restyle: true, surface: "filled" },
+        { rkey: "3jzfcijpj2z2b", cid: CID, restyle: true, surface: "plain" },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "surface_invalid", index: 0 },
+      { rkey: "3jzfcijpj2z2a", code: "surface_invalid", index: 1 },
+      { rkey: "3jzfcijpj2z2b", code: "surface_invalid", index: 2 },
+    ]);
+    const framed = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": pictures }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, restyle: true, surface: "plain" }],
+      NOW,
+    );
+    expect(framed.refused).toEqual([]);
+    expect(writes[0]?.[0]?.record).toEqual({ ...pictures, surface: "plain" });
+  });
+
+  test("a restyle on a stale CID conflicts and writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE]),
+        loadCard: async () => ({ ok: true, value: links, cid: NEXT }),
+        ...recording(writes),
+      }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, restyle: true, surface: "plain" }],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2p", index: 0 }]);
+    expect(result.saved).toEqual([]);
+  });
+
+  test("a links and a contact card's content is written with its surface and other fields kept", async () => {
+    const writes: DocumentWrite[][] = [];
+    const styled = { ...links, surface: "plain", content: { ...links.content, note: "kept" } };
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE, { uri: OTHER }]),
+        ...cardsOf({ "3jzfcijpj2z2p": styled, "3jzfcijpj2z2b": contact }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: {
+            kind: "links",
+            title: "Elsewhere",
+            show: "icons",
+            items: [{ uri: "https://example.org", label: "Org", icon: "website" }],
+          },
+          layout: { x: 0, y: 0, w: 2, h: 2 },
+        },
+        {
+          rkey: "3jzfcijpj2z2b",
+          cid: CID,
+          content: {
+            kind: "contact",
+            heading: "Say hello",
+            buttons: [
+              { type: "email", address: "ada@example.com", label: "Write" },
+              { type: "link", uri: "https://cal.example/ada", preset: "book-call" },
+            ],
+          },
+        },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([
+      { rkey: "3jzfcijpj2z2p", cid: cidOf("3jzfcijpj2z2p"), index: 0 },
+      { rkey: "3jzfcijpj2z2b", cid: cidOf("3jzfcijpj2z2b"), index: 1 },
+    ]);
+    expect(writes[0]?.map((write) => `${write.op} ${write.collection} ${write.rkey}`)).toEqual([
+      "update sh.unset.card 3jzfcijpj2z2p",
+      "update sh.unset.card 3jzfcijpj2z2b",
+      "update sh.unset.actor.page self",
+    ]);
+    expect(writes[0]?.[0]?.record).toEqual({
+      ...styled,
+      content: {
+        $type: "sh.unset.card.links",
+        note: "kept",
+        title: "Elsewhere",
+        show: "icons",
+        items: [{ uri: "https://example.org", label: "Org", icon: "website" }],
+      },
+    });
+    expect(writes[0]?.[1]?.record).toEqual({
+      ...contact,
+      content: {
+        $type: "sh.unset.card.contact",
+        heading: "Say hello",
+        buttons: [
+          { $type: "sh.unset.card.contact#email", address: "ada@example.com", label: "Write" },
+          { $type: "sh.unset.card.contact#link", uri: "https://cal.example/ada", preset: "book-call" },
+        ],
+      },
+    });
+  });
+
+  test("content already stored writes no card, and a field the body leaves out is removed", async () => {
+    const writes: DocumentWrite[][] = [];
+    const titled = { ...links, content: { ...links.content, title: "Old" } };
+    const same = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: { kind: "links", items: [{ uri: "https://example.com", label: "Site" }] },
+        },
+      ],
+      NOW,
+    );
+    expect(same.saved).toEqual([{ rkey: "3jzfcijpj2z2p", cid: CID, index: 0 }]);
+    expect(writes).toEqual([]);
+    await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": titled }), ...recording(writes) }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: { kind: "links", items: [{ uri: "https://example.com", label: "Site" }] },
+        },
+      ],
+      NOW,
+    );
+    expect(writes[0]?.[0]?.record).toEqual(links);
+  });
+
+  test("content with a surface writes both in one record, and the stored surface alone writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const items = [{ uri: "https://example.com", label: "Site" }];
+    const both = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", title: "New", items }, surface: "outlined" }],
+      NOW,
+    );
+    expect(both.refused).toEqual([]);
+    expect(writes[0]?.[0]?.record).toEqual({
+      ...links,
+      surface: "outlined",
+      content: { ...links.content, title: "New" },
+    });
+
+    // Only the surface changed: the record is written with the content as stored.
+    await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", items }, surface: "plain" }],
+      NOW,
+    );
+    expect(writes[1]?.[0]?.record).toEqual({ ...links, surface: "plain" });
+
+    // Filled is what a card with no stored surface draws, so nothing is written.
+    const same = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", items }, surface: "filled" }],
+      NOW,
+    );
+    expect(same.saved).toEqual([{ rkey: "3jzfcijpj2z2p", cid: CID, index: 0 }]);
+    expect(writes).toHaveLength(2);
+  });
+
+  test("content with a surface its kind does not offer is surface_invalid, and writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const code = { ...card, content: { $type: "sh.unset.card.code", text: "let x = 1" } };
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": code }), ...recording(writes) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "code", text: "let y = 2" }, surface: "filled" }],
+      NOW,
+    );
+    expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2p", index: 0, code: "surface_invalid" }]);
+    expect(writes).toEqual([]);
+  });
+
+  test("content of another kind than the stored card's is kind_mismatch, and writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({ ...pageOf([PICTURE, { uri: NOTE }]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "contact", buttons: [] } },
+        { rkey: "3jzfcijpj2z2a", cid: CID, content: { kind: "links", items: [] } },
+      ],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "kind_mismatch", index: 0 },
+      { rkey: "3jzfcijpj2z2a", code: "kind_mismatch", index: 1 },
+    ]);
+  });
+
+  test("a refused content field is named by its path, and the other drafts still save", async () => {
+    const writes: DocumentWrite[][] = [];
+    const site = { uri: "https://example.com" };
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE, { uri: OTHER }, { uri: NOTE }]),
+        ...cardsOf({ "3jzfcijpj2z2p": links, "3jzfcijpj2z2b": contact }),
+        ...recording(writes),
+      }),
+      DID,
+      [
+        {
+          rkey: "3jzfcijpj2z2p",
+          cid: CID,
+          content: { kind: "links", items: [site, site, { uri: "javascript:alert(1)" }] },
+        },
+        {
+          rkey: "3jzfcijpj2z2b",
+          cid: CID,
+          content: { kind: "contact", buttons: [{ type: "email", address: "ada@example.com?cc=eve@example.com" }] },
+        },
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Still saved" },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2p", code: "uri_scheme", index: 0, field: "items/2/uri" },
+      { rkey: "3jzfcijpj2z2b", code: "email_invalid", index: 1, field: "buttons/0/address" },
+    ]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: cidOf("3jzfcijpj2z2a"), index: 2 }]);
+    expect(writes[0]?.map((write) => write.rkey)).toEqual(["3jzfcijpj2z2a"]);
+  });
+
+  test("a content write on a stale CID conflicts and writes nothing", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        ...pageOf([PICTURE]),
+        loadCard: async () => ({ ok: true, value: links, cid: NEXT }),
+        ...recording(writes),
+      }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "links", items: [] } }],
+      NOW,
+    );
+    expect(writes).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2p", index: 0 }]);
   });
 
   test("a card both edited and placed is refused the second time as card_repeated", async () => {
@@ -845,5 +1436,212 @@ describe("saveOwnedDocuments", () => {
     );
     expect(result.conflicts).toEqual([{ rkey: "3jzfcijpj2z2a", index: 0 }]);
     expect(result.refused).toEqual([{ rkey: "3jzfcijpj2z2z", code: "not_listed", index: 1 }]);
+  });
+});
+
+describe("saveOwnedDocuments with draft pictures", () => {
+  const RKEY = "3jzfcijpj2z2p";
+  const IMAGE_RKEY = "3jzfcijpj2z2i";
+  const DRAFT = "11111111-1111-4111-8111-111111111111";
+  const IMAGE_CID = "bafyreigjanqq26oyaxpl7dyoow62sxcdd7rjpayxhaldi4eufqk44aoo2m";
+  const FILE = {
+    $type: "blob",
+    ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
+    mimeType: "image/webp",
+    size: 3,
+  } as const;
+  const stored = {
+    ...card,
+    content: {
+      $type: "sh.unset.card.pictures",
+      images: [{ image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2h`, cid: CID }, alt: "A shoreline" }],
+    },
+  };
+  const kept = { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2h`, cid: CID }, alt: "A shoreline" };
+  const file = { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 };
+  const drafts = (answer: Awaited<ReturnType<DraftPictures["draft"]>>) => {
+    const asked: string[] = [];
+    return { asked, pictures: { draft: async (_did: Did, id: string) => (asked.push(id), answer) } };
+  };
+  /** A repo whose page lists the pictures card, and whose commit answers each record's CID (images IMAGE_CID). */
+  const pictureRepo = (writes: DocumentWrite[][], overrides: Partial<CardRepo> = {}) =>
+    repo({
+      loadPage: async () => ({ ok: true, value: { ...page, cards: [{ uri: `at://${DID}/sh.unset.card/${RKEY}` }] } }),
+      loadCard: async () => ({ ok: true, value: stored, cid: CID }),
+      allocateRkey: () => IMAGE_RKEY,
+      uploadPicture: async () => ({ ok: true, file: FILE }),
+      recordCid: async () => IMAGE_CID,
+      applyWrites: async (_did, batch) => {
+        writes.push([...batch]);
+        return {
+          ok: true,
+          records: batch.map((write) => ({ rkey: write.rkey, cid: write.rkey === IMAGE_RKEY ? IMAGE_CID : NEXT })),
+        };
+      },
+      ...overrides,
+    });
+  const save = (images: readonly unknown[]) => [
+    { rkey: RKEY, cid: CID, content: { kind: "pictures", images } } as unknown as DocumentDraft,
+  ];
+
+  test("a_draft_becomes_a_library_image_in_the_same_commit_as_its_card", async () => {
+    const writes: DocumentWrite[][] = [];
+    const uploaded: Uint8Array[] = [];
+    const { asked, pictures } = drafts(file);
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { uploadPicture: async (_did, webp) => (uploaded.push(webp), { ok: true, file: FILE }) }),
+      DID,
+      save([kept, { draft: DRAFT, alt: "Harbour", crop: { aspect: "1:1", x: 0, y: 0, width: 7500, height: 10000 } }]),
+      NOW,
+      pictures,
+    );
+    expect(asked).toEqual([DRAFT]);
+    expect(uploaded).toEqual([file.webp]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.map((write) => [write.op, write.collection, write.rkey])).toEqual([
+      ["update", "sh.unset.card", RKEY],
+      ["create", "sh.unset.embed.image", IMAGE_RKEY],
+    ]);
+    expect(writes[0]?.[1]?.record).toEqual({
+      $type: "sh.unset.embed.image",
+      image: FILE,
+      aspectRatio: { width: 640, height: 480 },
+      createdAt: NOW,
+    });
+    expect((writes[0]?.[0]?.record as { content: { images: unknown[] } }).content.images).toEqual([
+      kept,
+      {
+        image: { uri: `at://${DID}/sh.unset.embed.image/${IMAGE_RKEY}`, cid: IMAGE_CID },
+        alt: "Harbour",
+        crop: { aspect: "1:1", x: 0, y: 0, width: 7500, height: 10000 },
+      },
+    ]);
+    expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
+  });
+
+  test("a_new_pictures_card_publishes_its_drafts_in_the_same_commit", async () => {
+    const writes: DocumentWrite[][] = [];
+    const keys = [IMAGE_RKEY, NEW];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { allocateRkey: () => keys.shift() ?? "3jzfcijpj2z2x" }),
+      DID,
+      [
+        {
+          rkey: "",
+          cid: "",
+          content: { kind: "pictures", images: [{ draft: DRAFT, alt: "Harbour" }] },
+        } as unknown as DocumentDraft,
+      ],
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(result.refused).toEqual([]);
+    expect(writes[0]?.map((write) => [write.op, write.collection, write.rkey])).toEqual([
+      ["create", "sh.unset.card", NEW],
+      ["update", "sh.unset.actor.page", "self"],
+      ["create", "sh.unset.embed.image", IMAGE_RKEY],
+    ]);
+    expect((writes[0]?.[0]?.record as { content: unknown }).content).toEqual({
+      $type: "sh.unset.card.pictures",
+      images: [{ image: { uri: `at://${DID}/sh.unset.embed.image/${IMAGE_RKEY}`, cid: IMAGE_CID }, alt: "Harbour" }],
+    });
+    expect(result.saved).toEqual([{ rkey: NEW, cid: NEXT, index: 0 }]);
+  });
+
+  test("a_draft_that_is_gone_is_refused_by_field_and_nothing_is_sent", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { uploadPicture: () => Promise.reject(new Error("no upload")) }),
+      DID,
+      save([kept, { draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts(undefined).pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "image_draft_missing", field: "images/1" }]);
+  });
+
+  test("without_a_draft_store_a_draft_is_gone", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(pictureRepo(writes), DID, save([{ draft: DRAFT, alt: "" }]), NOW);
+    expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "image_draft_missing", field: "images/0" }]);
+  });
+
+  test("a_draft_store_that_does_not_answer_leaves_the_card_unsaved", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes),
+      DID,
+      save([{ draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts("unavailable").pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.unsaved).toEqual([{ rkey: RKEY, index: 0 }]);
+    expect(result.stopped).toBeUndefined();
+  });
+
+  test("an_upload_the_grant_does_not_cover_stops_the_save", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { uploadPicture: async () => ({ ok: false, failure: "scope_missing" }) }),
+      DID,
+      save([{ draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.unsaved).toEqual([{ rkey: RKEY, index: 0 }]);
+    expect(result.stopped).toBe("scope_missing");
+  });
+
+  test("one_draft_used_twice_is_one_library_image", async () => {
+    const writes: DocumentWrite[][] = [];
+    const projects = {
+      ...card,
+      content: { $type: "sh.unset.card.projects", items: [{ title: "One" }, { title: "Two" }] },
+    };
+    const { asked, pictures } = drafts(file);
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, { loadCard: async () => ({ ok: true, value: projects, cid: CID }) }),
+      DID,
+      [
+        {
+          rkey: RKEY,
+          cid: CID,
+          content: {
+            kind: "projects",
+            items: [
+              { title: "One", image: { draft: DRAFT, alt: "Front" } },
+              { title: "Two", image: { draft: DRAFT, alt: "Back" } },
+            ],
+          },
+        } as unknown as DocumentDraft,
+      ],
+      NOW,
+      pictures,
+    );
+    expect(asked).toEqual([DRAFT]);
+    expect(writes[0]?.filter((write) => write.collection === "sh.unset.embed.image")).toHaveLength(1);
+    expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
+  });
+
+  test("a_commit_that_answers_another_image_cid_is_a_conflict", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, {
+        applyWrites: async (_did, batch) => (
+          writes.push([...batch]),
+          { ok: true, records: batch.map((write) => ({ rkey: write.rkey, cid: NEXT })) }
+        ),
+      }),
+      DID,
+      save([{ draft: DRAFT, alt: "" }]),
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(writes).toHaveLength(1);
+    expect(result.saved).toEqual([]);
+    expect(result.conflicts).toEqual([{ rkey: RKEY, index: 0 }]);
   });
 });

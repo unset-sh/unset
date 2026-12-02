@@ -105,7 +105,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "alice.example.com",
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
-      documents: shown.documents,
+      cards: [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
     });
   }
   const live = token !== undefined && state.tokens.has(token);
@@ -151,7 +151,10 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
-  if (method === "GET" && path === "/me/page/documents") return json(200, { documents: state.documents });
+  if (method === "GET" && path === "/me/page/documents") {
+    const cards = state.documents.map((document) => ({ kind: "text", ...document }));
+    return json(200, { cards });
+  }
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
     state.documentWrites.push(documents);
@@ -917,6 +920,7 @@ describe("the owner's page", () => {
         ["text", "The light goes."],
         ["layout", ""],
         ["surface", ""],
+        ["content", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -936,18 +940,21 @@ describe("the owner's page", () => {
         ["text", "The light goes."],
         ["layout", "1,0,4,1"],
         ["surface", "plain"],
+        ["content", ""],
         ["op", "place"],
         ["rkey", "3jzfcijpj2z2c"],
         ["cid", CID],
         ["text", ""],
         ["layout", "0,1,5,1"],
         ["surface", ""],
+        ["content", ""],
         ["op", "delete"],
         ["rkey", "3jzfcijpj2z2b"],
         ["cid", CID],
         ["text", ""],
         ["layout", ""],
         ["surface", ""],
+        ["content", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -978,10 +985,43 @@ describe("the owner's page", () => {
         ["text", "A new shore"],
         ["layout", ""],
         ["surface", ""],
+        ["content", ""],
       ]),
     });
     expect(saved.status).toBe(200);
     expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", text: "A new shore" }]]);
+  });
+
+  test("save posts a links card's content with its layout, and refuses content the API would not take", async () => {
+    state.documentWrites.length = 0;
+    const browser = await signedIn();
+    const content = {
+      kind: "links",
+      show: "icons",
+      items: [{ uri: "https://a.example/", label: "A", icon: "github" }],
+    };
+    const entry = (json: string) => [
+      ["op", "content"],
+      ["rkey", "3jzfcijpj2z2d"],
+      ["cid", CID],
+      ["text", ""],
+      ["layout", "0,2,2,2"],
+      ["surface", ""],
+      ["content", json],
+    ];
+    const saved = await browser.call(`/me/@${DID}?/save`, {
+      form: new URLSearchParams(entry(JSON.stringify(content))),
+    });
+    expect(saved.status).toBe(200);
+    expect(state.documentWrites).toEqual([
+      [{ rkey: "3jzfcijpj2z2d", cid: CID, content, layout: { x: 0, y: 2, w: 2, h: 2 } }],
+    ]);
+    const unknown = { ...content, items: [{ uri: "https://a.example/", icon: "twitter" }] };
+    const refused = await browser.call(`/me/@${DID}?/save`, {
+      form: new URLSearchParams(entry(JSON.stringify(unknown))),
+    });
+    expect(refused.status).toBe(400);
+    expect(state.documentWrites).toHaveLength(1);
   });
 
   test("save refuses a known card without its CID, or a new card with one, and posts nothing", async () => {
@@ -999,6 +1039,7 @@ describe("the owner's page", () => {
           ["text", "Later"],
           ["layout", ""],
           ["surface", ""],
+          ["content", ""],
         ]),
       });
       expect(refused.status).toBe(400);

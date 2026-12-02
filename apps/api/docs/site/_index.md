@@ -39,9 +39,12 @@ and a check that does not answer is refused.
 
 AT Protocol OAuth, and reads and writes on the member's personal data server, go through
 `src/adapters/atproto/`. Outbound response bodies on that fetch are size-capped. The composition root passes
-the egress guard's `libraryFetch` into `createOAuthClient`; the guard refuses a response larger than 1 MiB
-(1,048,576 bytes) before `@atproto` parses it, and ends every call within 10 seconds. DID documents and
-well-known handle documents use the identity network, which stops at 64 KiB.
+the egress guard's `libraryFetch` into `createOAuthClient`, which wraps it with
+[`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/aa4199e203e10a05b25023df91df2c89128c415a/apps/api/src/adapters/atproto/bounded-fetch.ts).
+The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atproto` parses it, and
+`libraryFetch` asks the guard for the same limit. DID documents and well-known handle documents use the
+identity network, which stops at 64 KiB. This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
+which contains the change from pull request 186.
 
 `@atproto` still depends on Zod 3. `apps/api/package.json` pins `@atproto/api` 0.30.3 and
 `@atproto/oauth-client` 0.9.3. Those packages and `@atproto/lexicon` declare `zod` at `^3.23.8`. The lockfile
@@ -78,7 +81,8 @@ query time and backlog before adding an index or batching; retries stay on the n
 The same schedule ends what a member who stopped visiting left behind. Better Auth deletes an expired session row
 only when its token comes back, and the member's AT Protocol grant (which can write to their repository) lives as
 long as any row rides on it. Each run ends the grant of up to 50 accounts whose sessions have all expired, through
-the same last-session path a sign-out takes, then deletes the remaining expired rows. A run may take a minute, since
+the same last-session path a sign-out takes, then deletes the expired rows of accounts that still have a live session.
+An account it has not reached yet keeps its rows, so the next run finds it. A run may take a minute, since
 each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
 `session.sweep_failed`, which carry the same aggregate fields as the state sweep.
 

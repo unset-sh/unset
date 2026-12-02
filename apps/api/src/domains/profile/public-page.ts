@@ -1,9 +1,9 @@
-// The markdown cards an unsigned visitor sees on an account's main page. The page record lists every card kind;
-// this slice keeps sh.unset.md.defs#document and skips the rest. Name and description stay on the profile record
-// and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
+// The cards an unsigned visitor sees on an account's main page, every kind this version knows (card-kinds.ts).
+// Name and description stay on the profile record and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
 // a signed-out visitor may see the full public profile page. This may change when AT Protocol spaces arrive.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { parseDocument } from "../image/document.ts";
+import type { ImageUse } from "../image/document.ts";
+import { type CardBody, cardBody } from "./card-kinds.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
 const card = sh.unset.card;
@@ -18,7 +18,8 @@ export const DOCUMENT_TYPE = "sh.unset.md.defs#document";
  */
 export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
 
-export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
+/** One card as a reader shows it, with its cell on the page when it has one. */
+export type PublicCard = CardBody & { readonly layout?: CardLayout };
 export type PublicRecordRead =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
@@ -65,7 +66,8 @@ export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
   return refs;
 }
 
-function parsedCard(stored: unknown) {
+/** The stored card as the lexicon reads it, or undefined when it breaks the lexicon. */
+export function parsedCard(stored: unknown) {
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
   try {
     const result = card.$safeParse(fromJson({ ...stored, $type: CARD_COLLECTION }));
@@ -75,42 +77,67 @@ function parsedCard(stored: unknown) {
   }
 }
 
-/** Markdown documents for the named cards, in that order. Another kind, a broken document, or a missing value is skipped. */
-export function markdownDocuments(
-  refs: readonly CardRef[],
-  cards: ReadonlyMap<string, unknown>,
-): readonly PublicDocument[] {
-  const documents: PublicDocument[] = [];
-  for (const ref of refs) {
-    const stored = cards.get(ref.uri);
-    if (stored === undefined) continue;
-    const record = parsedCard(stored);
-    if (record === undefined || record.content.$type !== DOCUMENT_TYPE) continue;
-    const parsed = parseDocument(record.content);
-    if (!parsed.ok || parsed.document.text.trim() === "") continue;
-    documents.push(
-      ref.layout === undefined ? { text: parsed.document.text } : { text: parsed.document.text, layout: ref.layout },
-    );
+/** Every library image a card shows. */
+function imagesOf(body: CardBody): readonly ImageUse[] {
+  switch (body.kind) {
+    case "text":
+    case "pictures":
+      return body.images ?? [];
+    case "projects":
+      return body.items.flatMap((item) => (item.image === undefined ? [] : [item.image]));
+    case "article":
+      return body.cover === undefined ? [] : [body.cover];
+    default:
+      return [];
   }
-  return documents;
 }
 
 /**
- * The main page's markdown cards. A missing page is an empty list. A page or card the PDS could not return fails
- * the read, so an outage is not shown as a page with cards missing. A card that is not there is skipped.
+ * Whether every library image the card shows is in `did`'s own repo. Our writes add only the owner's own pictures
+ * (save-content.ts `image_new`, drafts publish to the caller's repo), but another client can write a card naming
+ * anyone's image; such a card is not shown, so no page passes off another account's picture as its own.
  */
-export async function publicDocuments(
+function showsOwnImages(did: string, body: CardBody): boolean {
+  const own = `at://${did}/`;
+  return imagesOf(body).every((use) => use.image.uri.startsWith(own));
+}
+
+/**
+ * What a reader shows for the named cards, in that order. A kind this version does not know, a card that breaks the
+ * lexicon or has nothing to show, and a missing value are skipped.
+ */
+function publicCards(
+  did: string,
+  refs: readonly CardRef[],
+  cards: ReadonlyMap<string, unknown>,
+): readonly PublicCard[] {
+  const shown: PublicCard[] = [];
+  for (const ref of refs) {
+    const record = parsedCard(cards.get(ref.uri));
+    const body = record === undefined ? undefined : cardBody(record);
+    if (body === undefined || !showsOwnImages(did, body)) continue;
+    shown.push(ref.layout === undefined ? body : { ...body, layout: ref.layout });
+  }
+  return shown;
+}
+
+/**
+ * The main page's cards. A missing page is
+ * empty. A page or card the PDS could not return fails the read, so an outage is not shown as a page with cards
+ * missing. A card that is not there is skipped.
+ */
+export async function publicPage(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
 ): Promise<
-  | { readonly ok: true; readonly documents: readonly PublicDocument[] }
+  | { readonly ok: true; readonly cards: readonly PublicCard[] }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" }
 > {
   const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
   if (!stored.ok) {
     switch (stored.reason) {
       case "not_found":
-        return { ok: true, documents: [] };
+        return { ok: true, cards: [] };
       case "unavailable":
         return { ok: false, reason: "unavailable" };
       case "failed":
@@ -139,5 +166,5 @@ export async function publicDocuments(
     }
     cards.set(ref.uri, record.value);
   }
-  return { ok: true, documents: markdownDocuments(refs, cards) };
+  return { ok: true, cards: publicCards(did, refs, cards) };
 }

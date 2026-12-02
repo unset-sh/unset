@@ -24,3 +24,7 @@ a.cn-button-variant-link:visited,.typeset a:visited{color:var(--link-visited)}
 a.cn-button-variant-link:hover,.typeset a:hover{color:var(--link-hover)}
 a.cn-button-variant-link:visited:hover,.typeset a:visited:hover{color:var(--link-visited-hover)}
 /* Useful content links keep their underline; navigation controls can remain neutral. */
+/* Outline and ghost buttons set no resting text colour upstream and inherit it; drawn as a link (<a>) they would
+   take a consumer's base link colour, which fails contrast on their fill. In the components layer, so a consumer's
+   utility classes still win. */
+@layer components {.style-vega a:is(.cn-button-variant-outline,.cn-button-variant-ghost),.style-vega a:is(.cn-button-variant-outline,.cn-button-variant-ghost):visited {color:var(--foreground)}}

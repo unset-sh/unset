@@ -1,0 +1,285 @@
+---
+title: "Editing your profile page"
+description: "How the owner's card board works: edit mode, keyboard and menus, each kind of card, saving, and what is not possible yet."
+weight: 25
+type: docs
+params:
+  doc_kind: guide
+---
+
+Your profile page is a board of cards. This guide is for the person who owns the page, and for the maintainers who
+change the editor. It describes what the code does today; "What isn't possible yet" lists what is missing.
+
+The editor is the page at `/me/@<actor>`, in
+`apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte`.
+
+## Edit mode and the public view
+
+The header shows your name with your handle under it, and at the far end of the row two links, **Edit** (with a
+pencil) and **Public** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
+your own page; a visitor's header has the name and handle alone. Brand's profile header recipe lays the row out.
+
+- **Edit** shows your cards as drafts. Nothing you change is stored until you save.
+- **Public** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your
+  own read of the page, so a card a visitor can't see is not shown there. You can't edit in this view, and your
+  drafts are kept while you look.
+
+The board has five columns on a desktop, three on a tablet and two on a phone. On a tablet or a phone cards move only
+up and down.
+
+## Selecting a card
+
+Click a card, or move focus to it, to select it. A selected card shows its ring and its resize handles. Pressing
+anywhere outside the board, a menu, a dialog or the save bar, or tabbing past the board, deselects it.
+
+### Keyboard
+
+Tab visits the cards in the order the board shows them. A card's own items (links, buttons, skills, projects,
+pictures, an article's title) join the tab order only while that card is selected, right after the card.
+
+These keys work when focus is on the card itself, not on a field or button inside it, so typing is never a move.
+
+| Key                                     | What it does                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **N**                                   | Opens "Add a card". Works anywhere on the board except in a field or the words.                             |
+| **Alt + arrow**                         | Moves the card one step. On a tablet or phone only Up and Down work.                                        |
+| **Shift + Left / Right**                | Makes the card narrower or wider.                                                                           |
+| **Shift + Up / Down**                   | Makes the card shorter or taller.                                                                           |
+| **Enter**                               | Text card: writes in it. Code card: opens its form. Other cards: goes to the first item, or to its add row. |
+| **Delete**                              | Deletes the card and moves focus to the next one.                                                           |
+| **Shift + F10** or the menu key         | Opens the card's menu.                                                                                      |
+| **Escape**                              | Inside a card: back to the card. On the card: deselects it. During a drag: cancels it.                      |
+| **Ctrl + S** (**Command + S** on a Mac) | Saves, when there is something to save.                                                                     |
+
+A move or resize that can't go further says so ("Already at the edge", "that is as far as it goes"). Each change is
+announced to screen readers, ending in "Not saved yet".
+
+The command palette also offers "Add a card" while you are editing. Each card has an actions button (the three dots)
+with the same rows as the right-click menu, for keyboard and touch. With a pointer you can also drag a selected card,
+or its handles to resize it; Escape cancels the drag.
+
+## The right-click menu
+
+Right-click a card to open its menu
+(`src/lib/components/profile/card-actions.ts`, `card-menu.svelte`). Inside a text card's words the menu starts with
+Cut, Copy, Paste, Select all, the Markdown rows and **Turn into**; hold Shift to get the browser's own menu, with
+spelling suggestions.
+
+- First row: the card's form or add row (for example "Add link", "Edit code…"). Text cards have **Edit as
+  Markdown…** and **Import Markdown file…** instead. Both show the Markdown for review before it replaces the words.
+  A file over 256 KB is refused.
+- **Move**: Move left, right, up and down, each with its shortcut. Left and right appear only on the desktop board. A
+  move that changes nothing is disabled.
+- **Size**: a grid of every size the card's kind allows (width × height).
+- **Show**: only for cards that show their items in more than one way. Links: List or Icons. Projects: With
+  descriptions or Titles only. Pictures: One picture, Carousel or Mosaic.
+- **Style**: Filled, Outlined or Plain, limited to the styles that kind of card offers.
+- **Turn into**: only inside a text card's words. It changes the block under the caret into another block type
+  (`BLOCKS` in `src/lib/components/ui/markdown-editor/words-actions.ts`).
+- **Delete card**.
+
+Right-clicking an item inside a card (a link, a button, a skill, a project, a picture) puts that item's rows first:
+**Edit**, **Move up**, **Move down** and **Remove**.
+
+## Adding a card
+
+**Add a card** (the add tile after your cards, **N** on the board, or the command palette) opens a dialog that lists
+every kind of card. Picking one adds it as a draft after your other cards, at its kind's starting size, selected, and
+says so ("Links, 1 wide, 2 tall added. Not saved yet."). Focus then goes where you start filling it:
+
+- **Text**: the card. Press Enter to write in it. An empty text card isn't saved.
+- **Links, Contact, Skills, Projects**: the card's add row, so Enter opens the form for its first item.
+- **Pictures**: the card. It starts empty, with an **Add picture** tile.
+- **Code**: the code form opens. Cancel leaves the card empty; you can fill it in later or delete it.
+- **Article**: the article form opens, because an article needs an address and a title before it can be saved.
+  Closing the form without them (Cancel, Escape or a click outside) takes the card away again, and focus goes back
+  to the add tile.
+
+A new card of any kind but text is saved even when its lists are empty. Visitors don't see a card until it has
+something to show. Pictures and code cards start Outlined, as those kinds don't come Filled.
+
+## Editing items, by kind of card
+
+Cards of every kind but text are edited in place. An item is edited in a small form with **Done** and **Cancel**. Each form checks its limits as
+you type after the first Done, and puts focus on the field that is wrong. Limits come from the lexicon and live in
+`src/lib/card-board/content.ts`.
+
+| Card     | What you can do                                                                                                                          | Limits                                                                             |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Text     | Write in place, or edit as Markdown.                                                                                                     | 20,000 characters; an empty card isn't saved.                                      |
+| Links    | Add, edit, reorder and remove links: address, label, icon (automatic from the address, or one from the list). Show as a list or icons.   | 20 links. Addresses must start with `https://` or `http://`. Label 100 characters. |
+| Contact  | Add, edit, reorder and remove buttons: a link or an email address, a label, and optionally a preset (book a call, hire, subscribe).      | 5 buttons. Label 40 characters. The email must be one plain address.               |
+| Skills   | Add, edit, reorder and remove skills.                                                                                                    | 30 skills, 40 characters each.                                                     |
+| Projects | Add, edit, reorder and remove projects: title, tag, description, an optional address and picture. Show with descriptions or titles only. | 15 projects. Title 120, tag 40, description 300 characters.                        |
+| Pictures | Add a picture, edit its description, reorder pictures, remove one. Show as one picture, a carousel or a mosaic.                          | 100 pictures. Description 2,000 characters.                                        |
+| Code     | Edit the file name, language and code in one form. The language is chosen from the file name unless you pick one.                        | Code 10,000 characters. File name 100.                                             |
+| Article  | Edit the address, title, description, published date and cover.                                                                          | Title 200, description 300 characters.                                             |
+
+A card of a kind this version doesn't know, or one that breaks Unset's rules, shows as "A card from another app". You
+can move, resize or delete it, but not change what it holds.
+
+### Editing pictures
+
+A pictures card is drawn in the editor as readers see it: one picture, a carousel or a mosaic. Each picture it shows is
+a button: click it, or press Enter or Space, to edit its description, or right-click it (Shift+F10) to move or remove
+it. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
+or one picture of several, keeps its count and arrows, and a mosaic's **+N** tile turns its second tile to the next
+picture. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
+**Add picture** button sits along the bottom with the arrows.
+
+### Adding pictures
+
+A picture is added from the pictures card's **Add picture** tile or its menu row, or from the **Picture** field of a
+project's form or the **Cover** field of an article's form. Choosing a file sends it at once; the field says "Adding
+…" while it goes. Only one picture goes at a time. Once added, the picture's description form opens (for a
+pictures card), and the picture is saved with the card the next time you save. Until then it is a draft, which lasts a day: after that, a save names the
+picture and asks you to remove it and add it again.
+
+- Use a still JPEG, PNG, WebP or AVIF, up to 30 MB, at most 12,000 pixels on a side and 70 million in all. Each
+  refusal says what to change: too large, not a picture, a moving picture, damaged, too detailed to store, 50
+  pictures already added today, or another picture still being added.
+- Pictures can be added on local, `.test` and staging deployments only. Elsewhere the field says "Pictures can't be
+  added here yet."
+- A new picture can't be shown until it is saved: the page allows images from its own address only, so it shows its
+  file name and size, marked "not saved yet". Once saved, the picture is drawn, in the editor too once the page has
+  the saved card, and its form shows its description (or "No description"), marked "Saved". In a project's or
+  article's form, the bin button beside it removes the picture.
+- A saved picture whose file can't be read (gone from your PDS, or the PDS unreachable) shows the photo placeholder,
+  still named by its description.
+- If you signed in before pictures could be added, a save that holds a new picture asks you to sign in again, which
+  grants the page what it needs.
+
+Removing an item or a card can be undone from the save bar until your next change.
+
+## Saving
+
+Changes appear in a bar at the bottom of the window. It always stays in view, and the page leaves room under it.
+
+- **Save** (or Ctrl+S) writes every changed card in one request. Only one save runs at a time.
+- **Discard** asks first, then puts the page back as it was when you opened it: cards you added go too.
+- **Undo** brings back the last deleted card or item. It has no time limit, and stops when you make another change or
+  a save goes through.
+- Leaving the page with unsaved changes asks first. Switching to the public view does not.
+
+A save can fail in these ways; in each, your changes stay on the page.
+
+- **Too large.** One save can hold about 24 KB. The bar says so before sending anything. Shorten a card, or save in
+  smaller steps.
+- **Refused.** A card the API wouldn't write is named in the bar with the reason, for example an address that
+  doesn't start with `https://`, a text that is too long, or a full page (100 cards at most). Fix what it says and
+  save again. The wording is in `src/routes/(app)/me/@[actor=actor]/refusals.ts`.
+- **Conflict.** The card changed somewhere else since you opened it. Copy your words, reload the page, then make the
+  change again on the new version.
+- **Signed out.** The bar links to sign-in. Your words are still on the page.
+- **Sign in again for pictures.** Your sign-in is older than picture saving. The bar links to sign-in.
+- **No connection or a server error.** "That didn't go through. Try again in a moment."
+
+## What isn't possible yet
+
+- **Cropping.** A picture is drawn whole, cut to fill its tile; the crop a card records is not applied yet.
+- **Card titles.** The editor has no field for a card's own title (links, projects), or for a contact card's heading
+  and words. Whatever the card already holds is kept.
+
+## For maintainers
+
+### Where the code is
+
+| Path                                                          | What it holds                                                                                                                 |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`             | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
+| `…/+page.server.ts`, `save-form.ts`                           | The load, and the `save` action that reads the form.                                                                          |
+| `…/drafts.ts`                                                 | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
+| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`     | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
+| `src/lib/card-board/`                                         | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
+| `src/lib/card-board/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
+| `src/lib/card-board/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
+| `src/lib/components/profile/`                                 | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
+
+### Drawing pictures
+
+Every picture is brand's picture tile (`data-picture`, `cards/picture-placeholder.svelte`, or the editor's tile button
+in `pictures-body.svelte`, in the layout readers see): the photo icon, then an `<img>` of its library image with
+`loading="lazy"` and `decoding="async"`, which brand lays over the tile. The `<img>` carries the description; while it
+is there the tile drops its own `role="img"` and name. A draft, a reference to anything but an `sh.unset.embed.image` record, or one in
+another DID's repository than the profile's own (compared exactly, as DIDs are case-sensitive) has no drawing: a card
+another client wrote to the PDS could name someone else's picture, and web keeps the placeholder for it. The page's
+`img-src 'self'` allows the same-origin `/images/` route, so no CSP change was needed.
+
+When the route answers 404 or 503 the `<img>` is removed and the tile is the image again. `cards/picture-drawing.ts`
+notices the failure with an attachment rather than an `onerror` attribute: for an `onerror` on an `<img>`, Svelte's
+server markup writes an inline `onerror="this.__e=event"` to replay an early error after hydration, which the app's
+`script-src` refuses. The attachment listens for `error` and treats an image the browser already gave up on as
+failed. Without script the server's `<img>` stays, and a failed one shows its description as the browser's alt text.
+
+### Styling
+
+Only `@unset-sh/brand` styles the board: its Card board recipe, `data-*` attributes and tokens, and the
+shadcn-svelte components copied from it. Don't add colours, fonts or token copies here. A missing token or recipe is
+a request to brand (see the web instructions in `apps/web/AGENTS.md`).
+
+### How a save maps to the API
+
+The page's `save` action reads one entry per card from parallel form fields (`op`, `rkey`, `cid`, `text`, `layout`,
+`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. `toSend` chooses
+the entry for each card:
+
+| `op`      | When                                                         | Carries                                                    |
+| --------- | ------------------------------------------------------------ | ---------------------------------------------------------- |
+| `edit`    | A text card is new, or its words changed.                    | The words; layout and surface if changed.                  |
+| `content` | A saved card's items changed, or a new card of another kind. | The card's content as JSON; layout and surface if changed. |
+| `restyle` | Only the surface changed.                                    | The surface.                                               |
+| `place`   | Another card moved or reordered, and this one didn't change. | Its layout, so the page keeps the order.                   |
+| `delete`  | A saved card was deleted.                                    | Nothing else.                                              |
+
+A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
+entry with the card's layout and surface for any other kind. A new article goes only once its form has an address and
+a title.
+
+The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
+`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index;
+`draftsAfterSave` in `drafts.ts` takes them only when the card at that `rkey` holds what was sent.
+
+An image use is either a library image already on the card (`{image: {uri, cid}, alt, crop?}`) or a picture added
+since (`{draft, alt, crop?}`), in a pictures card's `images`, a project's `image` or an article's `cover`. The save
+publishes each draft where it was sent; the answer names no images, so `draftsAfterSave` reads the reloaded card and
+takes the library image at each draft's place (`publishedDrafts` and `withPublished` in `content.ts`). From then on
+the content names that library image, so the next save never publishes the draft again. The API does not remove a
+published draft: it keeps every draft until its day is out.
+
+The browser sends a picture to web's own `POST /me/images` as `multipart/form-data`, never to the API. That route
+takes up to 30 MB plus 64 KiB for the form's envelope, the largest body of any route, so it sets adapter-node's
+`BODY_SIZE_LIMIT` (`src/lib/server/http/body-cap.ts`); every other route keeps its own limit. It sends the file's bytes
+on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` in `src/lib/server/backend/
+accounts.ts`). Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that one call uses the same fetch directly.
+Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See
+`apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
+
+The route's work is in `receive.ts`, with its numbers in `limits.ts`:
+
+- **One at a time.** Web holds one upload per member and four in all, claimed before the body is read. The member's
+  second is refused at once with `picture.busy`, and anyone's past the four with `picture.crowded` ("Pictures are busy
+  right now"), so web holds at most four pictures (about 120 MB) at a time. A claim lasts as long as its body can be in
+  memory: until the API answers, or, for a body past its deadline, until reading it stops, which the answer's
+  `connection: close` brings about. The file is passed on as it came, not copied.
+- **Two deadlines.** Receiving the picture may take 66 seconds: a 30 MB picture and its envelope over an uplink of at
+  least 4 Mbit/s, with 5 seconds to spare. A slower connection gets `http.deadline` for a full-size picture and can
+  send a smaller one. The API then has 40 seconds from when the body has arrived, for its conversion (30 seconds by
+  default) and the internal transfer. The route's own deadline is the sum plus 5 seconds, 111 seconds. Bun's
+  `node:http` (1.4) sets no inactivity timeout on the server, and its request timeout, 5 minutes, is longer than the
+  route's 111 seconds, so a quiet 40 seconds while the API converts does not cut the connection.
+- **Why an endpoint, not a form action.** The cards sit inside the page's save form, where another form can't nest,
+  and an action on the owner page would share its policy, raising Save's 24 KB body limit to 30 MB. The gate answers
+  its own refusals as plain text, which SvelteKit's `deserialize` can't read either way.
+
+### Tests
+
+From `apps/web`:
+
+```sh
+bunx --bun vitest run src/lib/card-board src/lib/components/profile "src/routes/(app)/me"
+bun run check
+```
+
+The first covers layout, packing, drag, content limits, menu rows, drafts, the save form, refusals and selection. The
+second runs the type check, the import boundaries and the build. Keyboard, focus and screen-reader behaviour have no
+automated browser test here; check them by hand in both themes.

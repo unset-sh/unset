@@ -1,32 +1,35 @@
 <script lang="ts">
   import { CARD_TYPES } from "@unset-sh/card-grid";
+  import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/profile/card-board.svelte";
+  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
+  import { cardName } from "#lib/components/profile/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
-  type PublicDocument = PageProps["data"]["documents"][number];
-  // Every card on a page is a text card so far.
-  const textRules = () => CARD_TYPES.text;
-  const placed = $derived(arrange(data.documents, (document) => document.layout ?? null, textRules));
+  const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
+  const placed = $derived(arrange(data.cards, (card) => card.layout ?? null, rulesOf));
 </script>
 
-<ProfileHeader
-  name={data.name}
-  handle={data.profile.handle}
-  did={data.profile.did}
-  description={data.profile.description}
-/>
-<CardBoard {placed} rulesOf={textRules} keyOf={(_: unknown, index: number) => index}>
-  {#snippet cell({ item, position, count }: Shown<PublicDocument>)}
-    <Card.Root>
-      <!-- A card's words scroll inside its cell, so the region takes focus to scroll from the keyboard. -->
-      <Card.Content data-board-scroll tabindex={0} role="region" aria-label="Text card, {position + 1} of {count}">
-        <MarkdownDocument content={item.text} />
-      </Card.Content>
-    </Card.Root>
-  {/snippet}
-</CardBoard>
+<div class="flex flex-col gap-4">
+  <ProfileHeader
+    name={data.name}
+    handle={data.profile.handle}
+    did={data.profile.did}
+    description={data.profile.description}
+  />
+  <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
+    {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
+      <ProfileCard
+        card={item}
+        label="{cardName(item.kind)}, {position + 1} of {count}"
+        size={place}
+        owner={data.profile.did}
+      />
+    {/snippet}
+  </CardBoard>
+</div>
+<p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>

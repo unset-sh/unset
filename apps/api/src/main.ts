@@ -10,6 +10,7 @@ import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import {
   createAuth,
@@ -20,7 +21,8 @@ import {
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
-import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
+import { atproto, createNetGuard, guardedFetch, libraryFetch } from "./adapters/egress/index.ts";
+import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
@@ -33,7 +35,10 @@ import {
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "./adapters/seal/index.ts";
+import { createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
+import { createImageUploads } from "./domains/image/upload.ts";
+import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
@@ -166,6 +171,37 @@ const pages = createProfileVisibility({
   now: () => new Date().toISOString(),
 });
 
+// Picture uploads: the image worker converts, Valkey keeps the drafts. Both or neither are configured (config.ts);
+// neither, or a web origin with real members, answers `uploads_off` (domains/image/upload.ts).
+const images = createImageUploads({
+  webOrigin: config.WEB_ORIGIN,
+  convert:
+    config.IMAGE_WORKER_URL === undefined
+      ? undefined
+      : createImageConverter({
+          origin: config.IMAGE_WORKER_URL,
+          timeoutMs: config.IMAGE_WORKER_TIMEOUT_MS,
+          ...(config.IMAGE_WORKER_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
+            ? {
+                tls: {
+                  cert: config.INTERNAL_TLS_CERT.reveal(),
+                  key: config.INTERNAL_TLS_KEY.reveal(),
+                  ca: config.IMAGE_WORKER_CA.reveal(),
+                },
+              }
+            : {}),
+        }),
+  drafts:
+    config.VALKEY_URL === undefined
+      ? undefined
+      : createDraftStore({
+          url: config.VALKEY_URL,
+          timeoutMs: config.VALKEY_TIMEOUT_MS,
+          ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
+          ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
+        }),
+});
+
 /** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
 const ready = async (): Promise<boolean> => {
   const backendUp = ping(pool).then(
@@ -229,6 +265,13 @@ serve(
     }),
     pages,
     cards: createCardRepo(pdsCall),
+    images,
+    libraryImages: createPublicImages({
+      fetch: libraryFetch(guard),
+      // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
+      fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+      plcUrl,
+    }),
     notifications,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
