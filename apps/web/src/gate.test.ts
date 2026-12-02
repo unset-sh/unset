@@ -341,6 +341,13 @@ describe("picture uploads", () => {
     expect((await call("/me/@alice.example.com", { method: "POST", headers: form(1_000_000) })).status).toBe(413);
   });
 
+  test("a_visitor_at_the_verify_email_page_goes_to_sign_in", async () => {
+    // `onboarding` needs a member like `required`; only the email gate is left out (sign-in/email-gate.ts).
+    const answer = await call("/verify-email");
+    expect(answer.status).toBe(303);
+    expect(answer.headers.location).toBe("/login");
+  });
+
   test("a_visitor's_upload_goes_to_sign_in", async () => {
     const answer = await call("/me/images", { method: "POST", headers: form(1000) });
     expect(answer.status).toBe(303);

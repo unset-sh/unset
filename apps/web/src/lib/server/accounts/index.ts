@@ -150,6 +150,13 @@ export type Refusal = {
   readonly field?: ProfileField;
 };
 
+/**
+ * Whether the member's email is confirmed, as their sign-in server (their PDS) last said; backend asks it, caches the
+ * answer and never keeps the address. `unknown`: it has not said (a sign-in from before unset.sh asked to read it,
+ * or a server that has not answered yet).
+ */
+export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
+
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
@@ -167,9 +174,14 @@ export type Accounts = {
   ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
   signOut(token: string, deadline: AbortSignal): Promise<"ok" | "ended" | Refusal>;
-  /** The DID of a live session and when it ends unless used again, or null for none. Throws an AppError when backend
-   * cannot answer. */
-  memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
+  /** The DID of a live session, when it ends unless used again, and whether the member's email is confirmed, or null
+   * for none. Throws an AppError when backend cannot answer. */
+  memberOf(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ did: string; expiresAt: string; email: EmailStatus } | null>;
+  /** Asks the member's sign-in server again, now, whether their email is confirmed. */
+  checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
   /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
   publicProfile(

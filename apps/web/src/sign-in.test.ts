@@ -72,6 +72,9 @@ const state = {
   notifications: [] as { id: string; reason: string; topic: null; sentAt: string; seen: boolean }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
   notificationsMissing: false,
+  /** Whether the member's email is confirmed, as `/me/session` says, and what `POST /me/email/check` finds. */
+  email: "confirmed" as string,
+  emailCheck: undefined as { status: number; body: unknown } | undefined,
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -118,7 +121,14 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (!live) return problem(401, "no_session");
-  if (method === "GET" && path === "/me/session") return json(200, { did: DID, expiresAt: state.expiresAt });
+  if (method === "GET" && path === "/me/session") {
+    return json(200, { did: DID, expiresAt: state.expiresAt, email: state.email });
+  }
+  if (method === "POST" && path === "/me/email/check") {
+    const checked = state.emailCheck ?? { status: 200, body: { email: state.email } };
+    if (checked.status === 200) state.email = (checked.body as { email: string }).email;
+    return checked.status === 200 ? json(200, checked.body) : { ...checked, type: "application/problem+json" };
+  }
   const profile = () => ({
     did: DID,
     handle: "alice.example.com",
@@ -328,6 +338,8 @@ beforeEach(() => {
   state.profileReadDropped = false;
   state.notifications = [];
   state.notificationsMissing = false;
+  state.email = "confirmed";
+  state.emailCheck = undefined;
   state.publicPage = undefined;
   state.publicPageBroken = false;
   state.avatar = undefined;
@@ -763,6 +775,76 @@ describe("signing out", () => {
     await browser.call("/auth/callback?code=c&state=s");
     expect(browser.jar.get("__Host-sid")).not.toBe(first);
     expect(state.tokens.has(first)).toBe(false);
+  });
+});
+
+describe("the confirmed-email gate", () => {
+  test("a_member_whose_server_says_not_confirmed_is_sent_to_confirm_from_member_pages_only", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    for (const path of ["/settings/profile", "/settings/account", "/notifications"]) {
+      const answer = await browser.call(path);
+      expect({ path, status: answer.status, location: answer.headers.location }).toEqual({
+        path,
+        status: 303,
+        location: "/verify-email",
+      });
+    }
+    // A form post to a member route is sent too, before it reaches backend.
+    const before = state.calls.length;
+    expect((await browser.call("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
+      "/verify-email",
+    );
+    expect(state.calls.slice(before).map((call) => call.path)).toEqual(["/me/session"]);
+    // Pages anyone may see, and signing out, still work.
+    expect((await browser.call("/home")).status).toBe(200);
+    const page = await browser.call("/verify-email");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Confirm your email");
+    expect(page.body).toContain('action="/logout"');
+    expect(page.body).not.toContain("<script");
+    expect((await browser.call("/logout", { form: {} })).headers.location).toBe("/signed-out");
+  });
+
+  test("unknown_passes_and_a_member_with_nothing_to_confirm_leaves_the_verify_page", async () => {
+    const browser = await signedIn();
+    state.email = "unknown";
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+    expect((await browser.call("/verify-email")).headers.location).toBe("/settings/profile");
+  });
+
+  test("check_again_carries_on_once_confirmed_and_says_why_it_stays_otherwise", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    const still = await browser.call("/verify-email", { form: {} });
+    expect(still.status).toBe(200);
+    expect(still.body).toContain("still says your email is not confirmed");
+    state.emailCheck = { status: 503, body: { type: "about:blank", title: "x", status: 503, code: "pds_unreachable" } };
+    const down = await browser.call("/verify-email", { form: {} });
+    expect(down.status).toBe(503);
+    expect(down.body).toContain("did not answer just now");
+    state.emailCheck = { status: 200, body: { email: "confirmed" } };
+    const done = await browser.call("/verify-email", { form: {} });
+    expect(done.status).toBe(303);
+    expect(done.headers.location).toBe("/settings/profile");
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+    expect(state.calls.filter((call) => call.path === "/me/email/check").every((call) => call.authorization)).toBe(
+      true,
+    );
+  });
+
+  test("a_check_on_a_session_that_ended_signs_in_again", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    state.emailCheck = { status: 401, body: { type: "about:blank", title: "x", status: 401, code: "no_session" } };
+    const answer = await browser.call("/verify-email", { form: {} });
+    expect(answer.status).toBe(303);
+    expect(answer.headers.location).toBe("/login?error=login.session_ended");
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("a_visitor_is_sent_to_sign_in", async () => {
+    expect((await new Browser().call("/verify-email")).headers.location).toBe("/login");
   });
 });
 
