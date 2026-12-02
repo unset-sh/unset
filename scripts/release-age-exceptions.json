@@ -24,6 +24,81 @@
       "name": "@atproto/lex-schema",
       "version": "0.4.0",
       "removeAfter": "2026-12-03T21:23:12Z"
+    },
+    {
+      "name": "@atproto-labs/did-resolver",
+      "version": "0.4.0",
+      "removeAfter": "2026-12-03T21:20:17Z"
+    },
+    {
+      "name": "@atproto-labs/handle-resolver-node",
+      "version": "0.2.20",
+      "removeAfter": "2026-12-03T21:21:10Z"
+    },
+    {
+      "name": "@atproto-labs/handle-resolver",
+      "version": "0.4.12",
+      "removeAfter": "2026-12-03T21:20:51Z"
+    },
+    {
+      "name": "@atproto/car",
+      "version": "0.1.0",
+      "removeAfter": "2026-12-03T21:19:59Z"
+    },
+    {
+      "name": "@atproto/common-web",
+      "version": "0.5.21",
+      "removeAfter": "2026-12-03T21:20:24Z"
+    },
+    {
+      "name": "@atproto/did",
+      "version": "0.5.7",
+      "removeAfter": "2026-12-03T21:25:53Z"
+    },
+    {
+      "name": "@atproto/lex-builder",
+      "version": "0.1.24",
+      "removeAfter": "2026-12-03T21:21:08Z"
+    },
+    {
+      "name": "@atproto/lex-client",
+      "version": "0.7.2",
+      "removeAfter": "2026-12-03T21:21:21Z"
+    },
+    {
+      "name": "@atproto/lex-document",
+      "version": "0.2.0",
+      "removeAfter": "2026-12-03T21:21:36Z"
+    },
+    {
+      "name": "@atproto/lex-installer",
+      "version": "0.2.16",
+      "removeAfter": "2026-12-03T21:27:03Z"
+    },
+    {
+      "name": "@atproto/lex-resolver",
+      "version": "0.4.13",
+      "removeAfter": "2026-12-03T21:22:55Z"
+    },
+    {
+      "name": "@atproto/lex-rpc",
+      "version": "0.3.2",
+      "removeAfter": "2026-12-03T21:20:06Z"
+    },
+    {
+      "name": "@atproto/lex",
+      "version": "0.8.0",
+      "removeAfter": "2026-12-03T21:21:25Z"
+    },
+    {
+      "name": "@atproto/repo",
+      "version": "0.12.0",
+      "removeAfter": "2026-12-03T21:22:06Z"
+    },
+    {
+      "name": "@atproto/ws-client",
+      "version": "0.2.4",
+      "removeAfter": "2026-12-03T21:21:00Z"
     }
   ],
   "vulnerabilityFixes": [
