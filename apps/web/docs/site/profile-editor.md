@@ -190,8 +190,10 @@ A save can fail in these ways; in each, your changes stay on the page.
 Every picture is brand's picture tile (`data-picture`, `cards/picture-placeholder.svelte`, or the editor's tile button
 in `pictures-body.svelte`): the photo icon, then an `<img>` of its library image with `loading="lazy"` and
 `decoding="async"`, which brand lays over the tile. The `<img>` carries the description; while it is there the tile
-drops its own `role="img"` and name. A draft, or a reference to anything but an `sh.unset.embed.image` record, has no
-drawing. The page's `img-src 'self'` allows the same-origin `/images/` route, so no CSP change was needed.
+drops its own `role="img"` and name. A draft, a reference to anything but an `sh.unset.embed.image` record, or one in
+another DID's repository than the profile's own (compared exactly, as DIDs are case-sensitive) has no drawing: a card
+another client wrote to the PDS could name someone else's picture, and web keeps the placeholder for it. The page's
+`img-src 'self'` allows the same-origin `/images/` route, so no CSP change was needed.
 
 When the route answers 404 or 503 the `<img>` is removed and the tile is the image again. `cards/picture-drawing.ts`
 notices the failure with an attachment rather than an `onerror` attribute: for an `onerror` on an `<img>`, Svelte's

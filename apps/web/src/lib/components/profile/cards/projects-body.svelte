@@ -42,11 +42,14 @@
   let {
     card,
     label,
+    owner,
     editor,
   }: {
     /** The card as read, or in the editor as it stands, a project's picture possibly a draft. */
     card: Omit<CardOf<"projects">, "items"> & ProjectsContent;
     label: string;
+    /** The DID of the profile the card is on: only its own library images are drawn (library-image.ts). */
+    owner: string;
     editor?: ItemEditor<ProjectsContent>;
   } = $props();
 
@@ -194,6 +197,7 @@
                   ? { key: refused.key, reason: edit.problem.reason }
                   : undefined}
                 onapply={(next) => apply(edit, index, next)}
+                {owner}
                 upload={edit.upload}
                 uploaded={edit.uploaded}
               />
@@ -220,6 +224,7 @@
             {/snippet}
             <ProjectForm
               onapply={(next) => apply(edit, edit.content.items.length, next)}
+              {owner}
               upload={edit.upload}
               uploaded={edit.uploaded}
             />

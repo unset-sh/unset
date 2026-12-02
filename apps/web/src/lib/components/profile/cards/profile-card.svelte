@@ -18,12 +18,21 @@
     label,
     size,
     surface,
+    owner,
     editing = false,
-  }: { card: PublicCard; label: string; size: CardSize; surface?: Surface; editing?: boolean } = $props();
+  }: {
+    card: PublicCard;
+    label: string;
+    size: CardSize;
+    /** The DID of the profile the card is on (registry.ts BodyProps). */
+    owner: string;
+    surface?: Surface;
+    editing?: boolean;
+  } = $props();
 
   const Body = $derived(bodyOf(card.kind));
 </script>
 
 <Card.Root data-surface={surface ?? surfaceOf(card)} data-bleed={bleeds(card.kind) || undefined} inert={editing}>
-  <Body {card} {label} {size} />
+  <Body {card} {label} {size} {owner} />
 </Card.Root>

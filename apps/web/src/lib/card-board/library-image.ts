@@ -21,22 +21,29 @@ export function libraryImageAddress(did: string, rkey: string, cid: string): Lib
 }
 
 /**
- * The URL of an image use's file: `at://<did>/sh.unset.embed.image/<rkey>` and the record's CID. Undefined for a
- * reference that names anything else, which a card shows as a missing picture.
+ * The URL of an image use's file: `at://<did>/sh.unset.embed.image/<rkey>` and the record's CID, where `did` is
+ * `owner`, the DID of the profile the card is on. Undefined for a reference that names anything else, someone else's
+ * image included, which a card shows as a missing picture. A card another client wrote to the PDS may name any
+ * record, and backend refuses a foreign image only when Unset writes the card. DIDs are compared exactly: they are
+ * case-sensitive and invalid in another case (atproto.com/specs/did; apps/api domains/identity/syntax.ts parseDid).
  */
-export function libraryImageUrl(image: { readonly uri: string; readonly cid: string }): string | undefined {
+export function libraryImageUrl(
+  image: { readonly uri: string; readonly cid: string },
+  owner: string,
+): string | undefined {
   if (!image.uri.startsWith("at://") || /[?#]/.test(image.uri)) return undefined;
   const [did = "", collection, rkey = "", ...rest] = image.uri.slice("at://".length).split("/");
-  if (collection !== COLLECTION || rest.length !== 0) return undefined;
+  if (did !== owner || collection !== COLLECTION || rest.length !== 0) return undefined;
   const address = libraryImageAddress(did, rkey, image.cid);
   if (address === undefined) return undefined;
   return `/images/${encodeURIComponent(address.did)}/${address.rkey}/${address.cid}`;
 }
 
 /**
- * Where a card's image use is drawn from: a library image's URL. A draft (`{draft}`), which the page cannot draw (its
+ * Where a card's image use is drawn from: a library image of `owner`'s (the profile the card is on), by its URL. A draft (`{draft}`), which the page cannot draw (its
  * CSP allows no blob: image), and a reference to anything else have none, and show as their placeholder.
  */
 export const drawingOf = (
   use: { readonly image: { readonly uri: string; readonly cid: string } } | { readonly draft: string },
-): string | undefined => ("image" in use ? libraryImageUrl(use.image) : undefined);
+  owner: string,
+): string | undefined => ("image" in use ? libraryImageUrl(use.image, owner) : undefined);

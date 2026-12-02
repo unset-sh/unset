@@ -55,12 +55,15 @@
     card,
     label,
     size,
+    owner,
     editor,
   }: {
     /** The card as read, or in the editor as it stands, its pictures possibly drafts. */
     card: Omit<CardOf<"pictures">, "images"> & PicturesContent;
     label: string;
     size: CardSize;
+    /** The DID of the profile the card is on: only its own library images are drawn (library-image.ts). */
+    owner: string;
     editor?: ItemEditor<PicturesContent>;
   } = $props();
 
@@ -213,7 +216,7 @@
           padding={edit.padding}
         >
           {#snippet trigger(props)}
-            {@const src = drawingOf(image)}
+            {@const src = drawingOf(image, owner)}
             <button
               type="button"
               {...props}
@@ -272,7 +275,7 @@
   >
     {#if show === "mosaic"}
       {#each card.images.slice(0, 2) as image, index (index)}
-        <PicturePlaceholder alt={image.alt} src={drawingOf(image)} />
+        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} />
       {/each}
       {#if count > 2}
         <p data-picture data-more>
@@ -281,7 +284,7 @@
       {/if}
     {:else if show === "carousel"}
       {@const image = card.images[at]}
-      {#if image !== undefined}<PicturePlaceholder alt={image.alt} src={drawingOf(image)} />{/if}
+      {#if image !== undefined}<PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} />{/if}
       <div data-carousel-controls>
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
         <span data-carousel-arrows>
@@ -294,7 +297,7 @@
         </span>
       </div>
     {:else if card.images[0] !== undefined}
-      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0])} />
+      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} />
     {/if}
   </div>
 {/if}
