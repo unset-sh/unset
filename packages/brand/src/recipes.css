@@ -55,7 +55,7 @@
 .style-vega [data-range-calendar-day][data-range-end]:hover {color:var(--primary-foreground)}
 
 /* Sonner: a readable status glyph, quiet close affordance, and enough room for copy. */
-html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] {padding:var(--toast-padding) 3.5rem var(--toast-padding) var(--toast-padding);gap:var(--toast-gap);align-items:flex-start;border-radius:var(--radius);font-size:var(--toast-font-size);line-height:1.5;font-family:var(--font-sans)}
+html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] {padding:var(--toast-padding) 3.5rem var(--toast-padding) var(--toast-padding);gap:var(--toast-gap);align-items:flex-start;border-radius:var(--radius-xl);font-size:var(--toast-font-size);line-height:1.5;font-family:var(--font-sans)}
 html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] > div[data-icon] {width:var(--component-toast-icon-size);height:var(--component-toast-icon-size);margin:1px 0 0;flex:0 0 var(--component-toast-icon-size)}
 html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] > div[data-icon] > svg {width:var(--component-toast-icon-size);height:var(--component-toast-icon-size);margin:0}
 html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [data-content] {gap:.25rem;overflow-wrap:anywhere}
@@ -191,7 +191,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="card"][data-bleed] > [data-slot="field-error"] {flex-shrink:0;padding:.5rem .75rem}
 /* Editing (data-editing on the board). The selected cell carries the focus colour two steps outside its edge, the same
    ring as keyboard focus; a plain card shows a dashed edge so it can be found while there is nothing else to see. */
-[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is([data-selected],:focus-visible) {outline:var(--focus-width) solid var(--ring);outline-offset:4px;border-radius:var(--radius)}
+[data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is([data-selected],:focus-visible) {outline:var(--focus-width) solid var(--ring);outline-offset:4px;border-radius:var(--radius-xl)}
 [data-recipes="true"] [data-card-board][data-editing] [data-slot="card"][data-surface="plain"] {outline:1px dashed var(--border);outline-offset:-1px}
 [data-recipes="true"] [data-card-board][data-editing] :is([data-board-cell]:not([data-selected]):hover, [data-board-cell]:not([data-selected]):hover > [data-board-content]) > [data-slot="card"][data-surface="plain"] {outline-color:var(--line-strong)}
 /* Resize corners (data-board-handle with data-corner nw, ne, sw or se) and the move edge (data-board-edge) show only on
@@ -263,7 +263,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
  [data-recipes="true"] [data-board-handle]:not([data-corner="se"]) {display:none!important}
 }
 /* The add tile (data-board-add), last in the grid: a dashed outline filling its cell. The consumer sets its span. */
-[data-recipes="true"] [data-board-add] {display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;height:100%;min-height:var(--target-large);border:2px dashed var(--line-strong);border-radius:var(--radius);background:transparent;color:var(--foreground);font-weight:var(--font-weight-semibold)}
+[data-recipes="true"] [data-board-add] {display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;height:100%;min-height:var(--target-large);border:2px dashed var(--line-strong);border-radius:var(--radius-xl);background:transparent;color:var(--foreground);font-weight:var(--font-weight-semibold)}
 [data-recipes="true"] [data-board-add]:hover {border-color:var(--foreground);background:var(--interaction-surface)}
 /* The grip (data-board-grip, an arrows-move icon and "Drag to move") appears centred on the top edge while a move
    edge is hovered or a cell is dragged; it is aria-hidden, the words for sighted mouse users only. */
