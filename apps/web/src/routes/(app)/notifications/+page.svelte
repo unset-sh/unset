@@ -8,6 +8,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
@@ -27,6 +28,42 @@
 <svelte:head><title>Notifications · Unset</title></svelte:head>
 
 <h1 class="mb-4 text-2xl font-semibold tracking-tight">Notifications</h1>
+
+{#if data.requests !== null && data.requests.length > 0}
+  <section aria-labelledby="requests-title" class="mb-6">
+    <h2 id="requests-title" class="mb-2 text-lg font-semibold">Requests</h2>
+    <ul class="m-0 flex list-none flex-col gap-2 p-0">
+      {#each data.requests as request (`${request.kind}:${request.did}`)}
+        {@const name = request.displayName ?? (request.handle ? `@${request.handle}` : "A member")}
+        {@const answered =
+          form && "answered" in form && form.answered?.did === request.did && form.answered.kind === request.kind
+            ? form.answered
+            : null}
+        <li class="bg-card flex flex-wrap items-center gap-3 rounded-lg border p-3">
+          <MemberAvatar did={request.did} size={40} avatar={null} />
+          <div class="min-w-0 flex-1">
+            <a class="font-medium" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
+              >{name}</a
+            >
+            <p class="text-muted-foreground text-sm">
+              {request.kind === "follow" ? "Wants to follow you." : "Wants to be friends."}
+            </p>
+          </div>
+          {#if answered !== null}
+            <p role="status" class="text-sm">{answered.approved ? "Approved." : "Denied."}</p>
+          {:else}
+            <form method="POST" action="?/answer" class="flex gap-2">
+              <input type="hidden" name="did" value={request.did} />
+              <input type="hidden" name="kind" value={request.kind} />
+              <Button type="submit" name="answer" value="approve" size="sm">Approve</Button>
+              <Button type="submit" name="answer" value="deny" variant="outline" size="sm">Deny</Button>
+            </form>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
 
 {#if inbox === null}
   <p class="text-sm text-muted-foreground">Your notifications could not be loaded right now. Try again.</p>

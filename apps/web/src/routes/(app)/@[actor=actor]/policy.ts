@@ -7,4 +7,7 @@ export const policy = definePolicy({
   limit: "default",
   search: true,
   session: "optional",
+  // A signed-in visitor's follow and friend forms: a DID and a flag.
+  writeLimit: "profile",
+  maxBody: 1_024,
 });

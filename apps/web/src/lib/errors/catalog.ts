@@ -64,6 +64,9 @@ export const ERROR_CODES = {
   "privacy.unavailable": { status: 503, public: true },
   // Search and AI (Settings › Privacy).
   "discoverability.unavailable": { status: 503, public: true },
+  // Follow and friend requests, and the inbox they arrive in.
+  "graph.inbox_missing": { status: 409, public: true },
+  "graph.unavailable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
   "security.expired": { status: 400, public: true },

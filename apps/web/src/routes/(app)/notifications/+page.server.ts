@@ -22,11 +22,14 @@ function shown(refusal: Refusal, cookies: Cookies): string {
   return messageOf(refusal.code);
 }
 
-export const load: PageServerLoad = async ({ parent, url }) => {
+export const load: PageServerLoad = async ({ parent, url, locals }) => {
   const data = await parent();
   const chosen = url.searchParams.get("n");
+  // Follow and friend requests left in the member's inbox space, read now (flows 5 and 13); null when unreadable.
+  const requests = await services().accounts.inbox(memberOf(locals).token, locals.deadline);
   return {
     inbox: data.inbox,
+    requests: requests.ok ? requests.inbox.requests : null,
     chosen: chosen !== null && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null,
   };
 };
@@ -34,6 +37,25 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 const home = "/notifications";
 
 export const actions: Actions = {
+  /** Approves or denies one follow or friend request; the row then shows the outcome. */
+  answer: async ({ request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const form = await request.formData();
+    const did = single(form, "did");
+    const kind = single(form, "kind");
+    const answer = single(form, "answer");
+    if (
+      did === null ||
+      !did.startsWith("did:") ||
+      (kind !== "follow" && kind !== "friend") ||
+      (answer !== "approve" && answer !== "deny")
+    ) {
+      return fail(400, { error: messageOf("http.bad_request") });
+    }
+    const answered = await services().accounts.answer(member.token, did, kind, answer === "approve", locals.deadline);
+    if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies) });
+    return { answered: { did, kind, approved: answer === "approve" } };
+  },
   /** The bell opened: mark what it showed seen, and stay on the page the member is on. */
   seen: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

@@ -40,6 +40,12 @@ type LibraryImageCodes =
 type SearchChoiceCodes = CodesOf<Api["me"]["discoverability"]["get"]> | CodesOf<Api["me"]["discoverability"]["put"]>;
 type ListingCodes = CodesOf<Api["discoverable-profiles"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
+type GraphCodes =
+  | CodesOf<Api["users"][":actor"]["relationship"]["get"]>
+  | CodesOf<Api["users"][":actor"][":kind"]["put"]>
+  | CodesOf<Api["users"][":actor"][":kind"]["delete"]>
+  | CodesOf<Api["me"]["inbox"]["get"]>
+  | CodesOf<Api["me"]["inbox"]["answers"]["post"]>;
 type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
   | CodesOf<Api["me"]["page"]["documents"]["patch"]>
@@ -169,6 +175,19 @@ const PAGE = {
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
 } as const satisfies Record<PageCodes, ErrorCode>;
+const GRAPH = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "login.scope_insufficient",
+  forbidden: "profile.forbidden",
+  untrusted_origin: "profile.forbidden",
+  invalid_request: "graph.unavailable",
+  self: "graph.unavailable",
+  inbox_missing: "graph.inbox_missing",
+  failed: "graph.unavailable",
+  pds_unreachable: "graph.unavailable",
+  authorization_unavailable: "graph.unavailable",
+} as const satisfies Record<GraphCodes, ErrorCode>;
 const SEARCH_CHOICES = {
   no_session: "login.session_ended",
   forbidden: "profile.forbidden",
@@ -495,6 +514,40 @@ export function createBackendAccounts(options: {
         const result = await api.me.page.get(as(token, deadline));
         if (result.error) return mapped(result.error, PAGE);
         return { ok: true, visibility: result.data.visibility };
+      }),
+
+    relationship: (token, did, deadline) =>
+      call(async () => {
+        const result = await api.users({ actor: did }).relationship.get(as(token, deadline));
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true, follow: result.data.follow, friend: result.data.friend };
+      }),
+
+    relate: (token, did, kind, ask, deadline) =>
+      call(async () => {
+        const at = api.users({ actor: did })({ kind });
+        const result = ask
+          ? await at.put(undefined, as(token, deadline))
+          : await at.delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true, state: result.data.state };
+      }),
+
+    inbox: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.inbox.get(as(token, deadline));
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true, inbox: result.data };
+      }),
+
+    answer: (token, did, kind, approved, deadline) =>
+      call(async () => {
+        const result = await api.me.inbox.answers.post(
+          { did, kind, answer: approved ? "approved" : "denied" },
+          as(token, deadline),
+        );
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true };
       }),
 
     setVisibility: (token, visibility, deadline) =>

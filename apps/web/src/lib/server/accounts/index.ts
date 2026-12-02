@@ -170,6 +170,14 @@ export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly
 /** A card's own level (sh.unset.actor.page#cardRef `visibility`). */
 export type CardLevel = Visibility;
 
+/** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
+export type Relation = "none" | "pending" | "accepted";
+type Person = { readonly did: string; readonly handle?: string; readonly displayName?: string };
+export type Inbox = {
+  readonly requests: readonly (Person & { readonly kind: "follow" | "friend"; readonly createdAt: string })[];
+  readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
+};
+
 export type Refusal = {
   readonly ok: false;
   readonly code: ErrorCode;
@@ -275,6 +283,30 @@ export type Accounts = {
     visibility: Visibility,
     deadline: AbortSignal,
   ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
+  /** The member's follow and friendship with `did`: none, asked and waiting, or accepted. */
+  relationship(
+    token: string,
+    did: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; follow: Relation; friend: Relation } | Refusal>;
+  /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
+  relate(
+    token: string,
+    did: string,
+    kind: "follow" | "friend",
+    ask: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; state: Relation } | Refusal>;
+  /** Requests and notices others left for the member, read now. */
+  inbox(token: string, deadline: AbortSignal): Promise<{ ok: true; inbox: Inbox } | Refusal>;
+  /** Approves or denies one request. */
+  answer(
+    token: string,
+    did: string,
+    kind: "follow" | "friend",
+    approved: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** The member's Search and AI choices; both off until they turn one on. */
   searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
   /** Replaces them; a refused text names its `field`. */
