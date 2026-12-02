@@ -70,11 +70,12 @@ volumes:
 networks:
   # The client API, for the chat door, the API (which ends devices and accounts through it) and the edge. Synapse also
   # pushes out on it, to the door's count port only: chat-door holds 10.250.38.19, the one address homeserver.yaml's
-  # ip_range_whitelist names.
+  # ip_range_whitelist names. Docker hands out dynamic addresses from ip_range only, so no container takes it first.
   chat:
     internal: true
     ipam:
       config:
         - subnet: 10.250.38.16/28
+          ip_range: 10.250.38.24/29
   synapse-db:
     internal: true

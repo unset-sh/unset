@@ -253,7 +253,7 @@ networks:
   synapse-db: { internal: true }
   chat:
     internal: true
-    # Dynamic addresses from the upper half only, so the door's fixed 10.250.38.19 is never taken first.
+    # As in ../../services/synapse/compose.yaml, which `extends` does not bring: the door's 10.250.38.19 stays free.
     ipam: { config: [{ subnet: 10.250.38.16/28, ip_range: 10.250.38.24/29 }] }
 
 configs:

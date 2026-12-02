@@ -52,7 +52,8 @@ No MSC3814 offline device: `experimental_features` is absent.
 | Synapse's push to the chat door | `http://10.250.38.19:8090` | `chat`  |
 
 The chat door must take `ipv4_address: 10.250.38.19` on `chat`: Synapse's pusher whitelist (`ip_range_whitelist`)
-takes addresses, not names. The whitelist cannot limit the port, so the door answers notify on its count port only.
+takes addresses, not names. The network's `ip_range` (10.250.38.24/29) keeps dynamic addresses off the fixed lower
+half, so no container takes it first. The whitelist cannot limit the port, so the door answers notify on its count port only.
 The edge must route only `/_matrix/client/*` from the internet, and refuse `/_matrix/client/*/login` and every
 `/_synapse/*` path: only the chat door and the API sign in, from network `chat`. The chat page never logs in, so a
 public `/login` would only let anyone fill a member's login buckets. In Traefik, the one route to Synapse is
