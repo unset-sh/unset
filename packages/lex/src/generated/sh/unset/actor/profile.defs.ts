@@ -53,7 +53,7 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
     avatar: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.blob({
         accept: ['image/png', 'image/jpeg', 'image/webp'],
-        maxSize: 1000000,
+        maxSize: 1500000,
       }),
     ),
     generatedAvatar: /*#__PURE__*/ l.optional(

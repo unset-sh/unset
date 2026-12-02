@@ -1,74 +1,86 @@
 // A crop window on a library image (sh.unset.embed.defs#crop): parts of 10000 of the stored file's width and height,
-// whose pixel proportion must be its aspect exactly, or readers show the whole picture (apps/api domains/image/image.ts
-// acceptedCrop, which `acceptedCrop` here repeats so the page draws what the API keeps).
-import type { Crop } from "#lib/card-board/cards.ts";
+// whose pixel proportion keeps its aspect to within a pixel, or readers show the whole picture. The rule is
+// @unset-sh/lexicons/crop `acceptedCrop`, which the API applies too.
+import { ASPECTS, type Aspect, BASIS, type Crop, type Pixels } from "@unset-sh/lexicons/crop";
 
-export type Aspect = Crop["aspect"];
-/** The stored file's pixel size. */
-export type Pixels = { readonly width: number; readonly height: number };
+export { acceptedCrop, ASPECTS, type Aspect, type Pixels } from "@unset-sh/lexicons/crop";
 
-const BASIS = 10000;
-/** Width to height of each aspect, in the order the editor offers them. */
-export const ASPECTS: Readonly<Record<Aspect, readonly [number, number]>> = {
-  "1:1": [1, 1],
-  "2:1": [2, 1],
-  "1:2": [1, 2],
-};
+/** How far a window may zoom in: to a fifth of the largest window of its aspect. */
+export const MAX_ZOOM = 5;
 
-const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-const isCount = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+const isSize = (n: number) => Number.isSafeInteger(n) && n >= 1;
+const finiteOr = (n: number, fallback: number) => (Number.isFinite(n) ? n : fallback);
 
-/** The window when it fits and its pixel proportion is exactly its aspect, else undefined (the whole picture). */
-export function acceptedCrop(pixels: Pixels, crop: Crop): Crop | undefined {
-  if (!isCount(pixels.width, 1, Number.MAX_SAFE_INTEGER) || !isCount(pixels.height, 1, Number.MAX_SAFE_INTEGER)) {
-    return undefined;
-  }
-  const { x, y, width, height } = crop;
-  if (!isCount(x, 0, BASIS - 1) || !isCount(y, 0, BASIS - 1)) return undefined;
-  if (!isCount(width, 1, BASIS - x) || !isCount(height, 1, BASIS - y)) return undefined;
-  const ratio = ASPECTS[crop.aspect];
-  if (ratio === undefined) return undefined;
-  const [across, down] = ratio;
-  const shown = BigInt(down) * BigInt(width) * BigInt(pixels.width);
-  return shown === BigInt(across) * BigInt(height) * BigInt(pixels.height) ? crop : undefined;
+/** The largest window of `aspect` on `pixels`, in pixels (not rounded). */
+function largest(aspect: Aspect, pixels: Pixels): { readonly width: number; readonly height: number } {
+  const [across, down] = ASPECTS[aspect];
+  // Full height when the picture is at least as wide as the aspect, else full width.
+  return pixels.width * down >= pixels.height * across
+    ? { width: (pixels.height * across) / down, height: pixels.height }
+    : { width: pixels.width, height: (pixels.width * down) / across };
 }
 
 /**
- * The largest exact window of `aspect` on `pixels`, centred as near (cx, cy) as it fits, in parts of 10000; undefined
- * when no window of that aspect is exact (a stored file is at most 2560 px a side, which always has one).
+ * The window of `aspect` on `pixels` at `zoom` (1 is the largest window, MAX_ZOOM a fifth of it), centred as near
+ * (cx, cy) as it fits, in parts of 10000; undefined when `pixels` is not a size. Rounding to parts of 10000 keeps the
+ * proportion within half a part per side, well inside acceptedCrop's pixel.
  */
-export function cropAt(aspect: Aspect, pixels: Pixels, cx = BASIS / 2, cy = BASIS / 2): Crop | undefined {
-  const [across, down] = ASPECTS[aspect];
-  // down * width * Pw == across * height * Ph holds for width = k * A / g, height = k * B / g.
-  const a = across * pixels.height;
-  const b = down * pixels.width;
-  const g = gcd(a, b);
-  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || g === 0) return undefined;
-  const k = Math.floor(BASIS / Math.max(a / g, b / g));
-  if (k < 1) return undefined;
-  const width = (k * a) / g;
-  const height = (k * b) / g;
-  const place = (centre: number, size: number) => Math.min(Math.max(Math.round(centre - size / 2), 0), BASIS - size);
-  return { aspect, x: place(cx, width), y: place(cy, height), width, height };
+export function cropAt(
+  aspect: Aspect,
+  pixels: Pixels,
+  centre: { readonly x?: number; readonly y?: number; readonly zoom?: number } = {},
+): Crop | undefined {
+  if (!isSize(pixels.width) || !isSize(pixels.height)) return undefined;
+  const zoom = Math.min(Math.max(finiteOr(centre.zoom ?? 1, 1), 1), MAX_ZOOM);
+  const whole = largest(aspect, pixels);
+  const width = Math.min(BASIS, Math.max(1, Math.round((whole.width / zoom / pixels.width) * BASIS)));
+  const height = Math.min(BASIS, Math.max(1, Math.round((whole.height / zoom / pixels.height) * BASIS)));
+  const place = (at: number, size: number) =>
+    Math.min(Math.max(Math.round(finiteOr(at, BASIS / 2) - size / 2), 0), BASIS - size);
+  return { aspect, x: place(centre.x ?? BASIS / 2, width), y: place(centre.y ?? BASIS / 2, height), width, height };
 }
+
+/** How far `crop` is zoomed in: its width against the largest window of its aspect's, from 1 to MAX_ZOOM. */
+export function zoomOf(crop: Crop, pixels: Pixels): number {
+  if (!isSize(pixels.width) || !isSize(pixels.height) || crop.width < 1) return 1;
+  const whole = largest(crop.aspect, pixels);
+  const zoom = whole.width / ((crop.width / BASIS) * pixels.width);
+  return Math.min(Math.max(finiteOr(zoom, 1), 1), MAX_ZOOM);
+}
+
+/** The window's centre, in parts of 10000. */
+export const centreOf = (crop: Crop) => ({ x: crop.x + crop.width / 2, y: crop.y + crop.height / 2 });
 
 /** The widest side worth sending: the image worker fits every picture inside 2560 px (apps/image-worker). */
 const MAX_SIDE = 2560;
 
 /**
- * A new PNG of just `crop`'s window of `file`, turned upright and fitted inside 2560 px, for a use that stores the
- * cut picture itself (the avatar, a blob with no crop field). The canvas writes no metadata.
+ * A new PNG of just `crop`'s window of `file`, turned upright and fitted inside `maxSide` (2560 px unless given), for a use that stores the
+ * cut picture itself (the avatar, a blob with no crop field). The cut is made in the file's own pixels with exactly
+ * the window's aspect, so a square is square to the pixel. The canvas writes no metadata. Throws when the browser
+ * cannot draw it.
  */
-export async function cropFile(file: Blob, crop: Crop): Promise<File> {
-  const whole = await createImageBitmap(file);
-  const { width, height } = whole;
-  const sx = Math.round((crop.x * width) / BASIS);
-  const sy = Math.round((crop.y * height) / BASIS);
-  const sw = Math.max(1, Math.round((crop.width * width) / BASIS));
-  const sh = Math.max(1, Math.round((crop.height * height) / BASIS));
-  const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
-  const canvas = new OffscreenCanvas(Math.max(1, Math.round(sw * scale)), Math.max(1, Math.round(sh * scale)));
-  canvas.getContext("2d")?.drawImage(whole, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-  whole.close();
-  return new File([await canvas.convertToBlob({ type: "image/png" })], "picture.png", { type: "image/png" });
+export async function cropFile(file: Blob, crop: Crop, maxSide = MAX_SIDE): Promise<File> {
+  const whole = await createImageBitmap(file, { imageOrientation: "from-image" });
+  try {
+    const { width, height } = whole;
+    const [across, down] = ASPECTS[crop.aspect];
+    let sw = Math.max(1, Math.min(width, Math.round((crop.width * width) / BASIS)));
+    let sh = Math.round((sw * down) / across);
+    if (sh > height) {
+      sh = height;
+      sw = Math.max(1, Math.round((sh * across) / down));
+    }
+    sh = Math.max(1, sh);
+    const sx = Math.min(Math.max(0, Math.round((crop.x * width) / BASIS)), width - sw);
+    const sy = Math.min(Math.max(0, Math.round((crop.y * height) / BASIS)), height - sh);
+    const scale = Math.min(1, maxSide / Math.max(sw, sh));
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(sw * scale)), Math.max(1, Math.round(sh * scale)));
+    const context = canvas.getContext("2d");
+    if (context === null) throw new Error("no 2d canvas");
+    context.drawImage(whole, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return new File([await canvas.convertToBlob({ type: "image/png" })], "picture.png", { type: "image/png" });
+  } finally {
+    whole.close();
+  }
 }

@@ -27,12 +27,14 @@ describe("acceptedCrop", () => {
     expect(acceptedCrop(PIXELS, { aspect: "1:2", x: 0, y: 0, width: 10000, height: 10000 })).toBeUndefined();
   });
 
-  test("a tall window holds only when 2 * width * Aw == height * Ah exactly", () => {
+  test("a tall window holds within one pixel per aspect unit of 2 * width * Aw == height * Ah", () => {
     // 2 * 2808 * 1920 == 9984 * 1080
     const tall = { aspect: "1:2", x: 7192, y: 16, width: 2808, height: 9984 } as const;
     expect(acceptedCrop(PIXELS, tall)).toBe(tall);
-    // 2812.5 would be exact at full height; the nearest integer is not.
-    expect(acceptedCrop(PIXELS, { aspect: "1:2", x: 0, y: 0, width: 2812, height: 10000 })).toBeUndefined();
+    // 2812.5 would be exact at full height; 2812 is under a pixel off, 2700 is about 22 px off.
+    const near = { aspect: "1:2", x: 0, y: 0, width: 2812, height: 10000 } as const;
+    expect(acceptedCrop(PIXELS, near)).toBe(near);
+    expect(acceptedCrop(PIXELS, { aspect: "1:2", x: 0, y: 0, width: 2700, height: 10000 })).toBeUndefined();
   });
 
   test("a window that runs off the image is no window", () => {
@@ -42,10 +44,12 @@ describe("acceptedCrop", () => {
     ).toBeUndefined();
   });
 
-  test("the proportion is compared exactly, past the precision of a float product", () => {
-    // 9999 * 1099999999999 is 2 * 5000 * 1099889999999 plus one; as floats the two products are equal.
-    const pixels = { width: 1099999999999, height: 1099889999999 };
-    expect(acceptedCrop(pixels, { aspect: "2:1", x: 0, y: 0, width: 9999, height: 5000 })).toBeUndefined();
+  test("the tolerance is compared exactly, past the precision of a float product", () => {
+    // A 2:1 window of 10000 by 5000 is |W - H| pixels off; products of 10000 * 2^53 are not exact as floats.
+    const wide = { aspect: "2:1", x: 0, y: 0, width: 10000, height: 5000 } as const;
+    const W = Number.MAX_SAFE_INTEGER;
+    expect(acceptedCrop({ width: W, height: W - 3 }, wide)).toBe(wide);
+    expect(acceptedCrop({ width: W, height: W - 4 }, wide)).toBeUndefined();
   });
 
   test("a pixel size that is not a positive safe integer is no window", () => {

@@ -145,8 +145,8 @@ export function withGeneratedAvatar(record: ProfileRecord, avatar: GeneratedAvat
   return { ...record, generatedAvatar: avatar, ...(record.avatar === undefined ? { avatar: avatar.circleDark } : {}) };
 }
 
-/** The lexicon's `avatar.maxSize`, smaller than a library picture's. */
-export const MAX_AVATAR_BYTES = 1_000_000;
+/** The lexicon's `avatar.maxSize`: a library picture's, so any picture draft can become the avatar. */
+export const MAX_AVATAR_BYTES = 1_500_000;
 
 /** A blob's CID in a record's JSON, or undefined when the value is not a blob. */
 const blobLink = (value: unknown): string | undefined => {

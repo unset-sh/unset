@@ -5,18 +5,13 @@
 
 import { CARD_TYPES, type CardKind, type CardRules, type Surface, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { CardLayout } from "./layout.ts";
+import type { Crop as LexiconCrop } from "@unset-sh/lexicons/crop";
 
 /** Pictures and code have no filled surface: the API sends a stored filled one as outlined. */
 export type FramedSurface = Exclude<Surface, "filled">;
 
-/** Where a crop cuts an image, in the stored file's pixels, and the aspect it keeps (sh.unset.embed.defs#crop). */
-export type Crop = {
-  readonly aspect: "1:1" | "2:1" | "1:2";
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-};
+/** Where a crop cuts an image, in parts of 10000 of the stored file's width and height (sh.unset.embed.defs#crop). */
+export type Crop = LexiconCrop;
 
 /**
  * One use of a library image, as the API sends it (apps/api src/modules/profile/model.ts `ImageUse`): the library

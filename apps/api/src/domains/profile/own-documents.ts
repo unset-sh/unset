@@ -29,7 +29,7 @@ import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
 import type { ImageUse } from "../image/document.ts";
-import { type Crop, newImageRecord } from "../image/image.ts";
+import { acceptedCrop, type Crop, newImageRecord } from "../image/image.ts";
 import type { ConvertedImage } from "../image/upload.ts";
 import type { StoreFailure } from "./store.ts";
 
@@ -607,11 +607,18 @@ async function publishDrafts(
 ): Promise<Published> {
   const published = new Map<string, ImageUse["image"]>();
   const images: { write: DocumentWrite; cid: string }[] = [];
+  const files = new Map<string, ConvertedImage>();
   for (const { field, use } of draftUses(content)) {
-    if (published.has(use.draft)) continue;
-    const file = await pictures.draft(did, use.draft);
+    const kept = files.get(use.draft);
+    const file = kept ?? (await pictures.draft(did, use.draft));
     if (file === "unavailable") return { ok: false, failure: "unavailable" };
     if (file === undefined) return { ok: false, code: "image_draft_missing", field };
+    // A draft's pixel size is known here, so a window that does not hold for it is refused rather than written.
+    if (use.crop !== undefined && acceptedCrop(file, use.crop) === undefined) {
+      return { ok: false, code: "content_invalid", field: `${field}/crop` };
+    }
+    if (kept !== undefined) continue;
+    files.set(use.draft, file);
     const uploaded = await repo.uploadPicture(did, file.webp);
     if (!uploaded.ok) return { ok: false, failure: uploaded.failure };
     const record = newImageRecord(uploaded.file, file, now);

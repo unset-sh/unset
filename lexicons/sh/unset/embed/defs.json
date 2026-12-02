@@ -21,7 +21,7 @@
     "crop": {
       "type": "object",
       "required": ["aspect", "x", "y", "width", "height"],
-      "description": "A window on the stored image, in parts of 10000 per axis: x and width are parts of the image width, y and height are parts of the image height, and 0,0 is the top-left. The window must fit (x + width and y + height at most 10000) and match its aspect in pixels: with the image's aspectRatio Aw by Ah, 1:1 means width * Aw == height * Ah, 2:1 means width * Aw == 2 * height * Ah, and 1:2 means 2 * width * Aw == height * Ah. Readers show the full frame when a window fails either rule.",
+      "description": "A window on the stored image, in parts of 10000 per axis: x and width are parts of the image width, y and height are parts of the image height, and 0,0 is the top-left. The window must fit (x + width and y + height at most 10000) and keep its aspect in pixels to within one pixel per aspect unit: with the image's aspectRatio Aw by Ah and the aspect across:down, |down * width * Aw - across * height * Ah| is at most (across + down) * 10000. Readers show the full frame when a window fails either rule.",
       "properties": {
         "aspect": {
           "type": "string",
