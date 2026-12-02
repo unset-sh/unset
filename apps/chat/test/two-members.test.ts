@@ -59,10 +59,16 @@ async function until<T>(what: string, read: () => T | undefined | Promise<T | un
 
 /** Every to-device Olm message each signed-in device sent, as "<user>|<device>" targets, read off the wire. */
 const olmSentBy = new Map<string, Set<string>>();
+/** While set, this token's key backup uploads wait until `open` resolves. */
+let heldBackup: { token: string; open: Promise<unknown> } | undefined;
 const realFetch = globalThis.fetch;
 globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   const token = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "");
+  const held = heldBackup;
+  if (held !== undefined && held.token === token && init?.method === "PUT" && url.includes("/room_keys/keys")) {
+    return held.open.then(() => realFetch(input, init));
+  }
   if (token !== undefined && url.includes("/sendToDevice/m.room.encrypted/") && typeof init?.body === "string") {
     const { messages } = JSON.parse(init.body) as { messages: Record<string, Record<string, unknown>> };
     const sent = olmSentBy.get(token) ?? new Set<string>();
@@ -148,6 +154,7 @@ async function viewUntil(
   id: ConversationId,
   what: string,
   done: (v: ConversationView) => boolean,
+  ms = STEP_MS,
 ) {
   const seen: ConversationView[] = [];
   let match: ConversationView | undefined;
@@ -157,7 +164,7 @@ async function viewUntil(
     if (done(view)) match = view;
   });
   try {
-    return { view: await until(what, () => match), seen };
+    return { view: await until(what, () => match, ms), seen };
   } finally {
     stop();
   }
@@ -303,7 +310,7 @@ describe("two members chat end to end", () => {
     expect(aSent.has(`${bob.userId}|${b2.id}`)).toBe(false);
   }, 120_000);
 
-  test("6. B's third browser enters the recovery key: cross-signed, history from the backup, new messages too", async () => {
+  test("6. B's third browser enters the recovery key: cross-signed, history from the backup, a key backed up later, new messages too", async () => {
     // History comes from B1's backup uploads, which wait up to 10 s; let them finish so the check is of the restore.
     const sessions = rawEvents(b1, firstRoom)
       .filter((e) => e.getWireType() === "m.room.encrypted")
@@ -316,6 +323,14 @@ describe("two members chat end to end", () => {
       return sessions.every((s) => held.includes(s)) || undefined;
     });
 
+    // A message on a new session whose key B1 holds back from the backup until after B3 has unlocked.
+    let release = () => {};
+    heldBackup = { token: b1.token, open: new Promise((resolve) => (release = () => resolve(undefined))) };
+    await a.client.getCrypto()?.forceDiscardSession(firstRoom);
+    const late = "backed up after B3 unlocked";
+    expect(await aChat.send(firstRoom, late)).toBe(true);
+    await viewUntil(bChat, firstRoom, "B1 reads the late message", hasText(late));
+
     const b3 = await signIn(bob);
     const locked = await stateOf(b3, "locked");
     expect(await locked.unlock("EsTc LW2K PGiF wKEo")).toBe("wrong_key");
@@ -326,9 +341,15 @@ describe("two members chat end to end", () => {
     );
 
     const history = ["round 0 from A", "hello from B", "hello from A", "sent while B2 is locked"];
-    await viewUntil(ready.conversations, firstRoom, "B3 reads the history", (v) =>
+    const { view } = await viewUntil(ready.conversations, firstRoom, "B3 reads the history", (v) =>
       history.every((t) => texts(v).includes(t)),
     );
+    expect(texts(view)).not.toContain(late);
+    expect(view.messages.at(-1)?.kind).toBe("unreadable");
+    // B1 uploads the key now; B3 reads the message with nothing new sent to it.
+    release();
+    heldBackup = undefined;
+    await viewUntil(ready.conversations, firstRoom, "B3 reads the late message from the backup", hasText(late), 60_000);
 
     await until(
       "A sees B3 signed",
@@ -341,7 +362,7 @@ describe("two members chat end to end", () => {
     // B2, still locked, got no key at any point.
     expect((olmSentBy.get(a.token) ?? new Set()).has(`${bob.userId}|${b2.id}`)).toBe(false);
     expect(b2.state().kind).toBe("locked");
-  }, 180_000);
+  }, 240_000);
 
   test("7. a plain m.room.message is refused by Synapse in an accepted conversation", async () => {
     const res = await realFetch(

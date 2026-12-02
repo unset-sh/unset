@@ -10,7 +10,8 @@
 // does any device our servers mint. The import is lib/matrix.js, not the browser entry, which would also open a legacy
 // crypto store for every account (old ADR 0099).
 import { CryptoEvent, OnlySignedDevicesIsolationMode } from "matrix-js-sdk/lib/crypto-api/index.js";
-import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
+import type { CryptoApi, CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
+import type { CryptoBackend } from "matrix-js-sdk/lib/common-crypto/CryptoBackend.js";
 import {
   ClientEvent,
   createClient,
@@ -31,6 +32,9 @@ export const storePrefix = (userId: string): string => `unset-chat:${userId}`;
 const FIRST_SYNC_MS = 30_000;
 /** How long Log out waits for the key backup to catch up (old ADR 0095 decision 5). */
 const BACKUP_WAIT_MS = 15_000;
+/** How often a message that did not decrypt is tried again, for a key another browser backs up later. */
+// shortcut: a key never backed up costs one backup request per 30 s while the page is open, back off if that shows.
+const RETRY_MS = 30_000;
 /** Every request the SDK makes without its own timeout. */
 const REQUEST_DEADLINE_MS = 30_000;
 
@@ -84,9 +88,11 @@ export async function openChat(
   // While a setup or an unlock runs its own steps, the trust events it causes do not repaint the page.
   let busy = false;
   const backupPending = followBackup(client);
+  let retrying: ReturnType<typeof setInterval> | undefined;
   const chat: Chat = {
     stop: () => {
       stopped = true;
+      clearInterval(retrying);
       client.stopClient();
     },
     logOut: async () => {
@@ -141,6 +147,7 @@ export async function openChat(
     if (phase === "setup") return setUp(facts.hasIdentity);
     if (phase === "locked") return tell({ kind: "locked", unlock: tryKey });
     pusher ??= options.door.pushKey().then((target) => target && registerPusher(client, target));
+    retrying ??= setInterval(() => retryFailed(client, crypto), RETRY_MS);
     tell({ kind: "ready", conversations, names: options.door.names, openWith: options.openWith });
   };
   const tryKey = async (typed: string): Promise<UnlockOutcome> => {
@@ -229,6 +236,19 @@ function followBackup(client: MatrixClient) {
         waiting.add(done);
       }),
   };
+}
+
+/**
+ * Every loaded message that did not decrypt is tried again. The SDK asks the key backup for a missing key on each
+ * failed try (PerSessionKeyBackupDownloader), but only then: nothing tells it when another browser uploads the key.
+ */
+function retryFailed(client: MatrixClient, crypto: CryptoApi): void {
+  for (const room of client.getRooms())
+    for (const event of room.getLiveTimeline().getEvents())
+      if (event.isDecryptionFailure()) {
+        // getCrypto() is the client's CryptoBackend; decryptEventIfNeeded skips an event that already failed.
+        event.attemptDecryption(crypto as CryptoBackend, { isRetry: true }).catch(() => undefined);
+      }
 }
 
 /** Resolves true on the first PREPARED or SYNCING, false at the deadline. */
