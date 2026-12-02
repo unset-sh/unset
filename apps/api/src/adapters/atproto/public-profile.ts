@@ -1,5 +1,6 @@
-// A public profile: the installed AT Protocol resolvers, then com.atproto.repo.getRecord. Their fetch and DNS
-// options are this app's egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
+// A public profile: the installed AT Protocol resolvers, then each record from the AppView's index, or from the
+// member's PDS (com.atproto.repo.getRecord) when the index has not got it. Their fetch and DNS options are this app's
+// egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
@@ -9,6 +10,7 @@ import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
 import type { Visibility } from "../../domains/profile/visibility.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
+import type { AppviewIndex } from "../postgres/appview-index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
 
@@ -33,6 +35,8 @@ export type PublicProfileOptions = {
   readonly fetch: Fetch;
   readonly plcUrl: URL;
   readonly dnsTimeoutMs: number;
+  /** Members' public records as Tap delivered them; none reads every record from the PDS. */
+  readonly index?: AppviewIndex;
 };
 
 /** TXT as the handle resolver asks for it: null when the name has no record, throw when the lookup could not tell. */
@@ -71,8 +75,11 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       } catch {
         return { ok: false, reason: "not_found" };
       }
-      const member = await publicMember(resolved.did, (collection, rkey) =>
-        readPublicRecord(fetch, service, resolved.did, collection, rkey),
+      const member = await publicMember(
+        resolved.did,
+        async (collection, rkey) =>
+          (await options.index?.read(resolved.did, collection, rkey)) ??
+          readPublicRecord(fetch, service, resolved.did, collection, rkey),
       );
       if (!member.ok) return member;
       const displayName = readField("displayName", member.profile);

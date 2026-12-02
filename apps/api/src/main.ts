@@ -13,6 +13,7 @@ import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
+import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
 import {
   createAuth,
   createAuthDatabase,
@@ -282,6 +283,7 @@ const publicProfiles = createPublicProfiles({
   fetch: libraryFetch(guard),
   plcUrl,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+  index: createAppviewIndex(pool),
 });
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
