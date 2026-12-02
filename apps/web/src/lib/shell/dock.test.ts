@@ -1,6 +1,6 @@
 // The shell's side of the chat box protocol: who it listens to, what it accepts, and where its links go.
 import { describe, expect, test } from "vitest";
-import { boxMessage, dmHref, dmTarget, dockAllow, dockSignIn, messageHref } from "./dock.ts";
+import { boxMessage, dmHref, dmTarget, dockAllow, dockSignIn, messageHref, pendingAsk } from "./dock.ts";
 
 const CHAT = "https://unset.cc";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -92,5 +92,36 @@ describe("links", () => {
     expect(messageHref({ ...page, viewer: DID })).toBeNull();
     expect(messageHref({ ...page, viewer: null })).toBeNull();
     expect(messageHref({ ...page, chat: null })).toBeNull();
+  });
+});
+
+describe("pendingAsk", () => {
+  const open = { type: "unset.dock.open", did: DID };
+
+  test("tells_each_page_load_the_ask_until_the_box_is_ready", () => {
+    const asked = pendingAsk();
+    expect(asked.loaded()).toBeNull();
+    expect(asked.press({ did: DID })).toEqual(open);
+    // The first page gets it, signs in through web's hop, and the page back from the hop is told again.
+    expect(asked.loaded()).toEqual(open);
+    asked.count(null);
+    expect(asked.loaded()).toEqual(open);
+    asked.count(0);
+    expect(asked.loaded()).toBeNull();
+  });
+
+  test("keeps_only_the_last_press", () => {
+    const asked = pendingAsk();
+    asked.press({ did: DID });
+    expect(asked.press("list")).toEqual({ type: "unset.dock.list" });
+    expect(asked.loaded()).toEqual({ type: "unset.dock.list" });
+  });
+
+  test("a_ready_box_is_told_once_and_a_later_sign_in_does_not_replay_it", () => {
+    const asked = pendingAsk();
+    asked.count(2);
+    expect(asked.press({ did: DID })).toEqual(open);
+    asked.count(null);
+    expect(asked.loaded()).toBeNull();
   });
 });

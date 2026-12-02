@@ -11,7 +11,17 @@
   and popups, for the box's "Open full chat" and the links on web's own pages it may show (/chat/confirm).
 -->
 <script lang="ts">
-  import { boxMessage, DOCK, type DockLayout, dmTarget, dockAllow, dockSignIn, WIDE } from "#lib/shell/dock.ts";
+  import {
+    type Ask,
+    boxMessage,
+    DOCK,
+    type DockLayout,
+    dmTarget,
+    dockAllow,
+    dockSignIn,
+    pendingAsk,
+    WIDE,
+  } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { tick } from "svelte";
 
@@ -33,8 +43,8 @@
   let live = false;
   /** The box's own count while it sends one; null hands the icon back to the server's. */
   let liveCount = $state<number | null>(null);
-  /** What to tell the box once its page has loaded. */
-  let asked: { did: string } | "list" | null = null;
+  /** What the member last asked the box for, told again to each chat page load until the box is ready. */
+  const asked = pendingAsk();
   let opener: HTMLElement | null = null;
   let loggedOut: (() => void) | undefined;
 
@@ -52,13 +62,12 @@
   };
 
   /** Shows the box with the list, or the chat with `did`. False on a phone, where the caller's link is followed. */
-  function open(what: { did: string } | "list", from: HTMLElement | null): boolean {
+  function open(what: Ask, from: HTMLElement | null): boolean {
     if (!window.matchMedia(WIDE).matches) return false;
     opener = from;
     made = true;
     shown = true;
-    if (live) post(what === "list" ? { type: `${DOCK}list` } : { type: `${DOCK}open`, did: what.did });
-    else asked = what;
+    post(asked.press(what));
     // Keyboard focus goes into the box; its own page decides where (the frame exists after this tick).
     void tick().then(() => frame?.focus());
     return true;
@@ -113,6 +122,7 @@
         return;
       case "count":
         liveCount = message.unread;
+        asked.count(message.unread);
         return;
       case "close":
         shown = false;
@@ -130,8 +140,8 @@
     if (!live) return;
     post({ type: `${DOCK}theme`, theme: themeNow() });
     post({ type: `${DOCK}shown`, shown });
-    if (asked !== null) post(asked === "list" ? { type: `${DOCK}list` } : { type: `${DOCK}open`, did: asked.did });
-    asked = null;
+    const ask = asked.loaded();
+    if (ask !== null) post(ask);
   }
 
   // Hidden, the box still runs, so it is told, and sends read receipts only while shown.

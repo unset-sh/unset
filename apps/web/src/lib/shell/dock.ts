@@ -46,6 +46,34 @@ export function boxMessage(
   return null;
 }
 
+/** What the shell asks the box for: a Message link's chat, or the list (the chat icon). */
+export type Ask = { readonly did: string } | "list";
+
+const askMessage = (ask: Ask) => (ask === "list" ? { type: `${DOCK}list` } : { type: `${DOCK}open`, did: ask.did });
+
+/**
+ * The shell's last ask, kept until the box reports ready (a `count` with a number): until then, a sign-in hop reloads
+ * the box's page, which drops what it was told, so each new chat page load is told again.
+ */
+export function pendingAsk() {
+  let asked: Ask | null = null;
+  let ready = false;
+  return {
+    /** A press: the message to post now (dropped by the caller if the page is not up yet). */
+    press(ask: Ask) {
+      if (!ready) asked = ask;
+      return askMessage(ask);
+    },
+    /** A chat page loaded: the message to tell it, if an ask is still waiting. */
+    loaded: () => (asked === null ? null : askMessage(asked)),
+    /** The box's count: a number only while it is ready, null while it signs in or fails. */
+    count(unread: number | null) {
+      ready = unread !== null;
+      if (ready) asked = null;
+    },
+  };
+}
+
 /**
  * Where the frame goes to sign the box in: web's hop, which comes back to `CHAT_ORIGIN/?dock#ticket=…`. `stepUp`: the
  * member chose their recovery key over their chat passkey, so the hop asks for the unset.sh passkey step-up.

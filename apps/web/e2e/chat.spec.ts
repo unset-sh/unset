@@ -184,21 +184,10 @@ async function chooseEveryone(member: Member) {
   await expect(member.page.getByLabel("Everyone")).toBeChecked();
 }
 
-/**
- * Presses Message on the open profile until the box shows that chat. Around known defect 1 (the last test): on a fresh
- * page the first press signs the box in and lands on its list, so it is pressed again once the list shows.
- */
+/** Presses Message on the open profile; the box opens on that chat, signing in first on a fresh page. */
 async function openChatWith(member: Member) {
-  const message = member.page.getByRole("link", { name: "Message", exact: true });
-  await message.click();
-  const frame = box(member.page);
-  await expect(
-    frame
-      .getByRole("heading", { name: "Messages", level: 1 })
-      .or(frame.getByRole("button", { name: "Back" }))
-      .first(),
-  ).toBeVisible();
-  if (await frame.getByRole("heading", { name: "Messages", level: 1 }).isVisible()) await message.click();
+  await member.page.getByRole("link", { name: "Message", exact: true }).click();
+  await expect(box(member.page).getByRole("button", { name: "Back" })).toBeVisible();
 }
 
 test("3. A messages B from B's profile; B accepts; they talk; the badge on unset.sh counts", async () => {
@@ -209,7 +198,7 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
     if (r.request().method() === "PUT" && r.url().includes("/room_keys/keys") && r.ok()) backedUp.push(Date.now());
   });
   await saveName(b, "Member B");
-  // Around known defect 2 (the last test): B chooses who sees their page, so the API's contact lookup finds them.
+  // Around known defect 1 (the last test): B chooses who sees their page, so the API's contact lookup finds them.
   await chooseEveryone(b);
   await a.page.goto(`${WEB}/@${b.handle}`);
   await openChatWith(a);
@@ -321,9 +310,9 @@ test("6. Logging out of unset.sh with the box open ends the chat device", async 
 });
 
 test("known defects, checked last so the scenarios above still run", async () => {
-  // 1. A Message press on a fresh page opens the box on its list, not the chat: the box signs in through web's hop and
-  //    the asked chat is lost (apps/web/src/lib/components/shell/chat-dock.svelte loaded() clears `asked` on the first
-  //    load; apps/chat/src/boot.ts open() keeps it only in the page the hop then leaves).
+  // 1. A member who never chose who sees their page (A here) has no viewer tuples, so the contact lookup the Message
+  //    button needs refuses them as "cannot be messaged" (apps/api/src/modules/chat/index.ts readable(), against
+  //    domains/profile/operations.ts, which records the tuples only when a level is chosen).
   await forgetBrowser(b);
   await signIn(b);
   await saveName(a, "Member A");
@@ -333,16 +322,8 @@ test("known defects, checked last so the scenarios above still run", async () =>
   await frame.getByRole("button", { name: "Use my passkey" }).click();
   const chatOpen = frame.getByRole("button", { name: "Back" });
   const refused = frame.getByText("This member cannot be messaged.");
-  await expect
-    .soft(chatOpen.or(refused), "defect 1: the first Message press opens the chat")
-    .toBeVisible({ timeout: 15_000 });
-  await shot(b.page, "defect-1-first-message-press");
-  // 2. A member who never chose who sees their page (A here) has no viewer tuples, so the contact lookup the Message
-  //    button needs refuses them as "cannot be messaged" (apps/api/src/modules/chat/index.ts readable(), against
-  //    domains/profile/operations.ts, which records the tuples only when a level is chosen).
-  if (!(await chatOpen.or(refused).isVisible()))
-    await b.page.getByRole("link", { name: "Message", exact: true }).click();
-  await expect(chatOpen.or(refused)).toBeVisible();
-  await shot(b.page, "defect-2-cannot-be-messaged");
-  await expect.soft(refused, "defect 2: a member who never chose a page audience can be messaged").toBeHidden();
+  // The first press on a fresh page opens the chat (or its refusal), not the list, once the box has signed in.
+  await expect(chatOpen.or(refused)).toBeVisible({ timeout: 15_000 });
+  await shot(b.page, "defect-1-cannot-be-messaged");
+  await expect.soft(refused, "defect 1: a member who never chose a page audience can be messaged").toBeHidden();
 });
