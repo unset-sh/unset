@@ -23,41 +23,23 @@ export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
 export type PublicCard = CardBody & { readonly layout?: CardLayout };
 export type PublicRecordRead =
   | { readonly ok: true; readonly value: unknown }
-  | {
-      readonly ok: false;
-      readonly reason: "not_found" | "unavailable" | "failed";
-    };
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
-type CardRef = {
-  readonly uri: string;
-  readonly rkey: string;
-  readonly layout?: CardLayout;
-};
+type CardRef = { readonly uri: string; readonly rkey: string; readonly layout?: CardLayout };
 
 /** at://<did>/sh.unset.card/<rkey>, with no query or fragment. Anything else is not this account's card. */
 export function cardRef(did: string, uri: string): CardRef | undefined {
   if (!uri.startsWith("at://") || /[?#]/.test(uri)) return undefined;
-  const [authority, collection, rkey, ...rest] = uri
-    .slice("at://".length)
-    .split("/");
-  if (
-    authority !== did ||
-    collection !== CARD_COLLECTION ||
-    !rkey ||
-    rest.length !== 0
-  )
-    return undefined;
+  const [authority, collection, rkey, ...rest] = uri.slice("at://".length).split("/");
+  if (authority !== did || collection !== CARD_COLLECTION || !rkey || rest.length !== 0) return undefined;
   return { uri, rkey };
 }
 
 /** The stored page as the lexicon reads it, or undefined when it breaks the lexicon. */
 export function parsedPage(stored: unknown) {
-  if (typeof stored !== "object" || stored === null || Array.isArray(stored))
-    return undefined;
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
   try {
-    const result = page.$safeParse(
-      fromJson({ ...stored, $type: PAGE_COLLECTION }),
-    );
+    const result = page.$safeParse(fromJson({ ...stored, $type: PAGE_COLLECTION }));
     return result.success ? result.value : undefined;
   } catch {
     return undefined;
@@ -87,12 +69,9 @@ export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
 
 /** The stored card as the lexicon reads it, or undefined when it breaks the lexicon. */
 export function parsedCard(stored: unknown) {
-  if (typeof stored !== "object" || stored === null || Array.isArray(stored))
-    return undefined;
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
   try {
-    const result = card.$safeParse(
-      fromJson({ ...stored, $type: CARD_COLLECTION }),
-    );
+    const result = card.$safeParse(fromJson({ ...stored, $type: CARD_COLLECTION }));
     return result.success ? result.value : undefined;
   } catch {
     return undefined;
@@ -106,9 +85,7 @@ function imagesOf(body: CardBody): readonly ImageUse[] {
     case "pictures":
       return body.images ?? [];
     case "projects":
-      return body.items.flatMap((item) =>
-        item.image === undefined ? [] : [item.image],
-      );
+      return body.items.flatMap((item) => (item.image === undefined ? [] : [item.image]));
     case "article":
       return body.cover === undefined ? [] : [body.cover];
     default:
@@ -140,9 +117,7 @@ function publicCards(
     const record = parsedCard(cards.get(ref.uri));
     const body = record === undefined ? undefined : cardBody(record);
     if (body === undefined || !showsOwnImages(did, body)) continue;
-    shown.push(
-      ref.layout === undefined ? body : { ...body, layout: ref.layout },
-    );
+    shown.push(ref.layout === undefined ? body : { ...body, layout: ref.layout });
   }
   return shown;
 }
@@ -182,11 +157,7 @@ export async function publicPage(
   const records: PublicRecordRead[] = [];
   for (let start = 0; start < refs.length; start += READS_AT_ONCE) {
     const group = refs.slice(start, start + READS_AT_ONCE);
-    records.push(
-      ...(await Promise.all(
-        group.map((ref) => read(CARD_COLLECTION, ref.rkey)),
-      )),
-    );
+    records.push(...(await Promise.all(group.map((ref) => read(CARD_COLLECTION, ref.rkey)))));
   }
   for (const [index, ref] of refs.entries()) {
     const record = records[index] as PublicRecordRead;
@@ -215,15 +186,8 @@ export async function publicMember(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
 ): Promise<
-  | {
-      readonly ok: true;
-      readonly profile: unknown;
-      readonly cards: readonly PublicCard[];
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "not_found" | "unavailable" | "failed";
-    }
+  | { readonly ok: true; readonly profile: unknown; readonly cards: readonly PublicCard[] }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
 > {
   const profile = await read(PROFILE_COLLECTION, MAIN_PAGE);
   if (!profile.ok && profile.reason !== "not_found") return profile;
@@ -232,7 +196,5 @@ export async function publicMember(
     if (!stored.ok) return stored;
   }
   const page = await publicPage(did, read);
-  return page.ok
-    ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards }
-    : page;
+  return page.ok ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards } : page;
 }
