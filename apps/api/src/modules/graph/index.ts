@@ -18,6 +18,7 @@ import {
   InboxBody,
   KindParams,
   RelationshipBody,
+  SafetyBody,
   StateBody,
 } from "./model.ts";
 import type { GraphPort } from "./service.ts";
@@ -81,13 +82,83 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
       },
       async ({ session, params, status }) => {
         const did = params.actor as Did;
-        const [follow, friend] = await Promise.all([
+        const [follow, friend, safety] = await Promise.all([
           graph.side(session.did, did, "follow"),
           graph.side(session.did, did, "friend"),
+          graph.safety(session.did, did),
         ]);
         if (!follow.ok) return refusal(status, follow.failure);
         if (!friend.ok) return refusal(status, friend.failure);
-        return { follow: follow.value, friend: friend.value };
+        if (!safety.ok) return refusal(status, safety.failure);
+        return { follow: follow.value, friend: friend.value, ...safety.value };
+      },
+    )
+    .put(
+      "/users/:actor/block",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: {
+          summary: "Block an account",
+          description:
+            "Kept private, in the caller's own space. Bars the account from the caller's inbox, takes it out of the " +
+            "caller's followers, friends and people chosen, and ends the caller's follow and friendship with it. " +
+            "The caller's public page stays public. Safe to repeat.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.block(session.did, params.actor as Did);
+        return done.ok ? { on: true } : refusal(status, done.failure);
+      },
+    )
+    .delete(
+      "/users/:actor/block",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: {
+          summary: "Unblock an account",
+          description: "Lets the account write to the caller's inbox again; what the block ended stays ended.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.unblock(session.did, params.actor as Did);
+        return done.ok ? { on: false } : refusal(status, done.failure);
+      },
+    )
+    .put(
+      "/users/:actor/mute",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: {
+          summary: "Mute an account",
+          description:
+            "Kept private, in the caller's own space. Only hides the account from what unset shows the caller.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.mute(session.did, params.actor as Did, true);
+        return done.ok ? { on: true } : refusal(status, done.failure);
+      },
+    )
+    .delete(
+      "/users/:actor/mute",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: { summary: "Unmute an account", tags: ["graph"] },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.mute(session.did, params.actor as Did, false);
+        return done.ok ? { on: false } : refusal(status, done.failure);
       },
     )
     .put(

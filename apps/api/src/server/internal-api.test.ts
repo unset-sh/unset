@@ -1650,6 +1650,7 @@ describe("route access", () => {
     "PATCH /me/preferences": { follows: "approval" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "PUT /me/chosen": { members: [] },
+    "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PATCH /me/page/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },

@@ -52,6 +52,13 @@ export const SPACES_SCOPE = "include:sh.unset.authSpaces";
  */
 export const ACCOUNT_EMAIL_SCOPE = "account:email";
 
+/**
+ * Reporting an account (adapters/atproto/pds/report.ts): the PDS forwards createReport to any moderation service the
+ * call names. Asked for, not part of REQUIRED_GRANT: a member signed in before it was asked for gets `scope_missing`
+ * when they report, until they sign in again.
+ */
+export const REPORT_SCOPE = "rpc:com.atproto.moderation.createReport?aud=*";
+
 /** What the client requests and declares in its metadata. */
 export const SCOPE = [
   "atproto",
@@ -60,6 +67,7 @@ export const SCOPE = [
   ...PICTURE_SCOPES,
   SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
+  REPORT_SCOPE,
 ].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };

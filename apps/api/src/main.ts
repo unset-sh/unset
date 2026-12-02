@@ -19,6 +19,7 @@ import {
   createSpaceCardRepo,
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
+import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph } from "./domains/graph/graph.ts";
@@ -90,7 +91,13 @@ import { eraseMember } from "./domains/account/erasure.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
-import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
+import {
+  createDidResolver,
+  createHandleVerifier,
+  type Did,
+  parseHandle,
+  resolveHandle,
+} from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createChat } from "./modules/chat/service.ts";
@@ -575,6 +582,10 @@ serve(
     notifications,
     searchWeb,
     searchPeople,
+    report:
+      config.MODERATION_SERVICE_DID === undefined
+        ? undefined
+        : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did),
     chat,
     authorizer,
     webOrigin: config.WEB_ORIGIN,

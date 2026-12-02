@@ -3,5 +3,16 @@ import type { Graph } from "../../domains/graph/graph.ts";
 
 export type GraphPort = Pick<
   Graph,
-  "side" | "ask" | "end" | "answer" | "removeFollower" | "inbox" | "chosen" | "choose"
+  | "side"
+  | "ask"
+  | "end"
+  | "answer"
+  | "removeFollower"
+  | "inbox"
+  | "chosen"
+  | "choose"
+  | "safety"
+  | "block"
+  | "unblock"
+  | "mute"
 >;

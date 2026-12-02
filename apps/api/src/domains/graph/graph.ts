@@ -5,6 +5,8 @@
 //   written by the asker into its own repo there;
 // - who may read a page for followers, friends or the people chosen: the member list of that space, which the space
 //   host enforces.
+// - blocks and mutes: `block` and `mute` records in the member's private space, keyed by the other account's DID; a
+//   blocked account is also barred from the inbox (lexicons/sh/unset/graph/block.json).
 // Nothing here is stored by unset: the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 import type { Did } from "../identity/index.ts";
@@ -16,6 +18,8 @@ export const FOLLOW_REQUEST = "sh.unset.graph.followRequest";
 export const FRIEND_REQUEST = "sh.unset.graph.friendRequest";
 export const NOTICE = "sh.unset.graph.notice";
 export const ANSWER = "sh.unset.graph.answer";
+export const BLOCK = "sh.unset.graph.block";
+export const MUTE = "sh.unset.graph.mute";
 
 export const INBOX = "sh.unset.space.inbox";
 export type ListSpace = typeof INBOX | "sh.unset.space.followers" | "sh.unset.space.friends" | "sh.unset.space.chosen";
@@ -56,7 +60,9 @@ export type GraphPorts = {
   readonly members: {
     ensure(did: Did, type: ListSpace): Done<string>;
     add(did: Did, type: Exclude<ListSpace, typeof INBOX>, dids: readonly string[]): Done<unknown>;
-    remove(did: Did, type: Exclude<ListSpace, typeof INBOX>, dids: readonly string[]): Done<unknown>;
+    remove(did: Did, type: ListSpace, dids: readonly string[]): Done<unknown>;
+    /** Lists `dids` in the member's inbox with neither read nor write, so its host refuses what they write there. */
+    bar(did: Did, dids: readonly string[]): Done<unknown>;
     list(did: Did, type: Exclude<ListSpace, typeof INBOX>): Done<readonly string[]>;
   };
   /** Reading a space as the member, through its host. */
@@ -98,6 +104,8 @@ const OK = { ok: true as const, value: undefined };
 
 export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
 export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };
+/** Whom the member blocked and muted, by DID. */
+export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };
 
 export function createGraph(ports: GraphPorts) {
   const { own, foreign, members, reader, now } = ports;
@@ -221,11 +229,15 @@ export function createGraph(ports: GraphPorts) {
       const writers = await reader.writers(me, space);
       if (!writers.ok) return fail(writers.reason === "unavailable" ? "pds_unreachable" : "failed");
       const open = await ports.followsOpen(me);
+      const shut = await hidden(me);
+      if (!shut.ok) return shut;
+      const { blocked, muted } = shut.value;
       const requests: Request[] = [];
       const notices: Notice[] = [];
       // shortcut: one writer at a time; read them in parallel once inboxes hold more than a few dozen.
       for (const writer of writers.repos) {
-        if (writer === me) continue;
+        // A blocked account's records stay unread, written before the block or past a host that does not bar them.
+        if (writer === me || blocked.has(writer)) continue;
         for (const kind of ["follow", "friend"] as const) {
           const asked = await reader.read(me, space, writer, REQUEST[kind], "self");
           const createdAt = asked.ok ? field(asked.value, "createdAt") : undefined;
@@ -237,7 +249,7 @@ export function createGraph(ports: GraphPorts) {
             await this.answer(me, writer, "follow", true);
             continue;
           }
-          requests.push({ did: writer, kind, createdAt });
+          if (!muted.has(writer)) requests.push({ did: writer, kind, createdAt });
         }
         const left = await reader.list(me, space, writer, NOTICE);
         if (!left.ok) continue;
@@ -245,13 +257,68 @@ export function createGraph(ports: GraphPorts) {
           const kind = field(record.value, "kind");
           const createdAt = field(record.value, "createdAt");
           if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
-          if (!(await apply(me, writer, kind, createdAt))) continue;
+          if (!(await apply(me, writer, kind, createdAt)) || muted.has(writer)) continue;
           notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
         }
       }
       requests.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
       notices.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
       return { ok: true, value: { requests, notices } };
+    },
+
+    hidden,
+
+    /** Whether the member blocked and muted `other`. */
+    async safety(me: Did, other: Did): Promise<Outcome<{ blocked: boolean; muted: boolean }>> {
+      const [blocked, muted] = await Promise.all([own.get(me, BLOCK, other), own.get(me, MUTE, other)]);
+      if (!blocked.ok) return fail(blocked.failure);
+      if (!muted.ok) return fail(muted.failure);
+      return { ok: true, value: { blocked: blocked.value !== null, muted: muted.value !== null } };
+    },
+
+    /**
+     * Blocks `other`: keeps the block in the member's private space, bars them from the inbox, takes them out of the
+     * member's followers, friends and people chosen, and ends the member's follow and friendship with them. The notices
+     * that tell them are best effort: an account that blocked the member first refuses them, and has ended its side.
+     */
+    async block(me: Did, other: Did): Promise<Outcome> {
+      if (me === other) return fail("self");
+      const kept = await own.put(me, BLOCK, other, { $type: BLOCK, subject: other, createdAt: now() });
+      if (!kept.ok) return fail(kept.failure);
+      const barred = await members.bar(me, [other]);
+      if (!barred.ok) return fail(barred.failure);
+      for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
+        const dropped = await members.remove(me, type, [other]);
+        if (!dropped.ok) return fail(dropped.failure);
+      }
+      await notify(me, other, "follower-removed");
+      for (const kind of ["follow", "friend"] as const) {
+        const current = await side(me, other, kind);
+        if (!current.ok) return current;
+        if (current.value === "none") continue;
+        await foreign.remove(me, spaceOf(other, INBOX), REQUEST[kind], "self");
+        if (current.value === "accepted") await notify(me, other, kind === "follow" ? "follow-ended" : "friend-ended");
+        const removed = await own.remove(me, SIDE[kind], other);
+        if (!removed.ok) return fail(removed.failure);
+      }
+      return OK;
+    },
+
+    /** Lifts a block: lets `other` write to the inbox again. Nothing the block ended comes back. */
+    async unblock(me: Did, other: Did): Promise<Outcome> {
+      const opened = await members.remove(me, INBOX, [other]);
+      if (!opened.ok) return fail(opened.failure);
+      const removed = await own.remove(me, BLOCK, other);
+      return removed.ok ? OK : fail(removed.failure);
+    },
+
+    /** Mutes `other` (`on`) or unmutes them: only what unset shows the member changes. */
+    async mute(me: Did, other: Did, on: boolean): Promise<Outcome> {
+      if (me === other) return fail("self");
+      const done = on
+        ? await own.put(me, MUTE, other, { $type: MUTE, subject: other, createdAt: now() })
+        : await own.remove(me, MUTE, other);
+      return done.ok ? OK : fail(done.failure);
     },
 
     /** The people the member picked for their "People I choose" pages. */
@@ -276,6 +343,15 @@ export function createGraph(ports: GraphPorts) {
       return removed.ok ? { ok: true, value: [...wanted] } : fail(removed.failure);
     },
   };
+
+  /** Whom the member blocked and muted. shortcut: the first 100 of each (own.list); page once someone blocks more. */
+  async function hidden(me: Did): Promise<Outcome<Hidden>> {
+    const [blocked, muted] = await Promise.all([own.list(me, BLOCK), own.list(me, MUTE)]);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (!muted.ok) return fail(muted.failure);
+    const dids = (records: readonly { readonly rkey: string }[]) => new Set(records.map((record) => record.rkey));
+    return { ok: true, value: { blocked: dids(blocked.value), muted: dids(muted.value) } };
+  }
 
   /**
    * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one

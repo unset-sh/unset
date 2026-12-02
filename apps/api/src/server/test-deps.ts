@@ -185,6 +185,7 @@ export function testDeps(
     signInServer: unused("signInServer"),
     searchWeb: unused("searchWeb"),
     searchPeople: unused("searchPeople"),
+    report: unused("report"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },
     // No audience space admits a viewer unless a test says so.
@@ -201,6 +202,10 @@ export function testDeps(
       inbox: unused("graph.inbox"),
       chosen: unused("graph.chosen"),
       choose: unused("graph.choose"),
+      safety: unused("graph.safety"),
+      block: unused("graph.block"),
+      unblock: unused("graph.unblock"),
+      mute: unused("graph.mute"),
     },
     ...overrides,
     sessions,

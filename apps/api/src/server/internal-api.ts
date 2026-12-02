@@ -17,6 +17,7 @@ import { type PageDeps, pageRoutes } from "../modules/page/index.ts";
 import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { type PreferencesDeps, preferencesRoutes } from "../modules/preferences/index.ts";
 import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
+import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -35,6 +36,7 @@ export type InternalApiDeps = HealthDeps &
   PasskeyDeps &
   NotificationDeps &
   SearchDeps &
+  ReportDeps &
   ChatDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
@@ -120,6 +122,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(passkeyRoutes(given))
     .use(notificationRoutes(given))
     .use(searchRoutes(given))
+    .use(reportRoutes(given))
     .use(chatRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;

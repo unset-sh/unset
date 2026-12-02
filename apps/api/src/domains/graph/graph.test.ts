@@ -39,6 +39,7 @@ function world(open = false) {
       add: (did, type, dids) => ok(dids.forEach((d) => list(did, type).add(d))),
       remove: (did, type, dids) => ok(dids.forEach((d) => list(did, type).delete(d))),
       list: (did, type) => ok([...list(did, type)]),
+      bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
     },
     reader: {
       read: async (_viewer, space, repo, c, r) => {
@@ -129,5 +130,51 @@ describe("friendships", () => {
     expect(await graph.chosen(A)).toEqual({ ok: true, value: [B] });
     await graph.choose(A, []);
     expect(await graph.chosen(A)).toEqual({ ok: true, value: [] });
+  });
+});
+
+describe("blocks and mutes", () => {
+  test("blocking ends both sides, bars the inbox and hides the account's requests; unblocking keeps them ended", async () => {
+    const { graph, list } = world();
+    await graph.ask(A, B, "friend");
+    await graph.answer(B, A, "friend", true);
+    await graph.ask(B, A, "follow");
+    await graph.answer(A, B, "follow", true);
+    await graph.inbox(A);
+    await graph.inbox(B);
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+    expect([...list(A, "barred")]).toEqual([B]);
+    expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
+    await graph.inbox(B);
+    expect([...list(B, "sh.unset.space.friends")]).toEqual([]);
+    expect(await graph.side(B, A, "follow")).toEqual({ ok: true, value: "none" });
+    await graph.ask(B, A, "friend");
+    const inbox = await graph.inbox(A);
+    expect(inbox.ok && inbox.value.requests).toEqual([]);
+    expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
+    await graph.unblock(A, B);
+    expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: false, muted: false } });
+    expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
+  });
+
+  test("a muted account's requests are not listed, yet an open account still takes its follow", async () => {
+    const { graph, list } = world(true);
+    await graph.mute(A, B, true);
+    await graph.ask(B, A, "friend");
+    await graph.ask(B, A, "follow");
+    const inbox = await graph.inbox(A);
+    expect(inbox.ok && inbox.value).toEqual({ requests: [], notices: [] });
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([B]);
+    await graph.mute(A, B, false);
+    const again = await graph.inbox(A);
+    expect(again.ok && again.value.requests.map((r) => r.kind)).toEqual(["friend"]);
+  });
+
+  test("no one blocks or mutes themself", async () => {
+    const { graph } = world();
+    expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });
+    expect(await graph.mute(A, A, true)).toEqual({ ok: false, failure: "self" });
   });
 });

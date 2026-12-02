@@ -11,8 +11,12 @@ export const ActorParams = t.Object({ actor: Did });
 export const KindParams = t.Object({ actor: Did, kind: Kind });
 export const DidParams = t.Object({ did: Did });
 
-/** The caller's side of each relationship with an account: none, asked and waiting, or accepted. */
-export const RelationshipBody = closed({ follow: State, friend: State });
+/**
+ * The caller's side of each relationship with an account: none, asked and waiting, or accepted; and whether the
+ * caller blocked or muted it.
+ */
+export const RelationshipBody = closed({ follow: State, friend: State, blocked: t.Boolean(), muted: t.Boolean() });
+export const SafetyBody = closed({ on: t.Boolean() });
 export const StateBody = closed({ state: State });
 
 const Person = { did: Did, handle: t.Optional(t.String()), displayName: t.Optional(t.String()) };

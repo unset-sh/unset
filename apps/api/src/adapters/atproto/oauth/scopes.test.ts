@@ -1,7 +1,15 @@
 // What the client asks for and what a sign-in must have been granted.
 import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
-import { ACCOUNT_EMAIL_SCOPE, AVATAR_BLOB_SCOPE, grantCovers, PICTURE_SCOPES, SCOPE, SPACES_SCOPE } from "./scopes.ts";
+import {
+  ACCOUNT_EMAIL_SCOPE,
+  AVATAR_BLOB_SCOPE,
+  grantCovers,
+  PICTURE_SCOPES,
+  REPORT_SCOPE,
+  SCOPE,
+  SPACES_SCOPE,
+} from "./scopes.ts";
 
 describe("scopes", () => {
   test("scopes_parse_all", () => {
@@ -39,8 +47,15 @@ describe("scopes", () => {
   test("only_the_collections_written_today_png_and_webp_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
-        `blob:image/webp repo:sh.unset.embed.image ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE}`,
+        `blob:image/webp repo:sh.unset.embed.image ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ${REPORT_SCOPE}`,
     );
+  });
+
+  test("the_report_scope_allows_createReport_to_any_service_and_no_other_call", () => {
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    const aud = "did:plc:4ngex5buz33z3wmgznkempms#atproto_labeler";
+    expect(permissions.allowsRpc({ aud, lxm: "com.atproto.moderation.createReport" })).toBe(true);
+    expect(permissions.allowsRpc({ aud, lxm: "tools.ozone.moderation.emitEvent" })).toBe(false);
   });
 
   test("the_email_scope_reads_the_email_and_changes_nothing", () => {

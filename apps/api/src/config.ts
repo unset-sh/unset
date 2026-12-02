@@ -172,6 +172,14 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...ozoneFields,
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
+  /**
+   * The moderation service members' reports go to (Ozone's DID, the local OZONE_SERVER_DID). Unset, reporting answers
+   * `reports_unavailable`.
+   */
+  MODERATION_SERVICE_DID: {
+    ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
+    optional: true,
+  } as Field<string | undefined>,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

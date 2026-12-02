@@ -382,6 +382,19 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
+    /** Blocked accounts: listed in the inbox with neither read nor write (lexicons/sh/unset/space/inbox.json). */
+    bar: (did: Did, members: readonly string[]) =>
+      call(
+        did,
+        async (agent) => {
+          const space = await ensureSpace(agent, did, "sh.unset.space.inbox");
+          if (members.length === 0) return;
+          await xrpc(agent, "com.atproto.memberspace.putMembers", {
+            body: { space, members: members.map((member) => ({ did: member, read: false, write: false })) },
+          });
+        },
+        true,
+      ),
     remove: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
       call(
         did,

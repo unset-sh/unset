@@ -53,4 +53,27 @@ describe("graph routes", () => {
       notices: [],
     });
   });
+
+  test("a report goes out as the caller; to themself, or with no moderation service, it does not", async () => {
+    const sent: unknown[] = [];
+    const app = (report?: (...args: unknown[]) => Promise<unknown>) =>
+      internalApi(testDeps({ sessions: signedIn, authorizer: allowed, report: report as never }));
+    const post = (subject: string) =>
+      new Request("http://backend/reports", {
+        method: "POST",
+        headers: { cookie: "s=1", origin: WEB_ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({ subject, reason: "harassment", details: "  " }),
+      });
+    const reporting = app(async (...args) => {
+      sent.push(args);
+      return { ok: true };
+    });
+    expect((await reporting.handle(post(OTHER))).status).toBe(201);
+    expect(sent).toEqual([[ME, OTHER, "harassment", undefined]]);
+    expect((await reporting.handle(post(ME))).status).toBe(400);
+    const off = await app(undefined).handle(post(OTHER));
+    expect([off.status, ((await off.json()) as { code: string }).code]).toEqual([503, "reports_unavailable"]);
+    const old = await app(async () => ({ ok: false, failure: "scope_missing" })).handle(post(OTHER));
+    expect(old.status).toBe(403);
+  });
 });
