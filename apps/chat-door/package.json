@@ -13,6 +13,7 @@
     "check": "bun run typecheck && bun run lint && bun run test"
   },
   "dependencies": {
+    "@simplewebauthn/server": "catalog:",
     "@unset-sh/chat-envelope": "workspace:*",
     "@unset-sh/seal": "workspace:*",
     "@unset-sh/server-kit": "workspace:*",

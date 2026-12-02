@@ -88,6 +88,7 @@
       "name": "@unset-sh/chat-door",
       "version": "0.0.0",
       "dependencies": {
+        "@simplewebauthn/server": "catalog:",
         "@unset-sh/chat-envelope": "workspace:*",
         "@unset-sh/seal": "workspace:*",
         "@unset-sh/server-kit": "workspace:*",
@@ -313,6 +314,7 @@
   "catalog": {
     "@elysia/eden": "2.0.0-rc.1",
     "@openfga/sdk": "0.9.8",
+    "@simplewebauthn/server": "13.3.3",
     "@sveltejs/package": "3.0.3",
     "@types/bun": "1.4.5",
     "dependency-cruiser": "18.7.2",
