@@ -108,11 +108,10 @@ describe("this repository", () => {
       .map((workspace) => [workspace.id, workspace.dependsOn] as const)
       .sort((left, right) => left[0].localeCompare(right[0]));
     expect(edges).toEqual([
-      ["access", []],
       [
         "api",
         [
-          "@unset-sh/access",
+          "@unset-sh/authz",
           "@unset-sh/avatar",
           "@unset-sh/card-grid",
           "@unset-sh/db",
@@ -121,6 +120,7 @@ describe("this repository", () => {
           "@unset-sh/server-kit",
         ],
       ],
+      ["authz", []],
       ["avatar", []],
       ["brand", []],
       ["card-grid", []],
@@ -173,7 +173,7 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
-    expect(sorted(affectedIds(["packages/access/model/auth.fga"], workspaces))).toEqual(["access", "api", "web"]);
+    expect(sorted(affectedIds(["packages/authz/model/auth.fga"], workspaces))).toEqual(["api", "authz", "web"]);
     expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual(["api", "db", "web"]);
     expect(sorted(affectedIds(["packages/card-grid/src/card-types.ts"], workspaces))).toEqual([
       "api",
@@ -202,8 +202,8 @@ describe("script output", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
       [
-        "access=false",
         "api=true",
+        "authz=false",
         "avatar=false",
         "brand=true",
         "card-grid=false",
@@ -223,8 +223,8 @@ describe("script output", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
       [
-        "access=false",
         "api=true",
+        "authz=false",
         "avatar=false",
         "brand=false",
         "card-grid=false",
@@ -244,8 +244,8 @@ describe("script output", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
       [
-        "access=true",
         "api=true",
+        "authz=true",
         "avatar=true",
         "brand=true",
         "card-grid=true",
@@ -342,10 +342,10 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
   });
 
-  test("api starts Postgres, OpenFGA and Valkey, access starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
+  test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
     const imagesByJob = {
       api: ["openfga", "postgres", "valkey"],
-      access: ["openfga"],
+      authz: ["openfga"],
       avatar: [],
       web: ["valkey"],
       brand: [],
@@ -364,7 +364,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "api")).toContain(
       "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check",
     );
-    expect(jobBlock(yml, "access")).toContain("bun test packages/access");
+    expect(jobBlock(yml, "authz")).toContain("bun test packages/authz");
     expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",

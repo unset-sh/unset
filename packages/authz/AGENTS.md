@@ -44,7 +44,7 @@ against the selected store. Set the API's `OPENFGA_MODEL_ID` to the printed id, 
 
 ## Completion checks
 
-Run `bun run check` here for types and `bun test packages/access/src/openfga` from the root for adapter/model tests.
+Run `bun run check` here for types and `bun test packages/authz/src/openfga` from the root for adapter/model tests.
 Real OpenFGA tests use `FGA_URL`/`FGA_KEY` and fail when the selected disposable service is unavailable.
 Cover allowed/denied cases, unrelated users or organisations, unavailability, stale tuples and synchronization failure.
 

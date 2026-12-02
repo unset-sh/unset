@@ -202,7 +202,7 @@ services:
       file: ../../services/api/compose.yaml
       service: migrate
     profiles: [bootstrap]
-    working_dir: /app/packages/access
+    working_dir: /app/packages/authz
     command: ["src/openfga/write-model.ts"]
     environment:
       FGA_URL: https://openfga:8080

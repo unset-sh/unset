@@ -134,7 +134,7 @@ beforeAll(async () => {
   app = createServer(
     {
       ...testDeps({
-        // Who may manage an account is OpenFGA's to decide (packages/access tests it); here every member may.
+        // Who may manage an account is OpenFGA's to decide (packages/authz tests it); here every member may.
         authorizer: { may: async () => "allow" },
         // No PDS to read the handle from: the passkey is labelled with the DID.
         profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },

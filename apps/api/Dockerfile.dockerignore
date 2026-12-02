@@ -7,7 +7,7 @@
 !apps/api/package.json
 !apps/image-worker/package.json
 !apps/web/package.json
-!packages/access/package.json
+!packages/authz/package.json
 !packages/avatar/package.json
 !packages/brand/package.json
 !packages/card-grid/package.json
@@ -18,8 +18,8 @@
 !packages/server-kit/package.json
 !apps/api/tsconfig.json
 !apps/api/src/
-!packages/access/src/
-!packages/access/model/
+!packages/authz/src/
+!packages/authz/model/
 !packages/card-grid/src/
 !packages/db/src/
 !packages/server-kit/src/
@@ -35,7 +35,7 @@
 apps/api/src/**/*.test.ts
 apps/api/src/**/*.fake.ts
 apps/api/src/**/test-*.ts
-packages/access/src/**/*.test.ts
+packages/authz/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts

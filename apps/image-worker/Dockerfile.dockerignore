@@ -7,7 +7,7 @@
 !apps/api/package.json
 !apps/image-worker/package.json
 !apps/web/package.json
-!packages/access/package.json
+!packages/authz/package.json
 !packages/avatar/package.json
 !packages/brand/package.json
 !packages/card-grid/package.json

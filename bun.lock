@@ -33,7 +33,7 @@
         "@better-auth/drizzle-adapter": "1.7.25",
         "@better-auth/passkey": "1.7.25",
         "@elysia/openapi": "2.0.0-rc.1",
-        "@unset-sh/access": "workspace:*",
+        "@unset-sh/authz": "workspace:*",
         "@unset-sh/avatar": "workspace:*",
         "@unset-sh/card-grid": "workspace:*",
         "@unset-sh/db": "workspace:*",
@@ -108,8 +108,8 @@
         "vitest": "5.1.0",
       },
     },
-    "packages/access": {
-      "name": "@unset-sh/access",
+    "packages/authz": {
+      "name": "@unset-sh/authz",
       "dependencies": {
         "@openfga/sdk": "catalog:",
         "@openfga/syntax-transformer": "0.2.2",
@@ -1125,9 +1125,9 @@
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
-    "@unset-sh/access": ["@unset-sh/access@workspace:packages/access"],
-
     "@unset-sh/api": ["@unset-sh/api@workspace:apps/api"],
+
+    "@unset-sh/authz": ["@unset-sh/authz@workspace:packages/authz"],
 
     "@unset-sh/avatar": ["@unset-sh/avatar@workspace:packages/avatar"],
 

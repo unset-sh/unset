@@ -48,7 +48,7 @@ export const ROUTE_ACCESS = {
 
 /**
  * A throwing `may` is no decision: the same `unavailable` a route already refuses with 503, before it calls the PDS,
- * the store, or anything else. The authorizer in packages/access already answers `unavailable` instead of throwing;
+ * the store, or anything else. The authorizer in packages/authz already answers `unavailable` instead of throwing;
  * this covers a check that throws anyway.
  */
 function withDecision(authorizer: Authorizer): Authorizer {

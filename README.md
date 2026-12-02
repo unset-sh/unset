@@ -89,7 +89,7 @@ Unset is early. The repository holds a working first slice:
 - **Privacy settings** and a health endpoint for each process.
 - **The app shell**, appearance settings and a keyboard command palette for navigation, theme changes and sign-out.
   Content and web search are not built yet.
-- **Authorisation** through OpenFGA: every check goes through `may()` in `packages/access`, which refuses when
+- **Authorisation** through OpenFGA: every check goes through `may()` in `packages/authz`, which refuses when
   OpenFGA cannot answer.
 - **The `sh.unset.*` lexicons** for profiles, pages, cards and profile blocks, not yet published to the network.
 - **The visual contract** (`packages/brand`) and **preview images** (`packages/rendering`).
@@ -104,7 +104,7 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
 | `apps/web`           | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
 | `apps/api`           | Product operations, the internal API (Elysia), domain rules, database migrations and the server image  |
-| `packages/access`    | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
+| `packages/authz`     | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
 | `packages/card-grid` | The card board's columns and each kind of card's size limits, which web draws and the API enforces     |
 | `packages/db`        | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
 | `packages/lexicons`  | The `sh.unset.*` schemas and the code generated from them                                              |
@@ -124,7 +124,7 @@ until Alex archives them.
 - [Running the web process](apps/web/docs/site/running.md) and
   [how the server's routes answer](apps/api/docs/api-conventions.md).
 - [CLAUDE.md](CLAUDE.md): the rules for working here. Four folders keep their own `CLAUDE.md`: `apps/api`,
-  `apps/web`, `packages/brand` and `packages/rendering`. `packages/access`, `packages/card-grid` and `packages/db`
+  `apps/web`, `packages/brand` and `packages/rendering`. `packages/authz`, `packages/card-grid` and `packages/db`
   keep their commands in `package.json`; `packages/lexicons` keeps them in [its README](packages/lexicons/README.md)
   and `package.json`. [deploy/README.md](deploy/README.md) has the commands for `deploy`.
 - The [map of every unset.sh repository](https://github.com/unset-sh/.github/blob/main/MAP.md).

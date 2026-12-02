@@ -85,7 +85,7 @@ class SourceContextTests(unittest.TestCase):
             self.assertEqual(source.validate_citations('[' + label + ':1-2]()', {path: 2}), '[' + path + ':1-2]()')
 
     def test_authorization_model_and_build_ignore_rules_are_selected(self):
-        for path in ['packages/access/model/fga.mod', 'packages/access/model/core.fga', '.dockerignore', 'apps/api/Dockerfile.dockerignore']:
+        for path in ['packages/authz/model/fga.mod', 'packages/authz/model/core.fga', '.dockerignore', 'apps/api/Dockerfile.dockerignore']:
             self.assertTrue(snapshot.selected(path), path)
         self.assertFalse(snapshot.selected('packages/brand/unrelated.fga'))
 

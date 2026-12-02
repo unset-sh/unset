@@ -32,7 +32,7 @@ HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, it
 that fails its schema and a path that matches nothing.
 
 Product queries use Bun's SQL client, with the connection given in code. Better Auth's tables use a separate
-Postgres role and a `pg` pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/access`,
+Postgres role and a `pg` pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/authz`,
 and a check that does not answer is refused.
 
 ## AT Protocol adapter

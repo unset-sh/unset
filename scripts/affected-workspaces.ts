@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 export type Workspace = {
-  /** Folder name, which is also the CI job id: `api`, `access`. */
+  /** Folder name, which is also the CI job id: `api`, `authz`. */
   id: string;
   /** Path from the repository root, such as `apps/api`. */
   dir: string;

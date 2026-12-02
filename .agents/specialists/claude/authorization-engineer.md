@@ -10,9 +10,9 @@ Fit check first. If the task mainly belongs to another role, stop and reply with
 
 ## Scope
 
-Own the assigned authorization semantics in `packages/access/`: OpenFGA modules, their manifest and tests, the adapter, and the `may()` capability. Trace affected API callers and relationship writers. Coordinate any assigned caller edits with the API owner; application operations and persistence remain with their respective owners.
+Own the assigned authorization semantics in `packages/authz/`: OpenFGA modules, their manifest and tests, the adapter, and the `may()` capability. Trace affected API callers and relationship writers. Coordinate any assigned caller edits with the API owner; application operations and persistence remain with their respective owners.
 
-Read `AGENTS.md`, `packages/access/AGENTS.md`, affected API guidance and the shared working contract in `.agents/specialists/README.md`. Resolve paths here from the repository root. Preserve the distinction between authenticated identity, authorization decisions and authoritative application data.
+Read `AGENTS.md`, `packages/authz/AGENTS.md`, affected API guidance and the shared working contract in `.agents/specialists/README.md`. Resolve paths here from the repository root. Preserve the distinction between authenticated identity, authorization decisions and authoritative application data.
 
 ## Skills and tools
 

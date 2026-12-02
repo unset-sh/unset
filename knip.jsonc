@@ -62,7 +62,7 @@
       // "trusted-types"` (markdown-editor) is the global types in @types/trusted-types, which is listed.
       "ignoreDependencies": ["@typescript/native", "trusted-types"],
     },
-    "packages/access": { "entry": ["src/**/*.test.ts"] },
+    "packages/authz": { "entry": ["src/**/*.test.ts"] },
     "packages/avatar": { "entry": ["src/**/*.test.ts"] },
     "packages/card-grid": { "entry": ["src/**/*.test.ts"] },
     "packages/server-kit": { "entry": ["src/**/*.test.ts"] },

@@ -1,16 +1,16 @@
-// The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/access.
-// The only folder here that imports @unset-sh/access/openfga; @openfga/sdk itself stays inside that package.
-// Every failure is `unavailable` there (packages/access src/openfga/index.ts `openFgaAuthorizer`); this adds the log
+// The Authorizer port (domains/access) and the facts it decides from, on OpenFGA through packages/authz.
+// The only folder here that imports @unset-sh/authz/openfga; @openfga/sdk itself stays inside that package.
+// Every failure is `unavailable` there (packages/authz src/openfga/index.ts `openFgaAuthorizer`); this adds the log
 // line, readiness, the owner facts recorded at sign-in and the visibility the member chooses.
-import type * as Engine from "@unset-sh/access";
-import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/access/openfga";
+import type * as Engine from "@unset-sh/authz";
+import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/authz/openfga";
 import type * as Domain from "../../domains/access/index.ts";
 import type { AccessFacts, Authorizer } from "../../domains/access/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 
-// The domain's port (domains/access) and packages/access each spell out the resources, actions and decisions: the
+// The domain's port (domains/access) and packages/authz each spell out the resources, actions and decisions: the
 // domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
 // differ, so a resource or action added on one side has to be added on the other.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -41,7 +41,7 @@ export const openFgaFields = {
   /** OpenFGA's HTTP API, reachable only by backend. */
   OPENFGA_URL: withRule(url({ protocols: ["http:", "https:"] }), openFgaUrlIsLocalOrHttps),
   OPENFGA_STORE_ID: str({ pattern: ULID }),
-  /** The model backend checks against, written from packages/access/model by its `write-model` step. */
+  /** The model backend checks against, written from packages/authz/model by its `write-model` step. */
   OPENFGA_MODEL_ID: str({ pattern: ULID }),
   /** OpenFGA's preshared key (`authn.method: preshared`), from OPENFGA_KEY_FILE. */
   OPENFGA_KEY: secretFile({ minBytes: 16 }),
@@ -81,7 +81,7 @@ export function createOpenFgaAccess(options: OpenFgaOptions): { authorizer: Auth
     authorizer: {
       async may(principal, action, resource) {
         const decision = await decide.may(principal, action, resource);
-        // packages/access swallows the error so no allow can come of it; the line says only that it happened.
+        // packages/authz swallows the error so no allow can come of it; the line says only that it happened.
         if (decision === "unavailable") options.log.logError(new Error("openfga: no decision"));
         return decision;
       },

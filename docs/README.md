@@ -14,7 +14,7 @@ flowchart LR
 
 **Web** (`apps/web`) is SvelteKit 3 on Bun, with Svelte 5 and Tailwind 4. Screens use shadcn-svelte, styled from `packages/brand`. Web keeps the session cookie and calls the server with Eden Treaty.
 
-**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/access`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
 
 ## Where the files are
 
@@ -50,9 +50,9 @@ packages
 | `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                         |
 | `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                      |
 | `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                      |
-| `packages/access/src/openfga/`       | Turns `may()` into an OpenFGA check.                                                                                                |
+| `packages/authz/src/openfga/`        | Turns `may()` into an OpenFGA check.                                                                                                |
 | `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                       |
-| `packages/access/model/`             | The OpenFGA model. Apps call `may()`, not the SDK.                                                                                  |
+| `packages/authz/model/`              | The OpenFGA model. Apps call `may()`, not the SDK.                                                                                  |
 
 ## How a feature is wired
 
@@ -64,7 +64,7 @@ flowchart TD
   eden["lib/server/backend/accounts.ts"]
   route["modules/profile"]
   rule["domains/profile"]
-  authz["packages/access may()"]
+  authz["packages/authz may()"]
   pds["adapters/atproto/pds"]
   page --> eden --> route --> authz
   route --> rule --> pds
@@ -94,7 +94,7 @@ A new feature adds the same folders, named for the concept:
 | Eden        | 1.4.10                               | Type generated from the server routes                                                     |
 | Drizzle     | 0.45.4                               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
 | Better Auth | 1.7.25                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
-| OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/access/model`                                                          |
+| OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/authz/model`                                                           |
 | AT Protocol | `@atproto/*` as pinned on the server | [AT Protocol](https://atproto.com)                                                        |
 
 ## Run the checks

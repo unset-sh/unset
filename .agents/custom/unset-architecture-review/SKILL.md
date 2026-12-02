@@ -44,7 +44,7 @@ For the affected portion of Unset, inspect:
   copies. Trace Drizzle/Postgres writes, OpenFGA decisions/projections, PDS records and object storage
   separately when relevant. Check ordering, concurrent changes, idempotency and recovery; a compensating
   write may overwrite a newer legitimate change. Use [database](../../../packages/db/AGENTS.md) and
-  [authorization](../../../packages/access/AGENTS.md) guidance.
+  [authorization](../../../packages/authz/AGENTS.md) guidance.
 - Protocol and trust boundaries: Lexicon/XRPC compatibility, DID/URI/CID meaning, public federation,
   private app state, browser/server credentials and device-held messaging keys. Verify whether a path is
   implemented, merely provisioned or proposed. Consult [Lexicons](../../../packages/lexicons/AGENTS.md)

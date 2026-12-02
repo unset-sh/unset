@@ -21,7 +21,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/api/package.json apps/api/
 COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/web/package.json apps/web/
-COPY packages/access/package.json packages/access/
+COPY packages/authz/package.json packages/authz/
 COPY packages/avatar/package.json packages/avatar/
 COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
@@ -52,10 +52,10 @@ WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
 # The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
-# packages/access, which the server imports through the workspace link: its sources, without their tests, and the
+# packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with.
-COPY packages/access/src /app/packages/access/src
-COPY packages/access/model /app/packages/access/model
+COPY packages/authz/src /app/packages/authz/src
+COPY packages/authz/model /app/packages/authz/model
 # The card board's size limits the page save checks (@unset-sh/card-grid).
 COPY packages/card-grid/src /app/packages/card-grid/src
 # The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).

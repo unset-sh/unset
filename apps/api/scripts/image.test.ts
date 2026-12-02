@@ -64,7 +64,7 @@ describe("the build context", () => {
       `!${APP}/package.json`,
       "!apps/image-worker/package.json",
       "!apps/web/package.json",
-      "!packages/access/package.json",
+      "!packages/authz/package.json",
       "!packages/avatar/package.json",
       "!packages/brand/package.json",
       "!packages/card-grid/package.json",
@@ -75,8 +75,8 @@ describe("the build context", () => {
       "!packages/server-kit/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
-      "!packages/access/src/",
-      "!packages/access/model/",
+      "!packages/authz/src/",
+      "!packages/authz/model/",
       "!packages/card-grid/src/",
       "!packages/db/src/",
       "!packages/server-kit/src/",
@@ -109,10 +109,10 @@ describe("the build context", () => {
     expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
-  test("holds packages/access and its model, but not its tests", () => {
-    expect(included("packages/access/src/openfga/index.ts")).toBe(true);
-    expect(included("packages/access/model/core.fga")).toBe(true);
-    expect(included("packages/access/src/openfga/openfga.test.ts")).toBe(false);
+  test("holds packages/authz and its model, but not its tests", () => {
+    expect(included("packages/authz/src/openfga/index.ts")).toBe(true);
+    expect(included("packages/authz/model/core.fga")).toBe(true);
+    expect(included("packages/authz/src/openfga/openfga.test.ts")).toBe(false);
   });
 
   test("holds packages/card-grid, but not its tests", () => {
