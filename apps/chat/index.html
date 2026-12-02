@@ -8,6 +8,8 @@
     <!-- The door writes its WEB_ORIGIN here at start (apps/chat-door src/page.ts); the box talks only to it. -->
     <meta name="unset-web-origin" content="__WEB_ORIGIN__" />
     <title>Messages</title>
+    <!-- Brand's favicon by path (Vite resolves no package name in HTML), as a file: the door's img-src 'self' refuses data: URLs. -->
+    <link rel="icon" type="image/svg+xml" href="../../packages/brand/icons/unset-favicon.svg?no-inline" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
