@@ -78,7 +78,7 @@ function loadField(key: string, field: Field<unknown>, env: Env): { value: unkno
     if (field.optional === true) return { value: undefined };
     if (field.default === undefined || SECRET_KINDS.has(field.kind)) return { problem: "missing" };
     // A copy, so freezing the loaded config never freezes the schema's own default.
-    return { value: Array.isArray(field.default) ? [...field.default] : field.default };
+    return { value: Array.isArray(field.default) ? [...(field.default as unknown[])] : field.default };
   }
   const value = field.parse(read.raw);
   return value === undefined ? { problem: "invalid" } : { value };

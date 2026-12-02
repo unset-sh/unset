@@ -6,8 +6,8 @@ import type * as Engine from "@unset-sh/access";
 import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "@unset-sh/access/openfga";
 import type * as Domain from "../../domains/access/index.ts";
 import type { AccessFacts, Authorizer } from "../../domains/access/index.ts";
-import type { Secret } from "../../shared/config/index.ts";
-import { int, secretFile, str, url, withRule } from "../../shared/config/index.ts";
+import type { Secret } from "@unset-sh/server-kit";
+import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 
 // The domain's port (domains/access) and packages/access each spell out the resources, actions and decisions: the

@@ -2,7 +2,7 @@
 // the migrate CLI and each pool read the same fields). Each field carries its cross-field rule.
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
-import { type Config, int, oneOf, secretFile, str, withRule } from "../../shared/config/index.ts";
+import { type Config, int, oneOf, secretFile, str, withRule } from "@unset-sh/server-kit";
 import { classifyAddress } from "../egress/index.ts";
 
 /** A lowercase hostname or a Compose service name; no scheme, port or trailing dot. */

@@ -32,6 +32,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
+COPY packages/server-kit/package.json packages/server-kit/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml).
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
 WORKDIR /app/apps/web
@@ -50,6 +51,8 @@ COPY packages/brand/source.json /app/packages/brand/
 COPY packages/card-grid/src /app/packages/card-grid/src
 # @unset-sh/picture-metadata strips a picture in the browser before upload: its sources, which the build bundles.
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
+# @unset-sh/server-kit: the config loader and log scrubber, bundled here and imported by server.ts at run time.
+COPY packages/server-kit/src /app/packages/server-kit/src
 RUN bun run build
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
@@ -68,6 +71,9 @@ COPY apps/web/src/lib/errors /app/src/lib/errors
 COPY apps/web/src/lib/server /app/src/lib/server
 COPY apps/web/src/lib/seo.ts /app/src/lib/seo.ts
 COPY apps/web/src/routes /app/src/routes
+# The runtime has no install, so @unset-sh/server-kit sits where server.ts resolves the bare name.
+COPY packages/server-kit/package.json /app/node_modules/@unset-sh/server-kit/
+COPY packages/server-kit/src /app/node_modules/@unset-sh/server-kit/src
 # The base runs as root; web does not need it.
 USER 65532:65532
 # GET /health on LISTEN_PORT, which skips the host check and the rate limit (src/lib/server/http/policy.ts). Exec form, as

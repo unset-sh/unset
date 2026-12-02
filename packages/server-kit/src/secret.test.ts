@@ -9,6 +9,7 @@ const quiet = { onUnknownKeys: () => undefined };
 describe("Secret", () => {
   test("secret_never_printed", () => {
     const s = new Secret("hunter2-hunter2");
+    // eslint-disable-next-line @typescript-eslint/restrict-template-expressions -- interpolating a Secret is the case under test
     for (const shown of [String(s), `${s}`, JSON.stringify({ s }), inspect(s), inspect({ s })]) {
       expect(shown).not.toContain("hunter2");
       expect(shown).toContain("[secret]");

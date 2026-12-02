@@ -12,7 +12,7 @@ import {
   origin,
   str,
   withRule,
-} from "./index.ts";
+} from "@unset-sh/server-kit";
 import { httpKitConfig } from "../http/index.ts";
 
 /**
@@ -67,7 +67,7 @@ const sharedLimitConfig = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 2_000, default: 250 }),
 };
 
-export const schema = defineEntrypointConfig({
+export const schema = defineEntrypointConfig("web", {
   // Host processes stay on loopback unless deployment explicitly chooses another interface. A literal address
   // avoids DNS changing the interface at boot; IPv6 zone identifiers are not deployment settings here.
   LISTEN_HOST: withRule(str({ default: "127.0.0.1" }), (config) => {

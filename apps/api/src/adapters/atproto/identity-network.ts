@@ -2,7 +2,7 @@
 // did:web documents and handle domains under `atproto`, TXT through net-guard's c-ares lookup. Each
 // net-guard code becomes one of the domain's three failures; any other error is a programming error and is thrown.
 import type { FetchRequest, HttpOutcome, IdentityNetwork, TxtOutcome } from "../../domains/identity/index.ts";
-import { ConfigError } from "../../shared/config/index.ts";
+import { ConfigError } from "@unset-sh/server-kit";
 import {
   atproto,
   type NetGuard,

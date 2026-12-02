@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, defineConfig, loadConfig } from "../../shared/config/index.ts";
+import { ConfigError, defineConfig, loadConfig } from "@unset-sh/server-kit";
 import { connectionOf, poolFields, postgresFields } from "./config.ts";
 import { migrateConfig } from "./migrate-cli.ts";
 

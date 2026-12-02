@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createDidResolver, parseDid, parseHandle, resolveHandle } from "../../domains/identity/index.ts";
-import { ConfigError } from "../../shared/config/index.ts";
+import { ConfigError } from "@unset-sh/server-kit";
 import type { NetGuardCode, Policy, TxtResolver } from "../egress/index.ts";
 import { NetGuardError } from "../egress/index.ts";
 import { createIdentityNetwork } from "./identity-network.ts";

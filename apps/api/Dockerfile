@@ -29,6 +29,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
+COPY packages/server-kit/package.json packages/server-kit/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
 # @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
@@ -57,6 +58,8 @@ COPY packages/access/src /app/packages/access/src
 COPY packages/access/model /app/packages/access/model
 # The card board's size limits the page save checks (@unset-sh/card-grid).
 COPY packages/card-grid/src /app/packages/card-grid/src
+# The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).
+COPY packages/server-kit/src /app/packages/server-kit/src
 # The app schema and Drizzle helpers (@unset-sh/db).
 COPY packages/db/src /app/packages/db/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).

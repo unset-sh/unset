@@ -16,7 +16,7 @@ import {
   str,
   url,
   withRule,
-} from "./shared/config/index.ts";
+} from "@unset-sh/server-kit";
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
@@ -88,7 +88,7 @@ const uploadFields = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
 };
 
-export const backendConfig = defineEntrypointConfig({
+export const backendConfig = defineEntrypointConfig("backend", {
   ...postgresFields,
   ...poolFields,
   // Better Auth's own pool, as `backend_auth` (migration 0002), on the same server and database.

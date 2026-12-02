@@ -18,7 +18,7 @@ import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "../adapters/seal/index.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
-import { Secret } from "../shared/config/index.ts";
+import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";

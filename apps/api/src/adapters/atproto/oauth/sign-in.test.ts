@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { JoseKey } from "@atproto/jwk-jose";
-import { Secret } from "../../../shared/config/index.ts";
+import { Secret } from "@unset-sh/server-kit";
 import {
   createDidResolver,
   type HttpOutcome,

@@ -1,6 +1,6 @@
 // The server kit's config fragment. The web schema spreads `httpKitConfig`, so a kit key never
 // arrives without its cross-field rule.
-import { int, list, oneOf, origin, str, withRule } from "../config/index.ts";
+import { int, list, oneOf, origin, str, withRule } from "@unset-sh/server-kit";
 import { parseCidr } from "./trusted-proxy.ts";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";

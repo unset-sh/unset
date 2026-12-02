@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { defineConfig, loadConfig, oneOf } from "../config/index.ts";
+import { defineConfig, loadConfig, oneOf } from "@unset-sh/server-kit";
 import { hostAllowed, httpKitConfig } from "./config.ts";
 
 const ENV = {

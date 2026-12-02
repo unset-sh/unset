@@ -2,7 +2,7 @@
 // mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "vitest";
 import { schema } from "./web.ts";
-import { ConfigError, loadConfig } from "./index.ts";
+import { ConfigError, loadConfig } from "@unset-sh/server-kit";
 
 const TLS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as const;
 const KEYS = ["BACKEND_URL", ...TLS];

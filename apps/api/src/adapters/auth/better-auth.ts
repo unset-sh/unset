@@ -10,7 +10,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
 import type { AccessFacts } from "../../domains/access/index.ts";
-import type { Secret } from "../../shared/config/index.ts";
+import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { atproto } from "./atproto-plugin.ts";

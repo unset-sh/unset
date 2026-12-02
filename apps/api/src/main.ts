@@ -46,7 +46,7 @@ import { createNotifications } from "./modules/notifications/service.ts";
 import type { WebSearchPort } from "./modules/search/service.ts";
 import { serve } from "./server/serve.ts";
 import { startCleanup } from "./server/cleanup.ts";
-import { bootOrExit, ConfigError, exitOnConfigError } from "./shared/config/index.ts";
+import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { createLogger } from "./shared/log/index.ts";
 
 // Better Auth sends telemetry once both of these are set, whatever its config says (better-auth.ts). Checked first, so

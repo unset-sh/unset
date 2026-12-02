@@ -118,6 +118,7 @@ describe("this repository", () => {
           "@unset-sh/db",
           "@unset-sh/lexicons",
           "@unset-sh/rendering",
+          "@unset-sh/server-kit",
         ],
       ],
       ["avatar", []],
@@ -128,9 +129,17 @@ describe("this repository", () => {
       ["lexicons", []],
       ["picture-metadata", []],
       ["rendering", ["@unset-sh/brand"]],
+      ["server-kit", []],
       [
         "web",
-        ["@unset-sh/api", "@unset-sh/avatar", "@unset-sh/brand", "@unset-sh/card-grid", "@unset-sh/picture-metadata"],
+        [
+          "@unset-sh/api",
+          "@unset-sh/avatar",
+          "@unset-sh/brand",
+          "@unset-sh/card-grid",
+          "@unset-sh/picture-metadata",
+          "@unset-sh/server-kit",
+        ],
       ],
     ]);
   });
@@ -203,6 +212,7 @@ describe("script output", () => {
         "lexicons=false",
         "picture-metadata=false",
         "rendering=true",
+        "server-kit=false",
         "web=true",
       ].join("\n") + "\n",
     );
@@ -223,6 +233,7 @@ describe("script output", () => {
         "lexicons=false",
         "picture-metadata=false",
         "rendering=false",
+        "server-kit=false",
         "web=true",
       ].join("\n") + "\n",
     );
@@ -243,6 +254,7 @@ describe("script output", () => {
         "lexicons=true",
         "picture-metadata=true",
         "rendering=true",
+        "server-kit=true",
         "web=true",
       ].join("\n") + "\n",
     );
@@ -342,6 +354,7 @@ describe("ci.yml", () => {
       lexicons: [],
       "picture-metadata": [],
       rendering: [],
+      "server-kit": [],
       root: [],
     };
     for (const [id, images] of Object.entries(imagesByJob)) {
@@ -366,5 +379,8 @@ describe("ci.yml", () => {
       "bun run --filter @unset-sh/picture-metadata check && bun test packages/picture-metadata",
     );
     expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
+    expect(jobBlock(yml, "server-kit")).toContain(
+      "bun run --filter @unset-sh/server-kit check && bun test packages/server-kit",
+    );
   });
 });

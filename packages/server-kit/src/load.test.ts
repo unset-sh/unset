@@ -1,8 +1,8 @@
+import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
 import {
   bool,
   ConfigError,
@@ -171,7 +171,7 @@ describe("loadConfig", () => {
     const dir = mkdtempSync(join(tmpdir(), "config-"));
     dirs.push(dir);
     const path = join(dir, "bin");
-    writeFileSync(path, Buffer.from([0xff, 0xfe, 0x00, 0x80, ...Array(32).fill(0x61)]), { mode: 0o600 });
+    writeFileSync(path, Buffer.from([0xff, 0xfe, 0x00, 0x80, ...Array<number>(32).fill(0x61)]), { mode: 0o600 });
     const schema = defineConfig({ S: secretFile({ minBytes: 1 }) });
     expect(problems(() => loadConfig(schema, { S_FILE: path }, quiet))).toEqual([{ key: "S", reason: "invalid" }]);
   });
@@ -264,7 +264,7 @@ describe("bootOrExit", () => {
     const lines = run.stderr
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l));
+      .map((l): unknown => JSON.parse(l));
     expect(lines).toEqual([
       { event: "config.invalid", key: "NEEDED", reason: "missing" },
       { event: "config.invalid", key: "TOKEN", reason: "invalid" },

@@ -3,7 +3,7 @@
 // exits 78 (bootOrExit). After the migrations, and never when they fail, it sets the runtime roles' passwords from their
 // secret files in /run/secrets (roles.ts); a password failure exits 1.
 import { join } from "node:path";
-import { bootOrExit, defineConfig, oneOf, str } from "../../shared/config/index.ts";
+import { bootOrExit, defineConfig, oneOf, str } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { connectionOf, postgresFields } from "./config.ts";
 import { type MigrateFailure, migrate } from "./migrate.ts";

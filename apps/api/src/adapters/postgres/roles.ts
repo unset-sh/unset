@@ -9,7 +9,7 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { SQL } from "bun";
-import { defineConfig, loadConfig, type Secret, secretFile } from "../../shared/config/index.ts";
+import { defineConfig, loadConfig, type Secret, secretFile } from "@unset-sh/server-kit";
 import type { Connection } from "./config.ts";
 
 /** PostgreSQL 18's default scram_iterations. */

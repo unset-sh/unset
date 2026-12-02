@@ -39,6 +39,7 @@
         "@unset-sh/db": "workspace:*",
         "@unset-sh/lexicons": "workspace:*",
         "@unset-sh/rendering": "workspace:*",
+        "@unset-sh/server-kit": "workspace:*",
         "better-auth": "1.7.25",
         "drizzle-orm": "1.0.0-rc.6",
         "elysia": "catalog:",
@@ -88,12 +89,12 @@
         "@unset-sh/brand": "workspace:*",
         "@unset-sh/card-grid": "workspace:*",
         "@unset-sh/picture-metadata": "workspace:*",
+        "@unset-sh/server-kit": "workspace:*",
         "bits-ui": "2.20.6",
         "cn": "0.5.0",
         "dependency-cruiser": "18.7.2",
         "dompurify": "3.5.0",
         "elysia": "catalog:",
-        "fast-check": "4.10.2",
         "shiki": "3.20.0",
         "svelte": "5.57.3",
         "svelte-check": "4.7.8",
@@ -212,6 +213,14 @@
       "devDependencies": {
         "@types/node": "26.6.5",
         "typescript": "7.0.2",
+      },
+    },
+    "packages/server-kit": {
+      "name": "@unset-sh/server-kit",
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "fast-check": "4.10.2",
+        "typescript": "catalog:",
       },
     },
   },
@@ -1131,6 +1140,8 @@
     "@unset-sh/picture-metadata": ["@unset-sh/picture-metadata@workspace:packages/picture-metadata"],
 
     "@unset-sh/rendering": ["@unset-sh/rendering@workspace:packages/rendering"],
+
+    "@unset-sh/server-kit": ["@unset-sh/server-kit@workspace:packages/server-kit"],
 
     "@unset-sh/web": ["@unset-sh/web@workspace:apps/web"],
 

@@ -1,7 +1,7 @@
 // The structured logger: one JSON line per call, only allowlisted fields, every string scrubbed.
 // It cannot write an IP address, a user agent, a raw path, a secret or free text.
 import { AppError, type ErrorCode } from "../errors/index.ts";
-import { scrub } from "./scrub.ts";
+import { scrub } from "@unset-sh/server-kit";
 
 /** Known events; anything else is logged as `log.unknown_event`. */
 const EVENTS = [

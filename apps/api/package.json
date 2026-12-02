@@ -40,6 +40,7 @@
     "@unset-sh/access": "workspace:*",
     "@unset-sh/avatar": "workspace:*",
     "@unset-sh/card-grid": "workspace:*",
+    "@unset-sh/server-kit": "workspace:*",
     "@unset-sh/db": "workspace:*",
     "@unset-sh/lexicons": "workspace:*",
     "@unset-sh/rendering": "workspace:*",

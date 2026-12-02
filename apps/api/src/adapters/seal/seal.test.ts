@@ -7,7 +7,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
-import { ConfigError, defineConfig, loadConfig } from "../../shared/config/index.ts";
+import { ConfigError, defineConfig, loadConfig } from "@unset-sh/server-kit";
 import { type SealContext, sealContext } from "./context.ts";
 import { SealError } from "./error.ts";
 import { type Keyring, keyringFile, parseKeyring, sealFields } from "./keyring.ts";

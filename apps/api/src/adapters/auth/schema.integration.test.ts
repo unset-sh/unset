@@ -3,7 +3,7 @@
 // adapter Better Auth itself writes with.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
-import { Secret } from "../../shared/config/index.ts";
+import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { placeholderEmail } from "./atproto-plugin.ts";

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { ownProfile, principalOf } from "../../domains/access/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { Secret } from "../../shared/config/index.ts";
+import { Secret } from "@unset-sh/server-kit";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
 import { createOpenFgaAccess } from "./index.ts";
 

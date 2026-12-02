@@ -72,12 +72,14 @@ describe("the build context", () => {
       "!packages/lexicons/package.json",
       "!packages/picture-metadata/package.json",
       "!packages/rendering/package.json",
+      "!packages/server-kit/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       "!packages/access/src/",
       "!packages/access/model/",
       "!packages/card-grid/src/",
       "!packages/db/src/",
+      "!packages/server-kit/src/",
       "!packages/lexicons/src/",
       "!packages/avatar/src/",
       "!packages/rendering/tsconfig.json",
@@ -117,6 +119,12 @@ describe("the build context", () => {
     expect(dockerfile).toContain("COPY packages/card-grid/src /app/packages/card-grid/src");
     expect(included("packages/card-grid/src/card-types.ts")).toBe(true);
     expect(included("packages/card-grid/src/card-types.test.ts")).toBe(false);
+  });
+
+  test("holds packages/server-kit, but not its tests", () => {
+    expect(dockerfile).toContain("COPY packages/server-kit/src /app/packages/server-kit/src");
+    expect(included("packages/server-kit/src/load.ts")).toBe(true);
+    expect(included("packages/server-kit/src/load.test.ts")).toBe(false);
   });
 
   test("holds the generated avatar: packages/avatar, rendering's build and the brand files it reads", () => {

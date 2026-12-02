@@ -1,5 +1,5 @@
 // Field kinds and schema definition.
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import {
   bool,
   ConfigError,
@@ -124,8 +124,8 @@ describe("field kinds", () => {
   });
 
   test("entrypoint_fields_cannot_replace_common_keys", () => {
-    const untyped = defineEntrypointConfig as (fields: object) => unknown;
-    expect(() => untyped({ UNSET_COMMIT: str() })).toThrow();
+    const untyped = defineEntrypointConfig as (service: string, fields: object) => unknown;
+    expect(() => untyped("backend", { UNSET_COMMIT: str() })).toThrow();
   });
 
   test("int_and_url_refuse_lax_forms", () => {
@@ -151,13 +151,16 @@ describe("field kinds", () => {
   });
 
   test("cross_field_rule", () => {
-    const schema = defineEntrypointConfig({});
-    const base = { UNSET_ENV: "prod", UNSET_SERVICE: "web", LISTEN_PORT: "8080" };
+    const schema = defineEntrypointConfig("backend", {});
+    const base = { UNSET_ENV: "prod", UNSET_SERVICE: "backend", LISTEN_PORT: "8080" };
     expect(problems(() => loadConfig(schema, { ...base, UNSET_COMMIT: "0".repeat(40) }, quiet))).toEqual([
       { key: "UNSET_COMMIT", reason: "invalid" },
     ]);
     const dev = loadConfig(schema, { ...base, UNSET_ENV: "dev", UNSET_COMMIT: "0".repeat(40) }, quiet);
-    expect(dev.UNSET_SERVICE).toBe("web");
+    expect(dev.UNSET_SERVICE).toBe("backend");
     expect(loadConfig(schema, { ...base, UNSET_COMMIT: "a".repeat(40) }, quiet).LISTEN_PORT).toBe(8080);
+    expect(
+      problems(() => loadConfig(schema, { ...base, UNSET_SERVICE: "web", UNSET_COMMIT: "a".repeat(40) }, quiet)),
+    ).toEqual([{ key: "UNSET_SERVICE", reason: "invalid" }]);
   });
 });

@@ -15,5 +15,6 @@
 !packages/lexicons/package.json
 !packages/picture-metadata/package.json
 !packages/rendering/package.json
+!packages/server-kit/package.json
 !apps/image-worker/src/
 apps/image-worker/src/**/*.test.ts

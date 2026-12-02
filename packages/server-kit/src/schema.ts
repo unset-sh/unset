@@ -97,7 +97,7 @@ export function url(options: { protocols: Protocols; default?: string }): Field<
   return withDefault({ kind: "url", parse, allowed: options.protocols.join(" or ") }, options.default);
 }
 
-/** A `url` that may be left unset, for a feature its presence turns on: unset, it loads as `undefined`. */
+/** A url() that may be left unset. */
 export const optionalUrl = (options: { protocols: Protocols }): Field<string | undefined> => ({
   ...url(options),
   optional: true,
@@ -121,7 +121,7 @@ export function list<T>(item: Field<T>, options: { default?: readonly T[] } = {}
     const parts = raw.split(",");
     if (parts.some((part) => part === "" || part !== part.trim())) return undefined;
     const values = parts.map((part) => item.parse(part));
-    return values.every((v) => v !== undefined) ? (values as T[]) : undefined;
+    return values.every((v) => v !== undefined) ? values : undefined;
   };
   const allowed = `comma-separated ${item.kind}${item.allowed === undefined ? "" : ` (${item.allowed})`}`;
   return withDefault({ kind: "list", parse, allowed }, options.default);
@@ -167,30 +167,30 @@ export function defineConfig<F extends Fields>(fields: F, options: { rules?: rea
   return { fields, rules: [...carried, ...(options.rules ?? [])] };
 }
 
-/** Processes that load this config. A process joins this list in the step that creates it. */
-export const SERVICES = ["web"] as const;
-
 const PLACEHOLDER_COMMIT = "0".repeat(40);
 
 /** Keys every entrypoint has. `UNSET_COMMIT` is stamped at image build; the all-zero value is dev-only. */
-const COMMON_FIELDS = {
+const commonFields = (service: string) => ({
   UNSET_ENV: oneOf(["dev", "test", "prod"]),
-  UNSET_SERVICE: oneOf(SERVICES),
+  UNSET_SERVICE: oneOf([service]),
   UNSET_COMMIT: str({ pattern: /^[0-9a-f]{40}$/ }),
   LISTEN_PORT: int({ min: 1024, max: 65535 }),
-};
+});
+type CommonFields = ReturnType<typeof commonFields>;
 
 /** An entrypoint's schema: the common keys, then its own (which may not redefine a common key). */
 export function defineEntrypointConfig<F extends Fields>(
-  fields: F & { [K in keyof typeof COMMON_FIELDS]?: never },
-  options: { rules?: readonly Rule<typeof COMMON_FIELDS & F>[] } = {},
-): Schema<typeof COMMON_FIELDS & F> {
-  const commitRule: Rule<typeof COMMON_FIELDS & F> = {
+  service: string,
+  fields: F & { [K in keyof CommonFields]?: never },
+  options: { rules?: readonly Rule<CommonFields & F>[] } = {},
+): Schema<CommonFields & F> {
+  const common = commonFields(service);
+  const commitRule: Rule<CommonFields & F> = {
     key: "UNSET_COMMIT",
     holds: (config) => config.UNSET_COMMIT !== PLACEHOLDER_COMMIT || config.UNSET_ENV === "dev",
   };
-  const clash = Object.keys(fields).filter((key) => key in COMMON_FIELDS);
+  const clash = Object.keys(fields).filter((key) => key in common);
   if (clash.length > 0) throw new Error(`entrypoint config redefines common keys: ${clash.join(", ")}`);
-  const all = { ...COMMON_FIELDS, ...fields } as typeof COMMON_FIELDS & F;
+  const all = { ...common, ...fields } as CommonFields & F;
   return defineConfig(all, { rules: [commitRule, ...(options.rules ?? [])] });
 }

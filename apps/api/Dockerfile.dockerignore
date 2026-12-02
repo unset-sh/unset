@@ -15,12 +15,14 @@
 !packages/lexicons/package.json
 !packages/picture-metadata/package.json
 !packages/rendering/package.json
+!packages/server-kit/package.json
 !apps/api/tsconfig.json
 !apps/api/src/
 !packages/access/src/
 !packages/access/model/
 !packages/card-grid/src/
 !packages/db/src/
+!packages/server-kit/src/
 !packages/lexicons/src/
 !packages/avatar/src/
 !packages/rendering/tsconfig.json
@@ -36,6 +38,7 @@ apps/api/src/**/test-*.ts
 packages/access/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts
+packages/server-kit/src/**/*.test.ts
 packages/lexicons/src/**/*.test.ts
 packages/avatar/src/**/*.test.ts
 packages/rendering/src/**/*.test.ts
