@@ -1,5 +1,5 @@
 // Starting a sign-in at the account's authorization server. The library's
-// `authorize` (@atproto/oauth-client 0.9.3, dist/oauth-client.js `authorize`) resolves the handle, stores its state with
+// `authorize` (@atproto/oauth-client 0.9.8, dist/oauth-client.js `authorize`) resolves the handle, stores its state with
 // our appState in the sealed state store, pushes the request (PAR) and returns the URL the browser goes to. Its errors
 // become the few outcomes the sign-in page tells apart; the tests pin each one to the error the library really throws.
 // Completing it. The library's `callback` spends its stored state (single use), checks `iss` against that
@@ -159,7 +159,7 @@ export async function completeAuthorization(
   try {
     completed = await client.callback(query);
   } catch (error) {
-    // oauth-client 0.9.3's callback (dist/oauth-client.js `callback`) spends stored state, then attaches its appState
+    // oauth-client 0.9.8's callback (dist/oauth-client.js `callback`) spends stored state, then attaches its appState
     // to error responses, access_denied included. The callback
     // query never supplies this value (https://atproto.com/specs/oauth, Authorization Requests).
     if (error instanceof OAuthCallbackError && error.state !== undefined) {

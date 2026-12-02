@@ -123,7 +123,7 @@ export function createGrant(options: GrantOptions): Grant {
   const { client, log } = options;
   async function end(did: Did, deadline: AbortSignal): Promise<void> {
     try {
-      // oauth-client 0.9.3 `revoke` (dist/oauth-client.js): calls the revocation endpoint, then deletes the set.
+      // oauth-client 0.9.8 `revoke` (dist/oauth-client.js): calls the revocation endpoint, then deletes the set.
       await withRevokeTimeout(client.revoke(did), deadline);
     } catch (cause) {
       log.warn("oauth.revoke_failed", { kind: className(cause) });

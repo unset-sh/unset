@@ -67,7 +67,7 @@ const facts = {
 
 /**
  * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
- * it, then does what @atproto/oauth-client 0.9.3 `callback` does with the store: deletes the account's old token set,
+ * it, then does what @atproto/oauth-client 0.9.8 `callback` does with the store: deletes the account's old token set,
  * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
  */
 function standInGrant(store: ReturnType<typeof createOAuthSessionStore>, lockPool: Pool): Grant {

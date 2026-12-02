@@ -1,5 +1,5 @@
 // P2.05a, P2.06 (sign-in.ts): a sign-in started and completed against a stand-in authorization server, through the real library client
-// (@atproto/oauth-client 0.9.3) over our identity resolvers. Only the network and the server are doubles (TE-1), so
+// (@atproto/oauth-client 0.9.8) over our identity resolvers. Only the network and the server are doubles (TE-1), so
 // each outcome is pinned to the error the library really throws, not to a shape written here. The successful runs
 // start from the issuer (the PDS chooser), so no DID document here claims a handle: reading that claim belongs to
 // the identity files; identity-resolvers.test.ts covers the claimed-handle path.
@@ -323,7 +323,7 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_pkce_verifier_matches_the_challenge", async () => {
-    // RFC 7636 §4.2, checked in @atproto/oauth-client 0.9.3 dist/oauth-server-agent.js exchangeCode.
+    // RFC 7636 §4.2, checked in @atproto/oauth-client 0.9.8 dist/oauth-server-agent.js exchangeCode.
     const { started, complete, pars, tokenBodies } = await setup();
     expect((await complete(await started())).ok).toBe(true);
     const challenge = pars[0]?.get("code_challenge");

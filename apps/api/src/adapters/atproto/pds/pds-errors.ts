@@ -1,5 +1,5 @@
 // Classifying a PDS failure. Pure: no I/O. The mappings are the error classes of
-// @atproto/oauth-client 0.9.3 and our own lock and egress errors.
+// @atproto/oauth-client 0.9.8 and our own lock and egress errors.
 // A message is never logged: TokenRefreshError's text contains the DID (session-getter.js, "The session was deleted").
 
 import { OAuthResponseError, TokenInvalidError, TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
@@ -41,7 +41,7 @@ function authenticate(error: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** RFC 9449 nonce handshake, not a dead credential. @atproto/oauth-client 0.9.3 dist/fetch-dpop.js retries one itself. */
+/** RFC 9449 nonce handshake, not a dead credential. @atproto/oauth-client 0.9.8 dist/fetch-dpop.js retries one itself. */
 export function isDpopNonceHandshake(error: unknown): boolean {
   if (errorCode(error) === "use_dpop_nonce") return true;
   return authenticate(error)?.includes('error="use_dpop_nonce"') === true;
@@ -92,9 +92,9 @@ function xrpcName(error: unknown): string | undefined {
 }
 
 /**
- * A 403 for a grant that does not cover the call. A PDS throws @atproto/oauth-scopes 0.5.14 ScopeMissingError (status
+ * A 403 for a grant that does not cover the call. A PDS throws @atproto/oauth-scopes 0.5.16 ScopeMissingError (status
  * 403), which @atproto/xrpc-server 0.13.10 errors.js `fromError` sends as `{error: "ScopeMissingError", message}`; the
- * client's @atproto/xrpc 0.8.18 XRPCError carries that word as `error` and keeps `name` "Error" (types.js). The class
+ * client's @atproto/xrpc 0.8.21 XRPCError carries that word as `error` and keeps `name` "Error" (types.js). The class
  * itself (`name`) is matched too, and RFC 6750 section 3.1's `error="insufficient_scope"` challenge.
  */
 function scopeMissing(error: unknown): boolean {
@@ -117,7 +117,7 @@ export function opFailure(error: unknown): OpFailure {
   const status = statusOf(error);
   if (status === 401) return { kind: "unauthorized" };
   if (status === 429) return { kind: "rate_limited" };
-  // A body the PDS will not take. uploadBlob defines no error of its own, so @atproto/xrpc 0.8.18 throws a
+  // A body the PDS will not take. uploadBlob defines no error of its own, so @atproto/xrpc 0.8.21 throws a
   // plain XRPCError (dist/types.js: no `name` of its own, `error` from the body, else "PayloadTooLarge" from the code),
   // which the rule below would read as unexpected. A proxy's bare 413 reads the same.
   if (status === 413) return { kind: "rejected", xrpcError: errorCode(error) ?? "PayloadTooLarge", status };

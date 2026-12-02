@@ -79,7 +79,7 @@ export async function withAdvisoryLock<T>(
   return settle(await (running as Promise<Outcome<T>>));
 }
 
-/** The OAuth client's `requestLock` (@atproto/oauth-client 0.9.3 `RuntimeLock`, dist/runtime-implementation.d.ts). */
+/** The OAuth client's `requestLock` (@atproto/oauth-client 0.9.8 `RuntimeLock`, dist/runtime-implementation.d.ts). */
 export function createRequestLock(lock: LockPool) {
   return <T>(name: string, fn: () => T | PromiseLike<T>): Promise<T> =>
     withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn());

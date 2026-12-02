@@ -5,7 +5,7 @@
 //
 // Two-factor authentication is not on. When it is, this plugin must start Better Auth's pending
 // second-factor step itself, because the two-factor plugin gates only the email, username and phone-number sign-in
-// paths (better-auth 1.7.27 `plugins/two-factor`), not a session created here.
+// paths (better-auth 1.7.25 `plugins/two-factor`), not a session created here.
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";

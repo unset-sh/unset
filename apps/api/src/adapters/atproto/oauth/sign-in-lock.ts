@@ -1,6 +1,6 @@
 // One sign-in at a time per account, against the last browser's sign-out.
 //
-// @atproto/oauth-client 0.9.3 `callback` revokes the account's stored token set and deletes it before it stores the
+// @atproto/oauth-client 0.9.8 `callback` revokes the account's stored token set and deletes it before it stores the
 // new one (dist/oauth-client.js:187-200). Here every session rides on its DID's token set and is deleted with it
 // (migration 0006), so without this lock:
 // - a sign-in on a second browser deleted the first browser's session, and every other session of the account;
@@ -23,7 +23,7 @@ export type TokenSetStore<V> = {
   del(did: string): Promise<void>;
 };
 
-/** The lock name the library passes to `requestLock` for an account (@atproto/oauth-client 0.9.3 session-getter.js). */
+/** The lock name the library passes to `requestLock` for an account (@atproto/oauth-client 0.9.8 session-getter.js). */
 const lockName = (did: string): string => `@atproto-oauth-client-${did}`;
 
 type Held = { readonly name: string; readonly release: () => void; ended: Promise<unknown> };

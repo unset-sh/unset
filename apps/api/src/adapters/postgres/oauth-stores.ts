@@ -1,5 +1,5 @@
 // The OAuth client's state and session stores, in the get/set/del shape
-// @atproto/oauth-client 0.9.3 takes (`SimpleStore`, @atproto-labs/simple-store). Each value is sealed with the
+// @atproto/oauth-client 0.9.8 takes (`SimpleStore`, @atproto-labs/simple-store). Each value is sealed with the
 // context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved to another row does
 // not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing: an expired login for
 // state, a new sign-in for a token set. A row sealed under a key id this process does not hold is kept and the read
@@ -14,7 +14,7 @@ import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 /**
- * `get`'s second argument is `GetOptions` from @atproto-labs/simple-store 0.5.1 (`dist/simple-store.d.ts`):
+ * `get`'s second argument is `GetOptions` from @atproto-labs/simple-store 0.5.2 (`dist/simple-store.d.ts`):
  * `{ signal?: AbortSignal }`. The library passes `set` and `del` no options; `del`'s optional signal is ours, for a
  * caller outside the library with a deadline (sign-out's fallback delete). The signal is the caller's deadline.
  */

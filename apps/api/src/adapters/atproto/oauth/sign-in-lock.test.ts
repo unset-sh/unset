@@ -55,7 +55,7 @@ describe("signInLock", () => {
   });
 
   test("the_old_set_is_replaced_without_a_gap", async () => {
-    // @atproto/oauth-client 0.9.3 callback: revoke (getSession under requestLock, delStored) then setStored.
+    // @atproto/oauth-client 0.9.8 callback: revoke (getSession under requestLock, delStored) then setStored.
     const { log, rows, tokenSets, requestLock, during } = world();
     const seen: (string | undefined)[] = [];
     await during(async () => {
