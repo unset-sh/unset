@@ -3,7 +3,7 @@
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
-import type { LibraryImagesPort } from "../modules/images/index.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
 import type { PasskeysPort } from "../modules/passkey/service.ts";
@@ -30,6 +30,7 @@ export function testDeps(
       | "privateCards"
       | "images"
       | "libraryImages"
+      | "privateImages"
       | "passkeys"
       | "notifications"
       | "authorizer"
@@ -44,6 +45,7 @@ export function testDeps(
     privateCards?: Partial<CardRepo>;
     images?: Partial<ImageUploads>;
     libraryImages?: Partial<LibraryImagesPort>;
+    privateImages?: Partial<PrivateImagesPort>;
     passkeys?: Partial<PasskeysPort>;
     notifications?: Partial<NotificationsPort>;
     authorizer?: Partial<Authorizer>;
@@ -108,6 +110,10 @@ export function testDeps(
     readAvatar: unused("libraryImages.readAvatar"),
     ...overrides.libraryImages,
   };
+  const privateImages: PrivateImagesPort = {
+    read: unused("privateImages.read"),
+    ...overrides.privateImages,
+  };
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
     startRegistration: unused("passkeys.startRegistration"),
@@ -144,6 +150,7 @@ export function testDeps(
     privateCards,
     images,
     libraryImages,
+    privateImages,
     passkeys,
     notifications,
     authorizer,

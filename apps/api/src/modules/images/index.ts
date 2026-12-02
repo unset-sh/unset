@@ -4,7 +4,8 @@
 // answers anyone the file of a library image, read from its owner's PDS, for web to show on a page.
 import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -33,14 +34,24 @@ export type LibraryImagesPort = {
   readAvatar(did: string, cid: string | undefined): ReturnType<LibraryImagesPort["read"]>;
 };
 
+/** A private card's picture, in the owner's personal space, read with the owner's grant. */
+export type PrivateImagesPort = {
+  read(
+    did: Did,
+    rkey: string,
+    cid: string,
+  ): Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly reason: "not_found" }>;
+};
+
 export type ImageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly images: ImageUploads;
   readonly libraryImages: LibraryImagesPort;
+  readonly privateImages: PrivateImagesPort;
   readonly authorizer: Authorizer;
 };
 
-export function imageRoutes({ sessions, images, libraryImages, authorizer }: ImageDeps) {
+export function imageRoutes({ sessions, images, libraryImages, privateImages, authorizer }: ImageDeps) {
   // One upload per member at a time in this process, so one account cannot hold several 30 MB bodies at once.
   const uploading = new Set<string>();
   return new Elysia({ name: "images" })
@@ -70,8 +81,22 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
           tags: ["images"],
         },
       },
-      async ({ params, set, status }) => {
-        const result = await libraryImages.read(params.actor, params.rkey, params.cid);
+      async ({ params, request, set, status }) => {
+        let result = await libraryImages.read(params.actor, params.rkey, params.cid);
+        // Not in the repo: a private card's picture, for a signed-in caller who may see the owner's private cards.
+        // shortcut: the picture is shown to anyone who may see any of them, since its card's own level is not looked up;
+        // its address (the record's CID) appears only in the cards that caller is shown. Check the card once the
+        // image names it.
+        if (!result.ok && result.reason === "not_found") {
+          const viewer = await sessions.current(request.headers);
+          const owner = parseDid(params.actor);
+          if (viewer !== null && owner !== null) {
+            const allowed =
+              viewer.did === owner ||
+              (await authorizer.may(principalOf(viewer), "read_signed_in", ownProfile(owner))) === "allow";
+            if (allowed) result = await privateImages.read(owner, params.rkey, params.cid);
+          }
+        }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

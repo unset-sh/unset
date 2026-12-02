@@ -5,7 +5,9 @@
 // own fetch handler (its OAuth session and DPoP), and a failure is thrown in the shape pds-errors.ts reads.
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
-import { recordCid } from "@unset-sh/lexicons";
+import { blobCid, recordCid } from "@unset-sh/lexicons";
+import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
+import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
 import type { CardLoad, CardRepo } from "../../../domains/profile/card-repo.ts";
 import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
 import {
@@ -227,6 +229,45 @@ export function createPrivatePages(pdsCall: PdsCall) {
         { idempotent: true },
       );
       return result.kind === "ok" ? { ok: true, cards: result.value } : { ok: false };
+    },
+  };
+}
+
+/**
+ * A library image in a member's personal space (a private card's picture), read with their own grant: its record at
+ * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names
+ * (image.ts `isRecordFile`). The caller decides first whether the viewer may see it.
+ */
+export function createPrivateImages(pdsCall: PdsCall) {
+  return {
+    async read(
+      did: Did,
+      rkey: string,
+      cid: string,
+    ): Promise<
+      { readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly reason: "not_found" }
+    > {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const space = await findSpace(agent);
+          if (space === undefined) return null;
+          const record = await getRecord(agent, did, IMAGE_COLLECTION, rkey);
+          if (record === null || record.cid !== cid) return null;
+          const parsed = parseImageRecord(record.value);
+          if (!parsed.ok) return null;
+          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) })}`;
+          const response = await agent.fetchHandler(path, { method: "GET" });
+          if (!response.ok) return null;
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          return (await isRecordFile(parsed.record, bytes)) ? bytes : null;
+        },
+        { idempotent: true },
+      );
+      return result.kind === "ok" && result.value !== null
+        ? { ok: true, bytes: result.value }
+        : { ok: false, reason: "not_found" };
     },
   };
 }

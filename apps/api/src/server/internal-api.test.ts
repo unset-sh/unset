@@ -1611,7 +1611,12 @@ describe("a library image", () => {
       ["unavailable", 503, "pds_unreachable"],
     ] as const;
     for (const [reason, status, code] of cases) {
-      const app = internalApi(testDeps({ libraryImages: { read: async () => ({ ok: false, reason }) } }));
+      const app = internalApi(
+        testDeps({
+          libraryImages: { read: async () => ({ ok: false, reason }) },
+          sessions: { current: async () => null },
+        }),
+      );
       const response = await read(app);
       const body = ((await problemOf(response)) as { code: string }).code;
       expect({ reason, status: response.status, body }).toEqual({ reason, status, body: code });
@@ -1627,6 +1632,31 @@ describe("a library image", () => {
     ]) {
       expect({ path, status: (await read(app, path)).status }).toEqual({ path, status: 422 });
     }
+  });
+
+  test("a_private_cards_picture_is_read_from_the_space_for_a_caller_who_may_see_it_and_nobody_else", async () => {
+    const asked: string[] = [];
+    const app = (viewer: string | null, decision: "allow" | "deny") =>
+      internalApi(
+        testDeps({
+          libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
+          privateImages: {
+            read: async (did) => {
+              asked.push(did);
+              return { ok: true, bytes: FILE };
+            },
+          },
+          sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
+          authorizer: { may: async () => decision },
+        }),
+      );
+    expect((await read(app(null, "allow"))).status).toBe(404);
+    expect((await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "deny"))).status).toBe(404);
+    expect(asked).toEqual([]);
+    const member = await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "allow"));
+    expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
+    expect((await read(app(DID, "deny"))).status).toBe(200);
+    expect(asked).toEqual([DID, DID]);
   });
 
   test("an_avatar_is_read_by_owner_did_and_blob_cid", async () => {
