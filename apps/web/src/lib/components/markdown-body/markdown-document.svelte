@@ -40,7 +40,7 @@
     {#snippet link({ children, token })}
       {@const href = httpHref(token.href)}
       {#if href !== undefined}
-        <a {href} rel="noopener noreferrer" target="_blank">{@render children()}</a>
+        <a {href} rel="external noopener noreferrer" target="_blank">{@render children()}</a>
       {:else}
         {@render children()}
       {/if}
