@@ -42,7 +42,11 @@
    * a second `stepUp` in a row is shown as the refusal it is.
    */
   let stepping = false;
-  async function steppedUp(result: ActionResult, form: HTMLFormElement | undefined): Promise<boolean> {
+  async function steppedUp(
+    result: ActionResult,
+    form: HTMLFormElement | undefined,
+    show = (problem: string) => (prompt = problem),
+  ): Promise<boolean> {
     if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping || form === undefined) {
       stepping = false;
       return false;
@@ -51,7 +55,7 @@
     const problem = await confirmPasskey();
     busy = false;
     if (problem !== null) {
-      prompt = problem;
+      show(problem);
       stepping = false;
       return true;
     }
@@ -96,7 +100,7 @@
 
   // Removing a passkey asks first. The Remove button stays a submit button of its rename form, so with no script it
   // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself.
-  let removing = $state<{ id: string; name: string } | null>(null);
+  let removing = $state<{ id: string; name: string; chat?: true } | null>(null);
   // Kept after the dialog closes, so sending the form again after the passkey step names the same passkey.
   let removeId = $state("");
   let removeForm = $state<HTMLFormElement>();
@@ -104,6 +108,17 @@
     prompt = null;
     return async ({ result, update }) => {
       if (await steppedUp(result, removeForm)) return;
+      await update();
+    };
+  };
+  // A chat passkey asks the same way; its form, its step-up problem and its errors are the chat card's own.
+  let removeChatForm = $state<HTMLFormElement>();
+  let chatPrompt = $state<string | null>(null);
+  const chatError = $derived(chatPrompt ?? form?.chatError ?? data.chatError);
+  const removedChat: SubmitFunction = () => {
+    chatPrompt = null;
+    return async ({ result, update }) => {
+      if (await steppedUp(result, removeChatForm, (problem) => (chatPrompt = problem))) return;
       await update();
     };
   };
@@ -209,6 +224,79 @@
   </Card.Footer>
 </Card.Root>
 
+{#if data.shell.chat !== null}
+  <Card.Root class="w-full" role="region" aria-labelledby="chat-passkeys-title">
+    <Card.Header>
+      <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
+      <Card.Description>Chat passkeys unlock your messages. Your recovery key is the backup.</Card.Description>
+    </Card.Header>
+    <Card.Content>
+      {#if data.chatPasskeys !== null}
+        {#if data.chatPasskeys.length === 0}
+          <p class="m-0 text-sm text-muted-foreground">You have no chat passkeys.</p>
+        {:else}
+          <ul class="m-0 list-none divide-y p-0">
+            {#each data.chatPasskeys as passkey (passkey.id)}
+              <li class={deviceRow}>
+                <div class="flex flex-col gap-1">
+                  <span class="font-medium"
+                    >Added <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time></span
+                  >
+                  <span class="text-sm text-muted-foreground">
+                    {#if passkey.lastUsedAt === null}Never used{:else}Last used <time datetime={passkey.lastUsedAt}
+                        >{day(passkey.lastUsedAt)}</time
+                      >{/if}
+                  </span>
+                  {#if !passkey.unlocks}
+                    <span class="inline-flex items-center gap-1.5 text-sm">
+                      <Icon name="warning" size={16} />Can't unlock messages on this device; use your recovery key.
+                    </span>
+                  {/if}
+                </div>
+                <form method="POST" action="?/removeChat">
+                  <input type="hidden" name="id" value={passkey.id} />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    onclick={(event: MouseEvent) => {
+                      event.preventDefault();
+                      removing = {
+                        id: passkey.id,
+                        name: `the chat passkey added ${day(passkey.createdAt)}`,
+                        chat: true,
+                      };
+                      removeId = passkey.id;
+                    }}
+                  >
+                    <Icon name="delete" size={16} />Remove<span class="sr-only">
+                      the chat passkey added {day(passkey.createdAt)}</span
+                    >
+                  </Button>
+                </form>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+      {#if chatError !== null}<Alert.Root variant="destructive" class="mt-4"
+          ><Alert.Description>{chatError}</Alert.Description></Alert.Root
+        >{/if}
+      <p role="status" class="empty:hidden mt-4">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
+      <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}>
+        <input type="hidden" name="id" value={removeId} />
+      </form>
+    </Card.Content>
+    <Card.Footer class="flex flex-col items-start gap-2">
+      <Button variant="outline" href="{data.shell.chat}/setup?step=new-key&return=/settings/security"
+        ><Icon name="tabler:key" size={16} />Get a new recovery key</Button
+      >
+      <p class="m-0 text-sm text-muted-foreground">
+        A new key locks every chat passkey again with it, and your old key stops working.
+      </p>
+    </Card.Footer>
+  </Card.Root>
+{/if}
+
 <Card.Root class="w-full" role="region" aria-labelledby="devices-title">
   <Card.Header>
     <Card.Title><h2 id="devices-title">Signed-in browsers</h2></Card.Title>
@@ -267,12 +355,17 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
       <AlertDialog.Description>
-        You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later.
+        {removing?.chat
+          ? "It will no longer unlock your messages. Your other chat passkeys and your recovery key still will."
+          : "You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Keep it</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={() => removeForm?.requestSubmit()}>Remove</AlertDialog.Action>
+      <AlertDialog.Action
+        variant="destructive"
+        onclick={() => (removing?.chat ? removeChatForm : removeForm)?.requestSubmit()}>Remove</AlertDialog.Action
+      >
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

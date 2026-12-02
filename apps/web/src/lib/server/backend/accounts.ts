@@ -60,6 +60,8 @@ type PasskeyCodes =
   | CodesOf<Api["me"]["passkey-assertions"]["options"]["post"]>
   | CodesOf<Api["me"]["passkey-assertions"]["post"]>;
 type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
+type ChatPasskeyCodes =
+  CodesOf<Api["me"]["chat"]["passkeys"]["get"]> | CodesOf<Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
 type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
@@ -270,6 +272,15 @@ const CHAT_TICKET = {
   invalid_request: "chat.unavailable",
   failed: "chat.unavailable",
 } as const satisfies Record<ChatTicketCodes, ErrorCode>;
+const CHAT_PASSKEY = {
+  no_session: "login.session_ended",
+  passkey_required: "security.passkey_required",
+  not_found: "security.not_found",
+  // web sends only an id the list gave, so a refused one is the passkey gone.
+  invalid_request: "security.not_found",
+  chat_unavailable: "chat.unavailable",
+  failed: "chat.unavailable",
+} as const satisfies Record<ChatPasskeyCodes, ErrorCode>;
 const DEVICE = {
   no_session: "login.session_ended",
   forbidden: "devices.forbidden",
@@ -757,6 +768,20 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, DEVICE);
+        return { ok: true };
+      }),
+
+    chatPasskeys: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.chat.passkeys.get(as(token, deadline));
+        if (result.error) return mapped(result.error, CHAT_PASSKEY);
+        return { ok: true, passkeys: result.data.data };
+      }),
+
+    removeChatPasskey: (token, id, deadline) =>
+      call(async () => {
+        const result = await api.me.chat.passkeys({ id }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CHAT_PASSKEY);
         return { ok: true };
       }),
 

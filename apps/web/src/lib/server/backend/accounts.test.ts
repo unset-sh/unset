@@ -165,6 +165,32 @@ describe("backend accounts", () => {
     }
   });
 
+  test("chat_passkeys_are_listed_and_one_is_removed_by_id", async () => {
+    const passkey = {
+      id: "AAAAAAAAAAAAAAAAAAAAAA",
+      createdAt: "2026-12-02T01:00:00.000Z",
+      lastUsedAt: null,
+      unlocks: true,
+    };
+    const listed = over(200, { data: [passkey] });
+    expect(await listed.accounts.chatPasskeys(TOKEN, deadline())).toEqual({ ok: true, passkeys: [passkey] });
+    expect(listed.seen[0]?.url).toBe("http://backend.internal:3000/me/chat/passkeys");
+    const removed = over(204);
+    expect(await removed.accounts.removeChatPasskey(TOKEN, passkey.id, deadline())).toEqual({ ok: true });
+    expect([removed.seen[0]?.method, removed.seen[0]?.url]).toEqual([
+      "DELETE",
+      `http://backend.internal:3000/me/chat/passkeys/${passkey.id}`,
+    ]);
+    for (const [status, code, expected] of [
+      [403, "passkey_required", "security.passkey_required"],
+      [404, "not_found", "security.not_found"],
+      [503, "chat_unavailable", "chat.unavailable"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.removeChatPasskey(TOKEN, passkey.id, deadline())).toEqual({ ok: false, code: expected });
+    }
+  });
+
   test("devices_lists_the_member_s_browsers_and_ends_one_by_id", async () => {
     const device = {
       id: "0193b2a8-0000-7000-8000-000000000001",

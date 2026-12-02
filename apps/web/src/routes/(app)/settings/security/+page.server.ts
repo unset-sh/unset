@@ -1,4 +1,5 @@
-// GET and POST /settings/security: the member's passkeys and security keys, and the browsers they are signed in on.
+// GET and POST /settings/security: the member's passkeys and security keys, their chat passkeys on unset.cc, and the
+// browsers they are signed in on.
 // Backend does every check through Better Auth (its passkey plugin, and its sessions for the browsers); this page only
 // carries WebAuthn's JSON between the browser and backend.
 // Adding one runs the browser's `navigator.credentials.create`, so it needs script; renaming and removing are plain
@@ -61,10 +62,14 @@ function answerOf(form: FormData): Record<string, unknown> | null {
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
-  const [read, browsers] = await Promise.all([
+  const [read, browsers, chat] = await Promise.all([
     services().accounts.passkeys(member.token, locals.deadline),
     services().accounts.devices(member.token, locals.deadline),
+    services().accounts.chatPasskeys(member.token, locals.deadline),
   ]);
+  const chatPasskeys = chat.ok
+    ? { chatPasskeys: chat.passkeys, chatError: null }
+    : { chatPasskeys: null, chatError: shown(chat, cookies) };
   // The label is made here, so the page never holds a User-Agent.
   const devices = browsers.ok
     ? {
@@ -77,8 +82,8 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
         devicesError: shown(browsers, cookies),
         deviceSignInAgain: browsers.code === "devices.sign_in_again",
       };
-  if (!read.ok) return { passkeys: null, error: shown(read, cookies), ...devices };
-  return { passkeys: read.passkeys, error: null, ...devices };
+  if (!read.ok) return { passkeys: null, error: shown(read, cookies), ...devices, ...chatPasskeys };
+  return { passkeys: read.passkeys, error: null, ...devices, ...chatPasskeys };
 };
 
 export const actions: Actions = {
@@ -134,6 +139,21 @@ export const actions: Actions = {
     const removed = await services().accounts.removePasskey(member.token, id, locals.deadline);
     if (!removed.ok) return refused(removed, cookies);
     return { removed: id };
+  },
+
+  /** Deletes one of the member's chat passkeys; like removing a passkey, it first asks for the passkey step. */
+  removeChat: async ({ request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const id = single(await request.formData(), "id");
+    if (id === null) return fail(400, { chatError: messageOf("security.not_found"), stepUp: false });
+    const removed = await services().accounts.removeChatPasskey(member.token, id, locals.deadline);
+    if (!removed.ok) {
+      return fail(ERROR_CODES[removed.code].status, {
+        chatError: shown(removed, cookies),
+        stepUp: removed.code === "security.passkey_required",
+      });
+    }
+    return { chatRemoved: id };
   },
 
   /** Signs out another of the member's browsers. */

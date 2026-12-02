@@ -128,6 +128,15 @@ export type Passkey = {
   readonly createdAt: string;
 };
 
+/** One of the member's chat passkeys on unset.cc, as Settings › Security lists it. */
+export type ChatPasskey = {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  /** Holds a copy of the recovery key, so it can unlock messages; false once the key changed after it was added. */
+  readonly unlocks: boolean;
+};
+
 /**
  * A started registration: `options` for the browser's `navigator.credentials.create`, and `ceremony`, which binds its
  * answer to this start. Web keeps `ceremony` in an HttpOnly cookie, never in the page.
@@ -384,6 +393,10 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** The member's chat passkeys; none when chat is not configured or they have no chat account. */
+  chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
+  /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */
+  removeChatPasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /**
    * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
    * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
