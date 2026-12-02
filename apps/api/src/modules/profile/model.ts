@@ -179,7 +179,10 @@ export const PublicProfileBody = closed({
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
   avatar: t.Optional(t.String({ minLength: 1 })),
-  cards: t.Array(PublicCard, { maxItems: 100 }),
+  /** Private cards come after the public ones, so a full page of each can be shown. */
+  cards: t.Array(PublicCard, { maxItems: 200 }),
+  /** The member keeps their page from this caller: the name, avatar and description show, and no cards. */
+  restricted: t.Optional(t.Literal(true)),
 });
 /**
  * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too
@@ -204,7 +207,7 @@ export const ProfileRefused = {
 export const ReadFailed = Problem(502, ["failed"]);
 /** A public profile was not found, or the lookup could not be completed. */
 export const PublicMissing = Problem(404, ["not_found"]);
-export const PublicUnavailable = Problem(503, ["pds_unreachable"]);
+export const PublicUnavailable = Problem(503, ["pds_unreachable", "authorization_unavailable"]);
 /** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
 export const EditRefused = t.Union([
   FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),

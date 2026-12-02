@@ -2,7 +2,9 @@
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import { cardVisibility } from "../../domains/profile/visibility.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -19,16 +21,18 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { ProfilesPort, PublicProfilesPort } from "./service.ts";
+import type { PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly profiles: ProfilesPort;
   readonly publicProfiles: PublicProfilesPort;
+  /** The private cards in a member's personal space, read with their own grant. */
+  readonly privatePages: PrivatePagesPort;
   readonly authorizer: Authorizer;
 };
 
-export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }: ProfileDeps) {
+export function profileRoutes({ sessions, profiles, publicProfiles, privatePages, authorizer }: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -131,8 +135,8 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .get(
       "/users/:actor/profile",
       {
-        // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now,
-        // so this route intentionally does not check it.
+        // The profile record and public cards are public on the network; anyone may call. Who sees the page and its
+        // private cards is decided in the handler, per caller, by the authorizer.
         public: true,
         params: ActorParam,
         response: {
@@ -148,7 +152,9 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
             "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
-            "`cards` are the cards on sh.unset.actor.page/self, whatever the page's saved visibility, in page order and " +
+            "`cards` are the cards on sh.unset.actor.page/self in page order, then, for a signed-in caller, the private " +
+            "cards in the member's personal space the authorizer lets them see. A page whose visibility keeps it from " +
+            "the caller answers its profile with no cards and `restricted`. Cards come " +
             "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
             "Each carries its grid `layout` when the page gives one; the reader places a " +
             "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
@@ -156,17 +162,37 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           tags: ["profile"],
         },
       },
-      async ({ params, status }) => {
+      async ({ params, request, status }) => {
         const result = await publicProfiles.read(params.actor);
         if (result.ok) {
-          return {
-            did: result.profile.did,
-            handle: result.profile.handle,
-            ...(result.profile.displayName === undefined ? {} : { displayName: result.profile.displayName }),
-            ...(result.profile.description === undefined ? {} : { description: result.profile.description }),
-            ...(result.profile.avatar === undefined ? {} : { avatar: result.profile.avatar }),
-            cards: [...result.cards],
+          const { profile, visibility } = result;
+          const shown = {
+            did: profile.did,
+            handle: profile.handle,
+            ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
+            ...(profile.description === undefined ? {} : { description: profile.description }),
+            ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
           };
+          const viewer = await sessions.current(request.headers);
+          const owner = profile.did as Did;
+          const isOwner = viewer?.did === owner;
+          const principal = principalOf(viewer === null ? null : { did: viewer.did });
+          // A page that is not public is the authorizer's to show; an unavailable decision shows nothing.
+          if (visibility !== "public" && !isOwner) {
+            const decision = await authorizer.may(principal, "read", ownProfile(owner));
+            if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+            if (decision === "deny") return { ...shown, cards: [], restricted: true as const };
+          }
+          // A visitor never sees a private card, so their read stays on the public records alone.
+          if (viewer === null) return { ...shown, cards: [...result.cards] };
+          const members = isOwner || (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";
+          if (!members) return { ...shown, cards: [...result.cards] };
+          // The owner sees every private card; a member, those marked for signed-in members within the page's level.
+          const extra = await privatePages.read(
+            owner,
+            (ref) => isOwner || cardVisibility(visibility, ref.visibility) === "signed-in",
+          );
+          return { ...shown, cards: [...result.cards, ...(extra.ok ? extra.cards : [])] };
         }
         const { reason } = result;
         switch (reason) {

@@ -7,7 +7,7 @@ import type { LibraryImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
 import type { PasskeysPort } from "../modules/passkey/service.ts";
-import type { ProfilesPort, PublicProfilesPort } from "../modules/profile/service.ts";
+import type { ProfilesPort, PrivatePagesPort, PublicProfilesPort } from "../modules/profile/service.ts";
 import type { SessionsPort } from "../modules/session/service.ts";
 import type { InternalApiDeps } from "./internal-api.ts";
 
@@ -24,6 +24,7 @@ export function testDeps(
       | "sessions"
       | "profiles"
       | "publicProfiles"
+      | "privatePages"
       | "pages"
       | "cards"
       | "images"
@@ -36,6 +37,7 @@ export function testDeps(
     sessions?: Partial<SessionsPort>;
     profiles?: Partial<ProfilesPort>;
     publicProfiles?: Partial<PublicProfilesPort>;
+    privatePages?: Partial<PrivatePagesPort>;
     pages?: Partial<PagesPort>;
     cards?: Partial<CardRepo>;
     images?: Partial<ImageUploads>;
@@ -62,6 +64,10 @@ export function testDeps(
   const publicProfiles: PublicProfilesPort = {
     read: unused("publicProfiles.read"),
     ...overrides.publicProfiles,
+  };
+  const privatePages: PrivatePagesPort = {
+    read: unused("privatePages.read"),
+    ...overrides.privatePages,
   };
   const pages: PagesPort = {
     get: unused("pages.get"),
@@ -119,6 +125,7 @@ export function testDeps(
     sessions,
     profiles,
     publicProfiles,
+    privatePages,
     pages,
     cards,
     images,

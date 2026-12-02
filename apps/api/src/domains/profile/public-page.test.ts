@@ -263,6 +263,7 @@ describe("publicPage cards", () => {
         { kind: "pictures", surface: "outlined", images: [use], layout: { x: 0, y: 0, w: 2, h: 1 } },
         { kind: "text", surface: "plain", text: `![Shore](${SHORE})`, images: [use] },
       ],
+      visibility: "public",
     });
 
     const crop = { aspect: "1:1" as const, x: 0, y: 0, width: 5000, height: 5000 };
@@ -461,11 +462,34 @@ describe("publicMember", () => {
 
   test("a profile record with no page is shown with no cards", async () => {
     const { read } = readOf(new Map<string, unknown>([[PROFILE, { displayName: "Ada" }]]));
-    expect(await publicMember(DID, read)).toEqual({ ok: true, profile: { displayName: "Ada" }, cards: [] });
+    expect(await publicMember(DID, read)).toEqual({
+      ok: true,
+      profile: { displayName: "Ada" },
+      cards: [],
+      visibility: "public",
+    });
   });
 
   test("a profile read the PDS could not answer fails the read", async () => {
     const read = async () => ({ ok: false as const, reason: "unavailable" as const });
     expect(await publicMember(DID, read)).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("the entries a reader keeps", () => {
+  test("an entry left out is not read, and the page's own level comes with the cards", async () => {
+    const records = new Map<string, unknown>([
+      [
+        "page",
+        { ...page([NOTE, PICTURES], "signed-in"), cards: [{ uri: NOTE, visibility: "owner-only" }, { uri: PICTURES }] },
+      ],
+      [NOTE, note("Mine")],
+      [PICTURES, pictures],
+    ]);
+    const { read, seen } = readOf(records);
+    const result = await publicPage(DID, read, (ref) => ref.visibility === undefined);
+    expect(result.ok && result.cards.map((card) => card.kind)).toEqual(["pictures"]);
+    expect(result.ok && result.visibility).toBe("signed-in");
+    expect(seen).not.toContain(`${CARD_COLLECTION}/3jzfcijpj2z2a`);
   });
 });

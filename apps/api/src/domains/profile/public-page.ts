@@ -5,7 +5,7 @@ import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
 import { PROFILE_COLLECTION } from "./profile.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
+import { MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 const card = sh.unset.card;
 const page = sh.unset.actor.page;
@@ -25,7 +25,13 @@ export type PublicRecordRead =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
-type CardRef = { readonly uri: string; readonly rkey: string; readonly layout?: CardLayout };
+export type CardRef = {
+  readonly uri: string;
+  readonly rkey: string;
+  readonly layout?: CardLayout;
+  /** The card's own level as the entry names it (sh.unset.actor.page#cardRef), unread; visibility.ts judges it. */
+  readonly visibility?: string;
+};
 
 /** at://<did>/sh.unset.card/<rkey>, with no query or fragment. Anything else is not this account's card. */
 export function cardRef(did: string, uri: string): CardRef | undefined {
@@ -57,12 +63,13 @@ export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
     const ref = cardRef(did, entry.uri);
     if (ref === undefined) continue;
     seen.add(entry.uri);
+    const level = entry.visibility === undefined ? {} : { visibility: entry.visibility };
     if (entry.layout === undefined) {
-      refs.push(ref);
+      refs.push({ ...ref, ...level });
       continue;
     }
     const { x, y, w, h } = entry.layout;
-    refs.push({ ...ref, layout: { x, y, w, h } });
+    refs.push({ ...ref, layout: { x, y, w, h }, ...level });
   }
   return refs;
 }
@@ -133,15 +140,17 @@ const READS_AT_ONCE = 8;
 export async function publicPage(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
+  /** Which of the page's entries to show; every one when left out. Its cards are not read. */
+  keep: (ref: CardRef) => boolean = () => true,
 ): Promise<
-  | { readonly ok: true; readonly cards: readonly PublicCard[] }
+  | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly visibility: Visibility }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" }
 > {
   const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
   if (!stored.ok) {
     switch (stored.reason) {
       case "not_found":
-        return { ok: true, cards: [] };
+        return { ok: true, cards: [], visibility: "public" };
       case "unavailable":
         return { ok: false, reason: "unavailable" };
       case "failed":
@@ -150,7 +159,7 @@ export async function publicPage(
         return stored.reason satisfies never;
     }
   }
-  const refs = cardRefs(did, stored.value);
+  const refs = cardRefs(did, stored.value).filter(keep);
   const cards = new Map<string, unknown>();
   // A signed-out visit to a full page is up to 100 reads: too slow one after another, and too many at once for the
   // member's PDS, so they go in groups of READS_AT_ONCE.
@@ -175,7 +184,7 @@ export async function publicPage(
     }
     cards.set(ref.uri, record.value);
   }
-  return { ok: true, cards: publicCards(did, refs, cards) };
+  return { ok: true, cards: publicCards(did, refs, cards), visibility: readVisibility(stored.value) };
 }
 
 /**
@@ -186,7 +195,13 @@ export async function publicMember(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
 ): Promise<
-  | { readonly ok: true; readonly profile: unknown; readonly cards: readonly PublicCard[] }
+  | {
+      readonly ok: true;
+      readonly profile: unknown;
+      readonly cards: readonly PublicCard[];
+      /** Who the member lets see their page (visibility.ts `readVisibility`). */
+      readonly visibility: Visibility;
+    }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
 > {
   const profile = await read(PROFILE_COLLECTION, MAIN_PAGE);
@@ -196,5 +211,7 @@ export async function publicMember(
     if (!stored.ok) return stored;
   }
   const page = await publicPage(did, read);
-  return page.ok ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards } : page;
+  return page.ok
+    ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards, visibility: page.visibility }
+    : page;
 }

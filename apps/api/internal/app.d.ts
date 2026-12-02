@@ -906,6 +906,7 @@ declare function routes(): {
                                     h: number;
                                 };
                             })[];
+                            restricted?: true;
                         };
                         400: {
                             type: "about:blank";
@@ -962,7 +963,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Service Unavailable";
                             status: 503;
-                            code: "pds_unreachable";
+                            code: "authorization_unavailable" | "pds_unreachable";
                         };
                     };
                     error: never;

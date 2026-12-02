@@ -35,7 +35,17 @@ export type PublicProfilesPort = {
         ok: true;
         profile: PublicProfileView;
         cards: readonly PublicCard[];
+        /** Who the member lets see their page: its cards and the private cards they marked. */
+        visibility: "public" | "signed-in" | "owner-only";
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
   >;
+};
+
+/** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
+export type PrivatePagesPort = {
+  read(
+    did: Did,
+    keep: (ref: { readonly visibility?: string }) => boolean,
+  ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }>;
 };

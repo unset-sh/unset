@@ -8,7 +8,13 @@ import type { Agent } from "@atproto/api";
 import { recordCid } from "@unset-sh/lexicons";
 import type { CardLoad, CardRepo } from "../../../domains/profile/card-repo.ts";
 import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
-import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
+import {
+  CARD_COLLECTION,
+  type CardRef,
+  type PublicCard,
+  publicPage,
+  type PublicRecordRead,
+} from "../../../domains/profile/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
 import type { Did } from "../../../domains/identity/index.ts";
@@ -185,4 +191,42 @@ function recordsOf(results: unknown, writes: readonly DocumentWrite[]) {
     records.push({ rkey: write.rkey, cid: answer.cid });
   }
   return records;
+}
+
+/**
+ * The cards of a member's private page that `keep` lets through, read with the member's own grant (the personal space
+ * admits nobody else), in the public profile's shape. None when the member has no space, or their grant cannot read it.
+ */
+export function createPrivatePages(pdsCall: PdsCall) {
+  return {
+    async read(
+      did: Did,
+      keep: (ref: CardRef) => boolean,
+    ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }> {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const space = await findSpace(agent);
+          if (space === undefined) return [];
+          const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+            try {
+              const data = await xrpc(agent, "com.atproto.space.getRecord", {
+                query: { space, repo: did, collection, rkey },
+              });
+              return { ok: true, value: data.value };
+            } catch (error) {
+              if (isNotFound(error)) return { ok: false, reason: "not_found" };
+              throw error;
+            }
+          };
+          const page = await publicPage(did, read, keep);
+          if (!page.ok) throw new Error("private page could not be read");
+          return page.cards;
+        },
+        { idempotent: true },
+      );
+      return result.kind === "ok" ? { ok: true, cards: result.value } : { ok: false };
+    },
+  };
 }

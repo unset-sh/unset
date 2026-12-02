@@ -8,6 +8,7 @@ import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
+import { createPrivatePages } from "./adapters/atproto/pds/space-repo.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
@@ -285,6 +286,7 @@ serve(
       plcUrl,
       dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
     }),
+    privatePages: createPrivatePages(pdsCall),
     pages,
     cards: createCardRepo(pdsCall),
     images,

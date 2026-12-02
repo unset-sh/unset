@@ -6,6 +6,7 @@ import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/id
 import { extractPdsUrl } from "@atproto/did";
 import { type PublicCard, publicMember } from "../../domains/profile/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
+import type { Visibility } from "../../domains/profile/visibility.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
@@ -24,6 +25,7 @@ export type PublicProfileResult =
       readonly ok: true;
       readonly profile: PublicProfile;
       readonly cards: readonly PublicCard[];
+      readonly visibility: Visibility;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
@@ -86,6 +88,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           ...(avatar === undefined ? {} : { avatar }),
         },
         cards: member.cards,
+        visibility: member.visibility,
       };
     },
   };

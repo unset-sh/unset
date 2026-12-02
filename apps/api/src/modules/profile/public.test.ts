@@ -8,13 +8,16 @@ import type { PublicProfilesPort } from "./service.ts";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
 const get = (actor: string, read: PublicProfilesPort["read"]) =>
-  internalApi(testDeps({ publicProfiles: { read } })).handle(new Request(`http://backend/users/${actor}/profile`));
+  internalApi(testDeps({ publicProfiles: { read }, sessions: { current: async () => null } })).handle(
+    new Request(`http://backend/users/${actor}/profile`),
+  );
 
 describe("GET /users/:actor/profile", () => {
   test("returns the resolver profile with no session", async () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "handle.invalid", displayName: "Ada" },
+      visibility: "public",
       cards: [],
     }));
     expect(response.status).toBe(200);
@@ -30,6 +33,7 @@ describe("GET /users/:actor/profile", () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "ada.example.com", description: "Writes about coasts." },
+      visibility: "public",
       cards: [
         { kind: "text", text: "# First" },
         { kind: "text", text: "Second, with *emphasis*." },
@@ -87,6 +91,7 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "ada.example.com" },
       cards,
+      visibility: "public",
     }));
     expect(response.status).toBe(200);
     expect(((await response.json()) as { cards: unknown }).cards).toEqual(cards);
@@ -123,5 +128,66 @@ describe("GET /users/:actor/profile", () => {
     const response = await get(DID, async () => ({ ok: false, reason: "failed" }));
     expect(response.status).toBe(502);
     expect(((await response.json()) as { code: string }).code).toBe("failed");
+  });
+});
+
+describe("who sees the page and its private cards", () => {
+  const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const NOTE = { kind: "text", text: "Public" } as const;
+  const MEMBERS = { kind: "text", text: "Members only" } as const;
+  const MINE = { kind: "text", text: "Only me" } as const;
+  const read =
+    (visibility: "public" | "signed-in" | "owner-only"): PublicProfilesPort["read"] =>
+    async () => ({ ok: true, profile: { did: DID, handle: "ada.example.com" }, cards: [NOTE], visibility });
+  // The space holds one card for signed-in members and one for the owner; `keep` picks.
+  const space = (asked: string[]) => ({
+    read: async (did: string, keep: (ref: { visibility?: string }) => boolean) => {
+      asked.push(did);
+      return {
+        ok: true as const,
+        cards: [
+          ...(keep({ visibility: "signed-in" }) ? [MEMBERS] : []),
+          ...(keep({ visibility: "owner-only" }) ? [MINE] : []),
+        ],
+      };
+    },
+  });
+  const signedInMembers = new Set(["read_signed_in", "read"]);
+  const as = async (viewer: string | null, visibility: "public" | "signed-in" | "owner-only", asked: string[] = []) => {
+    const app = internalApi(
+      testDeps({
+        publicProfiles: { read: read(visibility) },
+        privatePages: space(asked),
+        sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
+        authorizer: {
+          // The model's answers (packages/authz tests.fga.yaml): members see what a public or signed-in page allows.
+          may: async (principal, action) =>
+            principal.kind === "member" && visibility !== "owner-only" && signedInMembers.has(action)
+              ? "allow"
+              : "deny",
+        },
+      }),
+    );
+    const response = await app.handle(new Request(`http://backend/users/${DID}/profile`));
+    return (await response.json()) as { cards: unknown[]; restricted?: true };
+  };
+
+  test("a visitor sees the public cards and the private page is never read", async () => {
+    const asked: string[] = [];
+    expect((await as(null, "public", asked)).cards).toEqual([NOTE]);
+    expect(asked).toEqual([]);
+  });
+
+  test("a member sees the cards for signed-in members too, never the owner's own", async () => {
+    expect((await as(BOB, "public")).cards).toEqual([NOTE, MEMBERS]);
+  });
+
+  test("the owner sees every card", async () => {
+    expect((await as(DID, "owner-only")).cards).toEqual([NOTE, MEMBERS, MINE]);
+  });
+
+  test("a page kept from the caller shows its profile and no cards", async () => {
+    expect(await as(null, "signed-in")).toMatchObject({ cards: [], restricted: true });
+    expect(await as(BOB, "owner-only")).toMatchObject({ cards: [], restricted: true });
   });
 });
