@@ -11,7 +11,14 @@ const ME = "@aaaaaaaaaaaaaaaaaaaaaaaa:unset.cc";
 const THEM = "@bbbbbbbbbbbbbbbbbbbbbbbb:unset.cc";
 const ROOM = "!room:unset.cc";
 
-const event = (fields: { id: string; sender: string; type?: string; body?: string; failed?: boolean }) =>
+const event = (fields: {
+  id: string;
+  sender: string;
+  type?: string;
+  body?: string;
+  failed?: boolean;
+  plaintext?: boolean;
+}) =>
   ({
     getId: () => fields.id,
     getSender: () => fields.sender,
@@ -19,6 +26,7 @@ const event = (fields: { id: string; sender: string; type?: string; body?: strin
     isState: () => false,
     isRedacted: () => false,
     isDecryptionFailure: () => fields.failed === true,
+    isEncrypted: () => fields.plaintext !== true,
     getType: () => fields.type ?? "m.room.message",
     getContent: () => ({ msgtype: "m.text", body: fields.body }),
   }) as unknown as MatrixEvent;
@@ -103,6 +111,15 @@ test("once both have joined, text goes", async () => {
 test("a message this browser cannot decrypt is shown as unreadable, other events not at all", () => {
   const events = [event({ id: "$1", sender: ME, failed: true }), event({ id: "$2", sender: THEM, type: "m.reaction" })];
   expect(toMessages(events, ME)).toEqual([{ id: "$1", mine: true, at: 1, kind: "unreadable" }]);
+});
+
+test("a plaintext message the homeserver serves is not shown, under any sender", () => {
+  const events = [
+    event({ id: "$1", sender: THEM, body: "in the clear", plaintext: true }),
+    event({ id: "$2", sender: ME, body: "in the clear", plaintext: true }),
+    event({ id: "$3", sender: THEM, body: "sealed" }),
+  ];
+  expect(toMessages(events, ME)).toEqual([{ id: "$3", mine: false, at: 1, kind: "text", text: "sealed" }]);
 });
 
 test("m.direct records a room for one person only", () => {

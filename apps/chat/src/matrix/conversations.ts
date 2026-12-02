@@ -10,7 +10,8 @@
 // - accept: joinRoom, then m.direct (RoomView.updateDMState); decline: leave.
 // - watch: re-read on the client's room and event changes, and mark the newest message from the other person read
 //   with a public m.read receipt while the page is seen (TimelinePanel's read marker).
-// - Messages: decrypted in place by the SDK; a failure is "unreadable"; text only.
+// - Messages: decrypted in place by the SDK; a failure is "unreadable"; text only, and only from an encrypted event:
+//   the homeserver is not trusted, so a plaintext message it serves is left out (private chat design, fix 3).
 import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import {
   ClientEvent,
@@ -101,7 +102,7 @@ export function toConversation(room: Room, direct: ReadonlyMap<string, string>):
   };
 }
 
-/** The timeline's text and unreadable messages, in order; anything else is left out. */
+/** The timeline's encrypted text and unreadable messages, in order; anything else, plaintext included, is left out. */
 export function toMessages(events: readonly MatrixEvent[], me: string): Message[] {
   const messages: Message[] = [];
   for (const event of events) {
@@ -109,7 +110,7 @@ export function toMessages(events: readonly MatrixEvent[], me: string): Message[
     if (id === undefined || event.isState() || event.isRedacted()) continue;
     const base = { id, mine: event.getSender() === me, at: event.getTs() };
     if (event.isDecryptionFailure()) messages.push({ ...base, kind: "unreadable" });
-    else if (event.getType() === "m.room.message" && event.getContent().msgtype === "m.text") {
+    else if (event.isEncrypted() && event.getType() === "m.room.message" && event.getContent().msgtype === "m.text") {
       const body: unknown = event.getContent().body;
       if (typeof body === "string" && body !== "") messages.push({ ...base, kind: "text", text: body });
     }
