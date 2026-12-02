@@ -109,6 +109,8 @@ export const backendConfig = defineEntrypointConfig({
   HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
   ...tlsFields,
   ...uploadFields,
+  /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
+  SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

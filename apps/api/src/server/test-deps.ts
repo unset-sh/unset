@@ -112,6 +112,7 @@ export function testDeps(
   return {
     ready: async () => true,
     oauthClientMetadata: unused("oauthClientMetadata"),
+    searchWeb: unused("searchWeb"),
     webOrigin: WEB_ORIGIN,
     ...overrides,
     sessions,

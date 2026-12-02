@@ -21,7 +21,7 @@ import {
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
-import { atproto, createNetGuard, guardedFetch, libraryFetch } from "./adapters/egress/index.ts";
+import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -35,6 +35,7 @@ import {
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "./adapters/seal/index.ts";
+import { createWebSearch } from "./adapters/searxng/index.ts";
 import { createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
 import { createImageUploads } from "./domains/image/upload.ts";
@@ -42,6 +43,7 @@ import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
+import type { WebSearchPort } from "./modules/search/service.ts";
 import { serve } from "./server/serve.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "./shared/config/index.ts";
@@ -224,6 +226,19 @@ const stateCleanup = startCleanup({
 const notificationStore = createNotificationStore(pool);
 const sessions = createSessions(auth);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
+// SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
+const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
+const searchWeb: WebSearchPort =
+  searxng === undefined
+    ? async () => ({ ok: false, reason: "unavailable" })
+    : createWebSearch({
+        origin: searxng,
+        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+          timeoutMs: 5_000,
+          maxBytes: 1024 * 1024,
+          accept: ["application/json"],
+        }),
+      });
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -273,6 +288,7 @@ serve(
       plcUrl,
     }),
     notifications,
+    searchWeb,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
   },

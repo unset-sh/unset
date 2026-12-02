@@ -12,6 +12,7 @@ import { NOTIFICATION_ACCESS, type NotificationDeps, notificationRoutes } from "
 import { PAGE_ACCESS, type PageDeps, pageRoutes } from "../modules/page/index.ts";
 import { PASSKEY_ACCESS, type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { PROFILE_ACCESS, type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
+import { SEARCH_ACCESS, type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { SESSION_ACCESS, type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
@@ -23,7 +24,8 @@ export type InternalApiDeps = HealthDeps &
   PageDeps &
   ImageDeps &
   PasskeyDeps &
-  NotificationDeps & {
+  NotificationDeps &
+  SearchDeps & {
     /** Web's origin: a request that carries a cookie must come from it (org-0015). */
     readonly webOrigin: string;
   };
@@ -41,6 +43,7 @@ export const ROUTE_ACCESS = {
   ...IMAGE_ACCESS,
   ...PASSKEY_ACCESS,
   ...NOTIFICATION_ACCESS,
+  ...SEARCH_ACCESS,
 } as const;
 
 /**
@@ -117,7 +120,8 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(pageRoutes(given))
     .use(imageRoutes(given))
     .use(passkeyRoutes(given))
-    .use(notificationRoutes(given));
+    .use(notificationRoutes(given))
+    .use(searchRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;
 }

@@ -1435,7 +1435,8 @@ describe("route access", () => {
       const sample = path
         .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
         .replace(":rkey", "3jzfcijpj2z2i")
-        .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm");
+        .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
+        .concat(route === "GET /search/web" ? "?q=x" : "");
       const response = await app.handle(
         new Request(`http://backend${sample}`, {
           method,
@@ -1585,5 +1586,52 @@ describe("a library image", () => {
     ]) {
       expect({ path, status: (await read(app, path)).status }).toEqual({ path, status: 422 });
     }
+  });
+});
+
+describe("web search", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const search = (app: ReturnType<typeof internalApi>, q: string) =>
+    app.handle(new Request(`http://backend/search/web?${new URLSearchParams({ q })}`));
+  const RESULT = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime" };
+
+  test("a member gets the provider's results for the query", async () => {
+    const asked: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchWeb: async (query) => {
+          asked.push(query);
+          return { ok: true, results: [RESULT] };
+        },
+      }),
+    );
+    const response = await search(app, "bun runtime");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [RESULT] });
+    expect(asked).toEqual(["bun runtime"]);
+  });
+
+  test("without a session it is 401 and the provider is never asked", async () => {
+    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
+    const response = await search(app, "x");
+    expect(response.status).toBe(401);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("no_session");
+  });
+
+  test("an empty or too long query is 422 before the session is read", async () => {
+    const app = internalApi(testDeps());
+    expect((await search(app, "")).status).toBe(422);
+    expect((await search(app, "q".repeat(257))).status).toBe(422);
+  });
+
+  test("a provider that cannot answer is 503 search_unavailable", async () => {
+    const app = internalApi(
+      testDeps({ sessions: signedIn, searchWeb: async () => ({ ok: false, reason: "unavailable" }) }),
+    );
+    const response = await search(app, "x");
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("search_unavailable");
   });
 });
