@@ -1,60 +1,18 @@
-// The room policy, black-box against Synapse and MAS from the root compose.yaml's `chat` profile:
-//   docker compose --profile chat up -d --build synapse mas
-// with the four variables that file names. Users and their tokens come from MAS's admin API, as chat-admin will mint
-// them. Paths and bodies are the Matrix client-server API v1.18.
+// The room policy, black-box against Synapse from the root compose.yaml's `chat` profile:
+//   docker compose --profile chat up -d --build synapse
+// with SYNAPSE_URL. Users sign in with tickets, as the chat door signs them in (ticket.ts). Paths and bodies are the
+// Matrix client-server API v1.18.
 import { beforeAll, describe, expect, test } from "bun:test";
+import { signIn } from "./ticket.ts";
 
-const env = (name: string): string => {
-  const value = process.env[name];
-  if (!value) throw new Error(`policy.test.ts needs Synapse and MAS: set ${name} (root compose.yaml, profile chat)`);
-  return value;
-};
-const SYNAPSE = env("SYNAPSE_URL");
-const MAS = env("MAS_ADMIN_URL");
-const CLIENT = `${env("MAS_CLIENT_ID")}:${env("MAS_CLIENT_SECRET")}`;
+const SYNAPSE = process.env.SYNAPSE_URL ?? "";
+if (SYNAPSE === "") throw new Error("policy.test.ts needs Synapse: set SYNAPSE_URL (root compose.yaml, profile chat)");
 
 type Answer = { status: number; body: Record<string, unknown> };
 type User = { userId: string; token: string };
 
 async function json(res: Response): Promise<Answer> {
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-}
-
-async function adminToken(): Promise<string> {
-  const res = await fetch(`${MAS}/oauth2/token`, {
-    method: "POST",
-    headers: { authorization: `Basic ${btoa(CLIENT)}` },
-    body: new URLSearchParams({ grant_type: "client_credentials", scope: "urn:mas:admin" }),
-  });
-  const { status, body } = await json(res);
-  if (status !== 200 || typeof body.access_token !== "string") throw new Error(`MAS token: ${status}`);
-  return body.access_token;
-}
-
-/** A MAS user and a personal session for one device, as chat-admin's create_account and mint_session do. */
-async function newUser(admin: string, name: string): Promise<User> {
-  const call = async (path: string, body: unknown) => {
-    const headers = { authorization: `Bearer ${admin}`, "content-type": "application/json" };
-    const res = await fetch(`${MAS}/api/admin/v1${path}`, { method: "POST", headers, body: JSON.stringify(body) });
-    const answer = await json(res);
-    if (answer.status !== 201) throw new Error(`MAS ${path}: ${answer.status}`);
-    return answer.body.data as { id: string; attributes: Record<string, unknown> };
-  };
-  const username = `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-  const user = await call("/users", { username });
-  const scope = `urn:matrix:client:api:* urn:matrix:client:device:${name.toUpperCase()}`;
-  const session = await call("/personal-sessions", {
-    actor_user_id: user.id,
-    human_name: "test",
-    scope,
-    expires_in: 600,
-  });
-  const whoami = await json(
-    await fetch(`${SYNAPSE}/_matrix/client/v3/account/whoami`, {
-      headers: { authorization: `Bearer ${String(session.attributes.access_token)}` },
-    }),
-  );
-  return { userId: String(whoami.body.user_id), token: String(session.attributes.access_token) };
 }
 
 let txn = 0;
@@ -96,8 +54,7 @@ async function conversation(): Promise<string> {
 }
 
 beforeAll(async () => {
-  const admin = await adminToken();
-  [alice, bob, carol] = await Promise.all([newUser(admin, "alice"), newUser(admin, "bob"), newUser(admin, "carol")]);
+  [alice, bob, carol] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE), signIn(SYNAPSE)]);
 });
 
 describe("only an encrypted DM can be created", () => {
@@ -214,7 +171,7 @@ describe("a new account sends at most 10 message requests a day", () => {
   const YOUNG_INVITES_PER_DAY = 10;
 
   test("the first 10 are taken, the 11th refused, whoever it invites", async () => {
-    const dave = await newUser(await adminToken(), "dave");
+    const dave = await signIn(SYNAPSE);
     for (let sent = 0; sent < YOUNG_INVITES_PER_DAY; sent++) {
       expect((await call(dave, "POST", "/createRoom", dm(bob))).status).toBe(200);
     }

@@ -30,9 +30,25 @@ trusted_key_servers: []
 federation_domain_whitelist: []
 allow_profile_lookup_over_federation: false
 
-# Nobody registers or browses as a guest; accounts come only from MAS's admin API.
+# Nobody registers or browses as a guest, and there are no passwords: the only sign-in is the module's ticket login
+# (apps/chat-server-policy ticket_login.py), whose first sign-in makes the account.
 enable_registration: false
 allow_guest_access: false
+password_config:
+  enabled: false
+
+# Every chat session ends 24 hours after its sign-in, whatever its client does (the chat door's sign-in then runs
+# again on the same device). A non-refreshable token lives exactly that long (synapse/handlers/register.py:845-850);
+# refresh tokens stay on, and a refreshed session still ends there (handlers/register.py:892-907,
+# handlers/auth.py:837-858). An expired token is refused with soft_logout, and its device and keys stay
+# (synapse/api/auth/internal.py:221-227).
+session_lifetime: 24h
+refreshable_access_token_lifetime: 5m
+
+# Every browser signs in from the chat door's one address, so the per-address limit is the door's total; the
+# per-account limit stays Synapse's default.
+rc_login:
+  address: { per_second: 5, burst_count: 100 }
 
 # Every room gets Megolm m.room.encryption at creation; the room policy module refuses any other kind of room and
 # every event but Megolm ciphertext, so there is no plain room and no retention.
@@ -68,19 +84,18 @@ push:
   include_content: false
   group_unread_count_by_room: true
 
-# Sign-in is MAS's. The endpoint is MAS's listener for Synapse, on network `chat-mas`.
-matrix_authentication_service:
-  enabled: true
-  endpoint: http://mas:8080/
-  secret_path: /run/secrets/synapse_mas_secret
-
 # Message requests (every invite starts a DM): one person sends 10 at once, then one every 10 minutes, and receives
 # at most 5 at once, then one every 5 minutes (Synapse's per_user default, kept). The room policy module also caps an
 # account younger than 7 days at 10 a day.
 rc_invites:
   per_issuer: { per_second: 0.0017, burst_count: 10 }
 
-# Encrypted direct messages only (apps/chat-server-policy). It takes no config.
+# Encrypted direct messages only, and sign-in only by the API's tickets (apps/chat-server-policy). The ticket login
+# reads the API's and the chat door's raw Ed25519 public keys from the configs compose.yaml mounts.
 modules:
   - module: unset_chat_policy.RoomPolicy
     config: {}
+  - module: unset_chat_policy.TicketLogin
+    config:
+      api_public_key_path: /config/chat_ticket_public_key
+      door_public_key_path: /config/chat_door_public_key

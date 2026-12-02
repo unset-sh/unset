@@ -1,0 +1,87 @@
+// Sign-in for the black-box tests, as the API and the chat door do it (unset_chat_policy/ticket_login.py), with the
+// root compose.yaml's local-only keys: the API's ticket key from a seed of 32 bytes of 0x01, the door's of 0x02.
+import { type EnvelopeBody, signEnvelope } from "../../../packages/chat-envelope/src/index.ts";
+
+const PKCS8_ED25519 = "302e020100300506032b657004220420";
+const keyOf = (fill: number) =>
+  crypto.subtle.importKey(
+    "pkcs8",
+    Buffer.concat([Buffer.from(PKCS8_ED25519, "hex"), Buffer.alloc(32, fill)]),
+    "Ed25519",
+    false,
+    ["sign"],
+  );
+/** The API's local-only ticket key, for the API's own adapter in server-ops.test.ts. */
+export const API_KEY = await keyOf(1);
+const DOOR_KEY = await keyOf(2);
+
+const value = (bytes: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
+const claims = (aud: string, lifetime = 60) => ({ aud, jti: value(16), exp: Math.floor(Date.now() / 1000) + lifetime });
+
+const draw = (alphabet: string, length: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(length)), (b) => alphabet[b % alphabet.length]).join("");
+/** A fresh chat localpart: 24 random lower-case letters and digits, as the API draws one. */
+export const newLocalpart = (): string => draw("abcdefghijklmnopqrstuvwxyz0123456789", 24);
+/** A fresh device id as the door draws one: 16 of A-Z0-9. */
+export const newDeviceId = (): string => draw("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 16);
+
+/** The API's sign-in ticket (apps/api domains/chat/ticket.ts) for the door. */
+export const signInTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
+  signEnvelope(API_KEY, "api", {
+    ...claims("chat-door"),
+    did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+    localpart,
+    sessionRef: value(32),
+    state: value(32),
+    ...fields,
+  });
+
+/** The door's envelope around a sign-in ticket (apps/chat-door upstream.ts). */
+export const doorEnvelope = (ticket: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
+  signEnvelope(DOOR_KEY, "door", { ...claims("chat-server"), ticket, ...fields });
+
+/** The API's server ticket (apps/api adapters/chat-server). */
+export const serverTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
+  signEnvelope(API_KEY, "api", { ...claims("chat-server"), localpart, ...fields });
+
+/** The two login bodies, as `POST /_matrix/client/v3/login` takes them. */
+export const identifier = (localpart: string) => ({ type: "m.id.user", user: localpart });
+export const doorLogin = async (localpart: string, deviceId: string, envelope?: string) => ({
+  type: "org.unset.door",
+  identifier: identifier(localpart),
+  envelope: envelope ?? (await doorEnvelope(await signInTicket(localpart))),
+  device_id: deviceId,
+});
+export const serverAuth = async (localpart: string, ticket?: string) => ({
+  type: "org.unset.ticket",
+  identifier: identifier(localpart),
+  ticket: ticket ?? (await serverTicket(localpart)),
+});
+
+export type Answer = { readonly status: number; readonly body: Record<string, unknown> };
+
+/** A client-server API call (Matrix v1.18), with the token when given. */
+export async function matrix(base: string, method: string, path: string, body?: unknown, token?: string) {
+  const res = await fetch(`${base}/_matrix/client/v3${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> } as Answer;
+}
+
+/** A member signed in through the door: a new account on its first sign-in. */
+export async function signIn(base: string, localpart = newLocalpart(), deviceId = newDeviceId()) {
+  const answer = await matrix(base, "POST", "/login", await doorLogin(localpart, deviceId));
+  if (answer.status !== 200) throw new Error(`login: ${answer.status} ${String(answer.body.errcode)}`);
+  return {
+    localpart,
+    userId: String(answer.body.user_id),
+    deviceId: String(answer.body.device_id),
+    token: String(answer.body.access_token),
+    expiresInMs: answer.body.expires_in_ms as number | undefined,
+  };
+}

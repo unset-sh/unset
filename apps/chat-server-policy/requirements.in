@@ -1,5 +1,6 @@
-# What the Synapse image installs: Synapse with no extra (MAS signs users in, so no OIDC or JWT packages) and the
-# PostgreSQL driver as a wheel that carries libpq, because the final stage installs no OS package.
+# What the Synapse image installs: Synapse with no extra (the module's ticket login signs users in, so no OIDC or JWT
+# packages; it verifies with PyNaCl, which Synapse itself requires) and the PostgreSQL driver as a wheel that carries
+# libpq, because the final stage installs no OS package.
 # requirements.txt is compiled from this file (see its header).
 matrix-synapse==1.165.0
 psycopg2-binary==2.9.13

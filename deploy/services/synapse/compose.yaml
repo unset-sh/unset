@@ -1,10 +1,11 @@
-# Synapse, unset.cc chat's homeserver, with the encrypted-DM-only room policy (README.md). The image is built from
-# apps/chat-server-policy. MAS (deploy/services/mas) signs users in; the environment includes both.
+# Synapse, unset.cc chat's homeserver, with the encrypted-DM-only room policy and the ticket sign-in (README.md). The
+# image is built from apps/chat-server-policy.
 #
-# The environment supplies the config `synapse_environment` (server_name and public_baseurl) and these secrets:
-# synapse_signing_key, synapse_macaroon_secret_key, synapse_form_secret, synapse_mas_secret (shared with MAS),
-# synapse_db_password and synapse_database.yaml (the `database:` section, holding that password: libpq takes a
-# passfile only with mode 0600, which bind-mounted secrets do not keep).
+# The environment supplies the configs `synapse_environment` (server_name and public_baseurl), `chat_ticket_public_key`
+# and `chat_door_public_key` (the API's and the chat door's raw Ed25519 public keys, base64url) and these secrets:
+# synapse_signing_key, synapse_macaroon_secret_key, synapse_form_secret, synapse_db_password and synapse_database.yaml
+# (the `database:` section, holding that password: libpq takes a passfile only with mode 0600, which bind-mounted
+# secrets do not keep).
 services:
   synapse:
     build: ../../../apps/chat-server-policy
@@ -19,11 +20,14 @@ services:
     configs:
       - source: synapse_environment
         target: /config/environment.yaml
+      - source: chat_ticket_public_key
+        target: /config/chat_ticket_public_key
+      - source: chat_door_public_key
+        target: /config/chat_door_public_key
     secrets:
       - synapse_signing_key
       - synapse_macaroon_secret_key
       - synapse_form_secret
-      - synapse_mas_secret
       - synapse_database.yaml
     volumes:
       - ./homeserver.yaml:/config/homeserver.yaml:ro
@@ -34,7 +38,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     depends_on:
       synapse-db: { condition: service_healthy }
-    networks: [chat, chat-mas, synapse-db]
+    networks: [chat, synapse-db]
 
   # Its own Postgres, like the PLC directory's. Same image as deploy/services/postgres. Synapse needs C collation.
   synapse-db:
@@ -61,15 +65,13 @@ volumes:
   synapse-data: {}
 
 networks:
-  # The client API, for the chat door and the edge. Synapse also pushes out on it, to the door's count port only:
-  # chat-door holds 10.250.38.19, the one address homeserver.yaml's ip_range_whitelist names.
+  # The client API, for the chat door, the API (which ends devices and accounts through it) and the edge. Synapse also
+  # pushes out on it, to the door's count port only: chat-door holds 10.250.38.19, the one address homeserver.yaml's
+  # ip_range_whitelist names.
   chat:
     internal: true
     ipam:
       config:
         - subnet: 10.250.38.16/28
-  # Synapse and MAS only.
-  chat-mas:
-    internal: true
   synapse-db:
     internal: true

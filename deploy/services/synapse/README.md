@@ -1,9 +1,24 @@
-# Synapse and MAS
+# Synapse
 
-unset.cc chat's Matrix homeserver (Synapse 1.165.0) and its sign-in service (MAS 1.30.0, `deploy/services/mas`).
-Federation, registration, guests, the user directory, search, media and link previews are off. Every room is a
-Megolm-encrypted direct message between two people; the room policy module (`apps/chat-server-policy`) refuses
-everything else.
+unset.cc chat's Matrix homeserver (Synapse 1.165.0). Federation, registration, passwords, guests, the user directory,
+search, media and link previews are off. Every room is a Megolm-encrypted direct message between two people; the room
+policy module (`apps/chat-server-policy`) refuses everything else.
+
+## Sign-in
+
+No MAS and no admin credential. The only login types, and the only user-interactive auth stages, are the module's
+(`ticket_login.py`), each taking a ticket the API signed (Ed25519, single use, at most 65 s ahead):
+
+- `org.unset.door`: a browser's sign-in from the chat door, the API's ticket inside the door's envelope, for the
+  device id the door chose. The first sign-in makes the account.
+- `org.unset.ticket`: the API's own server ticket, with which it ends a device (a sign-in on it, then `/logout`), ends
+  every device (`/delete_devices`) or deletes the account (`/account/deactivate` with `erase`), and passes a
+  cross-signing reset's user-interactive auth.
+
+Each ticket's jti is burnt in the module's table `unset_chat_ticket_jti` in Synapse's database. Every session ends
+`session_lifetime` (24 hours) after its sign-in, refreshed or not; an expired token is refused with `soft_logout` and
+its device and keys stay, so the door's next sign-in on the same device finds them. The module reads the API's and
+the door's raw Ed25519 public keys from the configs `chat_ticket_public_key` and `chat_door_public_key`.
 
 ## The room policy
 
@@ -22,38 +37,32 @@ No MSC3814 offline device: `experimental_features` is absent.
 
 ## Addresses
 
-| What                            | Address                    | Network      |
-| ------------------------------- | -------------------------- | ------------ |
-| Synapse client API              | `http://synapse:8008`      | `chat`       |
-| Synapse's push to the chat door | `http://10.250.38.19:8090` | `chat`       |
-| MAS for Synapse                 | `http://mas:8080`          | `chat-mas`   |
-| MAS admin API and its token     | `http://mas-admin:8081`    | `chat-admin` |
+| What                            | Address                    | Network |
+| ------------------------------- | -------------------------- | ------- |
+| Synapse client API (door, API)  | `http://synapse:8008`      | `chat`  |
+| Synapse's push to the chat door | `http://10.250.38.19:8090` | `chat`  |
 
 The chat door must take `ipv4_address: 10.250.38.19` on `chat`: Synapse's pusher whitelist (`ip_range_whitelist`)
 takes addresses, not names. The whitelist cannot limit the port, so the door answers notify on its count port only.
-
-MAS's one client is chat-admin: `client_id` `01M7XSE66CYPNSDBAK0KZR45NM`, `client_secret_basic`, secret in
-`mas_chat_admin_client_secret`, scope `urn:mas:admin` by `client_credentials` at `http://mas-admin:8081/oauth2/token`.
-A session is a personal session (`POST /api/admin/v1/personal-sessions`, scope
-`urn:matrix:client:api:* urn:matrix:client:device:<id>`).
+The edge must route only `/_matrix/client/*` from the internet, never `/_synapse/*`.
 
 ## Run it
 
 Locally: `deploy/environments/local/new-secrets.sh`, then
-`docker compose -f deploy/environments/local/compose.yaml up -d synapse mas`.
+`docker compose -f deploy/environments/local/compose.yaml up -d synapse`.
 
-The policy tests use the root `compose.yaml`, which runs the same image and config with local-only values:
+The tests use the root `compose.yaml`, which runs the same image and config with local-only values and keys, and a
+second Synapse whose sessions end after 90 seconds (`apps/chat-server-policy/test/compose.yaml`):
 
 ```sh
-docker compose --profile chat up -d --build synapse mas
-SYNAPSE_URL=http://127.0.0.1:8008 MAS_ADMIN_URL=http://127.0.0.1:8081 \
-MAS_CLIENT_ID=01M7XSE66CYPNSDBAK0KZR45NM MAS_CLIENT_SECRET=local-only-mas-client-secret \
-bun test apps/chat-server-policy
+docker compose --profile chat up -d --build synapse
+docker compose -f apps/chat-server-policy/test/compose.yaml up -d
+SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 bun test apps/chat-server-policy
 ```
 
-Two members chatting end to end (the chat page's `matrix/` adapter on the real Rust crypto, sessions minted by
-chat-admin's commands) runs against the same profile, with `MAS_TOKEN_URL=http://127.0.0.1:8081/oauth2/token` added
-to the variables above: `bun test apps/chat/test`. Neither suite is part of `bun run check`.
+Two members chatting end to end (the chat page's `matrix/` adapter on the real Rust crypto, signed in as the door
+signs them in) and a session that expires and comes back on the same device run against the same two:
+`SYNAPSE_URL=… SYNAPSE_EXPIRY_URL=… bun test apps/chat/test`. Neither suite is part of `bun run check`.
 
 ## Not checked
 
