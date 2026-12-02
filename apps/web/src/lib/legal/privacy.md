@@ -10,7 +10,7 @@ The operator of unset.sh decides why the personal information in this notice is 
 
 - **Your account identifier (DID) and handle**, so we know who you are when you sign in.
 - **Your sign-in tokens** for your AT Protocol account, sealed so that only the unset.sh server can open them, and your unset.sh sessions. We never hold your password: you type it only on your own sign-in server.
-- **The browser description each session started with** (its user agent), so Settings › Devices can name your signed-in browsers. We do not store IP addresses.
+- **The browser description each session started with** (its user agent), so Settings › Security can name your signed-in browsers. We do not store IP addresses.
 - **Your passkeys' public keys**, if you add passkeys. The private key never leaves your device.
 - **Whether your sign-in server has confirmed your email address**: yes or no, and when we last asked. We never store the address itself.
 - **Notifications**, such as new sign-in alerts, without any text you typed.
