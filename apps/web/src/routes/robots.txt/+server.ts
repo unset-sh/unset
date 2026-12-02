@@ -4,6 +4,7 @@
 // crawler to treat as "disallow everything", never a file that silently drops every member's choice.
 import type { RequestHandler } from "./$types";
 import { services } from "#lib/server/compose.ts";
+import { listingCache } from "#lib/server/listing-cache.ts";
 import { config } from "#lib/server/runtime.ts";
 import { robots } from "#lib/server/crawlers.ts";
 
@@ -13,9 +14,9 @@ export const GET: RequestHandler = async ({ locals }) => {
   if (config.SEARCH_LISTING !== "on") {
     return new Response(robots(config), { headers: { "content-type": TEXT, "cache-control": "public, max-age=300" } });
   }
-  const members = await services()
-    .accounts.listedMembers("ai-search", locals.deadline)
-    .catch(() => null);
+  const members = await listingCache("ai-search", () =>
+    services().accounts.listedMembers("ai-search", locals.deadline),
+  ).catch(() => null);
   if (members === null) {
     return new Response("Unavailable\n", {
       status: 503,

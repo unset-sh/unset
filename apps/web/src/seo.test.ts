@@ -173,6 +173,30 @@ afterAll(() => {
 describe.each(["off", "on"] as const)("search listing %s", (listing) => {
   const get = (path: string, options?: Options) => sites[listing].call(path, options);
 
+  // First in its block: web keeps a listing it read for five minutes (lib/server/listing-cache.ts), so this needs a
+  // process that has not read one yet.
+  test("a_listing_that_cannot_be_read_answers_503_and_one_that_was_read_is_kept", async () => {
+    const paths = ["/robots.txt", "/sitemap.xml"];
+    backendState.listingBroken = true;
+    try {
+      for (const path of paths) {
+        const answer = await get(path);
+        if (listing === "off") expect(answer.status, path).toBe(200);
+        else {
+          // RFC 9309 section 2.3.1.4: a 5xx robots.txt means disallow everything.
+          expect(answer.status, path).toBe(503);
+          expect(answer.headers["cache-control"], path).toBe("no-store");
+        }
+      }
+      backendState.listingBroken = false;
+      for (const path of paths) expect((await get(path)).status, path).toBe(200);
+      backendState.listingBroken = true;
+      for (const path of paths) expect((await get(path)).status, path).toBe(200);
+    } finally {
+      backendState.listingBroken = false;
+    }
+  });
+
   test("home_content_and_metadata_are_present_in_the_initial_html", async () => {
     const answer = await get("/?utm_source=campaign&return=https%3A%2F%2Fevil.example", {
       host: `${HOST}:8080`,
@@ -381,23 +405,6 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     );
     expect(unchanged.headers["x-robots-tag"]).not.toBe(prior.headers["x-robots-tag"]);
   });
-  test("a_listing_that_cannot_be_read_answers_503_never_a_file_without_members", async () => {
-    backendState.listingBroken = true;
-    try {
-      for (const path of ["/robots.txt", "/sitemap.xml"]) {
-        const answer = await get(path);
-        if (listing === "off") expect(answer.status, path).toBe(200);
-        else {
-          // RFC 9309 section 2.3.1.4: a 5xx robots.txt means disallow everything.
-          expect(answer.status, path).toBe(503);
-          expect(answer.headers["cache-control"], path).toBe("no-store");
-        }
-      }
-    } finally {
-      backendState.listingBroken = false;
-    }
-  });
-
   test("a_member_page_is_indexable_only_when_the_api_and_the_site_both_say_so", async () => {
     backendState.annIndexable = true;
     const listed = await get("/@ann.example.com", { headers: { accept: "text/html" } });

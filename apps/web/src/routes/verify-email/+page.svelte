@@ -5,6 +5,7 @@
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
   let { form }: PageProps = $props();
@@ -30,6 +31,9 @@
       <p class="m-0">
         Look for the confirmation message your sign-in server sent you, or open your account settings with that service
         to send a new one. Once you have confirmed it, check again here.
+      </p>
+      <p class="m-0">
+        You can also <a class="underline" href={resolve("/(app)/settings/account")}>delete your unset.sh account</a>.
       </p>
       {#if form?.notice === "still_unconfirmed"}
         <Alert.Root>

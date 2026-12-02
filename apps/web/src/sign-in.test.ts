@@ -882,7 +882,7 @@ describe("the confirmed-email gate", () => {
   test("a_member_whose_server_says_not_confirmed_is_sent_to_confirm_from_member_pages_only", async () => {
     const browser = await signedIn();
     state.email = "unconfirmed";
-    for (const path of ["/settings/profile", "/settings/account", "/notifications"]) {
+    for (const path of ["/settings/profile", "/notifications"]) {
       const answer = await browser.call(path);
       expect({ path, status: answer.status, location: answer.headers.location }).toEqual({
         path,
@@ -896,8 +896,9 @@ describe("the confirmed-email gate", () => {
       "/verify-email",
     );
     expect(state.calls.slice(before).map((call) => call.path)).toEqual(["/me/session"]);
-    // Pages anyone may see, and signing out, still work.
+    // Pages anyone may see, deleting the account, and signing out still work.
     expect((await browser.call("/home")).status).toBe(200);
+    expect((await browser.call("/settings/account")).status).toBe(200);
     const page = await browser.call("/verify-email");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm your email");

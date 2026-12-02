@@ -3,6 +3,7 @@
 // sitemap that leaves every member out.
 import type { RequestHandler } from "./$types";
 import { services } from "#lib/server/compose.ts";
+import { listingCache } from "#lib/server/listing-cache.ts";
 import { config } from "#lib/server/runtime.ts";
 import { sitemap } from "#lib/server/crawlers.ts";
 
@@ -12,9 +13,9 @@ export const GET: RequestHandler = async ({ locals }) => {
   if (config.SEARCH_LISTING !== "on") {
     return new Response(sitemap(config), { headers: { "content-type": XML, "cache-control": "public, max-age=300" } });
   }
-  const members = await services()
-    .accounts.listedMembers("search-engines", locals.deadline)
-    .catch(() => null);
+  const members = await listingCache("search-engines", () =>
+    services().accounts.listedMembers("search-engines", locals.deadline),
+  ).catch(() => null);
   if (members === null) {
     return new Response("Unavailable\n", {
       status: 503,

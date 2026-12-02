@@ -56,15 +56,21 @@ async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> 
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
-  await step("chat", async () => {
-    // A live Matrix account would outlive its row, so its deactivation comes first, and its failure stops here.
-    const chat = await ports.chatAccounts.find(member.did);
-    if (chat === null || chat.state === "deleted") return;
-    if (ports.deactivateChat === undefined || !(await ports.deactivateChat(chat.localpart))) {
-      throw new ErasureIncomplete("chat");
-    }
-  });
-  await step("rows", () => ports.rows.forget(member));
+  const chatAndRows = async () => {
+    await step("chat", async () => {
+      // A live Matrix account would outlive its row, so its deactivation comes first, and its failure stops here.
+      const chat = await ports.chatAccounts.find(member.did);
+      if (chat === null || chat.state === "deleted") return;
+      if (ports.deactivateChat === undefined || !(await ports.deactivateChat(chat.localpart))) {
+        throw new ErasureIncomplete("chat");
+      }
+    });
+    await step("rows", () => ports.rows.forget(member));
+  };
+  await chatAndRows();
   await step("grant", () => ports.endGrant(member.did, deadline));
+  // Another browser's request could have made a row or a chat account again while the sessions were still live (a
+  // Search and AI save, a chat ticket). With the grant gone no session is left to do so, so one more pass is final.
+  await chatAndRows();
   await step("facts", () => ports.facts.forgetMember(member.did));
 }
