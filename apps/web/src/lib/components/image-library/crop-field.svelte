@@ -109,13 +109,15 @@
   );
 </script>
 
-<Field.Set>
+<!-- min-w-0: a form row may shrink below the canvas's own pixel width. -->
+<Field.Set class="min-w-0">
   <Field.Legend variant="label">Crop</Field.Legend>
   {#if !square}<ToggleGroup.Root
       type="single"
       variant="outline"
       size="sm"
       spacing={1}
+      class="flex-wrap"
       disabled={pixels === null}
       bind:value={() => crop?.aspect ?? "whole", (value) => choose(value)}
     >
@@ -129,7 +131,7 @@
     <Field.Description>The picture could not be drawn here, so it shows whole.</Field.Description>
   {:else}
     <div class="relative w-fit max-w-full overflow-hidden rounded-sm">
-      <canvas bind:this={canvas} class="block max-h-64 max-w-full" aria-hidden="true"></canvas>
+      <canvas bind:this={canvas} class="block h-auto max-h-64 max-w-full" aria-hidden="true"></canvas>
       {#if crop !== undefined}
         <button
           type="button"
