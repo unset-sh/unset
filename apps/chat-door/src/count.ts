@@ -20,6 +20,7 @@ import {
   readEndSessions,
   readErase,
 } from "./domain/browser.ts";
+import type { Passkeys } from "./domain/passkey.ts";
 import { type PushKeys, readNotification, recordCount } from "./domain/push.ts";
 import type { Logger } from "./routes.ts";
 
@@ -31,6 +32,7 @@ export type CountDoorDeps = {
   /** The API's ticket key, as kid `api`. */
   readonly apiKeys: KeyMap;
   readonly browsers: Browsers;
+  readonly passkeys: Pick<Passkeys, "list" | "forgetOne">;
   readonly chat: ChatServer;
   readonly now: () => Date;
   readonly log: Logger;
@@ -73,6 +75,21 @@ export function createCountDoor(deps: CountDoorDeps) {
         if (sessionRef === null) return status(401, { code: "refused" });
         if ((await endSessions(deps, sessionRef)) === "unavailable") return status(503, { code: "unavailable" });
         return { ended: true };
+      })
+      // A member's chat passkeys for their Security settings; read-only, so not burnt, as /count.
+      .post("/accounts/passkeys", { parse: "json", body: Envelope }, async ({ body, status }) => {
+        const asked = await readApiCommand(deps.apiKeys, "passkeys", body.envelope, deps.now());
+        if (asked === null) return status(401, { code: "refused" });
+        return { data: await deps.passkeys.list(asked.value) };
+      })
+      // One passkey deleted from Security settings, after the API's own step-up check; `left` lets the API lower its
+      // flag when the last one goes. A passkey that is not the member's is 404, as an unknown one.
+      .post("/accounts/passkeys/forget", { parse: "json", body: Envelope }, async ({ body, status }) => {
+        const asked = await readApiCommand(deps.apiKeys, "forget_passkey", body.envelope, deps.now());
+        if (asked === null || !(await deps.browsers.burn(asked.jti, asked.exp)))
+          return status(401, { code: "refused" });
+        const left = await deps.passkeys.forgetOne(asked.value, asked.fields.id ?? "");
+        return left === null ? status(404, { code: "not_found" }) : { left };
       })
       .post("/accounts/erase", { parse: "json", body: Envelope }, async ({ body, status }) => {
         const localpart = await readErase(deps.apiKeys, deps.browsers, body.envelope, deps.now());

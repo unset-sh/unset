@@ -11,7 +11,7 @@ import { type Browsers, type ChatServer, DEVICE_ID, logOut, redeem } from "./dom
 import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
 import { forgetPasskeys, type Passkeys, registerPasskey, type RelyingParty } from "./domain/passkey.ts";
-import { claimSetup, releaseSetup, type SetupClaims } from "./domain/setup.ts";
+import { claimSetup, releaseSetup, reportInterrupted, type SetupClaims, type SetupReport } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
 
 export const createLogger = defineLogger(["http.request", "http.failed"], (error) =>
@@ -31,6 +31,8 @@ export type Lookups = {
   endDevice(viewer: Viewer, deviceId: string): Promise<boolean>;
   /** Tells the API whether the viewer has an unset.cc chat passkey (POST /chat-door/passkeys); true once it kept it. */
   passkeys(viewer: Viewer, has: boolean): Promise<boolean>;
+  /** Tells the API where the viewer's setup stands (POST /chat-door/setup); true once it kept it. */
+  setup(viewer: Viewer, state: SetupReport): Promise<boolean>;
 };
 
 export type DoorDeps = {
@@ -142,6 +144,7 @@ export function createDoor(deps: DoorDeps) {
   const redeemLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
   const passkeyLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
   const passkeyPorts = { ...deps, tellPasskeys: (row: Viewer, has: boolean) => deps.lookups.passkeys(row, has) };
+  const setupPorts = { ...deps, tellSetup: (row: Viewer, state: SetupReport) => deps.lookups.setup(row, state) };
   const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
   const limited = { code: "rate_limited" } as const;
 
@@ -177,7 +180,13 @@ export function createDoor(deps: DoorDeps) {
         if (dock) delete set.headers["x-frame-options"];
         return deps.page.html;
       })
-      // A profile's Message link: the same page, never framed; it reads the DID from its own path.
+      // A profile's Message link, and onboarding's setup tab (`/setup?return=<path on unset.sh>`): the same page,
+      // never framed; it reads the DID, or the way back, from its own address.
+      .get("/setup", ({ set }) => {
+        set.headers["content-type"] = "text/html; charset=utf-8";
+        set.headers["content-security-policy"] = pageCsp(origin);
+        return deps.page.html;
+      })
       .get("/dm/:did", ({ set }) => {
         set.headers["content-type"] = "text/html; charset=utf-8";
         set.headers["content-security-policy"] = pageCsp(origin);
@@ -278,15 +287,20 @@ export function createDoor(deps: DoorDeps) {
       })
       .post("/setup/claim", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
-        const outcome = await claimSetup(deps, browserHash, body.deviceId);
+        const outcome = await claimSetup(setupPorts, browserHash, body.deviceId);
         if (outcome === "no_session") return status(401, { code: "no_session" });
         if (outcome === "elsewhere") return status(409, { code: "setup_elsewhere" });
         return { claimed: true };
       })
       .post("/setup/release", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
-        const outcome = await releaseSetup(deps, browserHash, body.deviceId);
+        const outcome = await releaseSetup(setupPorts, browserHash, body.deviceId);
         return outcome === "no_session" ? status(401, { code: "no_session" }) : { released: true };
+      })
+      .post("/setup/interrupted", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        const outcome = await reportInterrupted(setupPorts, browserHash, body.deviceId);
+        return outcome === "no_session" ? status(401, { code: "no_session" }) : { reported: true };
       })
       // A chat passkey for this browser's member, made with the challenge its sign-in drew, and its wrapped key.
       .post(

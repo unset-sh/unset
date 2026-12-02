@@ -3,7 +3,13 @@ import type { Did } from "../../domains/identity/index.ts";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
 import { createTicketSigner } from "../chat-server/index.ts";
 import type { Localpart } from "../../domains/chat/account.ts";
-import { COUNT_BUDGET_MS, createChatCount, createEndDoorSessions, createEraseAtDoor } from "./index.ts";
+import {
+  COUNT_BUDGET_MS,
+  createChatCount,
+  createDoorPasskeys,
+  createEndDoorSessions,
+  createEraseAtDoor,
+} from "./index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const answer =
@@ -131,5 +137,52 @@ describe("erase to the door", () => {
     expect(body).toMatchObject({ kid: "api", cmd: "erase", localpart: LOCAL });
     status = 503;
     expect(await erase(LOCAL)).toBe(false);
+  });
+});
+
+describe("the door's chat passkeys", () => {
+  const LOCAL = "e".repeat(24) as Localpart;
+  const ID = "p".repeat(20);
+  const sign = createTicketSigner(countKeys.privateKey);
+  const door = (respond: (path: string) => Response, sent: Record<string, unknown>[] = []) =>
+    createDoorPasskeys({
+      origin: "http://chat-door:8091",
+      sign,
+      fetch: async (input, init) => {
+        const { envelope } = JSON.parse(String(init?.body)) as { envelope: string };
+        sent.push({
+          path: new URL(String(input)).pathname,
+          ...(await verifyEnvelope(new Map([["api", countKeys.publicKey]]), envelope, "chat-door", new Date())),
+        });
+        return respond(new URL(String(input)).pathname);
+      },
+    });
+
+  test("lists with a passkeys envelope and forgets with forget_passkey, each naming the member", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const listed = { id: ID, createdAt: "2026-12-02T12:00:00.000Z", lastUsedAt: null, unlocks: true };
+    const passkeys = door(
+      (path) => Response.json(path === "/accounts/passkeys" ? { data: [listed] } : { left: 0 }),
+      sent,
+    );
+    expect(await passkeys.list(LOCAL)).toEqual([listed]);
+    expect(await passkeys.forget(LOCAL, ID)).toEqual({ left: 0 });
+    expect(sent).toMatchObject([
+      { path: "/accounts/passkeys", kid: "api", cmd: "passkeys", localpart: LOCAL },
+      { path: "/accounts/passkeys/forget", kid: "api", cmd: "forget_passkey", localpart: LOCAL, id: ID },
+    ]);
+  });
+
+  test("a 404 is not_found; a malformed answer, another status or none is unavailable", async () => {
+    expect(await door(() => Response.json({ code: "not_found" }, { status: 404 })).forget(LOCAL, ID)).toBe("not_found");
+    expect(await door(() => Response.json({ data: [{ id: "short" }] })).list(LOCAL)).toBe("unavailable");
+    expect(await door(() => Response.json({ left: -1 })).forget(LOCAL, ID)).toBe("unavailable");
+    expect(await door(() => new Response("", { status: 503 })).list(LOCAL)).toBe("unavailable");
+    const down = createDoorPasskeys({
+      origin: "http://chat-door:8091",
+      sign,
+      fetch: () => Promise.reject(new Error("down")),
+    });
+    expect(await down.list(LOCAL)).toBe("unavailable");
   });
 });

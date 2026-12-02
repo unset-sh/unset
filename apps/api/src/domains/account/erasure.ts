@@ -32,6 +32,8 @@ export type ErasurePorts = {
    * for them deleted. Undefined where chat or its erase key is not configured.
    */
   readonly eraseChat: ChatAccountLifecycle["erase"] | undefined;
+  /** Told when a chat row that is not pending goes without the lifecycle, chat not being configured. */
+  readonly chatUnconfigured?: () => void;
   readonly rows: MemberRows;
   /** Revokes the AT Protocol grant and deletes its token set (adapters/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
@@ -64,8 +66,14 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
     await step("chat", async () => {
       // A live Matrix account would outlive its row, so its erasure comes first, and its failure stops here. A row
       // already marked deleted is erased again: a try that marked it may have stopped before the homeserver answered.
-      if ((await ports.chatAccounts.find(member.did)) === null) return;
-      if (ports.eraseChat === undefined || !(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
+      // A pending row has no Matrix user yet, and where chat is not configured no homeserver is there to hold one:
+      // either row simply goes with the others ("rows").
+      // shortcut: a pending row whose user the homeserver made just before a failed markReady leaves that empty,
+      // keyless user behind; erase it through the lifecycle if the maker ever marks rows in one step with the create.
+      const account = await ports.chatAccounts.find(member.did);
+      if (account === null || account.state === "pending") return;
+      if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
+      if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
     await step("rows", () => ports.rows.forget(member));
   };

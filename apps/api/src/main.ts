@@ -47,7 +47,12 @@ import {
   ERASE_KID,
   importSigningKey,
 } from "./adapters/chat-server/index.ts";
-import { createChatCount, createEndDoorSessions, createEraseAtDoor } from "./adapters/chat-door/index.ts";
+import {
+  createChatCount,
+  createDoorPasskeys,
+  createEndDoorSessions,
+  createEraseAtDoor,
+} from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
@@ -61,7 +66,11 @@ import {
   oauthSessionExists,
 } from "./adapters/postgres/oauth-stores.ts";
 import { createLiveSessions } from "./adapters/auth/live-sessions.ts";
-import { createChatAccountStore, createDoorPasskeyFlags } from "./adapters/postgres/chat-account-store.ts";
+import {
+  createChatAccountStore,
+  createChatSetups,
+  createDoorPasskeyFlags,
+} from "./adapters/postgres/chat-account-store.ts";
 import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
 import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
@@ -187,6 +196,7 @@ const auth = createAuth({
       {
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
+        chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
         facts,
@@ -194,6 +204,8 @@ const auth = createAuth({
       member,
       deadline,
     ),
+  // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
+  drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   log,
 });
 
@@ -390,7 +402,7 @@ const sessionEnds =
       )
     : undefined;
 const chatAccounts = createChatAccountStore(pool);
-// shortcut: without the homeserver, rows drawn at sign-up stay pending until the first chat ticket marks them ready.
+// Without the homeserver no row is drawn at sign-up (drawChatAccount above), and nothing is made.
 const chatAccountMaker = chatServer ? createChatAccountMaker(chatAccounts, chatServer) : undefined;
 // Account deletion's chat side: the homeserver deactivates and erases the Matrix user, and the door deletes the
 // browsers, lock keys and passkeys it keeps for them (on its count listener, signed with the ticket key). Without
@@ -415,6 +427,21 @@ const chat = createChat({
           liveSessions: createLiveSessions(authDatabase),
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
+        setups: createChatSetups(pool),
+        // A list can hold many credential ids, so it gets more room than the count's 1 KiB.
+        ...(doorCount && ticketSigner
+          ? {
+              doorPasskeyList: createDoorPasskeys({
+                origin: doorCount,
+                sign: ticketSigner,
+                fetch: guardedFetch(guard, internalPolicy("chat-door", [doorCount]), {
+                  timeoutMs: 2_000,
+                  maxBytes: 64 * 1024,
+                  accept: ["application/json"],
+                }),
+              }),
+            }
+          : {}),
       }
     : {}),
   // A chat partner's name is their public one (ADR 0107): the display name, else a handle that verifies.

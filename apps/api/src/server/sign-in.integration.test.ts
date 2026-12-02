@@ -100,6 +100,8 @@ const facts = {
 const forgotten: Did[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
+/** Whether this stack has chat: only then does a sign-up draw a chat row (main.ts `drawChatAccount`). */
+let chatConfigured = true;
 
 /**
  * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
@@ -193,6 +195,10 @@ beforeAll(async () => {
         member,
         deadline,
       ),
+    drawChatAccount: async (did) => {
+      if (chatConfigured)
+        await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
+    },
     log,
   });
   const sessions = createSessions(auth, {
@@ -823,8 +829,20 @@ describe("a new member's chat account", () => {
   const row = async () =>
     (await admin(`SELECT localpart, state FROM app.chat_account WHERE did = '${DID_NEW}'`)).split("|");
 
+  test("a sign-up where chat is not configured draws no chat row", async () => {
+    const DID_NONE = "did:plc:ffffffffffffffffffffffff" as Did;
+    chatConfigured = false;
+    try {
+      await signIn(DID_NONE);
+    } finally {
+      chatConfigured = true;
+    }
+    expect(await admin(`SELECT count(*) FROM app.chat_account WHERE did = '${DID_NONE}'`)).toBe("0");
+    await signOutEverywhere(DID_NONE);
+  });
+
   test("sign-up draws a pending row with the account; chat down fails nothing, and the sweep makes it ready", async () => {
-    // Nothing chat-side runs here: the trigger draws the row in Better Auth's own insert.
+    // Nothing reaches the homeserver here: the API draws the row after Better Auth's insert of the account.
     await signIn(DID_NEW);
     const [localpart, state] = await row();
     expect(localpart).toMatch(LOCALPART);

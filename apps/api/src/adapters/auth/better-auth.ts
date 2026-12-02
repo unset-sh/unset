@@ -13,7 +13,7 @@ import { bearer } from "better-auth/plugins/bearer";
 import { and, eq, inArray } from "drizzle-orm";
 import type { ErasedMember } from "../../domains/account/erasure.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
-import { parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -65,6 +65,11 @@ export type AuthOptions = {
    * Better Auth deletes the user. Throws when a step did not finish; the user then stays, so the member can try again.
    */
   readonly erase: (member: ErasedMember, deadline: AbortSignal) => Promise<void>;
+  /**
+   * Draws a new member's pending chat account after Better Auth inserts their atproto account; absent where chat is not
+   * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
+   */
+  readonly drawChatAccount?: (did: Did) => Promise<void>;
   readonly log: Logger;
 };
 
@@ -142,6 +147,14 @@ export function createAuth(options: AuthOptions) {
     // `verifyPasskeyAuthentication`, after the counter update). An assertion here is a step-up within the caller's
     // session, so that session is never made; the plugin then answers UNABLE_TO_CREATE_SESSION (passkeys.ts).
     databaseHooks: {
+      account: {
+        create: {
+          after: async (account) => {
+            const did = parseDid(account.accountId);
+            if (did !== null) await options.drawChatAccount?.(did);
+          },
+        },
+      },
       session: {
         create: { before: async (_session, ctx) => (ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
       },

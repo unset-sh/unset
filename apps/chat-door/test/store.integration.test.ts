@@ -48,6 +48,7 @@ function door() {
       name: () => Promise.resolve(null),
       endDevice: () => Promise.resolve(false),
       passkeys: () => Promise.resolve(true),
+      setup: () => Promise.resolve(true),
     },
     rp: { origin: ORIGIN, rpId: new URL(ORIGIN).hostname },
     random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),
@@ -129,6 +130,7 @@ describe("the door's store", () => {
       keys: store.pushKeys,
       apiKeys: new Map([["api", api.publicKey]]),
       browsers: store.browsers,
+      passkeys: store.passkeys,
       chat,
       now: () => new Date(),
       log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
@@ -171,6 +173,7 @@ describe("the door's store", () => {
       keys: store.pushKeys,
       apiKeys: new Map([["api", api.publicKey]]),
       browsers: store.browsers,
+      passkeys: store.passkeys,
       chat,
       now: () => new Date(),
       log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
@@ -230,8 +233,12 @@ describe("the door's store", () => {
     expect((await post(app, "/passkeys", body, signed.browser)).status).toBe(403);
     expect(await store.passkeys.find(key.id)).toMatchObject({ localpart: LOCAL, signCount: 0 });
     expect(Buffer.from((await store.passkeys.find(key.id))?.wrappedKey ?? []).toString("base64url")).toBe(wrappedKey);
+    expect(await store.passkeys.list(LOCAL)).toMatchObject([{ id: key.id, lastUsedAt: null, unlocks: true }]);
     expect(await store.passkeys.count(key.id, 0, 3)).toBe(true);
     expect(await store.passkeys.count(key.id, 0, 4)).toBe(false);
+    // A sign-in it opened is its last use, for the member's Security settings.
+    expect((await store.passkeys.list(LOCAL))[0]?.lastUsedAt).toMatch(/^\d{4}-/);
+    expect(await store.passkeys.forgetOne("b".repeat(24), key.id)).toBeNull();
     // A sign-in's challenge runs out: one drawn for no time is not taken.
     const [row] = await db.asSuperuser(`SELECT id FROM door.browser WHERE device_id = '${signed.body.deviceId}'`);
     const browserRow = { id: String(row?.id) } as Parameters<typeof store.passkeys.take>[0];
@@ -244,6 +251,17 @@ describe("the door's store", () => {
     expect((await post(app, "/passkeys/forget", { deviceId: signed.body.deviceId }, signed.browser)).status).toBe(200);
     expect(await store.passkeys.held(browserRow)).toBe(true);
     expect(await store.passkeys.find(key.id)).toBeNull();
+    expect(await store.passkeys.list(LOCAL)).toEqual([]);
+  });
+
+  test("one passkey goes from Security settings, as role door; the count of those left comes back", async () => {
+    const { store } = door();
+    const passkey = { localpart: LOCAL, publicKey: new Uint8Array(32), signCount: 0, wrappedKey: null };
+    await store.passkeys.add({ ...passkey, credentialId: "a".repeat(20) });
+    await store.passkeys.add({ ...passkey, credentialId: "b".repeat(20) });
+    expect(await store.passkeys.forgetOne(LOCAL, "a".repeat(20))).toBe(1);
+    expect(await store.passkeys.forgetOne(LOCAL, "a".repeat(20))).toBeNull();
+    expect(await store.passkeys.forgetOne(LOCAL, "b".repeat(20))).toBe(0);
   });
 
   test("door cannot read the API's tables or rewrite whose row it is", async () => {

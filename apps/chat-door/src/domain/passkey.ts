@@ -33,11 +33,24 @@ export type StoredPasskey = {
   readonly wrappedKey: Uint8Array | null;
 };
 
+/** A passkey as the member's Security settings list it: no key material, wrapped or not. */
+export type ListedPasskey = {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  /** It holds a wrapped recovery key, so it unlocks on its own; false for a passkey without PRF. */
+  readonly unlocks: boolean;
+};
+
 export type Passkeys = {
   find(credentialId: string): Promise<StoredPasskey | null>;
+  /** The member's passkeys, oldest first. */
+  list(localpart: string): Promise<ListedPasskey[]>;
+  /** Deletes one passkey of the member with its wrapped key: how many they have left, or null when it is not theirs. */
+  forgetOne(localpart: string, credentialId: string): Promise<number | null>;
   /** "taken" when the credential id is kept already. */
   add(passkey: StoredPasskey): Promise<"added" | "taken">;
-  /** Moves the counter from `from` to `to`; false when another sign-in moved it first. */
+  /** Moves the counter from `from` to `to`, noting the use; false when another sign-in moved it first. */
   count(credentialId: string, from: number, to: number): Promise<boolean>;
   /** Deletes every passkey of the member. */
   forget(localpart: string): Promise<void>;

@@ -85,4 +85,13 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   expect(sent.at(-1)?.url).toBe("http://backend:8080/chat-door/devices/end");
   status = 503;
   expect(await lookups.endDevice(viewer, "ABCDEFGHIJ012345")).toBe(false);
+
+  status = 200;
+  expect(await lookups.setup(viewer, "key_saved")).toBe(true);
+  const setup = await verifyEnvelope(keys, sent.at(-1)?.envelope ?? "", "api", new Date());
+  expect(Object.keys(setup).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "sessionRef", "state", "viewer"]);
+  expect(setup).toMatchObject({ cmd: "setup", viewer: viewer.did, state: "key_saved" });
+  expect(sent.at(-1)?.url).toBe("http://backend:8080/chat-door/setup");
+  status = 503;
+  expect(await lookups.setup(viewer, "needs_attention")).toBe(false);
 });

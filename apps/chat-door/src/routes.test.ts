@@ -123,11 +123,31 @@ function memory() {
       asked.push(`passkeys ${viewer.did} ${has}`);
       return done(true);
     },
+    setup: (viewer, state) => {
+      asked.push(`setup ${viewer.did} ${state}`);
+      return done(true);
+    },
   };
   const kept = new Map<string, StoredPasskey>();
   const challenges = new Map<string, Uint8Array>();
   const passkeys: Passkeys = {
     find: (id) => done(kept.get(id) ?? null),
+    list: (localpart) =>
+      done(
+        [...kept.values()]
+          .filter((p) => p.localpart === localpart)
+          .map((p) => ({
+            id: p.credentialId,
+            createdAt: new Date(NOW).toISOString(),
+            lastUsedAt: null,
+            unlocks: p.wrappedKey !== null,
+          })),
+      ),
+    forgetOne: (localpart, id) => {
+      if (kept.get(id)?.localpart !== localpart) return done(null);
+      kept.delete(id);
+      return done([...kept.values()].filter((p) => p.localpart === localpart).length);
+    },
     add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
     count: (id, from, to) => {
       const p = kept.get(id);
@@ -181,6 +201,7 @@ const countDoor = () =>
     keys: world.ports.pushKeys,
     apiKeys: new Map([["api", api.publicKey]]),
     browsers: world.ports.browsers,
+    passkeys: world.ports.passkeys,
     chat: world.ports.chat,
     now: () => new Date(NOW),
     log: silent,
@@ -195,7 +216,7 @@ const endSessions = (claims: Record<string, string | number> = {}) =>
     ...claims,
   });
 const postCount = async (
-  path: "/sessions/end" | "/count" | "/accounts/erase",
+  path: "/sessions/end" | "/count" | "/accounts/erase" | "/accounts/passkeys" | "/accounts/passkeys/forget",
   envelope: string | Promise<string>,
   door: { handle(r: Request): Promise<Response> } = countDoor(),
 ) =>
@@ -452,10 +473,20 @@ describe("the routes behind the browser cookie", () => {
     expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(200);
   });
 
+  test("a release follows a written vault: the API hears the key is saved; a stuck setup is told as such", async () => {
+    const { browser, deviceId } = await signedIn();
+    world.asked.length = 0;
+    await post("/setup/claim", { deviceId }, browser);
+    expect(world.asked).toEqual([]);
+    expect(await (await post("/setup/release", { deviceId }, browser)).json()).toEqual({ released: true });
+    expect(await (await post("/setup/interrupted", { deviceId }, browser)).json()).toEqual({ reported: true });
+    expect(world.asked).toEqual([`setup ${DID} key_saved`, `setup ${DID} needs_attention`]);
+  });
+
   test("a device the browser does not hold is 401, and another browser's log-out ends nothing", async () => {
     const { deviceId } = await signedIn();
     const stranger = { [BROWSER_COOKIE]: "Z".repeat(43) };
-    for (const path of ["/setup/claim", "/setup/release", "/push/key"]) {
+    for (const path of ["/setup/claim", "/setup/release", "/setup/interrupted", "/push/key"]) {
       expect((await post(path, { deviceId }, stranger)).status).toBe(401);
     }
     expect((await post("/chat-id", { deviceId, did: OTHER }, stranger)).status).toBe(401);
@@ -666,6 +697,66 @@ describe("POST /accounts/erase on the count listener", () => {
   });
 });
 
+describe("a member's chat passkeys for the API, on the count listener", () => {
+  const command = (claims: Record<string, string | number>) =>
+    signEnvelope(api.privateKey, "api", {
+      aud: "chat-door",
+      jti: crypto.randomUUID().replaceAll("-", ""),
+      exp: NOW / 1000 + 60,
+      ...claims,
+    });
+  const MINE = "m".repeat(20);
+  const SECOND = "s".repeat(20);
+  const THEIRS = "t".repeat(20);
+  const keep = () => {
+    const passkey = { publicKey: new Uint8Array(32), signCount: 0 };
+    world.kept.set(MINE, { ...passkey, credentialId: MINE, localpart: LOCAL, wrappedKey: new Uint8Array(40) });
+    world.kept.set(SECOND, { ...passkey, credentialId: SECOND, localpart: LOCAL, wrappedKey: null });
+    world.kept.set(THEIRS, { ...passkey, credentialId: THEIRS, localpart: "b".repeat(24), wrappedKey: null });
+  };
+
+  test("lists the member's passkeys with whether each unlocks, and nobody else's", async () => {
+    keep();
+    const answer = await postCount("/accounts/passkeys", await command({ cmd: "passkeys", localpart: LOCAL }));
+    const { data } = (await answer.json()) as { data: { id: string; unlocks: boolean }[] };
+    expect(data.map(({ id, unlocks }) => [id, unlocks])).toEqual([
+      [MINE, true],
+      [SECOND, false],
+    ]);
+  });
+
+  test("forgets one of the member's passkeys, once per envelope, and says how many are left", async () => {
+    keep();
+    const door = countDoor();
+    const forget = (id: string) => command({ cmd: "forget_passkey", localpart: LOCAL, id });
+    const theirs = await postCount("/accounts/passkeys/forget", await forget(THEIRS), door);
+    expect([theirs.status, await theirs.json()]).toEqual([404, { code: "not_found" }]);
+    expect(world.kept.has(THEIRS)).toBe(true);
+    const envelope = await forget(MINE);
+    const first = await postCount("/accounts/passkeys/forget", envelope, door);
+    expect([first.status, await first.json()]).toEqual([200, { left: 1 }]);
+    expect((await postCount("/accounts/passkeys/forget", envelope, door)).status).toBe(401);
+    const last = await postCount("/accounts/passkeys/forget", await forget(SECOND), door);
+    expect(await last.json()).toEqual({ left: 0 });
+  });
+
+  test("another command, a missing field or a ticket is refused; neither route is public", async () => {
+    keep();
+    for (const envelope of [
+      await command({ cmd: "erase", localpart: LOCAL }),
+      await command({ cmd: "forget_passkey", localpart: LOCAL }),
+      await command({ cmd: "forget_passkey", localpart: LOCAL, id: "short" }),
+      await ticket(),
+    ]) {
+      expect((await postCount("/accounts/passkeys/forget", envelope)).status).toBe(401);
+    }
+    expect((await postCount("/accounts/passkeys", await command({ cmd: "count", did: DID }))).status).toBe(401);
+    expect(world.kept.size).toBe(3);
+    const listed = await command({ cmd: "passkeys", localpart: LOCAL });
+    expect((await post("/accounts/passkeys", { envelope: listed })).status).toBe(404);
+  });
+});
+
 describe("what the public listener serves", () => {
   test("the count routes and /sessions/end are not on it", async () => {
     expect((await postEnd(endSessions(), app)).status).toBe(404);
@@ -692,6 +783,10 @@ describe("what the public listener serves", () => {
     expect(await dm.text()).toContain("<title>chat</title>");
     expect(dm.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN));
     expect(dm.headers.get("x-frame-options")).toBe("DENY");
+    const setup = await app.handle(new Request(`${ORIGIN}/setup?return=%2Fhome`));
+    expect(await setup.text()).toContain("<title>chat</title>");
+    expect(setup.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN));
+    expect(setup.headers.get("x-frame-options")).toBe("DENY");
     for (const path of ["/sign-in", "/assets/missing.js", "/nowhere"]) {
       const answer = await app.handle(new Request(`${ORIGIN}${path}`));
       expect(answer.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");

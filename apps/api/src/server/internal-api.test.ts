@@ -1643,6 +1643,7 @@ describe("route access", () => {
     "POST /chat-door/names": { envelope: "a.b" },
     "POST /chat-door/devices/end": { envelope: "a.b" },
     "POST /chat-door/passkeys": { envelope: "a.b" },
+    "POST /chat-door/setup": { envelope: "a.b" },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];

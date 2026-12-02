@@ -1,6 +1,7 @@
 // A member's chat account. Their Matrix user is an opaque random localpart,
 // never derived from the DID or handle, so a Synapse key query cannot confirm who has chat. The API keeps the DID to
-// localpart mapping. The row is drawn with the unset.sh account (migration chat_account_on_sign_up) and the API then
+// localpart mapping. Where chat is configured, the row is drawn right after the unset.sh account (createChatAccountMaker
+// `draw`, from Better Auth's account hook) and the API then
 // makes the Matrix user with a server sign-in (apps/chat-server-policy ticket_login.py), so others can send a message
 // request before the member opens chat; a member from before that gets the row from their first chat ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted
 // account gets no ticket, so no new sign-in, and its devices are ended through the homeserver's client API.
@@ -55,6 +56,24 @@ export type PendingChatAccounts = {
   pending(limit: number): Promise<{ readonly did: Did; readonly localpart: Localpart }[]>;
 };
 
+/**
+ * Where a member's chat setup stands, for unset.sh's reminders (GET /me/chat/setup). The door reports a saved key
+ * (after the vault is written) or a setup no browser can finish; `ready` is a saved key plus a chat passkey, whether or
+ * not that passkey can unlock on its own (a passkey without PRF still counts, Alex 2026-12-02).
+ */
+export type ChatSetupState = "not_started" | "key_saved" | "ready" | "needs_attention";
+export type ChatSetupReport = "key_saved" | "needs_attention";
+
+/** The door's reports (app.chat_account.chat_setup) beside its passkey flag; null for a member without a chat account. */
+export type ChatSetups = {
+  read(did: Did): Promise<{ readonly reported: ChatSetupReport | "not_started"; readonly passkey: boolean } | null>;
+  /** `needs_attention` never replaces a saved key: a browser that read the account mid-setup must not undo it. */
+  report(did: Did, state: ChatSetupReport): Promise<void>;
+};
+
+export const setupState = (row: Awaited<ReturnType<ChatSetups["read"]>>): ChatSetupState =>
+  row === null ? "not_started" : row.reported === "key_saved" && row.passkey ? "ready" : row.reported;
+
 /** Whether a member has an unset.cc chat passkey at the door, as the door last said (app.chat_account.door_passkey). */
 export type DoorPasskeyFlags = {
   has(did: Did): Promise<boolean>;
@@ -92,7 +111,7 @@ const PER_SWEEP = 50;
  * session sweep. A homeserver that is down leaves the row pending; it never fails or slows the sign-in.
  */
 export function createChatAccountMaker(
-  store: Pick<ChatAccountStore, "find" | "markReady"> & PendingChatAccounts,
+  store: Pick<ChatAccountStore, "find" | "markReady" | "draw"> & PendingChatAccounts,
   server: Pick<ChatServer, "create">,
 ) {
   const make = async (did: Did, localpart: Localpart): Promise<boolean> => {
@@ -101,6 +120,17 @@ export function createChatAccountMaker(
     return true;
   };
   return {
+    /**
+     * A new member's pending row, drawn at sign-up where chat is configured (adapters/auth `drawChatAccount`), so
+     * others can send them a request before they open chat. A failure is left to their first ticket's ensureAccount.
+     */
+    async draw(did: Did): Promise<void> {
+      try {
+        await store.draw(did, newLocalpart());
+      } catch {
+        // No row yet: the first chat ticket draws it.
+      }
+    },
     /** One member's try after their sign-in; the row stays pending for the sweep when this fails. */
     async now(did: Did): Promise<void> {
       try {

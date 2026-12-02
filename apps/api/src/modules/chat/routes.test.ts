@@ -267,3 +267,136 @@ describe("GET /me/chat/count", () => {
     }
   });
 });
+
+describe("GET /me/chat/setup", () => {
+  const app = (setups?: Parameters<typeof createChat>[0]["setups"], sessions = signedIn) =>
+    internalApi(
+      testDeps({
+        sessions,
+        chat: createChat({
+          viewerOf: async () => null,
+          stepUp: async () => "no_session",
+          accounts: memoryStore(new Map()),
+          count: async () => null,
+          ...(setups ? { setups } : {}),
+        }),
+      }),
+    );
+  const ask = async (target: ReturnType<typeof app>) => {
+    const response = await target.handle(new Request("http://backend/me/chat/setup"));
+    return { status: response.status, body: (await response.json()) as { state?: string; code?: string } };
+  };
+
+  test("a saved key with a chat passkey is ready; the door's own words otherwise", async () => {
+    for (const [row, state] of [
+      [null, "not_started"],
+      [{ reported: "not_started", passkey: false }, "not_started"],
+      [{ reported: "key_saved", passkey: false }, "key_saved"],
+      [{ reported: "key_saved", passkey: true }, "ready"],
+      [{ reported: "needs_attention", passkey: false }, "needs_attention"],
+      // A passkey from before a new key was saved does not make a setup ready.
+      [{ reported: "not_started", passkey: true }, "not_started"],
+    ] as const) {
+      const asked: string[] = [];
+      const answer = await ask(app({ read: async (did) => (asked.push(did), row), report: expect.unreachable }));
+      expect(answer).toEqual({ status: 200, body: { state } });
+      expect(asked).toEqual([ME]);
+    }
+  });
+
+  test("chat not configured is not_started, and no session 401 no_session", async () => {
+    expect(await ask(app())).toEqual({ status: 200, body: { state: "not_started" } });
+    const anonymous = await ask(app(undefined, { current: async () => null } as unknown as typeof signedIn));
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body.code).toBe("no_session");
+  });
+});
+
+describe("the caller's chat passkeys, GET /me/chat/passkeys and DELETE /me/chat/passkeys/:id", () => {
+  const MINE = "m".repeat(20);
+  const LAST = "l".repeat(20);
+  const THEIRS = "t".repeat(20);
+  const world = (stepUp: "fresh" | "stale" | "no_session" = "fresh", configured = true) => {
+    const kept = new Map([
+      [MINE, LOCAL],
+      [LAST, LOCAL],
+      [THEIRS, "f".repeat(24)],
+    ]);
+    const flags = new Map<string, boolean>([[ME, true]]);
+    const chat = createChat({
+      viewerOf: async () => null,
+      stepUp: async () => (stepUp === "stale" ? "passkey_required" : stepUp),
+      accounts: memoryStore(new Map([[ME, { localpart: LOCAL, state: "ready" }]])),
+      count: async () => null,
+      doorPasskeys: { has: async (did) => flags.get(did) === true, set: async (did, has) => void flags.set(did, has) },
+      ...(configured
+        ? {
+            doorPasskeyList: {
+              list: async (localpart) =>
+                [...kept]
+                  .filter(([, owner]) => owner === localpart)
+                  .map(([id]) => ({
+                    id,
+                    createdAt: "2026-12-02T12:00:00.000Z",
+                    lastUsedAt: null,
+                    unlocks: id === MINE,
+                  })),
+              forget: async (localpart, id) => {
+                if (kept.get(id) !== localpart) return "not_found" as const;
+                kept.delete(id);
+                return { left: [...kept.values()].filter((owner) => owner === localpart).length };
+              },
+            },
+          }
+        : {}),
+    });
+    const app = internalApi(testDeps({ sessions: signedIn, chat }));
+    const call = async (method: string, path: string) => {
+      const response = await app.handle(new Request(`http://backend${path}`, { method }));
+      return { status: response.status, text: await response.text() };
+    };
+    return { kept, flags, call };
+  };
+
+  test("lists only the caller's passkeys, with whether each unlocks", async () => {
+    const { call } = world();
+    const answer = await call("GET", "/me/chat/passkeys");
+    expect(answer.status).toBe(200);
+    expect(JSON.parse(answer.text)).toEqual({
+      data: [
+        { id: MINE, createdAt: "2026-12-02T12:00:00.000Z", lastUsedAt: null, unlocks: true },
+        { id: LAST, createdAt: "2026-12-02T12:00:00.000Z", lastUsedAt: null, unlocks: false },
+      ],
+    });
+  });
+
+  test("chat not configured is an empty list", async () => {
+    const answer = await world("fresh", false).call("GET", "/me/chat/passkeys");
+    expect([answer.status, JSON.parse(answer.text)]).toEqual([200, { data: [] }]);
+  });
+
+  test("a delete needs a fresh step-up: 403 passkey_required, and nothing goes", async () => {
+    const { call, kept } = world("stale");
+    const answer = await call("DELETE", `/me/chat/passkeys/${MINE}`);
+    expect([answer.status, JSON.parse(answer.text).code]).toEqual([403, "passkey_required"]);
+    expect(kept.has(MINE)).toBe(true);
+  });
+
+  test("another member's passkey and an unknown id are the same 404", async () => {
+    const { call, kept } = world();
+    const theirs = await call("DELETE", `/me/chat/passkeys/${THEIRS}`);
+    const unknown = await call("DELETE", `/me/chat/passkeys/${"u".repeat(20)}`);
+    expect(theirs.status).toBe(404);
+    expect(unknown).toEqual(theirs);
+    expect(kept.has(THEIRS)).toBe(true);
+  });
+
+  test("deletes the caller's passkey; the last one gone clears the flag, so tickets need the step-up again", async () => {
+    const { call, kept, flags } = world();
+    expect((await call("DELETE", `/me/chat/passkeys/${MINE}`)).status).toBe(204);
+    expect(kept.has(MINE)).toBe(false);
+    expect(flags.get(ME)).toBe(true);
+    expect((await call("DELETE", `/me/chat/passkeys/${LAST}`)).status).toBe(204);
+    expect(flags.get(ME)).toBe(false);
+  });
+});

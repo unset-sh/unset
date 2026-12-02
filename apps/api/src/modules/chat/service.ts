@@ -3,9 +3,12 @@
 import {
   type ChatAccountStore,
   type ChatServer,
+  type ChatSetups,
+  type ChatSetupState,
   type DoorPasskeyFlags,
   ensureAccount,
   type Localpart,
+  setupState,
 } from "../../domains/chat/account.ts";
 import { askedAsSignedIn, type DoorAsk, type LiveSessions, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import {
@@ -17,6 +20,22 @@ import {
 } from "../../domains/chat/ticket.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { StepUp } from "../passkey/service.ts";
+
+/** A chat passkey as the member's Security settings show it (the door's door.passkey, no key material). */
+export type ListedChatPasskey = {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  /** It holds a wrapped recovery key; false for a passkey without PRF, which cannot unlock on its own. */
+  readonly unlocks: boolean;
+};
+
+/** The door's chat passkeys of one member, over its internal listener (adapters/chat-door createDoorPasskeys). */
+export type DoorPasskeysPort = {
+  list(localpart: Localpart): Promise<ListedChatPasskey[] | "unavailable">;
+  /** Deletes one of the member's passkeys and its wrapped key: how many are left, or not_found when not theirs. */
+  forget(localpart: Localpart, id: string): Promise<{ readonly left: number } | "not_found" | "unavailable">;
+};
 
 /** The door's count of conversations with new messages for a member, or null when it has none to give. */
 export type ChatCountPort = (did: Did) => Promise<number | null>;
@@ -52,6 +71,18 @@ export type ChatPort = {
   name(did: Did): Promise<string | null>;
   /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
   doorPasskeys(token: string): Promise<true | null | "unavailable">;
+  /** Where the member's chat setup stands; `not_started` where chat is not configured or they have no account. */
+  setup(did: Did): Promise<ChatSetupState>;
+  /** The door's report on a member's setup: true once kept, null when the envelope is refused. */
+  doorSetup(token: string): Promise<true | null | "unavailable">;
+  /** The member's chat passkeys; empty where chat is not configured or they have no chat account. */
+  passkeys(did: Did): Promise<ListedChatPasskey[] | "unavailable">;
+  /** Deletes one of the caller's chat passkeys, after a fresh unset.sh passkey step-up. */
+  forgetPasskey(
+    headers: Headers,
+    did: Did,
+    id: string,
+  ): Promise<"forgotten" | "no_session" | "passkey_required" | "not_found" | "unavailable">;
 };
 
 export function createChat(deps: {
@@ -70,6 +101,10 @@ export function createChat(deps: {
   readonly name?: (did: Did) => Promise<string | null>;
   /** Absent, no member has a chat passkey, and every ticket needs the step-up. */
   readonly doorPasskeys?: DoorPasskeyFlags;
+  /** Absent, every member's setup is `not_started`. */
+  readonly setups?: ChatSetups;
+  /** The door's passkey list and delete; absent, the list is empty and nothing can be deleted. */
+  readonly doorPasskeyList?: DoorPasskeysPort;
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
@@ -125,6 +160,33 @@ export function createChat(deps: {
       // session ended); "yes" lowers it, so only the live session that signed the browser in can say it.
       if (ask.has && !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
       await deps.doorPasskeys.set(ask.viewer, ask.has);
+      return true;
+    },
+    setup: async (did) => (deps.setups === undefined ? "not_started" : setupState(await deps.setups.read(did))),
+    async passkeys(did) {
+      const account = await deps.accounts.find(did);
+      if (deps.doorPasskeyList === undefined || account === null) return [];
+      return deps.doorPasskeyList.list(account.localpart);
+    },
+    async forgetPasskey(headers, did, id) {
+      // The same rule as a ticket: a stolen session alone cannot take a member's way to unlock away (design fix 4).
+      const stepUp = await deps.stepUp(headers);
+      if (stepUp === "no_session") return "no_session";
+      if (stepUp !== "fresh") return "passkey_required";
+      const account = await deps.accounts.find(did);
+      if (account === null || deps.doorPasskeyList === undefined) return "not_found";
+      const forgotten = await deps.doorPasskeyList.forget(account.localpart, id);
+      if (typeof forgotten === "string") return forgotten;
+      // The last one gone: the gate falls back to the unset.sh step-up.
+      if (forgotten.left === 0) await deps.doorPasskeys?.set(did, false);
+      return "forgotten";
+    },
+    async doorSetup(token) {
+      if (deps.doorAsk === undefined || deps.setups === undefined) return "unavailable";
+      const ask = await deps.doorAsk.read("setup", token);
+      // Only the live session that signed the browser in may report, as for the lookups: it changes what unset.sh shows.
+      if (ask?.cmd !== "setup" || !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
+      await deps.setups.report(ask.viewer, ask.state);
       return true;
     },
   };

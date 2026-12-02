@@ -76,12 +76,27 @@ describe("eraseMember", () => {
     expect(calls).toEqual([`deactivate ${LOCAL}`, "rows", "grant", "rows", "facts"]);
   });
 
-  test("a chat account the lifecycle did not erase, or with no chat configured, stops before anything else", async () => {
-    for (const options of [{ deactivated: false }, { noChat: true as const }]) {
+  test("a chat account the lifecycle did not erase stops before anything else", async () => {
+    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { deactivated: false });
+    expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("chat");
+    expect(calls).toEqual([`deactivate ${LOCAL}`]);
+  });
+
+  test("a pending chat row has no Matrix user: it goes with the rows, chat configured or not, and no homeserver is asked", async () => {
+    for (const options of [{}, { noChat: true as const }]) {
       const { given, calls } = ports({ localpart: LOCAL, state: "pending" }, options);
-      expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("chat");
-      expect(calls.filter((call) => !call.startsWith("deactivate"))).toEqual([]);
+      expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
+      expect(calls).toEqual(["rows", "grant", "rows", "facts"]);
     }
+  });
+
+  test("with chat not configured, any chat row goes with the rows, and it is logged", async () => {
+    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { noChat: true });
+    let told = 0;
+    const logged = { ...given, chatUnconfigured: () => void (told += 1) };
+    expect(await stepOf(eraseMember(logged, MEMBER, deadline()))).toBe("done");
+    expect(calls).toEqual(["rows", "grant", "rows", "facts"]);
+    expect(told).toBe(1);
   });
 
   test("a failed step names itself and nothing after it runs", async () => {

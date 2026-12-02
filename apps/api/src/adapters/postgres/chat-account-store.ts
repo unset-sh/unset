@@ -4,6 +4,8 @@ import type {
   ChatAccount,
   ChatAccountState,
   ChatAccountStore,
+  ChatSetupReport,
+  ChatSetups,
   DoorPasskeyFlags,
   Localpart,
   PendingChatAccounts,
@@ -72,6 +74,24 @@ export function createDoorPasskeyFlags(pool: Pool): DoorPasskeyFlags {
     },
     async set(did, has) {
       await pool`UPDATE app.chat_account SET door_passkey = ${has} WHERE did = ${did}`;
+    },
+  };
+}
+
+/** The door's reports on a member's chat setup (migration 20261202232028_chat_setup), read with the passkey flag. */
+export function createChatSetups(pool: Pool): ChatSetups {
+  return {
+    async read(did) {
+      const [row] = (await pool`SELECT chat_setup, door_passkey FROM app.chat_account WHERE did = ${did}`) as {
+        chat_setup: ChatSetupReport | "not_started";
+        door_passkey: boolean;
+      }[];
+      return row === undefined ? null : { reported: row.chat_setup, passkey: row.door_passkey };
+    },
+    async report(did, state) {
+      await pool`
+        UPDATE app.chat_account SET chat_setup = ${state}
+         WHERE did = ${did} AND (${state} = 'key_saved' OR chat_setup <> 'key_saved')`;
     },
   };
 }

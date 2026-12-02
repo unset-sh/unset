@@ -96,6 +96,8 @@ export const chatAccount = app.table(
     localpart: text().notNull(),
     state: text().notNull().default("pending"),
     doorPasskey: boolean("door_passkey").notNull().default(false),
+    /** What the door last reported of the member's chat setup; ready is this plus a chat passkey (doorPasskey). */
+    chatSetup: text("chat_setup").notNull().default("not_started"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
@@ -104,6 +106,7 @@ export const chatAccount = app.table(
     unique("chat_account_localpart").on(table.localpart),
     check("chat_account_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
     check("chat_account_state", sql`${table.state} IN ('pending', 'ready', 'locked', 'deleted')`),
+    check("chat_account_setup", sql`${table.chatSetup} IN ('not_started', 'key_saved', 'needs_attention')`),
   ],
 );
 
@@ -267,6 +270,8 @@ export const doorPasskey = door.table(
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** The last sign-in it opened, for the member's Security settings. */
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     check(

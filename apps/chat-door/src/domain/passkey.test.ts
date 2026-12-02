@@ -30,6 +30,8 @@ function memory() {
   const done = <T>(value: T) => Promise.resolve(value);
   const passkeys: Passkeys = {
     find: (id) => done(kept.get(id) ?? null),
+    list: () => done([]),
+    forgetOne: () => done(null),
     add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
     count: (id, from, to) => {
       const p = kept.get(id);
