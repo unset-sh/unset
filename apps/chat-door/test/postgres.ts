@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createSealer, type Keyring, parseKeyring } from "@unset-sh/seal";
 import { SQL } from "bun";
 
 const MIGRATIONS = join(import.meta.dir, "../../api/src/adapters/postgres/migrations");
@@ -68,3 +69,9 @@ export async function startDoorDatabase() {
     },
   };
 }
+
+/** A sealer over a fixed local-only keyring, for a store under test. */
+export const testSealer = () =>
+  createSealer(
+    parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } })) as Keyring,
+  );

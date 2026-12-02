@@ -193,14 +193,21 @@ export function createDoor(deps: DoorDeps) {
       // The hop from a unset.cc tab: the one-time value and the way back in cookies, then unset.sh signs the ticket.
       .get(
         "/sign-in",
-        { query: t.Object({ return: t.Optional(t.String({ maxLength: 512 })) }) },
+        // `step-up`: the member chose their recovery key, so unset.sh asks for its own passkey step-up.
+        {
+          query: t.Object({
+            return: t.Optional(t.String({ maxLength: 512 })),
+            "step-up": t.Optional(t.String({ maxLength: 0 })),
+          }),
+        },
         ({ query, cookie, redirect, status }) => {
           const back = query.return ?? "/";
           if (!RETURN_PATH.test(back) || back.startsWith("/sign-in")) return status(400, { code: "bad_return" });
           const state = newValue();
           cookie[STATE_COOKIE]?.set({ value: state, ...cookieFor(false, HOP_S, "lax") });
           cookie[RETURN_COOKIE]?.set({ value: encodeURIComponent(back), ...cookieFor(false, HOP_S, "lax") });
-          return redirect(`${webOrigin}/chat/sign-in?state=${state}`, 303);
+          const stepUp = query["step-up"] === undefined ? "" : "&step-up";
+          return redirect(`${webOrigin}/chat/sign-in?state=${state}${stepUp}`, 303);
         },
       )
       // The hop from the box (ADR 0115 decision 2): its one-time value, partitioned to the box, which the box hands

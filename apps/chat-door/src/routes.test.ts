@@ -353,7 +353,7 @@ describe("chat passkeys", () => {
   const SALT = new Uint8Array(32).fill(3);
   const WRAPPED = Buffer.alloc(48, 5).toString("base64url");
   const jtiOf = (token: string) =>
-    String(JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()).jti);
+    (JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as { jti: string }).jti;
 
   /** A browser signed in with a step-up ticket that then adds a passkey with the challenge its sign-in drew. */
   const withPasskey = async () => {
@@ -652,5 +652,9 @@ describe("what the public listener serves", () => {
     expect(response.headers.get("location")).toBe(`${WEB}/chat/sign-in?state=${value}`);
     expect(state).toContain("SameSite=Lax");
     expect((await app.handle(new Request(`${ORIGIN}/sign-in?return=//evil.example`))).status).toBe(400);
+    const stepUp = await app.handle(new Request(`${ORIGIN}/sign-in?return=/&step-up`));
+    expect(stepUp.headers.get("location")).toMatch(
+      new RegExp(`^${WEB}/chat/sign-in\\?state=[A-Za-z0-9_-]{43}&step-up$`),
+    );
   });
 });

@@ -27,26 +27,28 @@ function memory() {
   const challenges = new Map<string, Uint8Array>();
   const told: string[] = [];
   let apiUp = true;
+  const done = <T>(value: T) => Promise.resolve(value);
   const passkeys: Passkeys = {
-    find: async (id) => kept.get(id) ?? null,
-    add: async (p) => (kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
-    count: async (id, from, to) => {
+    find: (id) => done(kept.get(id) ?? null),
+    add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
+    count: (id, from, to) => {
       const p = kept.get(id);
-      if (p?.signCount !== from) return false;
+      if (p?.signCount !== from) return done(false);
       kept.set(id, { ...p, signCount: to });
-      return true;
+      return done(true);
     },
-    forget: async (localpart) => {
+    forget: (localpart) => {
       for (const [id, p] of kept) if (p.localpart === localpart) kept.delete(id);
+      return done(undefined);
     },
-    offer: async (r, challenge) => void challenges.set(r.id, challenge),
-    take: async (r) => {
+    offer: (r, challenge) => done(void challenges.set(r.id, challenge)),
+    take: (r) => {
       const challenge = challenges.get(r.id) ?? null;
       challenges.delete(r.id);
-      return challenge;
+      return done(challenge);
     },
   };
-  const tellPasskeys = async (r: BrowserRow, has: boolean) => (told.push(`${r.localpart} ${has}`), apiUp);
+  const tellPasskeys = (r: BrowserRow, has: boolean) => done((told.push(`${r.localpart} ${has}`), apiUp));
   return { kept, told, ports: { passkeys, rp: RP, tellPasskeys }, down: () => (apiUp = false) };
 }
 
