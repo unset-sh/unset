@@ -90,7 +90,9 @@ config file (tests: `bun test scripts/agent-tool-wrappers.test.ts`). The code re
 profile is active. The dependency auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py trivy:*)`. The launcher passes extra
 arguments only as each CLI's `allow` policy permits (see the tools README). Unscoped Bash
 and WebFetch are not granted. Codex roles disable `shell_tool` because that format has no
-command allowlist. The security reviewers run without worktree isolation because they cannot write. `security-team-lead` may
+command allowlist. Codex cannot make the other review roles (`code-reviewer`, `architecture-reviewer`, `web-designer`)
+read-only: a role file cannot set `sandbox_mode`, and turning off the shell would stop `git diff` and `bun run lint`.
+Their read-only rule is an instruction in Codex and an enforced tool limit only in Claude. The security reviewers run without worktree isolation because they cannot write. `security-team-lead` may
 start the five reviewers, but a subagent cannot start subagents: run it as the main session agent
 (`claude --agent security-team-lead`), unverified until exercised in a fresh session.
 
