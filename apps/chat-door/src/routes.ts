@@ -309,15 +309,16 @@ export function createDoor(deps: DoorDeps) {
           return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
         },
       )
-      // Every chat passkey of this browser's member, after its setup made a new recovery key their wrapped keys miss.
+      // Every chat passkey of this browser's member, after its setup made a new recovery key their wrapped keys miss;
+      // only within its sign-in's challenge, as /passkeys.
       .post("/passkeys/forget", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
         if (!passkeyLimit(hex(browserHash))) return status(429, limited);
         const row = await browsers.findDevice(browserHash, body.deviceId);
         if (row === null) return status(401, { code: "no_session" });
-        return (await forgetPasskeys(passkeyPorts, row)) === "forgotten"
-          ? { forgotten: true }
-          : status(503, { code: "unavailable" });
+        const outcome = await forgetPasskeys(passkeyPorts, row);
+        if (outcome === "expired") return status(403, { code: "sign_in_again" });
+        return outcome === "forgotten" ? { forgotten: true } : status(503, { code: "unavailable" });
       })
       .post("/push/key", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });

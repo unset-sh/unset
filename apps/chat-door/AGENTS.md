@@ -23,7 +23,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   with an unset.cc chat passkey; the redeem then needs an assertion of one of their passkeys (`src/domain/passkey.ts`,
   challenge bound to the ticket's jti, `@simplewebauthn/server`) before the jti is burnt, and releases that passkey's
   wrapped recovery key, which only its PRF output in the page opens. A sign-in draws the 15-minute challenge
-  `POST /passkeys` adds one with; the API hears `passkeys yes` after one is kept and `no` before `/passkeys/forget`.
+  `POST /passkeys` adds one with, and `/passkeys/forget` needs it live too (it does not take it); the API hears
+  `passkeys yes` after one is kept and `no` before a forget.
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row; a browser's next sign-in for the same
   member reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours). Log out has the API
   end the device (only its ticket can sign in to do that) before the row and its lock key go. The door holds a token

@@ -194,8 +194,13 @@ describe("the door's store", () => {
     const [row] = await db.asSuperuser(`SELECT id FROM door.browser WHERE device_id = '${signed.body.deviceId}'`);
     const browserRow = { id: String(row?.id) } as Parameters<typeof store.passkeys.take>[0];
     await store.passkeys.offer(browserRow, new Uint8Array(32), 0);
+    expect(await store.passkeys.held(browserRow)).toBe(false);
     expect(await store.passkeys.take(browserRow)).toBeNull();
+    // Forget needs a live challenge too, and leaves it for the registration that follows.
+    expect((await post(app, "/passkeys/forget", { deviceId: signed.body.deviceId }, signed.browser)).status).toBe(403);
+    await store.passkeys.offer(browserRow, new Uint8Array(32), 900);
     expect((await post(app, "/passkeys/forget", { deviceId: signed.body.deviceId }, signed.browser)).status).toBe(200);
+    expect(await store.passkeys.held(browserRow)).toBe(true);
     expect(await store.passkeys.find(key.id)).toBeNull();
   });
 

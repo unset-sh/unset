@@ -47,6 +47,7 @@ function memory() {
       challenges.delete(r.id);
       return done(challenge);
     },
+    held: (r) => done(challenges.has(r.id)),
   };
   const tellPasskeys = (r: BrowserRow, has: boolean) => done((told.push(`${r.localpart} ${has}`), apiUp));
   return { kept, told, ports: { passkeys, rp: RP, tellPasskeys }, down: () => (apiUp = false) };
@@ -122,15 +123,27 @@ describe("forgetting", () => {
     const world = memory();
     await registered(world);
     await registered(world, OTHER);
+    // A fresh sign-in's challenge, as the page holds right after a setup.
+    const signedIn = (w: ReturnType<typeof memory>) => w.ports.passkeys.offer(row(), new Uint8Array(32), 900);
+    await signedIn(world);
     world.down();
     expect(await forgetPasskeys(world.ports, row())).toBe("unavailable");
     expect(world.kept.size).toBe(2);
     const up = memory();
     const kept = await registered(up);
     await registered(up, OTHER);
+    await signedIn(up);
     expect(await forgetPasskeys(up.ports, row())).toBe("forgotten");
     expect(up.kept.has(kept.id)).toBe(false);
     expect(up.kept.size).toBe(1);
     expect(up.told.at(-1)).toBe(`${LOCAL} false`);
+  });
+
+  test("a browser without a live sign-in challenge forgets nothing, and the API hears nothing", async () => {
+    const world = memory();
+    await registered(world);
+    const told = world.told.length;
+    expect(await forgetPasskeys(world.ports, row())).toBe("expired");
+    expect([world.kept.size, world.told.length]).toEqual([1, told]);
   });
 });

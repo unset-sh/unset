@@ -182,6 +182,11 @@ export function createStore(pool: SQL, sealer: Sealer) {
       }[];
       return taken?.live === true ? new Uint8Array(taken.challenge) : null;
     },
+    async held(row) {
+      const [found] = (await pool`
+        SELECT 1 FROM door.passkey_challenge WHERE browser_id = ${row.id} AND expires_at > now()`) as unknown[];
+      return found !== undefined;
+    },
   };
 
   return { browsers, claims, pushKeys, passkeys };

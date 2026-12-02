@@ -45,6 +45,8 @@ export type Passkeys = {
   offer(row: BrowserRow, challenge: Uint8Array, seconds: number): Promise<void>;
   /** Takes the browser's challenge, once, if it has not run out. */
   take(row: BrowserRow): Promise<Uint8Array | null>;
+  /** Whether the browser holds a challenge that has not run out, leaving it for the registration that follows. */
+  held(row: BrowserRow): Promise<boolean>;
 };
 
 /** This door as a WebAuthn relying party: its own origin and that origin's host. */
@@ -134,13 +136,16 @@ export async function registerPasskey(
 }
 
 /**
- * Forgets every passkey of the row's member, after a new recovery key made their wrapped keys stale. The API hears
- * "none" first: if it cannot, nothing is deleted, and a stale wrapped key only fails to unlock.
+ * Forgets every passkey of the row's member, after a new recovery key made their wrapped keys stale. Only a browser
+ * that just passed a sign-in gate may: one still holding its 15-minute registration challenge (design fix 4), not an
+ * old row's cookie. The API hears "none" first: if it cannot, nothing is deleted, and a stale wrapped key only fails
+ * to unlock.
  */
 export async function forgetPasskeys(
   ports: Pick<PasskeyPorts, "passkeys" | "tellPasskeys">,
   row: BrowserRow,
-): Promise<"forgotten" | "unavailable"> {
+): Promise<"forgotten" | "expired" | "unavailable"> {
+  if (!(await ports.passkeys.held(row))) return "expired";
   if (!(await ports.tellPasskeys(row, false))) return "unavailable";
   await ports.passkeys.forget(row.localpart);
   return "forgotten";

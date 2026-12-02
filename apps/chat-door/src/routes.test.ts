@@ -137,6 +137,7 @@ function memory() {
       challenges.delete(row.id);
       return done(challenge);
     },
+    held: (row) => done(challenges.has(row.id)),
   };
   return {
     rows,
@@ -397,7 +398,14 @@ describe("chat passkeys", () => {
     const again = key.create(PAGE, Buffer.alloc(32).toString("base64url"), SALT);
     const late = await post("/passkeys", { deviceId, response: again.response, wrappedKey: null }, browser);
     expect([late.status, await late.json()]).toEqual([403, { code: "sign_in_again" }]);
-    const forgot = await post("/passkeys/forget", { deviceId }, browser);
+    // An old row's cookie, its sign-in's challenge spent, cannot forget them either.
+    const old = await post("/passkeys/forget", { deviceId }, browser);
+    expect([old.status, await old.json()]).toEqual([403, { code: "sign_in_again" }]);
+    expect(world.kept.size).toBe(1);
+    // A browser fresh from its sign-in can, as the page does after a setup.
+    const fresh = await redeemed();
+    const freshBrowser = { [BROWSER_COOKIE]: browserOf(fresh.response) };
+    const forgot = await post("/passkeys/forget", { deviceId: String(fresh.body.deviceId) }, freshBrowser);
     expect([forgot.status, await forgot.json()]).toEqual([200, { forgotten: true }]);
     expect(world.asked.at(-1)).toBe(`passkeys ${DID} false`);
     expect(world.kept.size).toBe(0);
