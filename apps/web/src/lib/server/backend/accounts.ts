@@ -8,6 +8,7 @@
 import { treaty } from "@elysia/eden";
 import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
+import { CHAT_SETUP } from "../../shell/nav.ts";
 import {
   type Accounts,
   type Device,
@@ -535,13 +536,6 @@ export function createBackendAccounts(options: {
         throw new AppError("service.unavailable");
       }),
 
-    chatSetup: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.chat.setup.get(as(token, deadline));
-        if (result.error) throw new AppError("service.unavailable");
-        return result.data.state;
-      }),
-
     signInServer: (token, deadline) =>
       call(async () => {
         const result = await api.me["sign-in-server"].get(as(token, deadline));
@@ -891,6 +885,13 @@ export function createBackendAccounts(options: {
       const result = await api.me.chat.count.get(as(token, deadline)).catch(() => null);
       const unread: unknown = result?.data?.unread;
       return Number.isSafeInteger(unread) && (unread as number) >= 0 ? (unread as number) : null;
+    },
+
+    // The reminder never fails a page either: any refusal, an unknown state or a backend that is down is "not known".
+    chatSetup: async (token, deadline) => {
+      const result = await api.me.chat.setup.get(as(token, deadline)).catch(() => null);
+      const state: unknown = result?.data?.state;
+      return CHAT_SETUP.find((known) => known === state) ?? null;
     },
 
     devices: (token, deadline) =>

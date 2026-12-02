@@ -12,8 +12,9 @@
 //   server route with its policy and honest results, then the palette lists them.
 // - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.
-// - Messages: with chat configured (CHAT_ORIGIN), the chat page on unset.cc: a link on a phone, the chat box
-//   (components/shell/chat-dock.svelte) on a wider screen, with its count. Without it, it says it is coming.
+// - Messages: with chat configured (CHAT_ORIGIN), the chat box (components/shell/chat-dock.svelte) from unset.cc,
+//   with its count, or a "!" until messages setup is ready; without script, a link to the chat page. Without chat,
+//   it says it is coming.
 // - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
 // - Community (tab): a page with its route and policy; then the entry gets its `route`.
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
@@ -21,6 +22,10 @@ import type { StaticRoute } from "#lib/static-route.ts";
 
 /** One place the shell offers: a link to its route when it runs today, drawn disabled as coming soon without one. */
 export type Destination = Readonly<{ label: string; icon: IconName; route?: StaticRoute }>;
+
+/** Where a member's messages setup stands, as the API's GET /me/chat/setup answers. */
+export const CHAT_SETUP = ["not_started", "key_saved", "ready", "needs_attention"] as const;
+export type ChatSetup = (typeof CHAT_SETUP)[number];
 
 /** A header button that opens a panel saying what is coming there. */
 export type Panel = Readonly<{ id: string; label: string; icon: IconName; empty: string; all: string }>;
@@ -72,6 +77,7 @@ export const SHELL_TEXT = {
   soon: "Soon",
   messages: "Messages",
   messagesWaiting: (count: string) => `Messages, ${count} with new messages`,
+  messagesSetup: "Messages, setup not finished",
   messagesBox: "Messages, from unset.cc",
 } as const;
 

@@ -2,7 +2,7 @@
 // It reads no cookie itself: `locals.member` is what the gate found. Visiting /notifications marks the listed
 // entries seen before the bell is drawn, so the count on that page is the count after the visit. An inbox backend
 // cannot answer leaves the bell unavailable and the page itself drawn. With chat on, the chat icon's count is read
-// beside it; chat being down leaves no count and the page drawn.
+// beside it, with where messages setup stands (the "!" on Messages); chat being down leaves neither and the page drawn.
 import { redirect } from "@sveltejs/kit";
 import { AppError, withErrorParam } from "#lib/errors/index.ts";
 import { viewOf } from "#lib/notifications/view.ts";
@@ -17,10 +17,13 @@ const PAGE_LIMIT = 50;
 
 export const load: LayoutServerLoad = async ({ locals, cookies, url, request }) => {
   const shell = shellFor(locals.member !== undefined, config.CHAT_ORIGIN);
-  if (locals.member === undefined) return { shell, ownActor: null, bell: null, inbox: null, chatUnread: null };
-  // Asked first and awaited last, so it runs beside the inbox; chatCount never throws.
+  if (locals.member === undefined)
+    return { shell, ownActor: null, bell: null, inbox: null, chatUnread: null, chatSetup: null };
+  // Asked first and awaited last, so they run beside the inbox; chatCount and chatSetup never throw.
   const counting =
     shell.chat === null ? Promise.resolve(null) : services().accounts.chatCount(locals.member.token, locals.deadline);
+  const settingUp =
+    shell.chat === null ? Promise.resolve(null) : services().accounts.chatSetup(locals.member.token, locals.deadline);
   // The caller's DID, for links to their own page (`/me/@[actor=actor]`).
   const ownActor = locals.member.did;
   // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
@@ -34,13 +37,13 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request }) 
       if (cause instanceof AppError && cause.code === "service.unavailable") return null;
       throw cause;
     });
-  if (read === null) return { ...unavailable, chatUnread: await counting };
+  if (read === null) return { ...unavailable, chatUnread: await counting, chatSetup: await settingUp };
   if (!read.ok) {
     if (read.sessionEnded) {
       dropCookie(cookies, "session");
       redirect(303, withErrorParam("/login", read.code));
     }
-    return { ...unavailable, chatUnread: await counting };
+    return { ...unavailable, chatUnread: await counting, chatSetup: await settingUp };
   }
   let entries = read.list.entries.flatMap((entry) => {
     const view = viewOf(entry);
@@ -71,5 +74,6 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request }) 
     bell,
     inbox: onInbox ? { entries, more: read.list.more, error: null } : null,
     chatUnread: await counting,
+    chatSetup: await settingUp,
   };
 };

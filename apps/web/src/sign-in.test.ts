@@ -94,6 +94,8 @@ const state = {
   ticketRefusal: null as [number, string] | null,
   /** What `GET /me/chat/count` answers: a count, null, or a failure. */
   chatCount: 0 as number | null | "broken",
+  /** GET /me/chat/setup's state; null answers as a route the API does not have. */
+  chatSetup: null as string | null,
   /** Whether the member's email is confirmed, as `/me/session` says, and what `POST /me/email/check` finds. */
   email: "confirmed" as string,
   /**
@@ -197,6 +199,9 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "POST" && path === "/me/chat/tickets") {
     if (state.ticketRefusal !== null) return problem(...state.ticketRefusal);
     return body.state === STATE ? json(201, { ticket: TICKET }) : problem(422, "invalid_request");
+  }
+  if (method === "GET" && path === "/me/chat/setup" && state.chatSetup !== null) {
+    return json(200, { state: state.chatSetup });
   }
   if (method === "GET" && path === "/me/chat/count") {
     return state.chatCount === "broken" ? problem(500, "failed") : json(200, { unread: state.chatCount });
@@ -446,6 +451,7 @@ beforeEach(() => {
   state.restricted = false;
   state.ticketRefusal = null;
   state.chatCount = 0;
+  state.chatSetup = null;
   state.avatar = undefined;
   state.visibility = "public";
   state.search = { searchEngines: false, aiSearch: false };
@@ -1574,6 +1580,21 @@ describe("chat", () => {
       expect(home.status).toBe(200);
       expect(home.body).not.toContain("with new messages");
       expect(home.body).toContain(`href="${CHAT}/"`);
+    }
+  });
+
+  test("messages_keeps_a_reminder_until_setup_is_ready_and_none_when_it_is_not_known", async () => {
+    for (const [setup, reminded] of [
+      ["key_saved", true],
+      ["needs_attention", true],
+      ["ready", false],
+      ["unheard_of", false],
+      [null, false],
+    ] as const) {
+      state.chatSetup = setup;
+      const home = await (await signedIn()).call("/home");
+      expect(home.status).toBe(200);
+      expect(home.body.includes("Messages, setup not finished"), String(setup)).toBe(reminded);
     }
   });
 

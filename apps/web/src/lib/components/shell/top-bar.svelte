@@ -19,7 +19,7 @@
   import { enhance } from "$app/forms";
   import { badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
-  import { type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
@@ -41,6 +41,7 @@
     ownAvatar,
     bell,
     chatUnread = null,
+    chatSetup = null,
   }: {
     shell: Shell;
     ownActor?: string | null;
@@ -48,14 +49,24 @@
     ownAvatar?: string | null | undefined;
     bell: Bell;
     chatUnread?: number | null;
+    /** Where the member's messages setup stands (GET /me/chat/setup); null when it is not known. */
+    chatSetup?: ChatSetup | null;
   } = $props();
 
   // Messages, with chat on: the box's count while it runs, else the server's; none when it is not known.
   let dock = $state<ChatDock>();
   const chatCount = $derived(dock?.unread() ?? chatUnread);
+  // Until setup is ready, a "!" stays on Messages in place of the count (Figma desktop_setup_closed).
+  const setupDue = $derived(chatSetup !== null && chatSetup !== "ready");
   const chatLabel = $derived(
-    chatCount !== null && chatCount > 0 ? T.messagesWaiting(badgeText(chatCount)) : T.messages,
+    setupDue
+      ? T.messagesSetup
+      : chatCount !== null && chatCount > 0
+        ? T.messagesWaiting(badgeText(chatCount))
+        : T.messages,
   );
+  const chatBadge = $derived(setupDue ? "!" : chatCount !== null && chatCount > 0 ? badgeText(chatCount) : null);
+  let moreButton = $state<HTMLElement | null>(null);
   const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
@@ -210,21 +221,24 @@
           <Icon name="add" size={20} label={T.create} /><Icon name="open" size={16} />
         </Button>
         {#if shell.chat !== null}
-          <!-- A link to the chat page; with script on a wider screen it opens the chat box instead (chat-dock.svelte). -->
+          <!-- A link to the chat page; with script it opens the chat box's menu instead (chat-dock.svelte). -->
           <IconButton
             variant="outline"
             href="{shell.chat}/"
             onclick={(event: MouseEvent) => dock?.toggle(event)}
-            aria-expanded={dock?.isShown() ?? false}
+            aria-expanded={dock?.menuOpen() ?? false}
             class="{control} relative max-sm:hidden"
             icon="comment"
             iconSize={20}
             label={chatLabel}
           >
-            {#if chatCount !== null && chatCount > 0}
+            {#if chatBadge !== null}
               <span
-                class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
-                aria-hidden="true">{badgeText(chatCount)}</span
+                class={[
+                  "absolute -top-1 -right-1 flex items-center justify-center rounded-full bg-primary font-medium text-primary-foreground",
+                  setupDue ? "size-4 text-[0.625rem]" : "h-5 min-w-5 px-1 text-xs",
+                ]}
+                aria-hidden="true">{chatBadge}</span
               >
             {/if}
           </IconButton>
@@ -249,6 +263,7 @@
         {/each}
         <!-- On a phone, Create, Messages and Notifications fold into one menu. -->
         <IconButton
+          bind:ref={moreButton}
           variant="outline"
           popovertarget={ACTIONS}
           popovertargetaction="toggle"
@@ -399,23 +414,44 @@
       </section>
     {/if}
   {/each}
-  <section id={ACTIONS} popover="auto" aria-labelledby="{ACTIONS}-title" class="{panel} right-2 left-2 w-auto">
-    {@render panelTitle(ACTIONS, T.moreActions, false)}
+  <!-- Figma mobile_more: Messages first and highlighted, then Create and Notifications, then Close. -->
+  <section
+    id={ACTIONS}
+    popover="auto"
+    aria-labelledby="{ACTIONS}-title"
+    class="fixed top-18 right-2 bottom-auto left-auto m-0 w-60 flex-col gap-2 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md open:flex"
+  >
+    <h2 id="{ACTIONS}-title" class="pb-1 font-semibold">{T.moreActions}</h2>
     <ul class="flex flex-col gap-1">
+      {#if shell.chat !== null}
+        <li>
+          <!-- With script it opens the chat box's menu, and focus comes back to More (chat-dock.svelte). -->
+          <Button
+            variant="outline"
+            href="{shell.chat}/"
+            rel="external"
+            autofocus
+            class="h-12 w-full"
+            onclick={(event: MouseEvent) => {
+              dock?.toggle(event, moreButton);
+              if (event.defaultPrevented) document.getElementById(ACTIONS)?.hidePopover();
+            }}>{chatLabel}</Button
+          >
+        </li>
+      {/if}
       <li>
         <!-- Autofocus: focus belongs inside the menu it opens. -->
         <!-- svelte-ignore a11y_autofocus -->
-        <button type="button" popovertarget={CREATE} popovertargetaction="show" class="{row} w-full" autofocus>
+        <button
+          type="button"
+          popovertarget={CREATE}
+          popovertargetaction="show"
+          class="{row} w-full"
+          autofocus={shell.chat === null}
+        >
           <Icon name="add" size={20} /><span>{T.create}</span>
         </button>
       </li>
-      {#if shell.chat !== null}
-        <li>
-          <a class="{row} no-underline" href="{shell.chat}/" rel="external">
-            <Icon name="comment" size={20} /><span>{chatLabel}</span>
-          </a>
-        </li>
-      {/if}
       {#each shell.panels as button (button.id)}
         <li>
           <button type="button" popovertarget={button.id} popovertargetaction="show" class="{row} w-full">
@@ -426,6 +462,7 @@
         </li>
       {/each}
     </ul>
+    <Button variant="ghost" class="h-12 w-full" popovertarget={ACTIONS} popovertargetaction="hide">{T.close}</Button>
   </section>
   <section
     id={ACCOUNT}

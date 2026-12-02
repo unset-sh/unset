@@ -25,5 +25,6 @@
   ownActor={data.ownActor}
   ownAvatar={"ownAvatar" in data ? data.ownAvatar : undefined}
   bell={data.bell}
-  chatUnread={data.chatUnread}>{@render children()}</ShellFrame
+  chatUnread={data.chatUnread}
+  chatSetup={data.chatSetup}>{@render children()}</ShellFrame
 >

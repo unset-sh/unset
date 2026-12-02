@@ -18,6 +18,7 @@
     size = "icon-sm",
     iconSize = 16,
     children,
+    ref = $bindable(null),
     ...rest
   }: Omit<ButtonProps, "children"> & {
     icon: IconName;
@@ -33,7 +34,7 @@
   <Tooltip.Root>
     <Tooltip.Trigger>
       {#snippet child({ props })}
-        <Button {...mergeProps(props, rest)} {size}
+        <Button bind:ref {...mergeProps(props, rest)} {size}
           ><Icon name={icon} size={iconSize} {label} />{@render children?.()}</Button
         >
       {/snippet}

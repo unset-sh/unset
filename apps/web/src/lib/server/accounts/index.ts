@@ -8,6 +8,7 @@ import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
 import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
+import type { ChatSetup } from "../../shell/nav.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
  * This checks transport only; the API decides authenticity. */
@@ -234,9 +235,6 @@ export type Refusal = {
  */
 export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 
-/** Where a member's chat setup stands (GET /me/chat/setup). */
-export type ChatSetup = "not_started" | "key_saved" | "ready" | "needs_attention";
-
 /** The versions (dates) of the terms and the privacy notice a member agreed to (#lib/legal/documents.ts). */
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
@@ -263,8 +261,6 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ did: string; expiresAt: string; email: EmailStatus; legal: LegalVersions | null } | null>;
-  /** Where the member's chat setup stands (chat answers `not_started` where it is off); throws when backend cannot say. */
-  chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup>;
   /** The origin of the server that holds the member's account (their OAuth issuer), or null when unknown. */
   signInServer(token: string, deadline: AbortSignal): Promise<string | null>;
   /** Records that the member agreed to these versions now. */
@@ -455,6 +451,8 @@ export type Accounts = {
   ): Promise<{ ok: true; ticket: string } | Refusal>;
   /** How many of the member's conversations have new messages; null when it is not known (chat down included). */
   chatCount(token: string, deadline: AbortSignal): Promise<number | null>;
+  /** Where the member's messages setup stands, for the "!" on Messages; null when it is not known (chat down included). */
+  chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup | null>;
   /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
