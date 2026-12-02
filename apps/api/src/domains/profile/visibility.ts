@@ -6,7 +6,7 @@
 // `profile-visibility`) but the public profile route does not enforce it. Everything on the profile is public until
 // AT Protocol private spaces arrive. The tuples are therefore not reconciled with the PDS records (#92).
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { ProfileVisibility } from "../access/index.ts";
+import type { ProfileVisibility } from "../authz/index.ts";
 
 const page = sh.unset.actor.page;
 
@@ -71,3 +71,13 @@ const OPENNESS: Readonly<Record<Visibility, number>> = { "owner-only": 0, "signe
 
 /** Whether going from `from` to `to` lets fewer people see the profile. */
 export const narrows = (from: Visibility, to: Visibility): boolean => OPENNESS[to] < OPENNESS[from];
+
+/**
+ * Who sees a card: the stricter of the page's level and the card's own (sh.unset.actor.page#cardRef `visibility`).
+ * Absent on the card means the same as the page; a value this version does not know means owner-only.
+ */
+export function cardVisibility(page: Visibility, card: unknown): Visibility {
+  if (card === undefined) return page;
+  const own = isVisibility(card) ? card : "owner-only";
+  return OPENNESS[own] < OPENNESS[page] ? own : page;
+}

@@ -142,6 +142,10 @@ type CardRef = {
      * Where the card sits on the page's grid. A layout hint: other apps may ignore it and lay the cards out their own way. Absent, or a card that overlaps one placed before it, means readers place the card in the next free full-width row, in reading order.
      */
     layout?: GridPlace;
+    /**
+     * Who this card is shown to, within the page's own visibility: readers show it only to viewers both allow, so the stricter one wins. Absent means the same as the page; an unknown value means owner-only.
+     */
+    visibility?: 'public' | 'signed-in' | 'owner-only' | l.UnknownString;
 };
 export type { CardRef };
 /** One place in the page order, and where the card sits on the page's grid. */

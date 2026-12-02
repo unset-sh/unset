@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import { createProfileVisibility, type PageStore } from "./operations.ts";
-import { narrows, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
+import { cardVisibility, narrows, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-25T15:00:00.000Z";
@@ -190,5 +190,22 @@ describe("changing who sees the profile", () => {
       ok: true,
       visibility: "signed-in",
     });
+  });
+});
+
+describe("a card's visibility", () => {
+  test("follows the page when the card names none, and the stricter of the two otherwise", () => {
+    const levels: readonly Visibility[] = ["public", "signed-in", "owner-only"];
+    const table = levels.map((card) => levels.map((page) => cardVisibility(page, card)));
+    expect(table).toEqual([
+      ["public", "signed-in", "owner-only"],
+      ["signed-in", "signed-in", "owner-only"],
+      ["owner-only", "owner-only", "owner-only"],
+    ]);
+    expect(levels.map((page) => cardVisibility(page, undefined))).toEqual([...levels]);
+  });
+
+  test("a value this version does not know is owner-only", () => {
+    expect(cardVisibility("public", "friends")).toBe("owner-only");
   });
 });
