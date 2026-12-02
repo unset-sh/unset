@@ -3,7 +3,7 @@
   import GeneratedAvatar from "#lib/components/avatar/generated-avatar.svelte";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import * as CodeBlock from "#lib/components/ui/code-block/index.ts";
+  import * as CodeBlock from "#lib/components/ui/code-block/index.js";
 
   let {
     name,
