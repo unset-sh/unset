@@ -30,6 +30,7 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
     latestCommit: async () => ({ ok: true, cid: HEAD }),
     loadPage: async () => ({ ok: true, value: page }),
     loadCard: async () => ({ ok: true, value: card, cid: CID }),
+    listRecords: async () => ({ ok: true, records: [] }),
     allocateRkey: () => NEW,
     uploadPicture: () => {
       throw new Error("no picture is uploaded");

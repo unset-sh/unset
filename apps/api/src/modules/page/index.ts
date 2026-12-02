@@ -1,10 +1,11 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
+import { deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
   type DraftPictures,
   inReadingOrder,
@@ -25,6 +26,9 @@ import {
   PageBody,
   PageEditBody,
   PageRefused,
+  PictureConflict,
+  PictureParams,
+  PicturesBody,
   ReadFailed,
   SavedDocumentsBody,
   WriteConflict,
@@ -341,6 +345,109 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
             return status(503, problem(503, reason));
           default:
             return unreachable(reason);
+        }
+      },
+    )
+    .get(
+      "/me/pictures",
+      {
+        authz: { resource: "profile", action: "read" },
+        response: {
+          200: PicturesBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          502: ReadFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The caller's pictures",
+          description:
+            "Every `sh.unset.embed.image` record in the caller's repo (`public`) and personal space (`private`), " +
+            "newest first, read from their PDS, with the cards in either store whose content uses it. A record " +
+            "that breaks the lexicon is left out. A grant without the space permission lists the repo only.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, status }) => {
+        const result = await listPictures({ public: cards, private: privateCards }, session.did);
+        if (result.ok) return { data: result.pictures.map((picture) => ({ ...picture, uses: [...picture.uses] })) };
+        const { failure } = result;
+        switch (failure) {
+          case "session_ended":
+            return status(401, problem(401, failure));
+          case "scope_missing":
+            return status(403, problem(403, failure));
+          case "failed":
+            return status(502, problem(502, failure));
+          case "pds_unreachable":
+            return status(503, problem(503, failure));
+          default:
+            return unreachable(failure);
+        }
+      },
+    )
+    .delete(
+      "/me/pictures/:store/:rkey",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: PictureParams,
+        response: {
+          204: t.Void(),
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: CardMissing,
+          409: PictureConflict,
+          502: WriteFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Delete one of the caller's pictures, and take it out of every card",
+          description:
+            "Removes every use of the picture from the caller's cards in both stores (a markdown card loses its " +
+            "`![…](at://…)` too), then deletes the record: one commit per store, the other store's first. " +
+            "`not_found`: no such picture in `store`. `card_kept`: a card's text names the picture in a form not " +
+            "removed here; nothing was written. `conflict`: the repo or space changed during the delete; read " +
+            "again. A commit that failed after the other store's landed leaves the picture listed; deleting again " +
+            "finishes it.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const result = await deletePicture(
+          { public: cards, private: privateCards },
+          session.did,
+          params.store,
+          params.rkey,
+        );
+        if (result.ok) return status(204, undefined);
+        if ("code" in result) {
+          const { code } = result;
+          switch (code) {
+            case "not_found":
+              return status(404, problem(404, code));
+            case "card_kept":
+            case "conflict":
+              return status(409, problem(409, code));
+            case "unconfirmed":
+              return status(502, problem(502, "failed"));
+            default:
+              return unreachable(code);
+          }
+        }
+        const { failure } = result;
+        switch (failure) {
+          case "session_ended":
+            return status(401, problem(401, failure));
+          case "scope_missing":
+            return status(403, problem(403, failure));
+          case "failed":
+            return status(502, problem(502, failure));
+          case "pds_unreachable":
+            return status(503, problem(503, failure));
+          default:
+            return unreachable(failure);
         }
       },
     );

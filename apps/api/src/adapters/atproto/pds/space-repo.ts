@@ -8,7 +8,7 @@ import type { Agent } from "@atproto/api";
 import { blobCid, recordCid } from "@unset-sh/lexicons";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
-import type { CardLoad, CardRepo } from "../../../domains/profile/card-repo.ts";
+import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/profile/card-repo.ts";
 import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
 import {
   CARD_COLLECTION,
@@ -159,6 +159,32 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
+    },
+    async listRecords(did, collection) {
+      const result = await call(
+        did,
+        async (agent) => {
+          const space = await findSpace(agent, did);
+          const records: ListedRecord[] = [];
+          if (space === undefined) return records;
+          let cursor: string | undefined;
+          do {
+            const data = await xrpc(agent, "com.atproto.space.listRecords", {
+              query: { space, repo: did, collection, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+            });
+            const listed = Array.isArray(data.records) ? (data.records as Json[]) : [];
+            for (const record of listed) {
+              if (typeof record.rkey === "string" && typeof record.cid === "string") {
+                records.push({ rkey: record.rkey, cid: record.cid, value: record.value });
+              }
+            }
+            cursor = listed.length > 0 && typeof data.cursor === "string" ? data.cursor : undefined;
+          } while (cursor !== undefined && records.length < MAX_LISTED);
+          return records;
+        },
+        true,
+      );
+      return result.kind === "ok" ? { ok: true, records: result.value } : { ok: false, failure: failureOf(result) };
     },
     allocateRkey: () => TID.nextStr(),
     // A space record's blobs are uploaded as a repo's are; the space record that names one keeps it.

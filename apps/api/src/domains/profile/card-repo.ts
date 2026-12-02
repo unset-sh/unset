@@ -9,6 +9,12 @@ export type CardLoad =
   | { readonly ok: true; readonly value: unknown; readonly cid: string | null }
   | { readonly ok: false; readonly failure: StoreFailure | "not_found" };
 
+/** One stored record of a collection, as the PDS lists it. */
+export type ListedRecord = { readonly rkey: string; readonly cid: string; readonly value: unknown };
+
+/** shortcut: a listing stops after this many records; page through further when a member can hold more. */
+export const MAX_LISTED = 1000;
+
 export type ApplyRecords = readonly { readonly rkey: string; readonly cid: string }[];
 
 export type CardRepo = {
@@ -20,6 +26,14 @@ export type CardRepo = {
     did: Did,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
   loadCard(did: Did, rkey: string): Promise<CardLoad>;
+  /** Every record of `collection`, up to MAX_LISTED; none when the store does not exist yet. */
+  listRecords(
+    did: Did,
+    collection: string,
+  ): Promise<
+    | { readonly ok: true; readonly records: readonly ListedRecord[] }
+    | { readonly ok: false; readonly failure: StoreFailure }
+  >;
   /** The next sh.unset.card or sh.unset.embed.image record key, a TID. */
   allocateRkey(): string;
   /** A picture's WebP file sent to the member's PDS; a record must still use it. */

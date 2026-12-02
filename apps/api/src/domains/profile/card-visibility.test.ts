@@ -20,6 +20,7 @@ function store(records: Map<string, unknown>, name: string) {
       const value = records.get(`card/${rkey}`);
       return value === undefined ? { ok: false, failure: "not_found" } : { ok: true, value, cid: `${name}-cid` };
     },
+    listRecords: async () => ({ ok: true, records: [] }),
     allocateRkey: () => "unused",
     uploadPicture: async () => ({ ok: false, failure: "failed" }),
     recordCid: async () => "unused",

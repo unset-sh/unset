@@ -1654,7 +1654,8 @@ describe("route access", () => {
           .replaceAll(":rkey", "3jzfcijpj2z2a")
           .replaceAll(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-          .replaceAll(":kind", "follow")}`,
+          .replaceAll(":kind", "follow")
+          .replace(":store", "public")}`,
         {
           method,
           ...requestBody(bodyFor[route]),
@@ -1744,6 +1745,7 @@ describe("route access", () => {
         .replace(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
         .replace(":kind", "follow")
         .replace(":rkey", "3jzfcijpj2z2i")
+        .replace(":store", "public")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");

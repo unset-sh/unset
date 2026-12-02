@@ -179,3 +179,22 @@ export const ReadFailed = Problem(502, ["failed"]);
 export const BadBody = Problem(400, ["invalid_request"]);
 export const WriteConflict = Problem(409, ["conflict"]);
 export const WriteFailed = Problem(502, ["record_invalid", "failed"]);
+
+/** Where a library image lives: the member's repo, or their personal space (domains/profile/pictures.ts). */
+const Store = t.Union([t.Literal("public"), t.Literal("private")]);
+export const PictureParams = closed({ store: Store, rkey: Rkey });
+/** The caller's library images, newest first, each with the cards that use it. */
+export const PicturesBody = closed({
+  data: t.Array(
+    closed({
+      store: Store,
+      rkey: Rkey,
+      cid: Cid,
+      width: t.Integer({ minimum: 1 }),
+      height: t.Integer({ minimum: 1 }),
+      createdAt: t.String(),
+      uses: t.Array(closed({ store: Store, card: Rkey, kind: t.String({ maxLength: 64 }) })),
+    }),
+  ),
+});
+export const PictureConflict = Problem(409, ["conflict", "card_kept"]);
