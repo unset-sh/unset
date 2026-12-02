@@ -508,6 +508,7 @@ describe("backend accounts", () => {
       [422, "animated", { ok: false, code: "picture.animated" }],
       [422, "unreadable", { ok: false, code: "picture.unreadable" }],
       [422, "too_detailed", { ok: false, code: "picture.too_detailed" }],
+      [422, "refused", { ok: false, code: "picture.refused" }],
       [422, "invalid_request", { ok: false, code: "picture.unsupported" }],
       [429, "too_many", { ok: false, code: "picture.too_many" }],
       [503, "busy", { ok: false, code: "picture.busy" }],

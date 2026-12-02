@@ -48,6 +48,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "picture.animated": "Moving pictures can't be added. Use a still JPEG, PNG, WebP or AVIF.",
   "picture.unreadable": "That picture could not be read. It may be damaged. Try saving it again, or use another.",
   "picture.too_detailed": "That picture has too much detail to store. Try a smaller or simpler one.",
+  "picture.refused": "That picture can't be added to unset.sh.",
   "picture.too_many": "You have added 50 pictures today, the most for one day. Try again tomorrow.",
   "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
   "picture.crowded": "Pictures are busy right now. Try again in a minute.",

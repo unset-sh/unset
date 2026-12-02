@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import { createImageUploads, type DraftStore, type ImageConverter, uploadsAllowed } from "./upload.ts";
+import {
+  createImageUploads,
+  type DraftStore,
+  type ImageConverter,
+  type PictureCheck,
+  skipCheckForTestAccounts as clears,
+  uploadsAllowed,
+} from "./upload.ts";
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const image = { webp: new Uint8Array([1]), width: 10, height: 20 };
@@ -34,7 +41,7 @@ describe("uploadsAllowed", () => {
 
 describe("createImageUploads", () => {
   test("a_picture_becomes_a_draft", async () => {
-    const uploads = createImageUploads({ webOrigin: "http://127.0.0.1:8080", convert: converts, drafts: keeps });
+    const uploads = createImageUploads({ check: clears, convert: converts, drafts: keeps });
     expect(uploads.open).toBe(true);
     expect(await uploads.upload(did, new Uint8Array([9]))).toEqual({
       ok: true,
@@ -42,11 +49,11 @@ describe("createImageUploads", () => {
     });
   });
 
-  test("a_real_origin_or_a_missing_worker_or_store_takes_none", async () => {
+  test("a_missing_check_worker_or_store_takes_none", async () => {
     for (const uploads of [
-      createImageUploads({ webOrigin: "https://unset.sh", convert: converts, drafts: keeps }),
-      createImageUploads({ webOrigin: "http://127.0.0.1:8080", convert: undefined, drafts: keeps }),
-      createImageUploads({ webOrigin: "http://127.0.0.1:8080", convert: converts, drafts: undefined }),
+      createImageUploads({ check: undefined, convert: converts, drafts: keeps }),
+      createImageUploads({ check: clears, convert: undefined, drafts: keeps }),
+      createImageUploads({ check: clears, convert: converts, drafts: undefined }),
     ]) {
       expect(uploads.open).toBe(false);
       expect(await uploads.upload(did, new Uint8Array([9]))).toEqual({ ok: false, code: "uploads_off" });
@@ -57,11 +64,21 @@ describe("createImageUploads", () => {
     const refuses: ImageConverter = () => Promise.resolve({ ok: false, code: "animated" });
     const full: DraftStore = { ...keeps, put: () => Promise.resolve({ ok: false }) };
     const down: DraftStore = { ...keeps, put: () => Promise.reject(new Error("down")) };
-    const origin = "http://127.0.0.1:8080";
     const run = (convert: ImageConverter, drafts: DraftStore) =>
-      createImageUploads({ webOrigin: origin, convert, drafts }).upload(did, new Uint8Array([9]));
+      createImageUploads({ check: clears, convert, drafts }).upload(did, new Uint8Array([9]));
     expect(await run(refuses, keeps)).toEqual({ ok: false, code: "animated" });
     expect(await run(converts, full)).toEqual({ ok: false, code: "too_many" });
     expect(await run(converts, down)).toEqual({ ok: false, code: "unavailable" });
+  });
+
+  test("the_check_fails_closed_before_the_worker_sees_the_picture", async () => {
+    let converted = 0;
+    const counts: ImageConverter = (bytes) => (converted++, converts(bytes));
+    const run = (check: PictureCheck) =>
+      createImageUploads({ check, convert: counts, drafts: keeps }).upload(did, new Uint8Array([9]));
+    expect(await run(() => Promise.resolve("refused"))).toEqual({ ok: false, code: "refused" });
+    expect(await run(() => Promise.resolve("unavailable"))).toEqual({ ok: false, code: "unavailable" });
+    expect(await run(() => Promise.reject(new Error("down")))).toEqual({ ok: false, code: "unavailable" });
+    expect(converted).toBe(0);
   });
 });

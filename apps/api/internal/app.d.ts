@@ -1811,7 +1811,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Unprocessable Content";
                         status: 422;
-                        code: "animated" | "invalid_request" | "too_detailed" | "unreadable" | "unsupported";
+                        code: "animated" | "invalid_request" | "refused" | "too_detailed" | "unreadable" | "unsupported";
                     } | {
                         readonly type: "about:blank";
                         readonly title: "Unprocessable Content";

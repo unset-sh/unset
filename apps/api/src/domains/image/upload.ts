@@ -3,9 +3,10 @@
 // their PDS (sh.unset.embed.image) or it expires. Nothing reaches the PDS here: a blob no record uses is never removed
 // by the PDS, so an abandoned upload must stay on our side.
 //
-// Uploads run with no inspection (moderation, fingerprints) mounted, which is allowed only where every account is a
-// test account: the closed list of web origins below. Any other origin refuses before the
-// picture is read, fails closed when unsure, and the list never grows by configuration.
+// Every picture passes a check (`PictureCheck`: hash matching against known abuse, and the like) before the worker sees
+// it. The check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses.
+// Until a provider is chosen, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web
+// origins whose accounts are all test accounts; that list never grows by configuration.
 import type { Did } from "../identity/index.ts";
 
 /** sh.unset.embed.image `image.maxSize`: no draft is ever larger. */
@@ -20,11 +21,12 @@ export type ConvertedImage = { readonly webp: Uint8Array; readonly width: number
 /** Why the worker refused a picture: the worker's own codes (apps/image-worker/src/convert.ts `ConvertCode`). */
 export type PictureCode = "unsupported" | "animated" | "too_large" | "unreadable" | "too_detailed";
 /**
- * Why an upload did not become a draft: the picture's own refusal, or `uploads_off` (this origin may not upload),
+ * Why an upload did not become a draft: the picture's own refusal, `refused` (the check matched it), `uploads_off`
+ * (no check is mounted here),
  * `too_many` (the member's daily drafts are used up), `busy` (the worker is full; try again) or `unavailable` (the
  * worker or the draft store did not answer).
  */
-export type UploadCode = PictureCode | "uploads_off" | "too_many" | "busy" | "unavailable";
+export type UploadCode = PictureCode | "refused" | "uploads_off" | "too_many" | "busy" | "unavailable";
 
 export type ImageConverter = (
   bytes: Uint8Array,
@@ -40,6 +42,9 @@ export type DraftStore = {
   take(did: Did, id: DraftId): Promise<ConvertedImage | undefined>;
 };
 
+/** The moderation port: whether this member may upload these bytes. `unavailable` and a throw both refuse. */
+export type PictureCheck = (did: Did, bytes: Uint8Array) => Promise<"clear" | "refused" | "unavailable">;
+
 /** Origins whose accounts are all test accounts: the local machine, `.test` hosts, and staging. */
 export function uploadsAllowed(webOrigin: string): boolean {
   if (!URL.canParse(webOrigin)) return false;
@@ -50,13 +55,16 @@ export function uploadsAllowed(webOrigin: string): boolean {
   return hostname.endsWith(".test") && (protocol === "http:" || protocol === "https:");
 }
 
+// shortcut: inspects nothing, so it is mounted only on test origins; replace with the chosen provider before real members upload.
+export const skipCheckForTestAccounts: PictureCheck = () => Promise.resolve("clear");
+
 export function createImageUploads(deps: {
-  readonly webOrigin: string;
+  readonly check: PictureCheck | undefined;
   readonly convert: ImageConverter | undefined;
   readonly drafts: DraftStore | undefined;
 }) {
-  const { convert, drafts } = deps;
-  const open = uploadsAllowed(deps.webOrigin) && convert !== undefined && drafts !== undefined;
+  const { check, convert, drafts } = deps;
+  const open = check !== undefined && convert !== undefined && drafts !== undefined;
   return {
     /** Whether this process takes uploads at all: checked before the body is read. */
     open,
@@ -76,7 +84,11 @@ export function createImageUploads(deps: {
       did: Did,
       bytes: Uint8Array,
     ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
-      if (!open || convert === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
+      if (!open || check === undefined || convert === undefined || drafts === undefined) {
+        return { ok: false, code: "uploads_off" };
+      }
+      const checked = await check(did, bytes).catch(() => "unavailable" as const);
+      if (checked !== "clear") return { ok: false, code: checked };
       const converted = await convert(bytes);
       if (!converted.ok) return converted;
       try {

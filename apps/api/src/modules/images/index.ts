@@ -183,7 +183,7 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
             "it inside 2560 px, converts it to sRGB and writes a WebP of at most 1,500,000 bytes with no metadata. " +
             "The answer is a draft `{id, width, height}` that only the caller can use, for a day; a save that names " +
             "it publishes it to the caller's PDS. Nothing reaches the PDS here. `uploads_off`: this deployment takes " +
-            "no uploads (only test deployments do until pictures are checked). `unsupported`, `animated`, " +
+            "no uploads (no picture check is mounted). `refused`: the picture check refused it. `unsupported`, `animated`, " +
             "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
             "used. `busy`: an upload is already running for the caller, or the worker is full; try again.",
           tags: ["images"],
@@ -202,6 +202,7 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
               return status(403, problem(403, code));
             case "too_large":
               return status(413, problem(413, code));
+            case "refused":
             case "unsupported":
             case "animated":
             case "unreadable":

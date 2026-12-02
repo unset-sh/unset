@@ -31,6 +31,7 @@ describe("an upload's answer", () => {
       "picture.animated",
       "picture.unreadable",
       "picture.too_detailed",
+      "picture.refused",
       "picture.too_many",
       "picture.busy",
       "picture.crowded",

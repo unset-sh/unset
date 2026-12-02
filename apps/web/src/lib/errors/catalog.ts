@@ -50,6 +50,8 @@ export const ERROR_CODES = {
   "picture.animated": { status: 422, public: true },
   "picture.unreadable": { status: 422, public: true },
   "picture.too_detailed": { status: 422, public: true },
+  /** The picture check (backend domains/image/upload.ts PictureCheck) refused it. */
+  "picture.refused": { status: 422, public: true },
   "picture.too_many": { status: 429, public: true },
   "picture.busy": { status: 503, public: true },
   /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */

@@ -39,7 +39,7 @@ import { createSealer } from "./adapters/seal/index.ts";
 import { createWebSearch } from "./adapters/searxng/index.ts";
 import { createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
-import { createImageUploads } from "./domains/image/upload.ts";
+import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
@@ -181,10 +181,11 @@ const pages = createProfileVisibility({
   now: () => new Date().toISOString(),
 });
 
-// Picture uploads: the image worker converts, Valkey keeps the drafts. Both or neither are configured (config.ts);
-// neither, or a web origin with real members, answers `uploads_off` (domains/image/upload.ts).
+// Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
+// configured together (config.ts); without them, or without a check (any origin with real members, until a provider
+// is chosen), uploads answer `uploads_off` (domains/image/upload.ts).
 const images = createImageUploads({
-  webOrigin: config.WEB_ORIGIN,
+  check: uploadsAllowed(config.WEB_ORIGIN) ? skipCheckForTestAccounts : undefined,
   convert:
     config.IMAGE_WORKER_URL === undefined
       ? undefined

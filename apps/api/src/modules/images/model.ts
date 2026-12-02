@@ -17,7 +17,7 @@ export const UploadRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "uploads_off"]),
   413: Problem(413, ["payload_too_large", "too_large"]),
-  422: Problem(422, ["invalid_request", "unsupported", "animated", "unreadable", "too_detailed"]),
+  422: Problem(422, ["invalid_request", "refused", "unsupported", "animated", "unreadable", "too_detailed"]),
   429: Problem(429, ["too_many"]),
   503: Problem(503, ["authorization_unavailable", "busy", "unavailable"]),
 } as const;

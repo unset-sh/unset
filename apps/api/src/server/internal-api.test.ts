@@ -1535,6 +1535,7 @@ describe("a picture upload", () => {
 
   test("each_refusal_is_its_status_and_code", async () => {
     const cases = [
+      ["refused", 422],
       ["unsupported", 422],
       ["animated", 422],
       ["unreadable", 422],

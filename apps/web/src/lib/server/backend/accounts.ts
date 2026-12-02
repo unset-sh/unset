@@ -172,6 +172,7 @@ const IMAGES = {
   animated: "picture.animated",
   unreadable: "picture.unreadable",
   too_detailed: "picture.too_detailed",
+  refused: "picture.refused",
   too_many: "picture.too_many",
   busy: "picture.busy",
   unavailable: "picture.unavailable",
