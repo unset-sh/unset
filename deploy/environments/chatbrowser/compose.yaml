@@ -1,0 +1,306 @@
+# The chat browser test's stack (apps/web/e2e): unset.sh and unset.cc on two sites over HTTPS, so the box's
+# Partitioned and __Host- cookies, the frame and WebAuthn behave as deployed. Local only, never shared.
+#   web on https://local.unset.sh, the chat door and the chat page on https://local.unset.cc with /_matrix/client/*
+#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, the API, Postgres, OpenFGA and Valkey.
+# The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
+# (Chromium --host-resolver-rules). Its certificate comes from ../local's CA, which only the test's browser trusts.
+# Bring it up with ./up.sh (secrets, the four images from this checkout, the OpenFGA store and model, the PDS's lexicon
+# account), then run the test from apps/web: `bun run e2e`. The test makes its own members on the PDS each run.
+name: chatbrowser
+
+x-dev: &dev
+  UNSET_ENV: dev
+  UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT (up.sh does)}
+x-postgres: &postgres
+  PG_HOST: postgres
+  PG_PORT: "5432"
+  PG_DATABASE: unset
+  PG_SSLMODE: disable
+
+services:
+  postgres:
+    extends: { file: ../../services/postgres/compose.yaml, service: postgres }
+    secrets: [pg_migrator_password]
+    volumes: !override
+      - postgres-data:/var/lib/postgresql
+      - ../../services/postgres/init/10-openfga.sh:/docker-entrypoint-initdb.d/10-openfga.sh:ro
+      - ../staging/postgres/init-app.sh:/docker-entrypoint-initdb.d/20-app.sh:ro
+  openfga-migrate:
+    extends: { file: ../../services/openfga/compose.yaml, service: openfga-migrate }
+  openfga:
+    extends: { file: ../../services/openfga/compose.yaml, service: openfga }
+    networks: !override [data]
+  valkey:
+    extends: { file: ../../services/valkey/compose.yaml, service: valkey }
+  pds:
+    extends: { file: ../../services/pds/compose.yaml, service: pds }
+    # PDS_LEXICON_AUTHORITY_DID, once up.sh has published the lexicons (pds-accounts.ts).
+    env_file: [secrets/lexicon.env]
+  plc:
+    extends: { file: ../../services/pds/compose.yaml, service: plc }
+  plc-db:
+    extends: { file: ../../services/pds/compose.yaml, service: plc-db }
+  synapse:
+    extends: { file: ../../services/synapse/compose.yaml, service: synapse }
+    build: !reset null
+    image: unset-chatbrowser-synapse:dev
+  synapse-db:
+    extends: { file: ../../services/synapse/compose.yaml, service: synapse-db }
+
+  migrate:
+    image: unset-chatbrowser-api:dev
+    command: ["src/adapters/postgres/migrate-cli.ts"]
+    restart: "no"
+    healthcheck: { disable: true }
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      <<: [*dev, *postgres]
+      PG_USER: migrator
+      PG_PASSWORD_FILE: /run/secrets/pg_migrator_password
+    secrets:
+      [pg_migrator_password, pg_backend_password, pg_backend_auth_password, pg_door_password, pg_indexer_password]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  api:
+    image: unset-chatbrowser-api:dev
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    env_file: [secrets/chat.env, secrets/openfga.env]
+    environment:
+      <<: [*dev, *postgres]
+      UNSET_SERVICE: backend
+      LISTEN_PORT: "8080"
+      PG_USER: backend
+      PG_POOL_MAX: "5"
+      PG_PASSWORD_FILE: /run/secrets/pg_backend_password
+      PG_AUTH_PASSWORD_FILE: /run/secrets/pg_backend_auth_password
+      BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
+      SEAL_KEYRING_FILE: /run/secrets/seal_keyring
+      WEB_ORIGIN: https://local.unset.sh
+      ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
+      OPENFGA_URL: http://openfga:8080
+      OPENFGA_KEY_FILE: /run/secrets/openfga_key
+      PLC_URL: https://plc.local.unset.sh/
+      INTERNAL_HOSTS: pds.local.unset.sh,plc.local.unset.sh,tester-01.pds.local.unset.sh,tester-02.pds.local.unset.sh,tester-03.pds.local.unset.sh,tester-04.pds.local.unset.sh,tester-05.pds.local.unset.sh
+      NODE_EXTRA_CA_CERTS: /run/secrets/pds_ca_cert
+      CHAT_SERVER_URL: http://synapse:8008
+      CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
+      CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
+      # Each run's members take tester-01 and -02 from the last run's (apps/web/e2e/members.ts).
+      HANDLE_VERIFY_TTL_S: "1"
+      HANDLE_INVALID_TTL_S: "1"
+      DID_DOC_CACHE_TTL_S: "1"
+      INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
+      INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/internal_ca
+    secrets:
+      - api_tls_cert
+      - api_tls_key
+      - internal_ca
+      - pg_backend_password
+      - pg_backend_auth_password
+      - better_auth_secret
+      - seal_keyring
+      - atproto_oauth_keyset
+      - openfga_key
+      - pds_ca_cert
+      - chat_ticket_signing_key
+    networks: [app, data, pds, chat]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      openfga: { condition: service_started }
+
+  web:
+    image: unset-chatbrowser-web:dev
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      <<: *dev
+      UNSET_SERVICE: web
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "3000"
+      PUBLIC_ORIGIN: https://local.unset.sh
+      HTTP_ALLOWED_HOSTS: local.unset.sh
+      TRUSTED_PROXY_MODE: socket
+      BACKEND_URL: https://api:8080
+      BACKEND_TLS_CERT_FILE: /run/secrets/web_tls_cert
+      BACKEND_TLS_KEY_FILE: /run/secrets/web_tls_key
+      BACKEND_TLS_CA_FILE: /run/secrets/internal_ca
+      CHAT_ORIGIN: https://local.unset.cc
+      VALKEY_URL: redis://valkey:6379
+      VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      RATE_LIMIT_KEY_FILE: /run/secrets/rate_limit_key
+    secrets: [valkey_password, rate_limit_key, web_tls_cert, web_tls_key, internal_ca]
+    networks: [app, data]
+    depends_on: { api: { condition: service_healthy } }
+
+  chat-door:
+    image: unset-chatbrowser-door:dev
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    env_file: [secrets/chat.env]
+    environment:
+      <<: [*dev, *postgres]
+      UNSET_SERVICE: chat-door
+      LISTEN_PORT: "8080"
+      PUBLIC_ORIGIN: https://local.unset.cc
+      WEB_ORIGIN: https://local.unset.sh
+      CHAT_SERVER_NAME: local.unset.cc
+      COUNT_HOST: 10.250.38.19
+      COUNT_PORT: "8090"
+      CHAT_SERVER_URL: http://synapse:8008
+      API_URL: https://api:8080
+      INTERNAL_TLS_CERT_FILE: /run/secrets/door_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/door_tls_key
+      API_CA_FILE: /run/secrets/internal_ca
+      DOOR_SIGNING_KEY_FILE: /run/secrets/chat_door_signing_key
+      SEAL_KEYRING_FILE: /run/secrets/door_seal_keyring
+      PG_USER: door
+      PG_PASSWORD_FILE: /run/secrets/pg_door_password
+    secrets: [chat_door_signing_key, door_seal_keyring, pg_door_password, door_tls_cert, door_tls_key, internal_ca]
+    networks:
+      app: {}
+      data: {}
+      chat: { ipv4_address: 10.250.38.19 }
+    depends_on: { api: { condition: service_healthy } }
+
+  # The one published port. Inside the stack it holds the names the API and the PDS fetch (the PDS reads web's OAuth
+  # client metadata), on 443 so the API's egress rules hold unchanged.
+  edge:
+    image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    command:
+      - traefik
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls=true
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --log.level=WARN
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    sysctls: { net.ipv4.ip_unprivileged_port_start: 443 }
+    secrets: [edge_tls_cert, edge_tls_key]
+    volumes: ["./traefik:/etc/traefik/dynamic:ro"]
+    ports: ["127.0.0.1:8446:443"]
+    networks:
+      published: {}
+      app: {}
+      chat: {}
+      pds:
+        aliases:
+          - local.unset.sh
+          - local.unset.cc
+          - pds.local.unset.sh
+          - plc.local.unset.sh
+          - tester-01.pds.local.unset.sh
+          - tester-02.pds.local.unset.sh
+          - tester-03.pds.local.unset.sh
+          - tester-04.pds.local.unset.sh
+          - tester-05.pds.local.unset.sh
+
+  # One-shot, `up.sh` runs it: the OpenFGA store and model, in the API image on the data network.
+  openfga-bootstrap:
+    image: unset-chatbrowser-api:dev
+    profiles: [bootstrap]
+    working_dir: /app/packages/authz
+    entrypoint: ["bun"]
+    environment:
+      FGA_URL: http://openfga:8080
+      FGA_KEY_FILE: /run/secrets/openfga_key
+    secrets: [openfga_key]
+    networks: [data]
+
+  # One-shot, `up.sh` runs it: the PDS's lexicon account (pds-accounts.ts).
+  pds-setup:
+    image: unset-chatbrowser-api:dev
+    profiles: [bootstrap]
+    entrypoint: ["bun", "/setup/pds-accounts.ts"]
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/secrets/pds_ca_cert
+    secrets: [pds_admin_password, pds_ca_cert]
+    volumes:
+      - ./pds-accounts.ts:/setup/pds-accounts.ts:ro
+      - ../../../lexicons:/lexicons:ro
+    networks: [pds]
+
+volumes:
+  postgres-data: {}
+  pds-data: {}
+  plc-data: {}
+  synapse-data: {}
+
+networks:
+  published: {}
+  app: { internal: true }
+  data: { internal: true }
+  pds: {}
+  plc: { internal: true }
+  synapse-db: { internal: true }
+  chat:
+    internal: true
+    # Dynamic addresses from the upper half only, so the door's fixed 10.250.38.19 is never taken first.
+    ipam: { config: [{ subnet: 10.250.38.16/28, ip_range: 10.250.38.24/29 }] }
+
+configs:
+  synapse_environment:
+    file: ./synapse.yaml
+  chat_ticket_public_key:
+    file: ../local/secrets/chat-ticket-public-key
+  chat_door_public_key:
+    file: ../local/secrets/chat-door-public-key
+  chat_erase_public_key:
+    file: ../local/secrets/chat-erase-public-key
+
+secrets:
+  postgres_password: { file: ../local/secrets/postgres-password }
+  openfga_db_password: { file: ../local/secrets/openfga-db-password }
+  openfga_config: { file: ../local/secrets/openfga-config.yaml }
+  openfga_key: { file: ../local/secrets/openfga-key }
+  valkey_config: { file: ../local/secrets/valkey.conf }
+  valkey_password: { file: ../local/secrets/valkey-password }
+  rate_limit_key: { file: ../local/secrets/rate-limit-key }
+  pds_jwt_secret: { file: ../local/secrets/pds-jwt-secret }
+  pds_admin_password: { file: ../local/secrets/pds-admin-password }
+  pds_plc_rotation_key: { file: ../local/secrets/pds-plc-rotation-key }
+  plc_db_password: { file: ../local/secrets/plc-db-password }
+  pds_ca_cert: { file: ../local/secrets/pds-ca.crt }
+  synapse_signing_key: { file: ../local/secrets/synapse-signing-key }
+  synapse_macaroon_secret_key: { file: ../local/secrets/synapse-macaroon-secret-key }
+  synapse_form_secret: { file: ../local/secrets/synapse-form-secret }
+  synapse_db_password: { file: ../local/secrets/synapse-db-password }
+  synapse_database.yaml: { file: ../local/secrets/synapse-database.yaml }
+  chat_ticket_signing_key: { file: ../local/secrets/chat-ticket-signing-key }
+  chat_door_signing_key: { file: ../local/secrets/chat-door-signing-key }
+  pg_migrator_password: { file: secrets/pg-migrator-password }
+  pg_backend_password: { file: secrets/pg-backend-password }
+  pg_backend_auth_password: { file: secrets/pg-backend-auth-password }
+  pg_door_password: { file: secrets/pg-door-password }
+  pg_indexer_password: { file: secrets/pg-indexer-password }
+  better_auth_secret: { file: secrets/better-auth-secret }
+  seal_keyring: { file: secrets/seal-keyring.json }
+  door_seal_keyring: { file: secrets/door-seal-keyring.json }
+  atproto_oauth_keyset: { file: secrets/atproto-oauth-keyset.json }
+  internal_ca: { file: secrets/internal-ca.crt }
+  api_tls_cert: { file: secrets/api.crt }
+  api_tls_key: { file: secrets/api.key }
+  web_tls_cert: { file: secrets/web.crt }
+  web_tls_key: { file: secrets/web.key }
+  door_tls_cert: { file: secrets/door.crt }
+  door_tls_key: { file: secrets/door.key }
+  edge_tls_cert: { file: secrets/edge.crt }
+  edge_tls_key: { file: secrets/edge.key }

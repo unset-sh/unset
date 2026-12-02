@@ -1,0 +1,3 @@
+# Synapse settings this stack adds to deploy/services/synapse/homeserver.yaml.
+server_name: local.unset.cc
+public_baseurl: https://local.unset.cc/

@@ -1,0 +1,32 @@
+# The edge's routes (compose.yaml `edge`): web on unset.sh; on unset.cc the client API to Synapse and the rest to the
+# door, with every /login cut out (only the door and the API sign in, from network `chat`); the PLC directory by name, and every other name (the PDS and its handles) to the PDS.
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /run/secrets/edge_tls_cert
+        keyFile: /run/secrets/edge_tls_key
+http:
+  routers:
+    web:
+      rule: "Host(`local.unset.sh`)"
+      service: web
+    matrix:
+      rule: "Host(`local.unset.cc`) && PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`)"
+      service: synapse
+    door:
+      rule: "Host(`local.unset.cc`)"
+      service: door
+    plc:
+      rule: "Host(`plc.local.unset.sh`)"
+      service: plc
+    pds:
+      rule: "PathPrefix(`/`)"
+      priority: 1
+      service: pds
+  services:
+    web: { loadBalancer: { servers: [{ url: "http://web:3000" }] } }
+    synapse: { loadBalancer: { servers: [{ url: "http://synapse:8008" }] } }
+    door: { loadBalancer: { servers: [{ url: "http://chat-door:8080" }] } }
+    plc: { loadBalancer: { servers: [{ url: "http://plc:2582" }] } }
+    pds: { loadBalancer: { servers: [{ url: "http://pds:2583" }] } }
