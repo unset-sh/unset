@@ -1,7 +1,7 @@
 // The `app` schema's tables, as migrations 0005 and later create them. Drizzle Kit reads this file through
 // apps/api/drizzle.config.ts and writes each change's migration into apps/api, which still applies them.
 import { sql } from "drizzle-orm";
-import { boolean, check, customType, index, pgSchema, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, index, pgSchema, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const app = pgSchema("app");
 
@@ -75,13 +75,14 @@ export const chatAccount = app.table(
   "chat_account",
   {
     did: did().primaryKey(),
-    localpart: text().notNull().unique("chat_account_localpart"),
+    localpart: text().notNull(),
     state: text().notNull().default("pending"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
   },
   (table) => [
+    unique("chat_account_localpart").on(table.localpart),
     check("chat_account_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
     check("chat_account_state", sql`${table.state} IN ('pending', 'ready', 'locked', 'deleted')`),
   ],

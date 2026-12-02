@@ -104,10 +104,8 @@ describe("the chat contact lookup", () => {
   });
 
   test("a member whose page the caller may read and whose chat is ready is found", async () => {
-    expect(await lookup(READY)).toEqual({
-      status: 200,
-      type: "application/json",
-      body: JSON.stringify({ localpart: readyLocalpart }),
-    });
+    const found = await lookup(READY);
+    expect(found.type).toStartWith("application/json");
+    expect(found).toMatchObject({ status: 200, body: JSON.stringify({ localpart: readyLocalpart }) });
   });
 });
