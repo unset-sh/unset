@@ -124,10 +124,14 @@ describe("this repository", () => {
       ["brand", []],
       ["card-grid", []],
       ["db", []],
-      ["image-worker", []],
+      ["image-worker", ["@unset-sh/picture-metadata"]],
       ["lexicons", []],
+      ["picture-metadata", []],
       ["rendering", ["@unset-sh/brand"]],
-      ["web", ["@unset-sh/api", "@unset-sh/avatar", "@unset-sh/brand", "@unset-sh/card-grid"]],
+      [
+        "web",
+        ["@unset-sh/api", "@unset-sh/avatar", "@unset-sh/brand", "@unset-sh/card-grid", "@unset-sh/picture-metadata"],
+      ],
     ]);
   });
 
@@ -170,6 +174,11 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual(["api", "lexicons", "web"]);
     expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
     expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
+    expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
+      "image-worker",
+      "picture-metadata",
+      "web",
+    ]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
     expect(
@@ -192,6 +201,7 @@ describe("script output", () => {
         "db=false",
         "image-worker=false",
         "lexicons=false",
+        "picture-metadata=false",
         "rendering=true",
         "web=true",
       ].join("\n") + "\n",
@@ -211,6 +221,7 @@ describe("script output", () => {
         "db=false",
         "image-worker=false",
         "lexicons=false",
+        "picture-metadata=false",
         "rendering=false",
         "web=true",
       ].join("\n") + "\n",
@@ -230,6 +241,7 @@ describe("script output", () => {
         "db=true",
         "image-worker=true",
         "lexicons=true",
+        "picture-metadata=true",
         "rendering=true",
         "web=true",
       ].join("\n") + "\n",
@@ -328,6 +340,7 @@ describe("ci.yml", () => {
       "card-grid": [],
       db: [],
       lexicons: [],
+      "picture-metadata": [],
       rendering: [],
       root: [],
     };
@@ -348,6 +361,9 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "db")).toContain("bun run --filter @unset-sh/db check");
     expect(jobBlock(yml, "card-grid")).toContain(
       "bun run --filter @unset-sh/card-grid check && bun test packages/card-grid",
+    );
+    expect(jobBlock(yml, "picture-metadata")).toContain(
+      "bun run --filter @unset-sh/picture-metadata check && bun test packages/picture-metadata",
     );
     expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
   });

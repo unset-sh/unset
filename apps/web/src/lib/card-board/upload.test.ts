@@ -4,14 +4,21 @@ import { messageOf } from "#lib/errors/index.ts";
 import { fileSize, MAX_PICTURE_BYTES, uploadedOf, uploadPicture } from "./upload.ts";
 
 const DRAFT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
-const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "dunes.jpg", { type: "image/jpeg" });
+/** A JPEG's outline (SOI, Exif with a GPS note, a scan, EOI): enough for the stripper, which reads no pixels. */
+const JPEG = [
+  [0xff, 0xd8],
+  [0xff, 0xe1, 0x00, 0x0c, ...new TextEncoder().encode("Exif\0\0GPS!")],
+  [0xff, 0xda, 0x00, 0x03, 0x01, 0x12, 0x34],
+  [0xff, 0xd9],
+].flat();
+const file = new File([new Uint8Array(JPEG)], "dunes.jpg", { type: "image/jpeg" });
 const plain = (status: number, code: string) =>
   new Response(`${code}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
 describe("an upload's answer", () => {
   test("a draft is added with the file's name and size", async () => {
     const answer = Response.json({ id: DRAFT, width: 2560, height: 1440 }, { status: 201 });
-    expect(await uploadedOf(answer, file)).toEqual({ ok: true, draft: DRAFT, name: "dunes.jpg", size: 3 });
+    expect(await uploadedOf(answer, file)).toEqual({ ok: true, draft: DRAFT, name: "dunes.jpg", size: file.size });
   });
 
   test("every picture refusal says what to do in the catalog's words", async () => {
@@ -62,7 +69,27 @@ describe("sending a picture", () => {
     expect(seen[0]?.url).toBe("/me/images");
     expect(seen[0]?.init?.method).toBe("POST");
     expect(seen[0]?.init?.redirect).toBe("manual");
-    expect((seen[0]?.init?.body as FormData).get("picture")).toBeInstanceOf(File);
+    const sent = (seen[0]?.init?.body as FormData).get("picture");
+    if (!(sent instanceof File)) throw new Error("no picture sent");
+    // Sent without its Exif and under a neutral name; the member still sees their own file's name.
+    expect([...new Uint8Array(await sent.arrayBuffer())]).toEqual([
+      0xff, 0xd8, 0xff, 0xda, 0x00, 0x03, 0x01, 0x12, 0x34, 0xff, 0xd9,
+    ]);
+    expect(sent.name).toBe("picture");
+    expect(sent.type).toBe("image/jpeg");
+  });
+
+  test("a file that is not a picture, or not a whole one, is refused before it is sent", async () => {
+    let sent = 0;
+    const send = (async () => {
+      sent += 1;
+      return Response.json({ id: DRAFT }, { status: 201 });
+    }) as unknown as typeof fetch;
+    const gif = new File([new TextEncoder().encode("GIF89a")], "a.gif", { type: "image/gif" });
+    const cut = new File([new Uint8Array(JPEG.slice(0, 20))], "cut.jpg", { type: "image/jpeg" });
+    expect(await uploadPicture(gif, "/me/images", send)).toMatchObject({ message: messageOf("picture.unsupported") });
+    expect(await uploadPicture(cut, "/me/images", send)).toMatchObject({ message: messageOf("picture.unreadable") });
+    expect(sent).toBe(0);
   });
 
   test("a file over 30 MB is refused before it is sent, and a failed send is unavailable", async () => {

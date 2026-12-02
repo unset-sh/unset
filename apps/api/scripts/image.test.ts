@@ -70,6 +70,7 @@ describe("the build context", () => {
       "!packages/card-grid/package.json",
       "!packages/db/package.json",
       "!packages/lexicons/package.json",
+      "!packages/picture-metadata/package.json",
       "!packages/rendering/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,

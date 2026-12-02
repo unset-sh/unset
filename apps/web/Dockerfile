@@ -30,6 +30,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/db/package.json packages/db/
 COPY packages/lexicons/package.json packages/lexicons/
+COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml).
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
@@ -47,6 +48,8 @@ COPY packages/brand/logo /app/packages/brand/logo
 COPY packages/brand/source.json /app/packages/brand/
 # @unset-sh/card-grid is the workspace's packages/card-grid: its sources, which the build bundles.
 COPY packages/card-grid/src /app/packages/card-grid/src
+# @unset-sh/picture-metadata strips a picture in the browser before upload: its sources, which the build bundles.
+COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 RUN bun run build
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
