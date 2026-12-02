@@ -6,14 +6,14 @@
 // added here.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../domains/authz/index.ts";
-import { IMAGE_AUTHZ, type ImageDeps, imageRoutes } from "../modules/images/index.ts";
-import { HEALTH_AUTHZ, type HealthDeps, healthRoutes } from "../modules/health/index.ts";
-import { NOTIFICATION_AUTHZ, type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
-import { PAGE_AUTHZ, type PageDeps, pageRoutes } from "../modules/page/index.ts";
-import { PASSKEY_AUTHZ, type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
-import { PROFILE_AUTHZ, type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
-import { SEARCH_AUTHZ, type SearchDeps, searchRoutes } from "../modules/search/index.ts";
-import { SESSION_AUTHZ, type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
+import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
+import { type HealthDeps, healthRoutes } from "../modules/health/index.ts";
+import { type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
+import { type PageDeps, pageRoutes } from "../modules/page/index.ts";
+import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
+import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
+import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
+import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
@@ -29,22 +29,6 @@ export type InternalApiDeps = HealthDeps &
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
-
-/**
- * What each route needs before it runs: `public`, no session; `caller`, a session and nothing
- * more, for a route that only says who the caller is; or the resource and action the authorizer is asked about.
- * Each module lists its own; internal-api.test.ts fails a route missing here, so no route can skip the question.
- */
-export const ROUTE_AUTHZ = {
-  ...HEALTH_AUTHZ,
-  ...SESSION_AUTHZ,
-  ...PROFILE_AUTHZ,
-  ...PAGE_AUTHZ,
-  ...IMAGE_AUTHZ,
-  ...PASSKEY_AUTHZ,
-  ...NOTIFICATION_AUTHZ,
-  ...SEARCH_AUTHZ,
-} as const;
 
 /**
  * A throwing `may` is no decision: the same `unavailable` a route already refuses with 503, before it calls the PDS,

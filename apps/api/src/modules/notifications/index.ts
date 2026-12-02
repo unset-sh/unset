@@ -1,7 +1,8 @@
 // The caller's notification inbox: the newest entries, marking them seen, and dismissing them. Each route asks
 // the authorizer before it acts. Looking (GET) changes nothing; opening the bell or the page is a separate POST.
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/authz/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -13,13 +14,6 @@ export type NotificationDeps = {
   readonly notifications: NotificationsPort;
   readonly authorizer: Authorizer;
 };
-
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
-export const NOTIFICATION_AUTHZ = {
-  "GET /me/notifications": { resource: "account", action: "read_notifications" },
-  "POST /me/notifications/seen": { resource: "account", action: "manage_notifications" },
-  "POST /me/notifications/dismissals": { resource: "account", action: "manage_notifications" },
-} as const;
 
 const bodyOf = (entry: {
   readonly id: string;
@@ -36,13 +30,12 @@ const bodyOf = (entry: {
 });
 
 export function notificationRoutes({ sessions, notifications, authorizer }: NotificationDeps) {
-  const allowed = (headers: Headers, action: "read_notifications" | "manage_notifications") =>
-    ownAccountSession(sessions, authorizer, headers, action);
-
   return new Elysia({ name: "notifications" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/me/notifications",
       {
+        authz: { resource: "account", action: "read_notifications" },
         query: NotificationQuery,
         response: {
           200: NotificationList,
@@ -62,10 +55,6 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
         },
       },
       async ({ request, query, status }) => {
-        const session = await allowed(request.headers, "read_notifications");
-        if (session === "no_session") return status(401, problem(401, "no_session"));
-        if (session === "authorization_unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (session === "forbidden") return status(403, problem(403, "forbidden"));
         const result = await notifications.list(request.headers, query.limit ?? PAGE_LIMIT, query.cursor);
         if (!result.ok) return status(401, problem(401, "no_session"));
         const { entries, count, more } = result.list;
@@ -80,6 +69,7 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
     .post(
       "/me/notifications/seen",
       {
+        authz: { resource: "account", action: "manage_notifications" },
         parse: "json",
         body: SeenBody,
         response: {
@@ -99,10 +89,6 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
         },
       },
       async ({ request, body, status }) => {
-        const session = await allowed(request.headers, "manage_notifications");
-        if (session === "no_session") return status(401, problem(401, "no_session"));
-        if (session === "authorization_unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (session === "forbidden") return status(403, problem(403, "forbidden"));
         const result = await notifications.markSeen(request.headers, body.upTo);
         if (!result.ok && result.reason === "no_session") return status(401, problem(401, "no_session"));
         if (!result.ok) return status(422, problem(422, "invalid_request"));
@@ -112,6 +98,7 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
     .post(
       "/me/notifications/dismissals",
       {
+        authz: { resource: "account", action: "manage_notifications" },
         parse: "json",
         body: DismissBody,
         response: {
@@ -131,10 +118,6 @@ export function notificationRoutes({ sessions, notifications, authorizer }: Noti
         },
       },
       async ({ request, body, status }) => {
-        const session = await allowed(request.headers, "manage_notifications");
-        if (session === "no_session") return status(401, problem(401, "no_session"));
-        if (session === "authorization_unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (session === "forbidden") return status(403, problem(403, "forbidden"));
         const result =
           "ids" in body
             ? await notifications.dismiss(request.headers, body.ids)

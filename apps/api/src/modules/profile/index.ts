@@ -1,7 +1,8 @@
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -27,20 +28,13 @@ export type ProfileDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
-export const PROFILE_AUTHZ = {
-  "GET /me/profile": { resource: "profile", action: "read" },
-  "PATCH /me/profile": { resource: "profile", action: "update" },
-  // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now,
-  // so this route intentionally does not check it.
-  "GET /users/:actor/profile": "public",
-} as const;
-
 export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }: ProfileDeps) {
   return new Elysia({ name: "profile" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/me/profile",
       {
+        authz: { resource: "profile", action: "read" },
         response: {
           200: ProfileBody,
           401: ProfileRefused[401],
@@ -59,12 +53,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           tags: ["profile"],
         },
       },
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, status }) => {
         const result = await profiles.get(session.did);
         if (result.ok) return result.profile;
         const { reason } = result;
@@ -86,6 +75,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .patch(
       "/me/profile",
       {
+        authz: { resource: "profile", action: "update" },
         parse: "json",
         body: ProfileEditBody,
         response: {
@@ -111,12 +101,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           tags: ["profile"],
         },
       },
-      async ({ request, body, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, body, status }) => {
         const result = await profiles.edit(session.did, body);
         if (result.ok) return result.profile;
         if (result.reason === "field_refused") return status(400, fieldProblem(400, result.code, result.field));
@@ -146,6 +131,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .get(
       "/users/:actor/profile",
       {
+        public: true,
         params: ActorParam,
         response: {
           200: PublicProfileBody,

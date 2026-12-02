@@ -3,7 +3,8 @@
 // authorizer about the profile, as the page routes do. `GET /users/:actor/images/...`
 // answers anyone the file of a library image, read from its owner's PDS, for web to show on a page.
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -39,21 +40,15 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
 };
 
-export const IMAGE_AUTHZ = {
-  "POST /me/images": { resource: "profile", action: "update" },
-  // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
-  "GET /users/:actor/images/:rkey/:cid": "public",
-  // The avatar is part of the public profile record, as its name is.
-  "GET /users/:actor/avatar": "public",
-} as const;
-
 export function imageRoutes({ sessions, images, libraryImages, authorizer }: ImageDeps) {
   // One upload per member at a time in this process, so one account cannot hold several 30 MB bodies at once.
   const uploading = new Set<string>();
   return new Elysia({ name: "images" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/users/:actor/images/:rkey/:cid",
       {
+        public: true,
         params: LibraryImageParams,
         response: {
           200: t.ArrayBuffer(),
@@ -96,6 +91,7 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
     .get(
       "/users/:actor/avatar",
       {
+        public: true,
         params: AvatarParams,
         query: AvatarQuery,
         response: {
@@ -139,6 +135,7 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
     .post(
       "/me/images",
       {
+        authz: { resource: "profile", action: "update" },
         parse: "arrayBuffer",
         body: t.ArrayBuffer({ minByteLength: 1, maxByteLength: MAX_UPLOAD_BYTES }),
         response: {
@@ -165,12 +162,7 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
           tags: ["images"],
         },
       },
-      async ({ request, body, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, body, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
         if (uploading.has(session.did)) return status(503, problem(503, "busy"));
         uploading.add(session.did);

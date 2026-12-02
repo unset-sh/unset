@@ -40,8 +40,10 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
   `service.ts` the framework-free port, only when the feature needs one. Product rules belong in `src/domains/`; SDKs in `src/adapters/`.
   `src/main.ts` wires dependencies.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
-  factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks; register new groups in
-  `ROUTE_AUTHZ` with their access policy.
+  factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
+  `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros: `public: true`,
+  `caller: true` (a session) or `authz: { resource, action }` (a session the authorizer allows); the handler then
+  receives `session`.
 - Follow [API conventions](docs/api-conventions.md): plural kebab-case resources, methods for verbs, `/me`
   for the caller, `/users/:did` with the full DID, PATCH for partial edits, RFC 9457 problems with `code` and
   `field`, and `{data, cursor}` lists. Internal member UUIDs never become external member identities.
@@ -63,7 +65,7 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
 - Route authentication does not replace object authorization. Use `may()` and refuse deny/unavailable.
   Test anonymous, wrong-member, revoked/expired-session and provider-failure paths.
 - For every new or changed route, record whether it is intentionally public or which resource/permission
-  it requires. Check `ROUTE_AUTHZ` and the handler/service's object-level enforcement. Keep the model and
+  it requires. Check the route's authz macro and the handler/service's object-level enforcement. Keep the model and
   SDK in `packages/authz`; test cross-user and cross-organisation denial where applicable. If the operation
   changes projected relationships, define tuple creation/removal and recovery from stale or failed writes.
 - Profile visibility (`public`, `signed-in`, `owner-only`) is advisory for now (Alex, 2026-11-30): saved, not

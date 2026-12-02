@@ -6,11 +6,11 @@
 const SDK_HOMES = [
   // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
   // HTTP shell in src/server/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
-  // problem and schema pieces every model shares, and live documentation); and the published
-  // type. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
+  // problem and schema pieces every model shares, the authz macros and their test, and live documentation); and the published
+  // type with the script that declares it. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema|openapi)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|internal/app\\.d\\.ts$)",
+    home: "^(src/server/(internal-api|serve|problem|schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|internal/app\\.d\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },

@@ -3,7 +3,8 @@ import { type Did, parseDid } from "../domains/identity/index.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
-import { internalApi, ROUTE_AUTHZ } from "./internal-api.ts";
+import { routeAuthz } from "./authz.ts";
+import { internalApi } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 import type { OAuthClientMetadata } from "../modules/session/service.ts";
@@ -1359,9 +1360,12 @@ describe("route access", () => {
     );
   };
 
-  test("every route says what it needs, and every entry is a route", () => {
-    const routes = internalApi(testDeps()).routes.map((r) => `${r.method} ${r.path}`);
-    expect(routes.toSorted()).toEqual(Object.keys(ROUTE_AUTHZ).toSorted());
+  // What each route declared through the authz macros (server/authz.ts).
+  const ROUTE_AUTHZ = routeAuthz(internalApi(testDeps()));
+
+  test("every route says what it needs", () => {
+    const undeclared = Object.entries(ROUTE_AUTHZ).filter(([, need]) => need === undefined);
+    expect(undeclared).toEqual([]);
   });
 
   test("a throwing check is no decision: 503, and nothing after it runs", async () => {
@@ -1413,7 +1417,7 @@ describe("route access", () => {
     for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
       asked.length = 0;
       const response = await call(app, route);
-      if (access === "public" || access === "caller") {
+      if (access === undefined || access === "public" || access === "caller") {
         expect({ route, asked }).toEqual({ route, asked: [] });
         continue;
       }

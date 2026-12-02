@@ -1078,9 +1078,9 @@
       "claude_source_path": ".agents/specialists/claude/api-engineer.md",
       "codex_source_path": ".agents/specialists/codex/api-engineer.toml",
       "claude_path": ".claude/agents/api-engineer.md",
-      "claude_sha256": "63a04c7698206741a0010cf363daa5d596fb5e0e600d5b4f514ebde89da86a47",
+      "claude_sha256": "c747bd48796a008dabe9eea9957ee379252694eea1f6f04a25f425067480986f",
       "codex_path": ".codex/agents/api-engineer.toml",
-      "codex_sha256": "af8ad6f8031a066084236800a3e84d9eab169fa380d14bd20c8500f1bf608a01",
+      "codex_sha256": "91d00af1d4f7004f1977daa5b48619a66c74339f4ab89ec6a683dfa34792d96d",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {

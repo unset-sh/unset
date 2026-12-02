@@ -1,6 +1,7 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
@@ -29,19 +30,13 @@ export type PageDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
-export const PAGE_AUTHZ = {
-  "GET /me/page": { resource: "profile", action: "read" },
-  "GET /me/page/documents": { resource: "profile", action: "read" },
-  "PATCH /me/page": { resource: "profile", action: "update" },
-  "PATCH /me/page/documents": { resource: "profile", action: "update" },
-} as const;
-
 export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageDeps) {
   return new Elysia({ name: "page" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/me/page/documents",
       {
+        authz: { resource: "profile", action: "read" },
         response: {
           200: OwnedDocumentsBody,
           401: PageRefused[401],
@@ -59,12 +54,7 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
           tags: ["page"],
         },
       },
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, status }) => {
         const result = await readOwnedDocuments(cards, session.did);
         if (result.ok) {
           return { cards: result.cards.map((card) => ({ ...card })) };
@@ -87,6 +77,7 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
     .patch(
       "/me/page/documents",
       {
+        authz: { resource: "profile", action: "update" },
         parse: "json",
         body: DocumentEditBody,
         response: {
@@ -140,12 +131,7 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
           tags: ["page"],
         },
       },
-      async ({ request, body, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, body, status }) => {
         const seen = new Set<string>();
         // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
         // never both edited and deleted.
@@ -169,6 +155,7 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
     .get(
       "/me/page",
       {
+        authz: { resource: "profile", action: "read" },
         response: {
           200: PageBody,
           401: PageRefused[401],
@@ -185,12 +172,7 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
           tags: ["page"],
         },
       },
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, status }) => {
         const result = await pages.get(session.did);
         if (result.ok) return { visibility: result.visibility };
         const { reason } = result;
@@ -211,6 +193,7 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
     .patch(
       "/me/page",
       {
+        authz: { resource: "profile", action: "update" },
         parse: "json",
         body: PageEditBody,
         response: {
@@ -236,12 +219,7 @@ export function pageRoutes({ sessions, pages, cards, images, authorizer }: PageD
           tags: ["page"],
         },
       },
-      async ({ request, body, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, body, status }) => {
         const result = await pages.set(session.did, body.visibility);
         if (result.ok) return { visibility: result.visibility };
         const { reason } = result;

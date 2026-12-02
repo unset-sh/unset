@@ -3,7 +3,8 @@
 // call (src/adapters/auth), so web codes against this contract and this error shape, never Better Auth's own routes,
 // which are not mounted (docs/api-conventions.md).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/authz/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import {
   answers,
@@ -34,17 +35,6 @@ export type SessionDeps = {
   readonly oauthClientMetadata: () => OAuthClientMetadata;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
-export const SESSION_AUTHZ = {
-  "GET /auth/oauth-client-metadata": "public",
-  "POST /auth/sign-in/atproto": "public",
-  "POST /auth/sign-in/atproto/callback": "public",
-  "POST /auth/sign-out": "caller",
-  "GET /me/session": "caller",
-  "GET /me/sessions": { resource: "account", action: "manage_security" },
-  "DELETE /me/sessions/:id": { resource: "account", action: "manage_security" },
-} as const;
-
 const body = (s: SessionSummary) => ({
   ...s,
   createdAt: s.createdAt.toISOString(),
@@ -53,12 +43,13 @@ const body = (s: SessionSummary) => ({
 
 export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: SessionDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
-  const allowed = (headers: Headers) => ownAccountSession(sessions, authorizer, headers, "manage_security");
 
   return new Elysia({ name: "session" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/auth/oauth-client-metadata",
       {
+        public: true,
         response: { 200: ClientMetadata, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
           summary: "The OAuth client's public registration document",
@@ -72,6 +63,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .post(
       "/auth/sign-in/atproto",
       {
+        public: true,
         parse: "json",
         body: SignInBody,
         response: {
@@ -106,6 +98,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .post(
       "/auth/sign-in/atproto/callback",
       {
+        public: true,
         parse: "json",
         body: CallbackBody,
         response: {
@@ -141,6 +134,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .post(
       "/auth/sign-out",
       {
+        caller: true,
         response: {
           204: t.Undefined(),
           401: NoSession,
@@ -167,6 +161,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .get(
       "/me/session",
       {
+        caller: true,
         response: { 200: SessionInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
           summary: "The caller's session: whose it is and when it ends",
@@ -177,16 +172,12 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
           tags: ["auth"],
         },
       },
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        return session === null
-          ? status(401, problem(401, "no_session"))
-          : { did: session.did, expiresAt: session.expiresAt.toISOString() };
-      },
+      ({ session }) => ({ did: session.did, expiresAt: session.expiresAt.toISOString() }),
     )
     .get(
       "/me/sessions",
       {
+        authz: { resource: "account", action: "manage_security" },
         response: {
           200: SessionList,
           401: DevicesRefused[401],
@@ -204,10 +195,6 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         },
       },
       async ({ request, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await sessions.list(request.headers);
         if (result.ok) return { data: result.sessions.map(body) };
         if (result.reason === "sign_in_again") return status(403, problem(403, result.reason));
@@ -217,6 +204,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .delete(
       "/me/sessions/:id",
       {
+        authz: { resource: "account", action: "manage_security" },
         params: SessionId,
         response: {
           204: t.Undefined(),
@@ -237,10 +225,6 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         },
       },
       async ({ request, params, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const outcome = await sessions.end(request.headers, params.id);
         switch (outcome) {
           case "ok":

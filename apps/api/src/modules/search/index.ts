@@ -1,23 +1,20 @@
 // Web search for a signed-in member. A session is all it needs: it reads nothing of anyone's, so there is no resource
 // to ask the authorizer about. The query is never logged; it leaves the stack only through the provider.
 import { Elysia } from "elysia";
+import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
-import type { SessionsPort } from "../session/service.ts";
 import { SearchRefused, WebResults, WebSearchQuery } from "./model.ts";
 import type { WebSearchPort } from "./service.ts";
 
-export type SearchDeps = {
-  readonly sessions: Pick<SessionsPort, "current">;
+export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
-export const SEARCH_AUTHZ = { "GET /search/web": "caller" } as const;
-
-export function searchRoutes({ sessions, searchWeb }: SearchDeps) {
-  return new Elysia({ name: "search" }).get(
+export function searchRoutes({ sessions, searchWeb, authorizer }: SearchDeps) {
+  return new Elysia({ name: "search" }).use(authz({ sessions, authorizer })).get(
     "/search/web",
     {
+      caller: true,
       query: WebSearchQuery,
       response: {
         200: WebResults,
@@ -34,8 +31,7 @@ export function searchRoutes({ sessions, searchWeb }: SearchDeps) {
         tags: ["search"],
       },
     },
-    async ({ request, query, status }) => {
-      if ((await sessions.current(request.headers)) === null) return status(401, problem(401, "no_session"));
+    async ({ query, status }) => {
       const found = await searchWeb(query.q);
       if (!found.ok) return status(503, problem(503, "search_unavailable"));
       return { data: found.results.map((result) => ({ ...result })) };

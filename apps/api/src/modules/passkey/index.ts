@@ -2,7 +2,8 @@
 // the authorizer before it acts; Better Auth's passkey plugin then does the WebAuthn and
 // keeps the rows (src/adapters/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/authz/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { ProfilesPort } from "../profile/service.ts";
@@ -29,25 +30,17 @@ export type PasskeyDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
-export const PASSKEY_AUTHZ = {
-  "GET /me/passkeys": { resource: "account", action: "manage_security" },
-  "POST /me/passkey-registrations": { resource: "account", action: "manage_security" },
-  "POST /me/passkeys": { resource: "account", action: "manage_security" },
-  "PATCH /me/passkeys/:id": { resource: "account", action: "manage_security" },
-  "DELETE /me/passkeys/:id": { resource: "account", action: "manage_security" },
-} as const;
-
 const body = (p: PasskeySummary) => ({ ...p, createdAt: p.createdAt.toISOString() });
 
 export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: PasskeyDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
-  const allowed = (headers: Headers) => ownAccountSession(sessions, authorizer, headers, "manage_security");
 
   return new Elysia({ name: "passkey" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/me/passkeys",
       {
+        authz: { resource: "account", action: "manage_security" },
         response: {
           200: PasskeyList,
           401: PasskeyRefused[401],
@@ -64,10 +57,6 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         },
       },
       async ({ request, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.list(request.headers);
         if (!result.ok) return status(401, problem(401, result.reason));
         return { data: result.passkeys.map(body) };
@@ -76,6 +65,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .post(
       "/me/passkey-registrations",
       {
+        authz: { resource: "account", action: "manage_security" },
         response: {
           201: RegistrationStarted,
           401: AddRefused[401],
@@ -93,15 +83,11 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
           tags: ["passkey"],
         },
       },
-      async ({ request, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
+      async ({ session, request, status }) => {
         // The member's authenticator shows this name for the account: their handle when it verifies, else their DID.
         // Never the placeholder email or the member's id, which the plugin would use without it.
-        const profile = await profiles.get(caller.did);
-        const userName = profile.ok ? (profile.profile.handle ?? caller.did) : caller.did;
+        const profile = await profiles.get(session.did);
+        const userName = profile.ok ? (profile.profile.handle ?? session.did) : session.did;
         const result = await passkeys.startRegistration(request.headers, userName);
         if (result.ok) return status(201, result.registration);
         const { reason } = result;
@@ -118,6 +104,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .post(
       "/me/passkeys",
       {
+        authz: { resource: "account", action: "manage_security" },
         parse: "json",
         body: RegistrationAnswer,
         response: {
@@ -139,10 +126,6 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         },
       },
       async ({ request, body: answer, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.finishRegistration(request.headers, answer);
         if (result.ok) return status(201, body(result.passkey));
         const { reason } = result;
@@ -163,6 +146,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .patch(
       "/me/passkeys/:id",
       {
+        authz: { resource: "account", action: "manage_security" },
         parse: "json",
         params: PasskeyId,
         body: PasskeyRename,
@@ -184,10 +168,6 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         },
       },
       async ({ request, params, body: { name }, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.rename(request.headers, params.id, name);
         if (result.ok) return body(result.passkey);
         const { reason } = result;
@@ -204,6 +184,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .delete(
       "/me/passkeys/:id",
       {
+        authz: { resource: "account", action: "manage_security" },
         params: PasskeyId,
         response: {
           204: t.Undefined(),
@@ -224,10 +205,6 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         },
       },
       async ({ request, params, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.remove(request.headers, params.id);
         switch (result) {
           case "ok":

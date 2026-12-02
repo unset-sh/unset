@@ -1,20 +1,19 @@
 // Readiness: whether the server can serve requests now.
 import { Elysia } from "elysia";
+import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { HealthOk, HealthUnavailable } from "./model.ts";
 
-export type HealthDeps = {
+export type HealthDeps = AuthzDeps & {
   /** True when every dependency a request needs can be reached now. Never throws. */
   readonly ready: () => Promise<boolean>;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_AUTHZ`). */
-export const HEALTH_AUTHZ = { "GET /health": "public" } as const;
-
-export function healthRoutes({ ready }: HealthDeps) {
-  return new Elysia({ name: "health" }).get(
+export function healthRoutes({ ready, sessions, authorizer }: HealthDeps) {
+  return new Elysia({ name: "health" }).use(authz({ sessions, authorizer })).get(
     "/health",
     {
+      public: true,
       // The origin gate (internal-api.ts) refuses a cookie without web's Origin on every route, this one too.
       response: { 200: HealthOk, 403: UNTRUSTED_ORIGIN, 503: HealthUnavailable, ...ALWAYS },
       detail: {
