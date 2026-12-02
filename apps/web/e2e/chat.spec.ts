@@ -267,11 +267,9 @@ async function noViolations(page: Page, name: string) {
     const { violations } = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
-    const found = violations
-      .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" >> ")} ${n.failureSummary}`))
-      // shortcut: axe reads the account button's avatar glyphs (aria-hidden SVG text, random per DID) as its visible
-      // label; drop this once generated-avatar.svelte's glyphs stop counting as text, or axe skips aria-hidden SVG.
-      .filter((f) => !f.startsWith("label-content-name-mismatch: .rounded-full "));
+    const found = violations.flatMap((v) =>
+      v.nodes.map((n) => `${v.id}: ${n.target.join(" >> ")} ${n.failureSummary}`),
+    );
     expect.soft(found, `${name}, ${theme}`).toEqual([]);
   }
 }
