@@ -45,6 +45,10 @@ the port is published; those are the only credentials this stack uses. TLS is of
 console (9001), WebDAV, FTP, FTPS and SFTP stay off, and RustFS does not check for updates at startup. The first
 start creates the `unset` bucket and keeps objects in the `rustfs-data` volume. `curl --fail
 http://127.0.0.1:9000/health` checks the API; the compose healthcheck also checks that the bucket exists.
+A PDS with AT Protocol permissioned spaces (`@atproto/pds` 0.6.0) answers on `http://127.0.0.1:2583`, as
+`did:web:localhost`; `curl http://127.0.0.1:2583/xrpc/_health` checks it. The admin password is in
+`secrets/pds-admin-password`. It has no PLC directory yet, so it cannot create accounts
+(`deploy/services/pds/compose.yaml`).
 
 ## Run web on this machine
 

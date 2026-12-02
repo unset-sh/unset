@@ -1,0 +1,55 @@
+# A PDS with AT Protocol permissioned spaces (proposal 0016), to build unset's private records against. Stock image,
+# no customization. ghcr.io/bluesky-social/pds:0.4 by digest (read 2026-12-02): pds v0.4.6000, @atproto/pds 0.6.0,
+# the first release with spaces (com.atproto.space.*). Published 2026-11-30, inside the 72-hour release wait; it was
+# taken anyway because no earlier release has spaces.
+#
+# The PDS has no *_FILE settings, so the entrypoint reads the three secrets from /run/secrets into its own
+# environment: they are never in a file Compose records, a command line or `docker inspect`.
+#
+# shortcut: PDS_DID_PLC_URL points nowhere, so creating an account fails instead of registering a DID that names this
+# machine in the public plc.directory; run a local PLC when the first spaces feature needs test accounts.
+services:
+  pds:
+    image: ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        PDS_JWT_SECRET="$$(cat /run/secrets/pds_jwt_secret)"
+        PDS_ADMIN_PASSWORD="$$(cat /run/secrets/pds_admin_password)"
+        PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX="$$(cat /run/secrets/pds_plc_rotation_key)"
+        exec dumb-init -- node --enable-source-maps index.ts
+    secrets: [pds_jwt_secret, pds_admin_password, pds_plc_rotation_key]
+    environment:
+      PDS_HOSTNAME: localhost
+      # Dev mode serves http://localhost:<port>, so the port inside matches the published one.
+      PDS_PORT: "2583"
+      PDS_DEV_MODE: "true"
+      PDS_DATA_DIRECTORY: /home/node
+      PDS_BLOBSTORE_DISK_LOCATION: /home/node/blocks
+      PDS_DID_PLC_URL: http://plc.invalid
+      PDS_INVITE_REQUIRED: "true"
+      # No relay crawls it and no Bluesky app view sits behind it.
+      PDS_CRAWLERS: ""
+    # The image's `node` user. The volume sits on its empty home, whose ownership Docker copies into a new volume.
+    user: "1000:1000"
+    volumes:
+      - pds-data:/home/node
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:2583/xrpc/_health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [pds]
+
+volumes:
+  pds-data: {}
+
+networks:
+  pds: {}

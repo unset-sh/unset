@@ -56,6 +56,13 @@ create rate-limit-key random
 create rustfs-access-key random
 create rustfs-secret-key random
 
+# The PDS reads these through its entrypoint (deploy/services/pds/compose.yaml). The rotation key is a secp256k1
+# private key as 32 bytes of hex, made the way bluesky-social/pds installer.sh makes it.
+create pds-jwt-secret random
+create pds-admin-password random
+k256() { openssl ecparam -name secp256k1 -genkey -noout -outform DER | tail -c +8 | head -c 32 | xxd -p -c 32; }
+create pds-plc-rotation-key k256
+
 # Compose bind-mounts each file with its host mode, and each service reads its files as its own user, so the files
 # are world-readable while secrets/ itself (0700) keeps other users on this machine out.
 chmod 0644 secrets/*
