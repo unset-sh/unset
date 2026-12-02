@@ -115,8 +115,12 @@
           {:else if button.type === "email"}
             <Button {href} {variant}><Icon name={icon} size={16} />{words}</Button>
           {:else}
-            <Button {href} {variant} rel="external noopener noreferrer" target="_blank" aria-describedby={NEW_TAB_NOTE}
-              ><Icon name={icon} size={16} />{words}</Button
+            <Button
+              {href}
+              {variant}
+              rel="external noopener noreferrer nofollow ugc"
+              target="_blank"
+              aria-describedby={NEW_TAB_NOTE}><Icon name={icon} size={16} />{words}</Button
             >
           {/if}
         {/each}

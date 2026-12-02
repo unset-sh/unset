@@ -90,7 +90,9 @@
       {:else if href === undefined}
         {card.title}
       {:else}
-        <a {href} rel="external noopener noreferrer" target="_blank" aria-describedby={NEW_TAB_NOTE}>{card.title}</a>
+        <a {href} rel="external noopener noreferrer nofollow ugc" target="_blank" aria-describedby={NEW_TAB_NOTE}
+          >{card.title}</a
+        >
       {/if}
     </Card.Title>
     {#if card.description !== undefined}

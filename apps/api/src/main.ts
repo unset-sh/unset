@@ -43,6 +43,7 @@ import {
 } from "./adapters/postgres/oauth-stores.ts";
 import { createChatAccountStore } from "./adapters/postgres/chat-account-store.ts";
 import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
+import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
@@ -52,6 +53,7 @@ import { backendConfig } from "./config.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
+import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createChat } from "./modules/chat/service.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
@@ -190,6 +192,14 @@ const pages = createProfileVisibility({
   store: createPageStore(pdsCall),
   facts,
   now: () => new Date().toISOString(),
+});
+// Search and AI: the member's choices in Postgres; a page counts as public for the listing when the authorizer lets a
+// signed-out visitor read it, the projection PATCH /me/page keeps and a save that turns a listing on refreshes.
+const discoverability = createDiscoverability({
+  store: createDiscoverabilityStore(pool),
+  recordPageLevel: (did) => pages.sync(did),
+  readableBySignedOut: (did) => authorizer.may({ kind: "anonymous" }, "read", { kind: "profile", id: did }),
+  handleOf: (did) => handles.verifyHandle(did),
 });
 
 // Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
@@ -358,6 +368,7 @@ serve(
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages,
+    discoverability,
     cards: createCardRepo(pdsCall),
     privateCards: createSpaceCardRepo(pdsCall),
     images,

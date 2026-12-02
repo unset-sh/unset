@@ -907,6 +907,11 @@ declare function routes(): {
                                 };
                             })[];
                             restricted?: true;
+                            search: {
+                                indexable: boolean;
+                                title?: string;
+                                description?: string;
+                            };
                         };
                         400: {
                             type: "about:blank";
@@ -1742,6 +1747,218 @@ declare function routes(): {
                         title: "Service Unavailable";
                         status: 503;
                         code: "authorization_unavailable" | "pds_unreachable";
+                    };
+                };
+                error: never;
+            };
+        };
+    };
+} & {
+    "discoverable-profiles": {
+        get: {
+            body: {};
+            params: {};
+            query: {
+                for: "ai-search" | "search-engines";
+            };
+            headers: {};
+            response: {
+                200: {
+                    data: {
+                        did: string;
+                        handle?: string;
+                    }[];
+                };
+                400: {
+                    type: "about:blank";
+                    title: "Bad Request";
+                    status: 400;
+                    code: "invalid_request";
+                };
+                403: {
+                    type: "about:blank";
+                    title: "Forbidden";
+                    status: 403;
+                    code: "untrusted_origin";
+                } | {
+                    readonly type: "about:blank";
+                    readonly title: "Forbidden";
+                    readonly status: 403;
+                    readonly code: "untrusted_origin";
+                };
+                422: {
+                    type: "about:blank";
+                    title: "Unprocessable Content";
+                    status: 422;
+                    code: "invalid_request";
+                } | {
+                    readonly type: "about:blank";
+                    readonly title: "Unprocessable Content";
+                    readonly status: 422;
+                    readonly code: "invalid_request";
+                };
+                500: {
+                    type: "about:blank";
+                    title: "Internal Server Error";
+                    status: 500;
+                    code: "failed";
+                } | {
+                    readonly type: "about:blank";
+                    readonly title: "Internal Server Error";
+                    readonly status: 500;
+                    readonly code: "failed";
+                };
+                503: {
+                    type: "about:blank";
+                    title: "Service Unavailable";
+                    status: 503;
+                    code: "authorization_unavailable";
+                };
+            };
+            error: never;
+        };
+    };
+    me: {
+        discoverability: {
+            get: {
+                body: {};
+                params: {};
+                query: {};
+                headers: {};
+                response: {
+                    200: {
+                        searchEngines: boolean;
+                        aiSearch: boolean;
+                        title?: string;
+                        description?: string;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable";
+                    };
+                };
+                error: never;
+            };
+            put: {
+                body: {
+                    searchEngines: boolean;
+                    aiSearch: boolean;
+                    title?: string;
+                    description?: string;
+                };
+                params: {};
+                query: {};
+                headers: {};
+                response: {
+                    200: {
+                        searchEngines: boolean;
+                        aiSearch: boolean;
+                        title?: string;
+                        description?: string;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    } | {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "text_invalid" | "text_too_long";
+                        field: "description" | "title";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "forbidden" | "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "authorization_unavailable";
                     };
                 };
                 error: never;

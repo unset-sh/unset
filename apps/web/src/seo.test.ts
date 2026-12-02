@@ -1,8 +1,10 @@
 // Search behavior on the production entry point, following gate.test.ts: Bun serves adapter-node's build, with no
-// backend listening and no browser script required to read page content or metadata. `bun run check` builds first.
+// browser script required to read page content or metadata. `bun run check` builds first. A stand-in backend answers
+// the two reads search needs, the public profile and the listing of members who opted in (apps/api
+// modules/discoverability), and refuses everything else.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -13,6 +15,54 @@ const ORIGIN = `https://${HOST}`;
 const IMAGE = `${ORIGIN}/sharing/unset.png`;
 const processes: ChildProcess[] = [];
 let address = 0;
+const ANN = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+/** What the stand-in backend answers. */
+const backendState = {
+  listingBroken: false,
+  /** Ann's page: indexable and with her override, or not. */
+  annIndexable: true,
+};
+let backend: Server;
+let backendUrl = "";
+
+/** The API's answers for the two reads search makes (apps/api modules/discoverability and modules/profile). */
+function backendAnswer(path: string, query: URLSearchParams): { status: number; body: unknown } {
+  if (path === "/discoverable-profiles") {
+    if (backendState.listingBroken) {
+      return {
+        status: 503,
+        body: { type: "about:blank", title: "x", status: 503, code: "authorization_unavailable" },
+      };
+    }
+    // A handle that could rewrite a rule is in the list, as a broken or hostile API might send it.
+    const data =
+      query.get("for") === "ai-search"
+        ? [
+            { did: ANN, handle: "ann.example.com" },
+            { did: BOB, handle: "x$\nAllow: /" },
+          ]
+        : [{ did: ANN, handle: "ann.example.com" }];
+    return { status: 200, body: { data } };
+  }
+  if (decodeURIComponent(path) === "/users/ann.example.com/profile") {
+    return {
+      status: 200,
+      body: {
+        did: ANN,
+        handle: "ann.example.com",
+        displayName: "Ann",
+        description: "Her own words.",
+        cards: [],
+        search: backendState.annIndexable
+          ? { indexable: true, title: "Ann — coastal notes", description: "Notes on coasts." }
+          : { indexable: false },
+      },
+    };
+  }
+  return { status: 404, body: { type: "about:blank", title: "x", status: 404, code: "not_found" } };
+}
 
 type Options = { method?: string; host?: string | null; headers?: Record<string, string> };
 type Answer = { status: number; headers: Record<string, string | string[] | undefined>; body: Buffer };
@@ -66,7 +116,7 @@ async function start(listing: "off" | "on"): Promise<Site> {
       TRUSTED_PROXY_MODE: "header",
       TRUSTED_PROXY_HEADER: "x-forwarded-for",
       TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
-      BACKEND_URL: "http://127.0.0.1:9",
+      BACKEND_URL: backendUrl,
       SEARCH_LISTING: listing,
     },
   });
@@ -100,12 +150,24 @@ function meta(html: string, name: string, key = "name"): string | undefined {
 let sites: Record<"on" | "off", Site>;
 beforeAll(async () => {
   if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
+  backend = createHttpServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://backend");
+    const out = backendAnswer(url.pathname, url.searchParams);
+    res.writeHead(out.status, {
+      "content-type": out.status >= 400 ? "application/problem+json" : "application/json",
+    });
+    res.end(JSON.stringify(out.body));
+  });
+  const backendPort = await freePort();
+  await new Promise<void>((done) => backend.listen(backendPort, "127.0.0.1", done));
+  backendUrl = `http://127.0.0.1:${backendPort}`;
   const [off, on] = await Promise.all([start("off"), start("on")]);
   sites = { off, on };
 }, 30_000);
 
 afterAll(() => {
   for (const web of processes) if (web.exitCode === null) web.kill("SIGKILL");
+  backend?.close();
 });
 
 describe.each(["off", "on"] as const)("search listing %s", (listing) => {
@@ -174,16 +236,23 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     const robots = await get("/robots.txt");
     expect(robots.status).toBe(200);
     expect(robots.headers["content-type"]).toContain("text/plain");
-    expect(robots.body.toString()).toBe(
-      listing === "on" ? `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n` : "User-agent: *\nDisallow: /\n",
-    );
+    expect(robots.headers["cache-control"]).toBe("public, max-age=300");
+    const text = robots.body.toString();
+    if (listing === "off") expect(text).toBe("User-agent: *\nDisallow: /\n");
+    else {
+      expect(text).toContain("User-agent: GPTBot\n");
+      expect(text).toContain(`User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+      // Ann's page only, and nothing the hostile handle carried.
+      expect(text.match(/^Allow: \/@.*$/gm)).toEqual(["Allow: /@ann.example.com$"]);
+      expect(text).not.toContain("x$");
+    }
     const sitemap = await get("/sitemap.xml");
     expect(sitemap.status).toBe(200);
     expect(sitemap.headers["content-type"]).toContain("application/xml");
     const xml = sitemap.body.toString();
     expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
     expect([...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1])).toEqual(
-      listing === "on" ? [`${ORIGIN}/`] : [],
+      listing === "on" ? [`${ORIGIN}/`, `${ORIGIN}/@ann.example.com`] : [],
     );
     for (const privatePath of ["/home", "/settings/", "/login", "/auth/", "/health", "/__data.json"]) {
       expect(xml).not.toContain(privatePath);
@@ -311,5 +380,42 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
       listing === "on" ? "index, follow, max-image-preview:large" : "noindex",
     );
     expect(unchanged.headers["x-robots-tag"]).not.toBe(prior.headers["x-robots-tag"]);
+  });
+  test("a_listing_that_cannot_be_read_answers_503_never_a_file_without_members", async () => {
+    backendState.listingBroken = true;
+    try {
+      for (const path of ["/robots.txt", "/sitemap.xml"]) {
+        const answer = await get(path);
+        if (listing === "off") expect(answer.status, path).toBe(200);
+        else {
+          // RFC 9309 section 2.3.1.4: a 5xx robots.txt means disallow everything.
+          expect(answer.status, path).toBe(503);
+          expect(answer.headers["cache-control"], path).toBe("no-store");
+        }
+      }
+    } finally {
+      backendState.listingBroken = false;
+    }
+  });
+
+  test("a_member_page_is_indexable_only_when_the_api_and_the_site_both_say_so", async () => {
+    backendState.annIndexable = true;
+    const listed = await get("/@ann.example.com", { headers: { accept: "text/html" } });
+    expect(listed.status).toBe(200);
+    const html = listed.body.toString();
+    const robots = listing === "on" ? "index, follow, max-image-preview:large" : "noindex";
+    expect(meta(html, "robots")).toBe(robots);
+    expect(listed.headers["x-robots-tag"]).toBe(robots);
+    expect(html).toContain("<title>Ann — coastal notes</title>");
+    expect(meta(html, "description")).toBe("Notes on coasts.");
+    backendState.annIndexable = false;
+    try {
+      const unlisted = await get("/@ann.example.com", { headers: { accept: "text/html" } });
+      expect(meta(unlisted.body.toString(), "robots")).toBe("noindex");
+      expect(unlisted.headers["x-robots-tag"]).toBe("noindex");
+      expect(unlisted.body.toString()).toContain("<title>Ann</title>");
+    } finally {
+      backendState.annIndexable = true;
+    }
   });
 });

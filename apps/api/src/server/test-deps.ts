@@ -4,6 +4,7 @@ import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
 import type { ChatPort } from "../modules/chat/service.ts";
+import type { DiscoverabilityPort } from "../modules/discoverability/service.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
@@ -27,6 +28,7 @@ export function testDeps(
       | "publicProfiles"
       | "privatePages"
       | "pages"
+      | "discoverability"
       | "cards"
       | "privateCards"
       | "images"
@@ -43,6 +45,7 @@ export function testDeps(
     publicProfiles?: Partial<PublicProfilesPort>;
     privatePages?: Partial<PrivatePagesPort>;
     pages?: Partial<PagesPort>;
+    discoverability?: Partial<DiscoverabilityPort>;
     cards?: Partial<CardRepo>;
     privateCards?: Partial<CardRepo>;
     images?: Partial<ImageUploads>;
@@ -81,6 +84,12 @@ export function testDeps(
     set: unused("pages.set"),
     sync: unused("pages.sync"),
     ...overrides.pages,
+  };
+  const discoverability: DiscoverabilityPort = {
+    get: unused("discoverability.get"),
+    save: unused("discoverability.save"),
+    listed: unused("discoverability.listed"),
+    ...overrides.discoverability,
   };
   const cards: CardRepo = {
     latestCommit: unused("cards.latestCommit"),
@@ -162,6 +171,7 @@ export function testDeps(
     publicProfiles,
     privatePages,
     pages,
+    discoverability,
     cards,
     privateCards,
     images,

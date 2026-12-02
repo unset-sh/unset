@@ -46,6 +46,9 @@ const state = {
   avatar: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
+  /** The member's Search and AI choices, as `/me/discoverability` keeps them. */
+  search: { searchEngines: false, aiSearch: false } as Record<string, unknown>,
+  searchRecordBroken: false,
   documents: [
     {
       rkey: "3jzfcijpj2z2a",
@@ -109,6 +112,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
       cards: [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      search: { indexable: false },
     });
   }
   const live = token !== undefined && state.tokens.has(token);
@@ -173,6 +177,19 @@ function answer(method: string, path: string, token: string | undefined, body: R
       .map(({ rkey, index }) => ({ rkey, index, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }));
     const deleted = entries.filter((entry) => entry.remove).map(({ rkey, index }) => ({ rkey, index }));
     return json(200, { saved, deleted, conflicts: [], refused: [], unsaved: [] });
+  }
+  if (method === "GET" && path === "/me/discoverability") return json(200, state.search);
+  if (method === "PUT" && path === "/me/discoverability") {
+    const sent = body as unknown as Record<string, unknown>;
+    if (typeof sent.title === "string" && [...sent.title.trim()].length > 70) {
+      const refused = problem(400, "text_too_long");
+      return { ...refused, body: { ...refused.body, field: "title" } };
+    }
+    if (state.searchRecordBroken && (sent.searchEngines === true || sent.aiSearch === true)) {
+      return problem(503, "authorization_unavailable");
+    }
+    state.search = sent;
+    return json(200, sent);
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
@@ -331,6 +348,9 @@ beforeEach(() => {
   state.publicPage = undefined;
   state.publicPageBroken = false;
   state.avatar = undefined;
+  state.visibility = "public";
+  state.search = { searchEngines: false, aiSearch: false };
+  state.searchRecordBroken = false;
   state.calls.length = 0;
 });
 
@@ -583,7 +603,7 @@ describe("who sees the profile", () => {
     const page = await browser.call("/settings/privacy");
     expect(page.status).toBe(200);
     expect(page.body).toMatch(/value="signed-in"[^>]*checked/);
-    const saved = await browser.call("/settings/privacy", { form: { visibility: "owner-only" } });
+    const saved = await browser.call("/settings/privacy?/visibility", { form: { visibility: "owner-only" } });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
     expect(state.visibility).toBe("owner-only");
@@ -593,13 +613,79 @@ describe("who sees the profile", () => {
     state.visibility = "public";
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy", { form: { visibility: "friends" } });
+    const refused = await browser.call("/settings/privacy?/visibility", { form: { visibility: "friends" } });
     expect(refused.status).toBe(400);
     // The page is read again to show the form; nothing is sent to change it.
     expect(
       state.calls.filter((call) => call.path === "/me/page" && Object.keys(call.body as object).length > 0),
     ).toEqual([]);
     expect(state.visibility).toBe("public");
+  });
+});
+
+describe("search and AI", () => {
+  const saves = () =>
+    state.calls.filter((call) => call.path === "/me/discoverability" && Object.keys(call.body as object).length > 0);
+
+  test("both_switches_start_off_and_a_save_sends_the_full_choice", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/settings/privacy");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Search and AI");
+    expect(page.body).not.toMatch(/name="searchEngines"[^>]*checked/);
+    expect(page.body).toContain("robots.txt");
+    const saved = await browser.call("/settings/privacy?/search", {
+      form: { searchEngines: "on", title: "  Ada  ", description: "" },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toContain("Saved.");
+    expect(saves().at(-1)?.body).toEqual({ searchEngines: true, aiSearch: false, title: "  Ada  " });
+    expect(saved.body).toMatch(/name="searchEngines"[^>]*checked/);
+  });
+
+  test("a_refused_title_names_its_field_and_keeps_what_was_typed", async () => {
+    const browser = await signedIn();
+    const long = "x".repeat(71);
+    const refused = await browser.call("/settings/privacy?/search", { form: { aiSearch: "on", title: long } });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toContain('id="search-title-error"');
+    expect(refused.body).toContain(`value="${long}"`);
+    expect(refused.body).toMatch(
+      /id="search-title-input"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*id="search-title-input"/,
+    );
+  });
+
+  test("a_switch_that_is_not_a_checkbox_never_reaches_backend", async () => {
+    const browser = await signedIn();
+    state.calls.length = 0;
+    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "yes" } });
+    expect(refused.status).toBe(400);
+    expect(saves()).toEqual([]);
+  });
+
+  test("a_level_that_could_not_be_recorded_says_nothing_was_saved", async () => {
+    const browser = await signedIn();
+    state.searchRecordBroken = true;
+    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    expect(refused.status).toBe(503);
+    expect(refused.body).toContain("could not be read or saved");
+    expect(state.search).toEqual({ searchEngines: false, aiSearch: false });
+  });
+
+  test("a_page_that_is_not_public_shows_the_choices_disabled_and_explains_why", async () => {
+    state.visibility = "signed-in";
+    state.search = { searchEngines: true, aiSearch: false };
+    const browser = await signedIn();
+    const page = await browser.call("/settings/privacy");
+    expect(page.body).toMatch(/<fieldset[^>]*disabled/);
+    expect(page.body).toContain("apply only while your page is shown to everyone");
+    expect(page.body).toMatch(/name="searchEngines"[^>]*checked/);
+  });
+
+  test("a_visitor_cannot_save_choices", async () => {
+    const answer = await new Browser().call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    expect(answer.status).toBeGreaterThanOrEqual(300);
+    expect(saves()).toEqual([]);
   });
 });
 

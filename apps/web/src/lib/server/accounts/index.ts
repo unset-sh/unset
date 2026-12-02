@@ -81,6 +81,30 @@ export type ImageDraft = { readonly id: string; readonly width: number; readonly
 /** Who sees a member's profile: everyone, signed-in members, or only them. */
 export type Visibility = "public" | "signed-in" | "owner-only";
 
+/**
+ * A member's Search and AI choices (Settings › Privacy): may search engines list their public page, may AI search show
+ * it, and an optional search title and description. They count only while the page is public.
+ */
+export type SearchChoices = {
+  readonly searchEngines: boolean;
+  readonly aiSearch: boolean;
+  readonly title?: string;
+  readonly description?: string;
+};
+/** The search choice texts a refused save can name. */
+export type SearchField = "title" | "description";
+
+/**
+ * How a public page meets search, as the API decides it per page: `indexable` only for a public page whose member let
+ * search engines list it; the override title and description once they opted into either listing.
+ */
+export type SearchPresence = { readonly indexable: boolean; readonly title?: string; readonly description?: string };
+
+/** Which listing: the sitemap's (search engines) or robots.txt's AI search Allow lines. */
+export type ListingKind = "search-engines" | "ai-search";
+/** A listed member: their DID and, when it verifies both ways, the handle their page is addressed by. */
+export type ListedMember = { readonly did: string; readonly handle?: string };
+
 /** A passkey or security key, as the Security page lists it. */
 export type Passkey = {
   readonly id: string;
@@ -147,7 +171,7 @@ export type Refusal = {
   readonly ok: false;
   readonly code: ErrorCode;
   readonly sessionEnded?: true;
-  readonly field?: ProfileField;
+  readonly field?: ProfileField | SearchField;
 };
 
 export type Accounts = {
@@ -177,7 +201,9 @@ export type Accounts = {
     deadline: AbortSignal,
     /** The viewer's session, so the API shows them the private cards they may see; none reads as a visitor. */
     token?: string,
-  ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true } | Refusal>;
+  ): Promise<
+    { ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true; search: SearchPresence } | Refusal
+  >;
   /**
    * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
    * Backend checked it is that file and WebP; the bytes never change for that address. No session.
@@ -234,6 +260,19 @@ export type Accounts = {
     visibility: Visibility,
     deadline: AbortSignal,
   ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
+  /** The member's Search and AI choices; both off until they turn one on. */
+  searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
+  /** Replaces them; a refused text names its `field`. */
+  setSearchChoices(
+    token: string,
+    choices: SearchChoices,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
+  /**
+   * The members whose page is public and who turned `kind` on, capped by the API. No session. Throws an AppError when
+   * the list cannot be had, so a caller never mistakes a failure for nobody.
+   */
+  listedMembers(kind: ListingKind, deadline: AbortSignal): Promise<readonly ListedMember[]>;
   passkeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: Passkey[] } | Refusal>;
   /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
   startPasskey(

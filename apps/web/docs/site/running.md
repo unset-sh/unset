@@ -148,7 +148,10 @@ browser's own menu, and so does a right-click in a text field and a touch long-p
 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone, which scrolls sideways when it is wider than the screen. **Profile** edits the display name and description. **Privacy** chooses
-who sees the profile. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
+who sees the profile and, below it, **Search and AI**: whether search engines may list the page and whether AI search
+may show it, with an optional search title and description (both switches off until the member turns them on). The two
+forms post to their own actions (`?/visibility`, `?/search`) and need no script. Search and AI is disabled, with the
+stored choices kept, while the page is not shown to everyone. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
 applies to every private page rendered for it. The app shell keeps its dark default when there is no valid saved
 preference; a page a shared cache may keep also stays dark without reading a cookie. **Security** lists
 the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
@@ -165,10 +168,23 @@ initial HTML. The canonical origin comes from `PUBLIC_ORIGIN`, never a request h
 `/sharing/unset.png` is the standard 1200 × 630 Unset card when there is no specialised image.
 
 Keep `SEARCH_LISTING=off` for local development and staging. `/robots.txt` disallows crawling and `/sitemap.xml`
-contains no entries. With the setting `on`, robots permits crawling so search engines can read each page's indexing
-instructions; the sitemap lists only eligible public pages, currently the welcome page. The app shell, sign-in,
-account, data, health, redirects and error responses stay `noindex` independently of this setting. Authentication
-still controls access to account data.
+contains no entries, and no member's choice is read. With the setting `on`, both files are built on each request
+(cached `public, max-age=300`) from the API's `GET /discoverable-profiles` (`src/lib/server/crawlers.ts`):
+
+- robots.txt refuses the AI training crawlers everywhere (no member switch), lets every other crawler fetch every page
+  so search engines can read each page's indexing instructions, and refuses the named AI search crawlers every `/@`
+  path except an `Allow: /@<handle or DID>$` line for each member who turned AI search on. Those lines come last, at
+  most 10,000 and within 450 KiB. The crawler tokens and their vendor pages are listed in `crawlers.ts`.
+- the sitemap lists the welcome page and each member who let search engines list their page, at most 50,000 URLs.
+- only a public page whose member opted in is listed; the API decides that and verifies each handle. Web writes only
+  `/@` plus DID or handle characters.
+- a listing the API cannot give answers 503 (`no-store`), which RFC 9309 tells crawlers to read as "disallow
+  everything", never a file that leaves the members out.
+
+A member's page (`/@<actor>`) drops `noindex` and uses their search title and description only when the API says so
+(`search` on `GET /users/:actor/profile`) and the setting is `on`. Links members typed on their page carry
+`rel="nofollow ugc"`. The app shell, sign-in, account, data, health, redirects and error responses stay `noindex`
+independently of this setting. Authentication still controls access to account data.
 
 Changing the setting requires restarting the process. It does not publish new routes, approve a launch or
 guarantee a search result. To inspect a configured instance, request `/`, `/robots.txt`, `/sitemap.xml` and

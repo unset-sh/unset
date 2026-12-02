@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { jsonLd } from "../seo.ts";
-import { HOME, homeSeo, publicPageSeo, robots, sitemap } from "./seo.ts";
+import { robots, sitemap } from "./crawlers.ts";
+import { HOME, homeSeo, publicPageSeo } from "./seo.ts";
 
 const off = { PUBLIC_ORIGIN: "https://unset.test", SEARCH_LISTING: "off" } as const;
 const on = { ...off, SEARCH_LISTING: "on" } as const;

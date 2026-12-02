@@ -17,6 +17,7 @@ import {
   type Passkey,
   type ProfileField,
   type Refusal,
+  type SearchField,
 } from "../accounts/index.ts";
 import type { App } from "@unset-sh/api/app";
 
@@ -35,6 +36,8 @@ type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["pr
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
 type LibraryImageCodes =
   CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]> | CodesOf<Api["users"][":actor"]["avatar"]["get"]>;
+type SearchChoiceCodes = CodesOf<Api["me"]["discoverability"]["get"]> | CodesOf<Api["me"]["discoverability"]["put"]>;
+type ListingCodes = CodesOf<Api["discoverable-profiles"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
@@ -145,6 +148,22 @@ const PAGE = {
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
 } as const satisfies Record<PageCodes, ErrorCode>;
+const SEARCH_CHOICES = {
+  no_session: "login.session_ended",
+  forbidden: "profile.forbidden",
+  // Turning a listing on records the page's level first; that failed and nothing was saved.
+  authorization_unavailable: "discoverability.unavailable",
+  text_invalid: "profile.invalid",
+  text_too_long: "profile.too_long",
+  invalid_request: "profile.invalid",
+  failed: "discoverability.unavailable",
+} as const satisfies Record<SearchChoiceCodes, ErrorCode>;
+/** Every listing refusal leaves robots.txt and the sitemap unbuilt: the routes answer 503. */
+const LISTING = {
+  authorization_unavailable: "service.unavailable",
+  invalid_request: "service.unavailable",
+  failed: "service.unavailable",
+} as const satisfies Record<ListingCodes, ErrorCode>;
 const DOCUMENT = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
@@ -222,11 +241,12 @@ function codeOf(error: { value: unknown }): string | null {
 }
 
 const FIELDS: ReadonlySet<string> = new Set<ProfileField>(["displayName", "description"]);
+const SEARCH_FIELDS: ReadonlySet<string> = new Set<SearchField>(["title", "description"]);
 
-/** The profile field a refusal names (its problem's `field` member), or null when it names none this page has. */
-function fieldOf(error: { value: unknown }): ProfileField | null {
+/** The field a refusal names (its problem's `field` member) from `fields`, or null when it names none of them. */
+function fieldOf<F extends string>(error: { value: unknown }, fields: ReadonlySet<string>): F | null {
   const value = error.value as { field?: unknown } | null;
-  return typeof value?.field === "string" && FIELDS.has(value.field) ? (value.field as ProfileField) : null;
+  return typeof value?.field === "string" && fields.has(value.field) ? (value.field as F) : null;
 }
 
 /** A refusal for `error` from `table`, or unavailable for anything outside it. */
@@ -351,11 +371,11 @@ export function createBackendAccounts(options: {
           .users({ actor })
           .profile.get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, restricted, ...profile } = result.data;
+        const { cards, restricted, search, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
-        return { ok: true, profile, cards, ...(restricted === true ? { restricted } : {}) };
+        return { ok: true, profile, cards, search, ...(restricted === true ? { restricted } : {}) };
       }),
 
     libraryImage: ({ did, rkey, cid }, deadline, token) =>
@@ -393,7 +413,7 @@ export function createBackendAccounts(options: {
         const result = await api.me.profile.patch(edit, as(token, deadline));
         if (result.error) {
           const refused = mapped(result.error, PROFILE);
-          const field = fieldOf(result.error);
+          const field = fieldOf<ProfileField>(result.error, FIELDS);
           return field === null ? refused : { ...refused, field };
         }
         return { ok: true, profile: result.data };
@@ -463,6 +483,35 @@ export function createBackendAccounts(options: {
         }
         if (response.ok) throw new AppError("service.unavailable");
         return mapped({ value }, IMAGES);
+      }),
+
+    searchChoices: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.discoverability.get(as(token, deadline));
+        if (result.error) return mapped(result.error, SEARCH_CHOICES);
+        return { ok: true, choices: result.data };
+      }),
+
+    setSearchChoices: (token, choices, deadline) =>
+      call(async () => {
+        const result = await api.me.discoverability.put({ ...choices }, as(token, deadline));
+        if (result.error) {
+          const refused = mapped(result.error, SEARCH_CHOICES);
+          const field = fieldOf<SearchField>(result.error, SEARCH_FIELDS);
+          return field === null ? refused : { ...refused, field };
+        }
+        return { ok: true, choices: result.data };
+      }),
+
+    listedMembers: (kind, deadline) =>
+      call(async () => {
+        const result = await api["discoverable-profiles"].get({ query: { for: kind }, fetch: { signal: deadline } });
+        if (result.error) {
+          // Every refusal is mapped (LISTING) so a new code fails the type check; each one is a list web cannot use.
+          const refused = mapped(result.error, LISTING);
+          throw new AppError(refused.code);
+        }
+        return result.data.data.map((member) => ({ ...member }));
       }),
 
     passkeys: (token, deadline) =>
