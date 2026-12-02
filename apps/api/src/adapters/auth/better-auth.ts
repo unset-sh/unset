@@ -29,7 +29,7 @@ export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
  */
 export const SESSION_FRESH_AGE_S = 24 * 60 * 60;
 
-/** A passkey assertion counts for a chat ticket or a passkey change this long (Fix 4, Alex): five minutes. */
+/** A passkey assertion counts for a chat ticket or a passkey change this long: five minutes. */
 export const STEP_UP_S = 5 * 60;
 /** The member's first passkey needs a session signed in this recently, since no assertion can be had yet. */
 export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;

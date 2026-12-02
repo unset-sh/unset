@@ -1,6 +1,6 @@
 // Chat on unset.cc, unset.sh's side: the caller's sign-in ticket for the door, another member's chat contact, and the
 // caller's count of conversations with new messages. The contact lookup asks the authorizer whether the caller may
-// read the member's profile, and answers one 404 for every way it can fail (Undefined6799/unset ADR 0003), so it never
+// read the member's profile, and answers one 404 for every way it can fail, so it never
 // tells a private member from a stranger or from a member without chat. The door on unset.cc asks the same two
 // questions (a contact, and a partner's public name) with an envelope it signs, naming the member its browser signed
 // in as; those get the same read and the same 404 as that member would. The door also has the API end one chat device
@@ -158,7 +158,7 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
         body: DoorEnvelope,
         response: { 200: PartnerName, 401: DoorRefused, 404: NoContact, 503: DoorUnavailable, ...ALWAYS },
         detail: {
-          summary: "A chat partner's public name, asked by the chat door (Undefined6799/unset ADR 0107)",
+          summary: "A chat partner's public name, asked by the chat door",
           description:
             "The envelope's fields are exactly `cmd: name`, `viewer`, `sessionRef` (as for contacts) and `localpart`. " +
             "The answer is the member's " +

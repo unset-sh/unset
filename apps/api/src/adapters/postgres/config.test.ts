@@ -85,7 +85,7 @@ describe("pool config", () => {
   });
 
   test("sslrootcert_passed_as_ca", () => {
-    // The folder is removed whatever the test does; it used to stay behind on every run (N8).
+    // The folder is removed whatever the test does.
     const dir = mkdtempSync(join(tmpdir(), "unset-pg-ca-"));
     try {
       const caFile = join(dir, "ca.pem");

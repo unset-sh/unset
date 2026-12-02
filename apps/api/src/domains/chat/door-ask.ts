@@ -1,4 +1,4 @@
-// The chat door's lookups (Undefined6799/unset ADRs 0101 decision 3 and 0107): the door on unset.cc has no unset.sh
+// The chat door's lookups: the door on unset.cc has no unset.sh
 // session, so it asks the API with an envelope signed by its own key (kid `door`, audience `api`, adapters/chat-server)
 // that names the viewer, the member its browser signed in as, the reference of the unset.sh session that signed it in
 // (the ticket's `sessionRef`), and what it asks about. Once the envelope verifies, its jti is accepted once and that

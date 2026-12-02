@@ -1,4 +1,4 @@
-// The chat sign-in ticket (Undefined6799/unset ADR 0093 decision 3): what unset.sh hands the door on unset.cc so it
+// The chat sign-in ticket: what unset.sh hands the door on unset.cc so it
 // can sign this browser into chat. Single use (its jti, which the door burns), 60 seconds, for audience chat-door,
 // naming the member, their localpart, a one-way reference to the unset.sh session, and the one-time value the door set
 // in this browser, so a link carried to another browser is refused there. The adapter signs it with Ed25519.

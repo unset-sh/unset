@@ -1,4 +1,4 @@
-// The chat door's internal count port (Undefined6799/unset ADR 0101 decision 2): `POST /count {envelope}`, `count` for
+// The chat door's internal count port: `POST /count {envelope}`, `count` for
 // one DID signed with the ticket key (kid `api`, audience `chat-door`), answers `{"unread": n}` or `{"unread": null}`,
 // the number Synapse last pushed over the member's browsers. The fetch it is given is the egress guard's, under an
 // internal policy for the door's one origin, so size and type are capped there. Every signed-in unset.sh page waits

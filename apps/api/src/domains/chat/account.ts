@@ -1,4 +1,4 @@
-// A member's chat account (Undefined6799/unset ADRs 0010 and 0093). Their Matrix user is an opaque random localpart,
+// A member's chat account. Their Matrix user is an opaque random localpart,
 // never derived from the DID or handle, so a Synapse key query cannot confirm who has chat. The API keeps the DID to
 // localpart mapping. The row is drawn with the unset.sh account (migration chat_account_on_sign_up) and the API then
 // makes the Matrix user with a server sign-in (apps/chat-server-policy ticket_login.py), so others can send a message

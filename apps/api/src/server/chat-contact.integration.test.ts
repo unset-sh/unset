@@ -1,6 +1,6 @@
 // GET /users/:actor/chat-contact on real Postgres (as `backend`) and a real OpenFGA store with packages/authz's model
 // (FGA_URL, FGA_KEY). A private member, a DID nobody signed in with and a public member without chat answer the same
-// bytes (Undefined6799/unset ADR 0003); only a member whose page the caller may read and whose chat is ready is found.
+// bytes; only a member whose page the caller may read and whose chat is ready is found.
 // A member who just signed up and never opened chat is found once the sweep has made their chat user, by the same rule.
 // Fails, never skips, without either service.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

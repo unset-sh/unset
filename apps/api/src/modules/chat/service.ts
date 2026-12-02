@@ -56,7 +56,7 @@ export type ChatPort = {
 
 export function createChat(deps: {
   readonly viewerOf: (headers: Headers) => Promise<ChatViewer | null>;
-  /** Whether this session asserted a passkey in the last five minutes (Fix 4): no ticket, so no key import, without. */
+  /** Whether this session asserted a passkey in the last five minutes: no ticket, so no key import, without. */
   readonly stepUp: (headers: Headers) => Promise<StepUp>;
   readonly accounts: ChatAccountStore;
   /** The ticket key; absent where chat is not configured, and then every ticket is unavailable. */
@@ -79,7 +79,7 @@ export function createChat(deps: {
       if (viewer === null) return { ok: false, reason: "no_session" };
       if (deps.sign === undefined) return { ok: false, reason: "unavailable" };
       // The gate, decided before the chat account is made, so a refused session changes nothing:
-      // - a fresh unset.sh passkey step-up (Fix 4) gates, and the ticket says `passkey`;
+      // - a fresh unset.sh passkey step-up gates, and the ticket says `passkey`;
       // - else, for a member whose door holds an unset.cc chat passkey, the ticket says `door`: the door verifies that
       //   passkey before it redeems (apps/chat-door domain/browser.ts redeem), so a new browser asks for one passkey.
       // The door reported the flag, so a door that is not trusted can lower this gate to its own check, and still

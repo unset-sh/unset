@@ -5,7 +5,7 @@
 // do not (dist/index.mjs `/passkey/update-passkey` and `/passkey/delete-passkey`), so this file compares the session's
 // start with `SESSION_FRESH_AGE_S` before calling them, the same window `freshSessionMiddleware` uses (better-auth
 // 1.7.25 dist/api/routes/session.mjs). A `SESSION_NOT_FRESH` from the plugin is `sign_in_again`, not `not_found`.
-// The step-up (Fix 4): a passkey assertion through the plugin's own authentication routes, kept against the caller's
+// The step-up: a passkey assertion through the plugin's own authentication routes, kept against the caller's
 // session by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding a passkey when the member
 // has one, and removing one, need such an assertion from the last five minutes; the first needs a ten-minute sign-in.
 // No WebAuthn is verified here; no Better Auth type leaves this file.
