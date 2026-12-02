@@ -56,10 +56,11 @@ export function createPublicImages(options: PublicImageOptions) {
     },
 
     /**
-     * The picture `did` chose as their avatar, when its blob CID is `cid` (profile.ts `chosenAvatar`): a WebP within
-     * the lexicon's `avatar.maxSize`, the very file the CID names. A generated or another avatar is not_found.
+     * The picture `did` chose as their avatar (profile.ts `chosenAvatar`), only when its blob CID is `expected` if
+     * given: a WebP within the lexicon's `avatar.maxSize`, the very file its CID names. A generated avatar, or another
+     * picture than `expected`, is not_found.
      */
-    async readAvatar(did: string, cid: string): Promise<PublicImageResult> {
+    async readAvatar(did: string, expected: string | undefined): Promise<PublicImageResult> {
       let service: URL;
       try {
         service = extractPdsUrl(await dids.resolve(did as Parameters<typeof dids.resolve>[0]));
@@ -69,7 +70,8 @@ export function createPublicImages(options: PublicImageOptions) {
       }
       const stored = await readPublicRecord(fetch, service, did, PROFILE_COLLECTION, MAIN_PAGE);
       if (!stored.ok) return stored;
-      if (chosenAvatar(stored.value) !== cid) return { ok: false, reason: "not_found" };
+      const cid = chosenAvatar(stored.value);
+      if (cid === undefined || (expected !== undefined && cid !== expected)) return { ok: false, reason: "not_found" };
       let bytes: Uint8Array;
       try {
         bytes = (await publicAgent(options.fileFetch, service).com.atproto.sync.getBlob({ did, cid })).data;

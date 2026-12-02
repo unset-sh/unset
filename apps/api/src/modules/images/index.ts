@@ -10,6 +10,7 @@ import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   AvatarParams,
+  AvatarQuery,
   DraftBody,
   LibraryImageParams,
   LibraryImageRefused,
@@ -27,8 +28,8 @@ export type LibraryImagesPort = {
     | { readonly ok: true; readonly bytes: Uint8Array }
     | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   >;
-  /** The picture `did` chose as their avatar, when its blob CID is `cid`. */
-  readAvatar(did: string, cid: string): ReturnType<LibraryImagesPort["read"]>;
+  /** The picture `did` chose as their avatar, and only when its blob CID is `cid` if one is given. */
+  readAvatar(did: string, cid: string | undefined): ReturnType<LibraryImagesPort["read"]>;
 };
 
 export type ImageDeps = {
@@ -43,7 +44,7 @@ export const IMAGE_ACCESS = {
   // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
   "GET /users/:actor/images/:rkey/:cid": "public",
   // The avatar is part of the public profile record, as its name is.
-  "GET /users/:actor/avatar/:cid": "public",
+  "GET /users/:actor/avatar": "public",
 } as const;
 
 export function imageRoutes({ sessions, images, libraryImages, authorizer }: ImageDeps) {
@@ -93,9 +94,10 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
       },
     )
     .get(
-      "/users/:actor/avatar/:cid",
+      "/users/:actor/avatar",
       {
         params: AvatarParams,
+        query: AvatarQuery,
         response: {
           200: t.ArrayBuffer(),
           404: LibraryImageRefused[404],
@@ -106,16 +108,17 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
         detail: {
           summary: "The picture an account chose as its avatar, for any reader",
           description:
-            "The WebP file `actor`'s `sh.unset.actor.profile` names as its avatar, when its blob CID is `cid` and it " +
-            "is not the generated avatar (`application/octet-stream`). Read from the owner's PDS with no session, " +
-            "and answered only when it is WebP by its own bytes, at most 1,000,000 bytes, and the very file `cid` " +
-            "names. `actor` is the owner's DID. `not_found`: no such DID or profile, or another avatar. `failed`: the " +
+            "The WebP file `actor`'s `sh.unset.actor.profile` names as its avatar when it is not the generated avatar " +
+            "(`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read from the " +
+            "owner's PDS with no session, and answered only when it is WebP by its own bytes, at most 1,000,000 bytes, " +
+            "and the very file its CID names. `actor` is the owner's DID. `not_found`: no such DID or profile, no " +
+            "chosen picture, or another one than `cid`. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read.",
           tags: ["images"],
         },
       },
-      async ({ params, set, status }) => {
-        const result = await libraryImages.readAvatar(params.actor, params.cid);
+      async ({ params, query, set, status }) => {
+        const result = await libraryImages.readAvatar(params.actor, query.cid);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

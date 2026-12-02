@@ -32,10 +32,8 @@ export const LibraryImageParams = closed({
   cid: t.String({ minLength: 8, maxLength: 256, pattern: "^b[a-z2-7]+$" }),
 });
 
-export const AvatarParams = closed({
-  actor: LibraryImageParams.properties.actor,
-  cid: LibraryImageParams.properties.cid,
-});
+export const AvatarParams = closed({ actor: LibraryImageParams.properties.actor });
+export const AvatarQuery = closed({ cid: t.Optional(LibraryImageParams.properties.cid) });
 
 export const LibraryImageRefused = {
   404: Problem(404, ["not_found"]),

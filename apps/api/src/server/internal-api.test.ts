@@ -1589,7 +1589,7 @@ describe("a library image", () => {
   });
 
   test("an_avatar_is_read_by_owner_did_and_blob_cid", async () => {
-    const asked: string[][] = [];
+    const asked: (string | undefined)[][] = [];
     const app = internalApi(
       testDeps({
         libraryImages: {
@@ -1600,11 +1600,15 @@ describe("a library image", () => {
         },
       }),
     );
-    const response = await read(app, `/users/${DID}/avatar/${VERSION}`);
+    const response = await read(app, `/users/${DID}/avatar?cid=${VERSION}`);
     expect(response.status).toBe(200);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(FILE);
-    expect(asked).toEqual([[DID, VERSION]]);
-    expect((await read(app, `/users/alice.example.com/avatar/${VERSION}`)).status).toBe(422);
+    expect((await read(app, `/users/${DID}/avatar`)).status).toBe(200);
+    expect(asked).toEqual([
+      [DID, VERSION],
+      [DID, undefined],
+    ]);
+    expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
   });
 });
 
