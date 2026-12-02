@@ -185,6 +185,26 @@ async function conversationBetween(from: Conversations, to: Conversations, toId:
   return id;
 }
 
+/**
+ * A door able to sign `member` in (a compromised one, or one holding their ticket) resets their cross-signing from a
+ * browser of its own and signs that browser with the new key. The API's tickets can no longer do this
+ * (ticket-login.test.ts). Not knowing the recovery key, it overwrites the key vault with a key of its own.
+ */
+async function resetIdentity(member: Member): Promise<Device> {
+  const intruder = await signIn(member, {
+    getSecretStorageKey: ({ keys }) =>
+      Promise.resolve([Object.keys(keys)[0] ?? "", crypto.getRandomValues(new Uint8Array(32))]),
+  });
+  await stateOf(intruder, "locked");
+  await intruder.client.getCrypto()?.bootstrapCrossSigning({
+    setupNewCrossSigning: true,
+    authUploadDeviceSigningKeys: async (makeRequest) => {
+      await makeRequest(await doorLogin(member.localpart, newDeviceId()));
+    },
+  });
+  return intruder;
+}
+
 let alice: Member;
 let bob: Member;
 let a: Device;
@@ -376,20 +396,7 @@ describe("two members chat end to end", () => {
   });
 
   test("8. B's security key is reset behind B's back: A is warned, A's send is held until A accepts the new key", async () => {
-    // A door able to sign B in (a compromised one, or one holding B's ticket) resets B's cross-signing from a browser
-    // of its own and signs that browser with the new key. The API's tickets can no longer do this (ticket-login.test.ts).
-    // Not knowing B's recovery key, it overwrites B's key vault with a key of its own.
-    const intruder = await signIn(bob, {
-      getSecretStorageKey: ({ keys }) =>
-        Promise.resolve([Object.keys(keys)[0] ?? "", crypto.getRandomValues(new Uint8Array(32))]),
-    });
-    await stateOf(intruder, "locked");
-    await intruder.client.getCrypto()?.bootstrapCrossSigning({
-      setupNewCrossSigning: true,
-      authUploadDeviceSigningKeys: async (makeRequest) => {
-        await makeRequest(await doorLogin(bob.localpart, newDeviceId()));
-      },
-    });
+    const intruder = await resetIdentity(bob);
 
     const { view } = await viewUntil(aChat, firstRoom, "A is warned", (v) => v.composer === "key_changed", 60_000);
     expect(view.messages.length).toBeGreaterThan(0);
@@ -405,4 +412,34 @@ describe("two members chat end to end", () => {
     await viewUntil(aChat, firstRoom, "A's composer is on again", (v) => v.composer === "on");
     expect(await aChat.send(firstRoom, "after accepting the new key")).toBe(true);
   }, 120_000);
+
+  test("9. after another reset, a new chat with B is held for one who knew B's key, and not for a stranger", async () => {
+    // A sent all 10 requests a young account may send in a day (test 3), so D, who knew B's key, starts the new chat.
+    const [dana, carol] = [newMember(), newMember()];
+    const [d, c] = await Promise.all([signIn(dana), signIn(carol)]);
+    const [{ conversations: dChat }, { conversations: cChat }] = await Promise.all([setUp(d), setUp(c)]);
+    const before = await conversationBetween(dChat, bChat, bob.userId);
+    expect(await bChat.accept(before)).toBe(true);
+    await viewUntil(dChat, before, "D's composer is on", (v) => v.composer === "on");
+    expect(await dChat.send(before, "before the reset")).toBe(true);
+
+    const intruder = await resetIdentity(bob);
+    await viewUntil(dChat, before, "D is warned in the old chat", (v) => v.composer === "key_changed", 60_000);
+
+    // (a) A brand-new chat: held from the moment B is in, before anything is sent.
+    const held = await conversationBetween(dChat, bChat, bob.userId);
+    expect(await bChat.accept(held)).toBe(true);
+    const { seen } = await viewUntil(dChat, held, "D is warned in the new chat", (v) => v.composer === "key_changed");
+    expect(seen.map((v) => v.composer).filter((k) => k !== "waiting" && k !== "key_changed")).toEqual([]);
+    expect(await dChat.send(held, "held")).toBe(false);
+    expect(rawEvents(d, held).filter((e) => !e.isState())).toEqual([]);
+    expect((olmSentBy.get(d.token) ?? new Set()).has(`${bob.userId}|${intruder.id}`)).toBe(false);
+
+    // (b) C never saw B's old key: there is nothing to warn about.
+    const fresh = await conversationBetween(cChat, bChat, bob.userId);
+    expect(await bChat.accept(fresh)).toBe(true);
+    const onC = await viewUntil(cChat, fresh, "C's composer is on", (v) => v.composer === "on");
+    expect(onC.seen.some((v) => v.composer === "key_changed")).toBe(false);
+    expect(await cChat.send(fresh, "hello from C")).toBe(true);
+  }, 240_000);
 });
