@@ -49,6 +49,7 @@ type PasskeyCodes =
 type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
+type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
 type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["get"]>
   | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
@@ -199,6 +200,16 @@ const DEVICE = {
   invalid_request: "devices.not_found",
   failed: "devices.unavailable",
 } as const satisfies Record<DeviceCodes, ErrorCode>;
+const ACCOUNT_DELETE = {
+  no_session: "login.session_ended",
+  forbidden: "account.forbidden",
+  sign_in_again: "account.sign_in_again",
+  authorization_unavailable: "account.unavailable",
+  // A step of the erasure did not finish; trying again is safe (apps/api domains/account/erasure.ts).
+  failed: "account.delete_failed",
+  // The route takes no body or parameter, so web never sends what these answer.
+  invalid_request: "account.unavailable",
+} as const satisfies Record<AccountDeleteCodes, ErrorCode>;
 const NOTIFICATIONS = {
   no_session: "login.session_ended",
   forbidden: "notifications.forbidden",
@@ -511,6 +522,13 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, DEVICE);
+        return { ok: true };
+      }),
+
+    deleteAccount: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.account.delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, ACCOUNT_DELETE);
         return { ok: true };
       }),
 

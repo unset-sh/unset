@@ -158,7 +158,11 @@ from within the last day; while it runs, the `__Host-passkey` cookie (Strict, fi
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
 signed in on, named from the User-Agent each sent at sign-in, and signs another one out; this browser signs out with
 the usual Sign out. It needs a sign-in from within the last day, as Better Auth's session list does. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
-browser out; deleting the unset.sh account is coming soon.
+browser out. It also deletes the unset.sh account, with no script: the member types their handle (or their DID when
+no handle verifies), the form posts `?/delete`, and backend's `DELETE /me/account` erases what unset.sh keeps and ends
+its AT Protocol grant. Deleting needs a sign-in from within the last day. On success the session cookie goes, the
+browser is told to clear this origin's storage, and `/signed-out?deleted=1` says the account was deleted. The AT
+Protocol account and its records stay on the member's sign-in server.
 
 ## Search and sharing
 

@@ -26,6 +26,8 @@ const EVENTS = [
   "auth.login_denied",
   // Signing out of this browser: a count with no DID.
   "auth.logout_this_browser",
+  // A member deleted their unset.sh account: a count with no DID.
+  "auth.account_deleted",
   // A sign-in replaced this browser's earlier session, and ending that one failed: it stays until it expires. No field.
   "auth.replaced_session_kept",
 ] as const;

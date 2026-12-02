@@ -3,6 +3,7 @@
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
+import type { AccountsPort } from "../modules/account/service.ts";
 import type { ChatPort } from "../modules/chat/service.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
@@ -23,6 +24,7 @@ export function testDeps(
     Omit<
       InternalApiDeps,
       | "sessions"
+      | "accounts"
       | "profiles"
       | "publicProfiles"
       | "privatePages"
@@ -39,6 +41,7 @@ export function testDeps(
     >
   > & {
     sessions?: Partial<SessionsPort>;
+    accounts?: Partial<AccountsPort>;
     profiles?: Partial<ProfilesPort>;
     publicProfiles?: Partial<PublicProfilesPort>;
     privatePages?: Partial<PrivatePagesPort>;
@@ -62,6 +65,10 @@ export function testDeps(
     list: unused("sessions.list"),
     end: unused("sessions.end"),
     ...overrides.sessions,
+  };
+  const accounts: AccountsPort = {
+    delete: unused("accounts.delete"),
+    ...overrides.accounts,
   };
   const profiles: ProfilesPort = {
     get: unused("profiles.get"),
@@ -158,6 +165,7 @@ export function testDeps(
     webOrigin: WEB_ORIGIN,
     ...overrides,
     sessions,
+    accounts,
     profiles,
     publicProfiles,
     privatePages,

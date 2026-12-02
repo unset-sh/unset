@@ -14,6 +14,7 @@ import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import {
+  createAccounts,
   createAuth,
   createAuthDatabase,
   createPasskeys,
@@ -22,7 +23,9 @@ import {
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import {
+  type ChatAdminOptions,
   createChatAdmin,
+  createChatDeactivation,
   createDoorAskReader,
   createTicketSigner,
   doorKeys,
@@ -42,6 +45,7 @@ import {
   oauthSessionExists,
 } from "./adapters/postgres/oauth-stores.ts";
 import { createChatAccountStore } from "./adapters/postgres/chat-account-store.ts";
+import { createMemberRows } from "./adapters/postgres/member-rows.ts";
 import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
@@ -49,6 +53,7 @@ import { createSealer } from "@unset-sh/seal";
 import { createWebSearch } from "./adapters/searxng/index.ts";
 import { createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
+import { eraseMember } from "./domains/account/erasure.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
@@ -145,12 +150,52 @@ const { authorizer, facts } = createOpenFgaAuthz({
   log,
 });
 
+// Chat: chat-admin and both keys are configured together or not at all (config.ts); the count is the door's, and
+// without its URL, or past 2 s, it is null.
+const {
+  CHAT_ADMIN_URL: chatAdmin,
+  CHAT_ADMIN_SIGNING_KEY: envelopeKey,
+  CHAT_TICKET_SIGNING_KEY: ticketKey,
+  CHAT_DOOR_PUBLIC_KEY: doorKey,
+} = config;
+const chatAdminTls =
+  config.CHAT_ADMIN_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
+    ? {
+        cert: config.INTERNAL_TLS_CERT.reveal(),
+        key: config.INTERNAL_TLS_KEY.reveal(),
+        ca: config.CHAT_ADMIN_CA.reveal(),
+      }
+    : undefined;
+/** chat-admin, signed with the API's envelope key; undefined where chat is not configured. */
+const chatAdminOptions: ChatAdminOptions | undefined =
+  chatAdmin && envelopeKey
+    ? {
+        origin: new URL(chatAdmin).origin,
+        key: await importSigningKey(envelopeKey),
+        ...(chatAdminTls ? { tls: chatAdminTls } : {}),
+      }
+    : undefined;
+const chatAccounts = createChatAccountStore(pool);
+
 const auth = createAuth({
   database: authDatabase,
   secret: config.BETTER_AUTH_SECRET,
   webOrigin: config.WEB_ORIGIN,
   grant,
   facts,
+  // A member who deletes their account (domains/account/erasure.ts).
+  erase: (member, deadline) =>
+    eraseMember(
+      {
+        chatAccounts,
+        deactivateChat: chatAdminOptions === undefined ? undefined : createChatDeactivation(chatAdminOptions),
+        rows: createMemberRows(pool),
+        endGrant: (did, signal) => grant.end(did, signal),
+        facts,
+      },
+      member,
+      deadline,
+    ),
   log,
 });
 
@@ -246,6 +291,7 @@ const stateCleanup = startCleanup({
 const notificationStore = createNotificationStore(pool);
 const sessions = createSessions(auth);
 const passkeys = createPasskeys(auth);
+const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
 const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
@@ -260,40 +306,20 @@ const searchWeb: WebSearchPort =
           accept: ["application/json"],
         }),
       });
-// Chat: chat-admin and both keys are configured together or not at all (config.ts); the count is the door's, and
-// without its URL, or past 2 s, it is null.
-const {
-  CHAT_ADMIN_URL: chatAdmin,
-  CHAT_ADMIN_SIGNING_KEY: envelopeKey,
-  CHAT_TICKET_SIGNING_KEY: ticketKey,
-  CHAT_DOOR_PUBLIC_KEY: doorKey,
-} = config;
 const publicProfiles = createPublicProfiles({
   fetch: libraryFetch(guard),
   plcUrl,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
 });
-const chatAdminTls =
-  config.CHAT_ADMIN_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
-    ? {
-        cert: config.INTERNAL_TLS_CERT.reveal(),
-        key: config.INTERNAL_TLS_KEY.reveal(),
-        ca: config.CHAT_ADMIN_CA.reveal(),
-      }
-    : undefined;
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
   stepUp: (headers) => passkeys.stepUp(headers),
-  accounts: createChatAccountStore(pool),
-  ...(chatAdmin && envelopeKey && ticketKey
+  accounts: chatAccounts,
+  ...(chatAdminOptions && ticketKey
     ? {
         ticketing: {
-          create: createChatAdmin({
-            origin: new URL(chatAdmin).origin,
-            key: await importSigningKey(envelopeKey),
-            ...(chatAdminTls ? { tls: chatAdminTls } : {}),
-          }),
+          create: createChatAdmin(chatAdminOptions),
           sign: createTicketSigner(await importSigningKey(ticketKey)),
         },
       }
@@ -353,6 +379,7 @@ serve(
       },
     },
     passkeys,
+    accounts,
     profiles,
     publicProfiles,
     privatePages: createPrivatePages(pdsCall),

@@ -257,6 +257,11 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
+   * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
+   */
+  deleteAccount(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The caller's notifications, newest first, at most `limit`. */
   notifications(
     token: string,
