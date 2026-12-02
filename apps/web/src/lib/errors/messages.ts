@@ -72,6 +72,13 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.not_found": "That browser is already signed out. Reload to see your devices.",
   "devices.forbidden": "Your account is not allowed to see its devices.",
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
+  "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
+  "account.sign_in_again":
+    "To delete your account, you need to have signed in within the last day. Sign out, sign in again, then come back.",
+  "account.forbidden": "Your account is not allowed to delete itself.",
+  "account.unavailable": "Your account could not be deleted right now. Nothing was deleted. Try again.",
+  "account.delete_failed":
+    "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",

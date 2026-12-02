@@ -74,6 +74,12 @@ export const ERROR_CODES = {
   "devices.not_found": { status: 404, public: true },
   "devices.forbidden": { status: 403, public: true },
   "devices.unavailable": { status: 503, public: true },
+  // Deleting the unset.sh account (Settings › Account).
+  "account.confirm_mismatch": { status: 400, public: true },
+  "account.sign_in_again": { status: 403, public: true },
+  "account.forbidden": { status: 403, public: true },
+  "account.unavailable": { status: 503, public: true },
+  "account.delete_failed": { status: 503, public: true },
   // The notification inbox.
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
