@@ -1,5 +1,6 @@
-// Adding a picture from the owner page's editor: the file goes to web's own POST /me/images (routes/(app)/me/images),
-// never to backend, which sends it on and answers the draft a save then names (content.ts DraftImage). Every failure
+// Adding a picture to the member's image library (sh.unset.embed.image), from a card or the avatar picker: the file
+// goes to web's own POST /me/images (routes/(app)/me/images), never to backend, which sends it on and answers the
+// draft a save then names (card-board/content.ts DraftImage). Every failure
 // is a catalog code: the route's own as plain text, or the gate's (a 413, a 429), which answer the same way, and a
 // visitor's request is redirected to sign in. The page shows no preview of the file: its CSP allows images from its
 // own origin only (vite.config.ts `img-src 'self'`), so a picture added stands in as its file name and size.

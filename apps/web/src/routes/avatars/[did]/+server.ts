@@ -3,7 +3,7 @@
 // good; without it, whatever the member has now, kept five minutes. A member with no chosen picture answers a
 // transparent pixel, so the generated avatar drawn under it shows, with no script and no broken-image mark.
 import { error } from "@sveltejs/kit";
-import { CID, DID } from "#lib/card-board/library-image.ts";
+import { CID, DID } from "#lib/image-library/library-image.ts";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { RequestHandler } from "./$types";

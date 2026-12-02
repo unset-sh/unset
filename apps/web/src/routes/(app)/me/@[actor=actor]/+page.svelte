@@ -25,7 +25,7 @@
     withShow,
   } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
-  import { type Uploaded, uploadPicture } from "#lib/card-board/upload.ts";
+  import { type Uploaded, uploadPicture } from "#lib/image-library/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "#lib/components/icon/index.js";

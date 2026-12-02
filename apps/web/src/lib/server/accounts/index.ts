@@ -4,7 +4,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
-import type { LibraryImageAddress } from "../../card-board/library-image.ts";
+import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 

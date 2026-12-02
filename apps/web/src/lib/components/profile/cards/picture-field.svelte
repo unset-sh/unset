@@ -11,8 +11,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { altError, draftUse, type ImageWrite, isDraftImage, PICTURES_LIMITS } from "#lib/card-board/content.ts";
-  import { drawingOf } from "#lib/card-board/library-image.ts";
-  import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/card-board/upload.ts";
+  import { drawingOf } from "#lib/image-library/library-image.ts";
+  import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";

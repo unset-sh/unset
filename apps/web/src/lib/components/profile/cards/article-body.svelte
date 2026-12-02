@@ -12,7 +12,7 @@
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";
   import type { ArticleContent } from "#lib/card-board/content.ts";
-  import { drawingOf } from "#lib/card-board/library-image.ts";
+  import { drawingOf } from "#lib/image-library/library-image.ts";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";

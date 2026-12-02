@@ -18,7 +18,7 @@
     type ImageWrite,
     withAlt,
   } from "#lib/card-board/content.ts";
-  import type { Uploaded } from "#lib/card-board/upload.ts";
+  import type { Uploaded } from "#lib/image-library/upload.ts";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";

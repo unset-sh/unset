@@ -45,7 +45,7 @@ web and API, follow both guides and verify the generated contract and its consum
   `src/lib/server/`. Only the backend adapter calls API. Never ship private API adapters, database clients
   or server credentials to the browser.
 - Within `src/lib/`, a feature's framework-free logic and its tests live in `src/lib/<feature>/` (`card-board/`,
-  `shell/`), and its Svelte components in `src/lib/components/<feature>/`, with helpers only those components use
+  `image-library/`, `shell/`), and its Svelte components in `src/lib/components/<feature>/`, with helpers only those components use
   beside them. `src/lib/components/ui/` holds only the pinned shadcn-svelte copies; app components that compose them
   sit next to it.
 - Consume `@unset-sh/api/app` as a type-only workspace contract. Map every declared problem code in the

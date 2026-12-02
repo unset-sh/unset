@@ -190,16 +190,16 @@ A save can fail in these ways; in each, your changes stay on the page.
 
 ### Where the code is
 
-| Path                                                          | What it holds                                                                                                                 |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/(app)/me/@[actor=actor]/+page.svelte`             | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
-| `…/+page.server.ts`, `save-form.ts`                           | The load, and the `save` action that reads the form.                                                                          |
-| `…/drafts.ts`                                                 | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
-| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`     | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
-| `src/lib/card-board/`                                         | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
-| `src/lib/card-board/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
-| `src/lib/card-board/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
-| `src/lib/components/profile/`                                 | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
+| Path                                                             | What it holds                                                                                                                 |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
+| `…/+page.server.ts`, `save-form.ts`                              | The load, and the `save` action that reads the form.                                                                          |
+| `…/drafts.ts`                                                    | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
+| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`        | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
+| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
+| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
+| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
+| `src/lib/components/profile/`                                    | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
 
 ### Drawing pictures
 

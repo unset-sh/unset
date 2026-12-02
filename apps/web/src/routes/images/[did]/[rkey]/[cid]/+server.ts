@@ -1,8 +1,8 @@
 // GET /images/<did>/<rkey>/<cid>: a library image's WebP file, read through backend from its owner's PDS
-// (lib/card-board/library-image.ts). Backend checked the bytes are the very file the record version names, so the
+// (lib/image-library/library-image.ts). Backend checked the bytes are the very file the record version names, so the
 // answer never changes for this URL and may be cached for good. No session is read.
 import { error } from "@sveltejs/kit";
-import { libraryImageAddress } from "#lib/card-board/library-image.ts";
+import { libraryImageAddress } from "#lib/image-library/library-image.ts";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { RequestHandler } from "./$types";

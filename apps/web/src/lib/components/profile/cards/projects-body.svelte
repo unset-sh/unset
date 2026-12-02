@@ -30,7 +30,7 @@
   import * as Empty from "#lib/components/ui/empty/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";
-  import { drawingOf } from "#lib/card-board/library-image.ts";
+  import { drawingOf } from "#lib/image-library/library-image.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { NEW_TAB_NOTE } from "./bodies.ts";

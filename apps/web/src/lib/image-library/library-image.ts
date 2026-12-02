@@ -1,5 +1,5 @@
 // Where web serves a library image's file: /images/<did>/<rkey>/<cid>, the address of the sh.unset.embed.image record
-// version a card's image use names (sh.unset.embed.defs#imageRef). The route (src/routes/images) reads the file
+// version an image use names (sh.unset.embed.defs#imageRef): a card's picture, a gallery's or the avatar. The route (src/routes/images) reads the file
 // through backend, which checks it is that very WebP file; a card draws it with `libraryImageUrl`.
 
 /** A library image's file: its owner's DID, the record key and that record version's CID. */

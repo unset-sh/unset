@@ -1,4 +1,4 @@
-// A picture tile's drawing (an <img> of a library image, lib/card-board/library-image.ts) tells its tile when it can't
+// A picture tile's drawing (an <img> of a library image, lib/image-library/library-image.ts) tells its tile when it can't
 // be drawn, so the tile drops it and shows its placeholder (brand's data-picture: the sunken surface and photo icon).
 import type { Attachment } from "svelte/attachments";
 

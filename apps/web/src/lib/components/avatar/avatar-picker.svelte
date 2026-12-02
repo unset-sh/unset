@@ -7,7 +7,7 @@
   import { invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { PICTURE_TYPES, uploadPicture } from "#lib/card-board/upload.ts";
+  import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 
   /** `chosen`: whether the member has a picture of their own now, so going back is offered. */
