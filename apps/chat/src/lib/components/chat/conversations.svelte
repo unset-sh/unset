@@ -108,6 +108,8 @@
     problem = null;
     minimised = false;
     menu = false;
+    // Into the window: its composer when it has one.
+    void tick().then(() => (document.getElementById("composer") ?? windowRef)?.focus());
   }
 
   /** Back to the rows: in the box, the menu (the window closes on a phone and stays on a wider screen). */
