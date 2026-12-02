@@ -27,6 +27,7 @@ import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../domains/account/erasure.ts";
 import type { Localpart } from "../domains/chat/account.ts";
+import type { EmailAnswer } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
@@ -38,6 +39,8 @@ const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 /** The member who deletes their account; no other test signs them in. */
 const DID_C = "did:plc:cccccccccccccccccccccccc" as Did;
+/** The member whose email confirmation the PDS answers for. */
+const DID_D = "did:plc:dddddddddddddddddddddddd" as Did;
 const HANDLE_A = "alice.example.com";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
@@ -67,6 +70,9 @@ let grantDown = false;
 const owners: Did[] = [];
 const accountOwners: Did[] = [];
 let engineDown = false;
+/** What the stand-in PDS answers about the member's email (adapters/atproto/pds/email-check.ts), and how often asked. */
+let pdsEmail: EmailAnswer = "unknown_scope";
+let emailAsks = 0;
 const facts = {
   async recordProfileOwner(did: Did) {
     if (engineDown) throw new Error("openfga down");
@@ -170,7 +176,15 @@ beforeAll(async () => {
       ),
     log,
   });
-  const sessions = createSessions(auth);
+  const sessions = createSessions(auth, {
+    askEmail: async (did) => {
+      emailAsks += 1;
+      // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
+      if (pdsEmail === "ended") await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${did}'`);
+      return pdsEmail;
+    },
+    log,
+  });
   const passkeys = createPasskeys(auth);
   app = createServer(
     {
@@ -1148,6 +1162,7 @@ describe("sign-in and session", () => {
       DID_A,
       DID_B,
       DID_C,
+      DID_D,
       "aaaaaaaaaaaaaaaaaaaaaaaa",
       HANDLE_A,
       "mallory",
@@ -1156,5 +1171,78 @@ describe("sign-in and session", () => {
     ]) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+describe("confirmed email", () => {
+  const userRow = () =>
+    admin(
+      `SELECT u."emailVerified", u."emailCheckedAt" IS NOT NULL, u.email FROM auth."user" u ` +
+        `JOIN auth.account a ON a."userId" = u.id WHERE a."accountId" = '${DID_D}'`,
+    );
+  const emailOf = async (token: string) => {
+    const response = await call("GET", "/me/session", { headers: bearer(token) });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { email: string }).email;
+  };
+  const check = (token: string) => call("POST", "/me/email/check", { headers: bearer(token) });
+
+  test("sign-in asks the PDS and keeps only the answer, never the address", async () => {
+    pdsEmail = "confirmed";
+    emailAsks = 0;
+    const token = await signIn(DID_D);
+    expect(emailAsks).toBe(1);
+    expect(await userRow()).toBe(`t|t|${placeholderEmail(DID_D)}`);
+    // Fresh: the session read answers from the cache.
+    expect(await emailOf(token)).toBe("confirmed");
+    expect(emailAsks).toBe(1);
+  });
+
+  test("a stale answer is asked again on the session read, and the new one replaces it", async () => {
+    const token = await signIn(DID_D);
+    pdsEmail = "unconfirmed";
+    await admin(`UPDATE auth."user" SET "emailCheckedAt" = now() - interval '16 minutes' WHERE "emailVerified"`);
+    emailAsks = 0;
+    expect(await emailOf(token)).toBe("unconfirmed");
+    expect(emailAsks).toBe(1);
+    expect(await userRow()).toBe(`f|t|${placeholderEmail(DID_D)}`);
+    expect(await emailOf(token)).toBe("unconfirmed");
+    expect(emailAsks).toBe(1);
+  });
+
+  test("the member's check asks now; a PDS that does not answer is 503 and keeps the cache", async () => {
+    const token = await signIn(DID_D);
+    pdsEmail = "unavailable";
+    const down = await check(token);
+    expect(down.status).toBe(503);
+    expect(((await down.json()) as { code: string }).code).toBe("pds_unreachable");
+    expect(await emailOf(token)).toBe("unconfirmed");
+    pdsEmail = "confirmed";
+    const up = await check(token);
+    expect(up.status).toBe(200);
+    expect(await up.json()).toEqual({ email: "confirmed" });
+    expect(await emailOf(token)).toBe("confirmed");
+  });
+
+  test("a grant without account:email empties the cache to unknown", async () => {
+    pdsEmail = "unknown_scope";
+    const token = await signIn(DID_D);
+    expect(await userRow()).toBe(`f|f|${placeholderEmail(DID_D)}`);
+    expect(await emailOf(token)).toBe("unknown");
+    const response = await check(token);
+    expect(await response.json()).toEqual({ email: "unknown" });
+  });
+
+  test("a grant the PDS shows revoked ends the session", async () => {
+    pdsEmail = "confirmed";
+    const token = await signIn(DID_D);
+    pdsEmail = "ended";
+    expect((await check(token)).status).toBe(401);
+    expect((await call("GET", "/me/session", { headers: bearer(token) })).status).toBe(401);
+    pdsEmail = "unknown_scope";
+  });
+
+  test("no session is 401", async () => {
+    expect((await call("POST", "/me/email/check")).status).toBe(401);
   });
 });

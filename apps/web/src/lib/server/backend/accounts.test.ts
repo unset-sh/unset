@@ -160,7 +160,7 @@ describe("backend accounts", () => {
     ]) {
       const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;
       await expect(callback.completeSignIn("code=c", NONCE, null, deadline())).rejects.toThrow("service.unavailable");
-      const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt }).accounts;
+      const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt, email: "confirmed" }).accounts;
       await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     }
   });
@@ -383,12 +383,57 @@ describe("backend accounts", () => {
   });
 
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
-    const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT };
+    const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT, email: "unconfirmed" };
     const { accounts, seen } = over(200, session);
     expect(await accounts.memberOf(TOKEN, deadline())).toEqual(session);
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/session");
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
+  });
+
+  test("member_of_carries_the_email_status_and_refuses_one_outside_the_contract", async () => {
+    const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    for (const email of ["confirmed", "unconfirmed", "unknown"]) {
+      expect(await over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline())).toEqual({
+        did,
+        expiresAt: EXPIRES_AT,
+        email,
+      });
+    }
+    // An older backend without the field, or a value it does not declare: unavailable, never a guess.
+    for (const email of [undefined, "verified", true]) {
+      await expect(
+        over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline()),
+      ).rejects.toThrow("service.unavailable");
+    }
+  });
+
+  test("check_email_asks_backend_with_the_bearer_and_maps_every_refusal", async () => {
+    const { accounts, seen } = over(200, { email: "confirmed" });
+    expect(await accounts.checkEmail(TOKEN, deadline())).toEqual({ ok: true, email: "confirmed" });
+    expect(seen[0]?.method).toBe("POST");
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/me/email/check");
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(await over(401, problem(401, "no_session")).accounts.checkEmail(TOKEN, deadline())).toEqual({
+      ok: false,
+      code: "login.session_ended",
+      sessionEnded: true,
+    });
+    for (const [status, code] of [
+      [503, "pds_unreachable"],
+      [500, "failed"],
+    ] as const) {
+      expect(await over(status, problem(status, code)).accounts.checkEmail(TOKEN, deadline())).toEqual({
+        ok: false,
+        code: "email.unavailable",
+      });
+    }
+    await expect(over(200, { email: "maybe" }).accounts.checkEmail(TOKEN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+    await expect(over(403, problem(403, "untrusted_origin")).accounts.checkEmail(TOKEN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
   });
 
   test("member_of_is_null_for_no_session_and_throws_when_backend_cannot_say", async () => {

@@ -56,6 +56,31 @@ and `@atproto/lexicon` 0.7.22. Each of those releases, and the `next` and `alpha
 packages, depends on `zod` `^3.23.8`. None depends on Zod 4.6.6 or later. The advisory stays open until
 upstream ships a release line that does not pull vulnerable Zod 3. These package versions are unchanged.
 
+## Confirmed email
+
+Only members whose email is confirmed use unset.sh's member pages. Unset sends no mail and never stores the
+address: the member's own PDS already confirms it, so the API asks it. Sign-in requests the `account:email`
+permission as an optional scope (`src/adapters/atproto/oauth/scopes.ts`); a grant without it still starts a session.
+`com.atproto.server.getSession` includes `emailConfirmed` only for a grant that allows `account:email` read, so a
+missing field means the grant cannot say, not that the email is unconfirmed
+([PDS `getSession.ts`](https://github.com/bluesky-social/atproto/blob/main/packages/pds/src/api/com/atproto/server/getSession.ts)).
+
+The answer is cached on Better Auth's `user.emailVerified`, with `user.emailCheckedAt` recording when the PDS gave
+it; a null `emailCheckedAt` means no answer yet. Each sign-in asks afresh. `GET /me/session` serves the cache for
+15 minutes and then asks again, within a 3-second limit, and answers `email` as `confirmed`, `unconfirmed` or
+`unknown`. `POST /me/email/check` asks now; web's verify page calls it when the member says they have confirmed.
+
+| The PDS says                | Stored                                | `email`                       |
+| --------------------------- | ------------------------------------- | ----------------------------- |
+| confirmed or not confirmed  | the answer and the time               | `confirmed` or `unconfirmed`  |
+| nothing: no `account:email` | emptied; asked again after 15 minutes | `unknown`                     |
+| no answer in time           | unchanged; asked again after a minute | the last answer, or `unknown` |
+| the grant is revoked        | every session on it ends              | `401 no_session`              |
+
+Web lets `unknown` through: the gate is an anti-abuse and contact measure, not access control, which stays with
+`may()`. A write of the cache that fails logs `email.save_failed`; a check at sign-in that throws logs
+`email.check_failed`. Neither carries an identifier.
+
 ## Expired sign-in state
 
 The API deletes expired OAuth state at startup and hourly in UTC through

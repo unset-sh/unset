@@ -1,7 +1,7 @@
 // What the client asks for and what a sign-in must have been granted.
 import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
-import { AVATAR_BLOB_SCOPE, grantCovers, PICTURE_SCOPES, SCOPE, SPACE_SCOPE } from "./scopes.ts";
+import { ACCOUNT_EMAIL_SCOPE, AVATAR_BLOB_SCOPE, grantCovers, PICTURE_SCOPES, SCOPE, SPACE_SCOPE } from "./scopes.ts";
 
 describe("scopes", () => {
   test("scopes_parse_all", () => {
@@ -10,7 +10,7 @@ describe("scopes", () => {
     // The space permission is newer than the pinned parser (0.5.16; @atproto/oauth-scopes 0.6.0 adds `space:`). A PDS
     // without spaces drops it, and making a card private answers scope_missing there, which the save reports.
     expect(SCOPE.split(" ").filter((token) => !isAtprotoOauthScope(token))).toEqual([SPACE_SCOPE]);
-    expect(SCOPE).not.toMatch(/transition:|include:|account:email/);
+    expect(SCOPE).not.toMatch(/transition:|include:/);
   });
 
   test("grantCovers_what_we_ask_for", () => {
@@ -38,12 +38,29 @@ describe("scopes", () => {
     });
   });
 
-  test("only_the_collections_written_today_png_and_webp_uploads_and_the_private_space_are_asked_for", () => {
+  test("only_the_collections_written_today_png_and_webp_uploads_the_private_space_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
         "blob:image/webp repo:sh.unset.embed.image space:sh.unset.space.private?collection=sh.unset.actor.page" +
-        "&collection=sh.unset.card&collection=sh.unset.embed.image&manage=create",
+        "&collection=sh.unset.card&collection=sh.unset.embed.image&manage=create account:email",
     );
+  });
+
+  test("the_email_scope_reads_the_email_and_changes_nothing", () => {
+    // getSession leaves emailConfirmed out unless the grant allows this (PDS getSession.ts `output()`).
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    expect(permissions.allowsAccount({ attr: "email", action: "read" })).toBe(true);
+    expect(permissions.allowsAccount({ attr: "email", action: "manage" })).toBe(false);
+    expect(permissions.allowsAccount({ attr: "repo", action: "read" })).toBe(false);
+  });
+
+  test("grantCovers_a_grant_from_before_the_email_scope", () => {
+    // Asked for, not required: a session granted before it was asked for still starts, and its email reads as unknown.
+    const before = SCOPE.split(" ")
+      .filter((token) => token !== ACCOUNT_EMAIL_SCOPE)
+      .join(" ");
+    expect(new ScopePermissions(before.split(" ")).allowsAccount({ attr: "email", action: "read" })).toBe(false);
+    expect(grantCovers(before)).toEqual({ ok: true });
   });
 
   test("the_blob_scopes_allow_png_and_webp_uploads_and_nothing_else", () => {

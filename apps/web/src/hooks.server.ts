@@ -23,6 +23,7 @@ import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { isTheme } from "#lib/theme.ts";
 import { memberOf } from "#lib/server/sign-in/session.ts";
+import { emailGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 
 /** Only these bodies are accepted. SvelteKit's Origin check covers exactly the form types, so refusing every other
  * type here puts every POST under that check. */
@@ -152,9 +153,9 @@ function themed(policy: RoutePolicy, { request, cookies, route }: RequestEvent):
 }
 
 /**
- * The session part of the gate: who is asking, where a visitor goes, and the
- * member's own limit, so one member cannot spend a page's budget from many addresses. A route whose policy reads no
- * session never calls backend, and its bytes never depend on the cookie.
+ * The session part of the gate: who is asking, where a visitor goes, where a member whose email is not confirmed
+ * goes (sign-in/email-gate.ts), and the member's own limit, so one member cannot spend a page's budget from many
+ * addresses. A route whose policy reads no session never calls backend, and its bytes never depend on the cookie.
  */
 async function sessionProblem(
   event: RequestEvent,
@@ -166,9 +167,10 @@ async function sessionProblem(
   if (member === undefined) {
     // SvelteKit's redirect keeps the cookie changes (a cleared stale cookie) and answers a client-side navigation in
     // the form its client expects (kit 3.2.0 src/runtime/server/respond.js).
-    if (policy.session === "required") redirect(303, "/login");
+    if (policy.session !== "optional") redirect(303, "/login");
     return undefined;
   }
+  if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;
   return limited(limitOf(event.request, policy), { did: member.did });
 }

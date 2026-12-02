@@ -12,6 +12,7 @@ import {
   type Accounts,
   type Device,
   type DocumentDraft,
+  type EmailStatus,
   isSessionToken,
   type NotificationPage,
   type Passkey,
@@ -55,6 +56,7 @@ type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
   | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
 type SearchCodes = CodesOf<Api["search"]["web"]["get"]>;
+type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
 function documentBody(document: DocumentDraft) {
@@ -223,6 +225,12 @@ const SEARCH = {
   invalid_request: "http.bad_request",
   failed: "search.unavailable",
 } as const satisfies Record<SearchCodes, ErrorCode>;
+const EMAIL = {
+  no_session: "login.session_ended",
+  pds_unreachable: "email.unavailable",
+  invalid_request: "email.unavailable",
+  failed: "email.unavailable",
+} as const satisfies Record<EmailCodes, ErrorCode>;
 /** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
 const ENDED = new Set(["no_session", "session_ended"]);
 
@@ -290,6 +298,10 @@ function futureExpiry(value: unknown): value is string {
   return date.getTime() > Date.now() && date.toISOString() === value;
 }
 
+const EMAIL_STATUSES: ReadonlySet<unknown> = new Set<EmailStatus>(["confirmed", "unconfirmed", "unknown"]);
+/** Eden does not check an answer against the route's schema, so a status outside it is out of contract. */
+const isEmailStatus = (value: unknown): value is EmailStatus => EMAIL_STATUSES.has(value);
+
 export function createBackendAccounts(options: {
   readonly url: string;
   readonly tls?: BackendTls;
@@ -349,11 +361,20 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.session.get(as(token, deadline));
         if (!result.error) {
-          if (!futureExpiry(result.data.expiresAt)) throw new AppError("service.unavailable");
-          return { did: result.data.did, expiresAt: result.data.expiresAt };
+          const { did, expiresAt, email } = result.data;
+          if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");
+          return { did, expiresAt, email };
         }
         if (result.error.status === 401) return null;
         throw new AppError("service.unavailable");
+      }),
+
+    checkEmail: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.email.check.post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, EMAIL);
+        if (!isEmailStatus(result.data.email)) throw new AppError("service.unavailable");
+        return { ok: true, email: result.data.email };
       }),
 
     publicProfile: (actor, deadline, token) =>
