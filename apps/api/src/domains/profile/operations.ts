@@ -205,6 +205,16 @@ export function createProfileVisibility(options: VisibilityOptions) {
       if (!narrowing && !(await recorded(did, visibility))) return { ok: false, reason: "authorization_unavailable" };
       return { ok: true, visibility };
     },
+
+    /**
+     * Records the level the page holds now. A member who never chose one has no viewer tuples (public is the record's
+     * default), so a card they mark for signed-in members would reach nobody until this is recorded. False when the
+     * page could not be read or the authorizer could not take it; the card's level stands either way.
+     */
+    async sync(did: Did): Promise<boolean> {
+      const loaded = await store.load(did);
+      return loaded.ok && (await recorded(did, readVisibility(loaded.value)));
+    },
   };
 }
 

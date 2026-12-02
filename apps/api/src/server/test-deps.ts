@@ -76,6 +76,7 @@ export function testDeps(
   const pages: PagesPort = {
     get: unused("pages.get"),
     set: unused("pages.set"),
+    sync: unused("pages.sync"),
     ...overrides.pages,
   };
   const cards: CardRepo = {

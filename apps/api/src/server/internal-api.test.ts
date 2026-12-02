@@ -732,6 +732,41 @@ describe("saving the caller's cards", () => {
     ]);
   });
 
+  test("marking a card for signed-in members records the page's level with the authorizer", async () => {
+    const RKEY = "3jzfcijpj2z2m";
+    const synced: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        pages: { sync: async (did) => (synced.push(did), true) },
+        cards: { loadPage: async () => ({ ok: true, value: null }) },
+        privateCards: {
+          loadPage: async () => ({
+            ok: true,
+            value: {
+              $type: "sh.unset.actor.page",
+              cards: [{ uri: `at://${ME}/sh.unset.card/${RKEY}`, visibility: "owner-only" }],
+              createdAt: "2026-12-02T00:00:00.000Z",
+            },
+          }),
+          latestCommit: async () => ({ ok: true, cid: "rev1" }),
+          loadCard: async () => ({ ok: true, cid: CID, value: {} }),
+          applyWrites: async () => ({ ok: true, records: [{ rkey: "self", cid: CID }] }),
+        },
+      }),
+    );
+    const response = await app.handle(
+      new Request(`http://backend/me/page/cards/${RKEY}/visibility`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cid: CID, visibility: "signed-in" }),
+      }),
+    );
+    expect(await response.json()).toEqual({ cid: CID, visibility: "signed-in" });
+    expect(synced).toEqual([ME]);
+  });
+
   test("the owner reads a links card with its rkey and CID, and a restyle writes only its surface", async () => {
     const LINKS = `at://${ME}/sh.unset.card/3jzfcijpj2z2l`;
     const links = {

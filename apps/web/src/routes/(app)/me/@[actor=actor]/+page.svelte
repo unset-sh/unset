@@ -887,7 +887,9 @@
       const card = (await response.json()) as { cid: string; visibility?: CardPrivacy };
       draft.cid = card.cid;
       draft.visibility = card.visibility ?? null;
-      void announce(`${name}: seen by ${label.toLowerCase()}. Saved.`);
+      void announce(
+        level === null ? `${name} follows the page. Saved.` : `${name}: seen by ${label.toLowerCase()}. Saved.`,
+      );
       return;
     }
     const code = response === null ? "" : (await response.text().catch(() => "")).trim();

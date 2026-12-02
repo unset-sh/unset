@@ -127,8 +127,11 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
           body.visibility,
           new Date().toISOString(),
         );
-        if (result.ok)
+        if (result.ok) {
+          // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
+          if (result.visibility === "signed-in") await pages.sync(session.did);
           return { cid: result.cid, ...(result.visibility === undefined ? {} : { visibility: result.visibility }) };
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":

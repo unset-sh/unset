@@ -13,4 +13,6 @@ export type PagesPort = {
     did: Did,
     visibility: Visibility,
   ): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: WriteFailure }>;
+  /** Records the page's current level with the authorizer; false when it could not. */
+  sync(did: Did): Promise<boolean>;
 };
