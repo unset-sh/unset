@@ -3,7 +3,7 @@
 //    Schemas"). Its output imports `l` from @atproto/lex-schema, the runtime half, so the generator stays a dev
 //    dependency (same README, "Installation").
 // 2. types/: declarations for src/, which package.json gives TypeScript instead of the sources. The generated sources
-//    assume exactOptionalPropertyTypes is off (lex-builder 0.1.20 and 0.1.22 both fail under it), which every
+//    assume exactOptionalPropertyTypes is off (lex-builder 0.1.23 still fails under it), which every
 //    workspace here turns on; declarations carry the same types without the failing call.
 // `--check` writes both into a temporary folder and fails when a file differs from the committed one, so a schema
 // change cannot land without its code.

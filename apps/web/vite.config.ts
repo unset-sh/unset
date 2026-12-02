@@ -15,7 +15,7 @@ export default defineConfig({
   // allows data:. Every file is emitted under /_app/ instead.
   build: { assetsInlineLimit: 0 },
   // tw-animate-css 1.4.0 exports only a "style" condition; externalised in the SSR build, Vite resolves it with Node's
-  // conditions and fails, so the SSR build bundles it (step 2).
+  // conditions and fails, so the SSR build bundles it.
   ssr: { noExternal: ["tw-animate-css"] },
   plugins: [
     tailwindcss(),
