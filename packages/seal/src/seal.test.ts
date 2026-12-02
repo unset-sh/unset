@@ -206,7 +206,7 @@ describe("seal", () => {
   });
 });
 
-describe("keyring sharing (book P2.19 config.draft_keys_distinct)", () => {
+describe("keyring sharing", () => {
   const b64 = (fill: number) => Buffer.alloc(32, fill).toString("base64");
   const ring = (keys: Record<string, string>) =>
     parseKeyring(JSON.stringify({ active: Object.keys(keys)[0], keys })) as Keyring;

@@ -1,4 +1,4 @@
-// Envelope encryption for values the app must store and read back itself (§6.1 ASVS V11). Each
+// Envelope encryption for values the app must store and read back itself (OWASP ASVS V11). Each
 // value gets a fresh 32-byte data key (DEK), wrapped by the active key-encryption key (KEK) named in the value, and the
 // data is bound to its column and row by the context as additional data. AES-256-GCM throughout (node:crypto,
 // https://nodejs.org/docs/latest-v26.x/api/crypto.html#class-cipher).

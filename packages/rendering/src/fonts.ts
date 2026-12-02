@@ -7,8 +7,8 @@
 // version 5.3.0). The brand's Space Grotesk file is byte for byte the "latin" slice of that same build, which
 // tests/fonts.test.ts holds it to.
 //
-// This is a stopgap: a brand typeface belongs in @unset-sh/brand. When the design sheet ships the whole typefaces,
-// the slices leave this file.
+// shortcut: the brand typefaces are read from Fontsource here, not @unset-sh/brand; move them once the design
+// sheet ships them whole.
 
 import { readFileSync } from "node:fs";
 import { fonts as brandFonts, looks } from "./brand.ts";

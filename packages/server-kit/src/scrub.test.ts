@@ -1,5 +1,3 @@
-// Value scrubbing, split from logger.test.ts (P1.37o N2) with no test changed.
-
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { scrub } from "./index.ts";
@@ -76,7 +74,7 @@ describe("logger", () => {
 });
 
 describe("email scrub", () => {
-  // The pattern before P1.37o: equivalent output, but it retried at every position of a run with no @ (verify-1088 O1).
+  // The earlier, slower pattern: same output, but it retried at every position of a run with no @.
   const BEFORE = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
   const text = fc.string({ unit: fc.constantFrom("a", "b", "aa", ".", "..", "@", " ", "  "), maxLength: 40 });
 

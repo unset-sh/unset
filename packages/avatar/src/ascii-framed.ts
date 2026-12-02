@@ -6,9 +6,9 @@
 // only says which glyph goes where and which of the five inks it uses.
 //
 // One build per DID; the shape is a drawing choice: a person's avatar is a circle, a community's a square, and the
-// symbols, ink and accents are the same in both. 16 symbols
-// rather than 8, so fewer avatars look alike; and the small field (below 24px) is the centre of the full one rather
-// than a separate draw, so a mention matches the profile it names.
+// symbols, ink and accents are the same in both. 16 symbols rather than 8, so fewer avatars look alike; and the small
+// field (below 24px) is the centre of the full one rather than a separate draw, so a mention matches the profile
+// it names.
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const VERSION = "ascii-framed-v1";

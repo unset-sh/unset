@@ -21,7 +21,7 @@ function capture(env: "dev" | "test" | "prod" = "test") {
   return { log, lines, records };
 }
 
-// Since P1.03w the word fields refuse any non-word outright; scrub still guards stack frame paths and any free
+// The word fields refuse any non-word outright; scrub still guards stack frame paths and any free
 // string field, so its cases are checked on scrub itself.
 const reasonOf = (value: string): string => scrub(value);
 
