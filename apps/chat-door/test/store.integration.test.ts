@@ -24,8 +24,12 @@ const keyring = parseKeyring(
   JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }),
 ) as Keyring;
 const api = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
-let minted = 0;
-const revoked: string[] = [];
+const ended: string[] = [];
+const chat = {
+  logIn: () => Promise.resolve({ token: "t", expiresAt: "x" }),
+  logOut: () => Promise.resolve(),
+  endDevice: (row: { deviceId: string }) => Promise.resolve(Boolean(ended.push(row.deviceId))),
+};
 
 function door() {
   const store = createStore(db.pool, createSealer(keyring));
@@ -37,15 +41,12 @@ function door() {
     page: { html: "", files: new Map() },
     apiKeys: new Map([["api", api.publicKey]]),
     ...store,
-    chatAdmin: {
-      mint: () => {
-        minted += 1;
-        const sessionId = `01JDXQ7Y3Z8K4M2N6P9R0S1T${String(minted).padStart(2, "0")}`;
-        return Promise.resolve({ token: "t", sessionId, expiresAt: "x" });
-      },
-      revoke: (_user, session) => Promise.resolve(Boolean(revoked.push(session))),
+    chat,
+    lookups: {
+      contact: () => Promise.resolve(null),
+      name: () => Promise.resolve(null),
+      endDevice: () => Promise.resolve(false),
     },
-    lookups: { contact: () => Promise.resolve(null), name: () => Promise.resolve(null) },
     random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),
     now: () => new Date(),
     log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
@@ -98,38 +99,33 @@ describe("the door's store", () => {
     expect(replay.status).toBe(401);
   });
 
-  test("log-out revokes the session and deletes the row, its lock key, claim and pushkey", async () => {
+  test("log-out ends the device and deletes the row, its lock key, claim and pushkey", async () => {
     const { app } = door();
     const signed = await redeem(app);
     const deviceId = signed.body.deviceId;
     expect((await post(app, "/setup/claim", { deviceId }, signed.browser)).status).toBe(200);
     expect((await post(app, "/push/key", { deviceId }, signed.browser)).status).toBe(200);
-    const [{ id, session_id } = {}] = await db.asSuperuser(
-      `SELECT id, session_id FROM door.browser WHERE device_id = '${deviceId}'`,
-    );
+    const [{ id } = {}] = await db.asSuperuser(`SELECT id FROM door.browser WHERE device_id = '${deviceId}'`);
     expect(await (await post(app, "/log-out", { deviceId }, signed.browser)).json()).toEqual({ signedOut: true });
-    expect(revoked).toContain(session_id ?? "missing");
+    expect(ended).toContain(String(deviceId));
     for (const table of ["browser WHERE id", "chat_setup WHERE browser_id", "push WHERE browser_id"]) {
       expect(await db.asSuperuser(`SELECT 1 FROM door.${table} = '${id ?? ""}'`)).toHaveLength(0);
     }
   });
 
-  test("end_sessions from unset.sh revokes and deletes every row its session signed in, once", async () => {
+  test("end_sessions from unset.sh ends and deletes every row its session signed in, once", async () => {
     const { app, store } = door();
     await redeem(app);
     await redeem(app);
     const sessions = (
-      await db.asSuperuser(`SELECT session_id FROM door.browser WHERE session_ref = '${"R".repeat(43)}'`)
-    ).map((row) => row.session_id);
+      await db.asSuperuser(`SELECT device_id FROM door.browser WHERE session_ref = '${"R".repeat(43)}'`)
+    ).map((row) => row.device_id);
     expect(sessions.length).toBeGreaterThanOrEqual(2);
     const count = createCountDoor({
       keys: store.pushKeys,
       apiKeys: new Map([["api", api.publicKey]]),
       browsers: store.browsers,
-      chatAdmin: {
-        mint: () => Promise.resolve("unavailable"),
-        revoke: (_user, session) => Promise.resolve(Boolean(revoked.push(session))),
-      },
+      chat,
       now: () => new Date(),
       log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
     });
@@ -149,7 +145,7 @@ describe("the door's store", () => {
         }),
       );
     expect((await end()).status).toBe(200);
-    for (const session of sessions) expect(revoked).toContain(session ?? "missing");
+    for (const device of sessions) expect(ended).toContain(String(device));
     expect(await db.asSuperuser(`SELECT 1 FROM door.browser WHERE session_ref = '${"R".repeat(43)}'`)).toHaveLength(0);
     expect((await end()).status).toBe(401);
   });

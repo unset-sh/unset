@@ -1,16 +1,17 @@
-// The door's two internal callers, each signing with the door's Ed25519 key (kid `door`): chat-admin's mint_session and
-// revoke_session (apps/chat-admin, `POST /commands {envelope}`), and the API's lookups for the member a browser signed
-// in as (apps/api `POST /chat-door/contacts` and `/chat-door/names`). Both are fixed, configured origins on internal
-// networks, over mutual TLS outside dev and test, each call capped at 5 s. No token, localpart or DID is logged here.
+// The door's two internal callers, each signing with the door's Ed25519 key (kid `door`): Synapse's ticket login
+// (apps/chat-server-policy ticket_login.py, `org.unset.door`, the browser's ticket inside the door's envelope) and
+// `/logout` on its client listener, and the API's lookups and device ends for the member a browser signed in as
+// (apps/api `POST /chat-door/contacts`, `/chat-door/names` and `/chat-door/devices/end`). Both are fixed, configured
+// origins on internal networks, the API's over mutual TLS outside dev and test, each call capped at 5 s. No token,
+// localpart or DID is logged here.
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, signEnvelope } from "@unset-sh/chat-envelope";
-import type { ChatAdmin, Minted } from "./domain/browser.ts";
+import type { ChatServer, Minted } from "./domain/browser.ts";
 import type { Lookup, Lookups } from "./routes.ts";
 
 const KID = "door";
 const LIFETIME_S = 60;
 const TIMEOUT_MS = 5_000;
-const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 export type Tls = { readonly cert: string; readonly key: string; readonly ca: string };
 type Caller = {
@@ -27,22 +28,29 @@ export const importSigningKey = (pem: string): Promise<CryptoKey> =>
     "sign",
   ]);
 
-/** POSTs a freshly signed envelope for `aud` to `path`; the response, or null when nothing answered in time. */
-function caller(options: Caller, aud: string) {
-  const send = options.fetcher ?? fetch;
+/** A freshly signed envelope for `aud` with `fields`. */
+function sealer(options: Caller, aud: string) {
   const now = options.now ?? (() => new Date());
-  return async (path: string, fields: Readonly<Record<string, string>>): Promise<Response | null> => {
+  return (fields: Readonly<Record<string, string>>): Promise<string> => {
     const body: EnvelopeBody = {
       aud,
       jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
       exp: Math.floor(now().getTime() / 1000) + LIFETIME_S,
       ...fields,
     };
+    return signEnvelope(options.key, KID, body);
+  };
+}
+
+/** POSTs `body` as JSON to `path`; the response, or null when nothing answered in time. */
+function poster(options: Caller) {
+  const send = options.fetcher ?? fetch;
+  return async (path: string, body: object, headers: Record<string, string> = {}): Promise<Response | null> => {
     try {
       return await send(new URL(path, options.origin), {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ envelope: await signEnvelope(options.key, KID, body) }),
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
         redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
         ...(options.tls === undefined ? {} : { tls: { ...options.tls } }),
@@ -51,6 +59,13 @@ function caller(options: Caller, aud: string) {
       return null;
     }
   };
+}
+
+/** POSTs a freshly signed envelope for `aud` to `path`. */
+function caller(options: Caller, aud: string) {
+  const seal = sealer(options, aud);
+  const post = poster(options);
+  return async (path: string, fields: Readonly<Record<string, string>>) => post(path, { envelope: await seal(fields) });
 }
 
 const json = async (response: Response): Promise<Record<string, unknown> | null> => {
@@ -62,23 +77,35 @@ const json = async (response: Response): Promise<Record<string, unknown> | null>
   }
 };
 
-export function createChatAdmin(options: Caller): ChatAdmin {
-  const post = caller(options, "chat-admin");
+/**
+ * Synapse's side of the door's ChatServer: the ticket login and `/logout`. A 403 from the login is a refusal (a ticket
+ * spent, too old or for another member, or a deactivated account); anything else unanswered is unavailable.
+ */
+export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOut"> {
+  const seal = sealer(options, "chat-server");
+  const post = poster(options);
+  const now = options.now ?? (() => new Date());
   return {
-    async mint(ticket, deviceId) {
-      const response = await post("/commands", { cmd: "mint_session", deviceId, ticket });
+    async logIn(ticket, localpart, deviceId) {
+      const response = await post("/_matrix/client/v3/login", {
+        type: "org.unset.door",
+        identifier: { type: "m.id.user", user: localpart },
+        envelope: await seal({ ticket }),
+        device_id: deviceId,
+      });
       if (response === null) return "unavailable";
       const body = await json(response);
-      // chat-admin refused the ticket (401 `ticket`), saw it before or found no usable account (409).
-      if (response.status === 409 || (response.status === 401 && body?.code === "ticket")) return "refused";
-      const { token, sessionId, expiresAt } = response.status === 200 ? (body ?? {}) : {};
-      if (typeof token !== "string" || typeof sessionId !== "string" || !ULID.test(sessionId)) return "unavailable";
-      return { token, sessionId, expiresAt: String(expiresAt) } satisfies Minted;
+      if (response.status === 403) return "refused";
+      const token = body?.access_token;
+      const lifetime = body?.expires_in_ms;
+      if (response.status !== 200 || typeof token !== "string" || body?.device_id !== deviceId) return "unavailable";
+      // Synapse's session_lifetime always sets one; without it the page renews in a day, as the session would end.
+      const ms = typeof lifetime === "number" && lifetime > 0 ? lifetime : 86_400_000;
+      return { token, expiresAt: new Date(now().getTime() + ms).toISOString() } satisfies Minted;
     },
-    async revoke(user, sessionId) {
-      const response = await post("/commands", { cmd: "revoke_session", user, sessionId });
+    async logOut(token) {
+      const response = await post("/_matrix/client/v3/logout", {}, { authorization: `Bearer ${token}` });
       await response?.body?.cancel();
-      return response?.status === 200;
     },
   };
 }
@@ -100,5 +127,11 @@ export function createLookups(options: Caller): Lookups {
       ),
     name: (viewer, localpart) =>
       ask("/chat-door/names", { cmd: "name", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart }, "name"),
+    async endDevice(viewer, deviceId) {
+      const fields = { cmd: "end_device", viewer: viewer.did, sessionRef: viewer.sessionRef, deviceId };
+      const response = await post("/chat-door/devices/end", fields);
+      await response?.body?.cancel();
+      return response?.status === 200;
+    },
   };
 }

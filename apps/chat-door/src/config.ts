@@ -16,11 +16,11 @@ import {
 
 const dev = (config: Readonly<Record<string, unknown>>) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
 
-/** Mutual TLS to chat-admin and the API: the client certificate, its key and both CAs, or none in dev and test. */
-const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "CHAT_ADMIN_CA", "API_CA"] as const;
+/** Mutual TLS to the API: the client certificate, its key and the API's CA, or none in dev and test. */
+const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "API_CA"] as const;
 const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = TLS_KEYS.filter((key) => config[key] !== undefined).length;
-  const https = String(config.CHAT_ADMIN_URL).startsWith("https:") && String(config.API_URL).startsWith("https:");
+  const https = String(config.API_URL).startsWith("https:");
   return (set === TLS_KEYS.length && https) || (set === 0 && dev(config));
 };
 const tlsFile = () => withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds);
@@ -43,14 +43,14 @@ export const configSchema = defineEntrypointConfig("chat-door", {
   CHAT_PAGE_DIR: str({ pattern: /\/\S+/, default: "/app/apps/chat/dist" }),
   /** The API's raw Ed25519 ticket public key, base64url (the half of its CHAT_TICKET_SIGNING_KEY), as kid `api`. */
   CHAT_TICKET_PUBLIC_KEY: str({ pattern: /[A-Za-z0-9_-]{43}/ }),
-  /** The door's Ed25519 private key, PKCS #8 PEM: chat-admin's CHAT_ADMIN_DOOR_KEY and the API's CHAT_DOOR_PUBLIC_KEY
+  /** The door's Ed25519 private key, PKCS #8 PEM: the API's CHAT_DOOR_PUBLIC_KEY and Synapse's chat_door_public_key
    * are its public half. */
   DOOR_SIGNING_KEY: secretFile({ minBytes: 64 }),
-  CHAT_ADMIN_URL: url({ protocols: ["https:", "http:"] }),
+  /** Synapse's client listener, http://synapse:8008 on network `chat`, where the door signs browsers in. */
+  CHAT_SERVER_URL: url({ protocols: ["https:", "http:"] }),
   API_URL: url({ protocols: ["https:", "http:"] }),
   INTERNAL_TLS_CERT: tlsFile(),
   INTERNAL_TLS_KEY: tlsFile(),
-  CHAT_ADMIN_CA: tlsFile(),
   API_CA: tlsFile(),
   // shortcut: the door reads its own four Postgres keys rather than apps/api's adapters/postgres/config.ts; move that
   // file to packages/db when a third app connects.

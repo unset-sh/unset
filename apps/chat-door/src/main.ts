@@ -6,10 +6,11 @@ import { bootOrExit } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { configSchema } from "./config.ts";
 import { createCountDoor, NOTIFY_PATH } from "./count.ts";
+import type { BrowserRow } from "./domain/browser.ts";
 import { loadChatPage } from "./page.ts";
 import { createDoor, createLogger } from "./routes.ts";
 import { createStore } from "./store.ts";
-import { createChatAdmin, createLookups, importSigningKey } from "./upstream.ts";
+import { createLookups, createSignIn, importSigningKey } from "./upstream.ts";
 
 const config = bootOrExit(configSchema);
 const log = createLogger({ service: "chat-door", commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -28,9 +29,9 @@ const pool = new SQL({
 });
 const store = createStore(pool, createSealer(config.SEAL_KEYRING));
 const key = await importSigningKey(config.DOOR_SIGNING_KEY.reveal());
-const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: tlsKey, CHAT_ADMIN_CA: adminCa, API_CA: apiCa } = config;
-const tls = (ca: typeof adminCa) =>
-  cert && tlsKey && ca ? { tls: { cert: cert.reveal(), key: tlsKey.reveal(), ca: ca.reveal() } } : {};
+const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: tlsKey, API_CA: apiCa } = config;
+const apiTls =
+  cert && tlsKey && apiCa ? { tls: { cert: cert.reveal(), key: tlsKey.reveal(), ca: apiCa.reveal() } } : {};
 const apiKey = await crypto.subtle.importKey(
   "raw",
   Buffer.from(config.CHAT_TICKET_PUBLIC_KEY, "base64url"),
@@ -40,7 +41,12 @@ const apiKey = await crypto.subtle.importKey(
 );
 
 const apiKeys = new Map([["api", apiKey]]);
-const chatAdmin = createChatAdmin({ origin: new URL(config.CHAT_ADMIN_URL).origin, key, ...tls(adminCa) });
+const lookups = createLookups({ origin: new URL(config.API_URL).origin, key, ...apiTls });
+// Synapse on the internal network `chat` signs browsers in; only the API's ticket can sign in to end a device.
+const chat = {
+  ...createSignIn({ origin: new URL(config.CHAT_SERVER_URL).origin, key }),
+  endDevice: (row: BrowserRow) => lookups.endDevice(row, row.deviceId),
+};
 const now = () => new Date();
 
 const door = createDoor({
@@ -51,15 +57,15 @@ const door = createDoor({
   page: loadChatPage(config.CHAT_PAGE_DIR, config.UNSET_ENV === "prod", config.WEB_ORIGIN),
   apiKeys,
   ...store,
-  chatAdmin,
-  lookups: createLookups({ origin: new URL(config.API_URL).origin, key, ...tls(apiCa) }),
+  chat,
+  lookups,
   random: (bytes) => new Uint8Array(randomBytes(bytes)),
   now,
   log,
 });
 
 door.listen({ hostname: "0.0.0.0", port: config.LISTEN_PORT, maxRequestBodySize: 8192 });
-createCountDoor({ keys: store.pushKeys, apiKeys, browsers: store.browsers, chatAdmin, now, log }).listen({
+createCountDoor({ keys: store.pushKeys, apiKeys, browsers: store.browsers, chat, now, log }).listen({
   hostname: config.COUNT_HOST,
   port: config.COUNT_PORT,
   maxRequestBodySize: 16_384,

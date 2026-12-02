@@ -1,7 +1,7 @@
-// The door's envelopes are the ones chat-admin and the API accept: kid door, their audience, exactly their fields.
+// The door's envelopes are the ones the homeserver and the API accept: kid door, their audience, exactly their fields.
 import { expect, test } from "bun:test";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
-import { createChatAdmin, createLookups } from "./upstream.ts";
+import { createLookups, createSignIn } from "./upstream.ts";
 
 const door = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
 const keys = new Map([["door", door.publicKey]]);
@@ -9,48 +9,56 @@ const USER = "a".repeat(24);
 const TICKET = "aGVhZGVy.Ym9keQ.c2lnbmF0dXJl";
 
 function recorder(answer: () => Response) {
-  const sent: { url: string; envelope: string }[] = [];
+  const sent: { url: string; envelope: string; body: Record<string, unknown>; headers: Headers }[] = [];
   const fetcher = ((url: URL, init: RequestInit) => {
-    sent.push({ url: String(url), envelope: (JSON.parse(init.body as string) as { envelope: string }).envelope });
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    sent.push({ url: String(url), envelope: String(body.envelope), body, headers: new Headers(init.headers) });
     return Promise.resolve(answer());
   }) as unknown as typeof fetch;
   return { sent, fetcher };
 }
 
-test("mint_session and revoke_session go to chat-admin signed by the door", async () => {
+test("a sign-in is Synapse's ticket login: the ticket inside the door's envelope, for the door's device", async () => {
+  const now = new Date("2026-12-02T12:00:00Z");
   const { sent, fetcher } = recorder(() =>
-    Response.json({ token: "t", sessionId: "01JDXQ7Y3Z8K4M2N6P9R0S1T2V", expiresAt: "2026-12-03T00:00:00.000Z" }),
+    Response.json({ access_token: "t", device_id: "ABCDEFGHIJ012345", expires_in_ms: 86_400_000 }),
   );
-  const admin = createChatAdmin({ origin: "http://chat-admin:8090", key: door.privateKey, fetcher });
-  expect(await admin.mint(TICKET, "ABCDEFGHIJ012345")).toEqual({
+  const server = createSignIn({ origin: "http://synapse:8008", key: door.privateKey, fetcher, now: () => now });
+  expect(await server.logIn(TICKET, USER, "ABCDEFGHIJ012345")).toEqual({
     token: "t",
-    sessionId: "01JDXQ7Y3Z8K4M2N6P9R0S1T2V",
-    expiresAt: "2026-12-03T00:00:00.000Z",
+    expiresAt: "2026-12-03T12:00:00.000Z",
   });
-  const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "chat-admin", new Date());
+  expect(sent[0]?.url).toBe("http://synapse:8008/_matrix/client/v3/login");
+  expect(sent[0]?.body).toMatchObject({
+    type: "org.unset.door",
+    identifier: { type: "m.id.user", user: USER },
+    device_id: "ABCDEFGHIJ012345",
+  });
+  const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "chat-server", now);
   // The ticket, never a member the door names.
-  expect(body).toMatchObject({ kid: "door", cmd: "mint_session", ticket: TICKET, deviceId: "ABCDEFGHIJ012345" });
-  expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "deviceId", "exp", "jti", "kid", "ticket"]);
-  expect(sent[0]?.url).toBe("http://chat-admin:8090/commands");
+  expect(body).toMatchObject({ kid: "door", ticket: TICKET });
+  expect(Object.keys(body).sort()).toEqual(["aud", "exp", "jti", "kid", "ticket"]);
+
+  await server.logOut("t");
+  expect(sent[1]?.url).toBe("http://synapse:8008/_matrix/client/v3/logout");
+  expect(sent[1]?.headers.get("authorization")).toBe("Bearer t");
 });
 
-test("chat-admin's 409 or ticket refusal is a refusal and anything else unanswered is unavailable", async () => {
-  const answering = (status: number, code: string) =>
-    createChatAdmin({
-      origin: "http://chat-admin:8090",
-      key: door.privateKey,
-      fetcher: recorder(() => Response.json({ code }, { status })).fetcher,
-    });
-  expect(await answering(409, "account_inactive").mint(TICKET, "ABCDEFGHIJ012345")).toBe("refused");
-  expect(await answering(401, "ticket").mint(TICKET, "ABCDEFGHIJ012345")).toBe("refused");
-  expect(await answering(401, "signature").mint(TICKET, "ABCDEFGHIJ012345")).toBe("unavailable");
-  const down = createChatAdmin({
-    origin: "http://chat-admin:8090",
+test("Synapse's 403 is a refusal; another device, any other answer or none is unavailable", async () => {
+  const answering = (answer: () => Response) =>
+    createSignIn({ origin: "http://synapse:8008", key: door.privateKey, fetcher: recorder(answer).fetcher });
+  const forbidden = () => Response.json({ errcode: "M_USER_DEACTIVATED" }, { status: 403 });
+  expect(await answering(forbidden).logIn(TICKET, USER, "ABCDEFGHIJ012345")).toBe("refused");
+  const limited = () => Response.json({ errcode: "M_LIMIT_EXCEEDED" }, { status: 429 });
+  expect(await answering(limited).logIn(TICKET, USER, "ABCDEFGHIJ012345")).toBe("unavailable");
+  const otherDevice = () => Response.json({ access_token: "t", device_id: "OTHERDEVICE00000" });
+  expect(await answering(otherDevice).logIn(TICKET, USER, "ABCDEFGHIJ012345")).toBe("unavailable");
+  const down = createSignIn({
+    origin: "http://synapse:8008",
     key: door.privateKey,
     fetcher: (() => Promise.reject(new Error("down"))) as unknown as typeof fetch,
   });
-  expect(await down.mint(TICKET, "ABCDEFGHIJ012345")).toBe("unavailable");
-  expect(await down.revoke(USER, "01JDXQ7Y3Z8K4M2N6P9R0S1T2V")).toBe(false);
+  expect(await down.logIn(TICKET, USER, "ABCDEFGHIJ012345")).toBe("unavailable");
 });
 
 test("the API's lookups name the viewer and its session reference; 404 is no answer, anything else unavailable", async () => {
@@ -68,4 +76,13 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   expect(await lookups.contact(viewer, did)).toBeNull();
   status = 503;
   expect(await lookups.contact(viewer, did)).toBe("unavailable");
+
+  status = 200;
+  expect(await lookups.endDevice(viewer, "ABCDEFGHIJ012345")).toBe(true);
+  const end = await verifyEnvelope(keys, sent.at(-1)?.envelope ?? "", "api", new Date());
+  expect(Object.keys(end).sort()).toEqual(["aud", "cmd", "deviceId", "exp", "jti", "kid", "sessionRef", "viewer"]);
+  expect(end).toMatchObject({ cmd: "end_device", viewer: viewer.did, deviceId: "ABCDEFGHIJ012345" });
+  expect(sent.at(-1)?.url).toBe("http://backend:8080/chat-door/devices/end");
+  status = 503;
+  expect(await lookups.endDevice(viewer, "ABCDEFGHIJ012345")).toBe(false);
 });

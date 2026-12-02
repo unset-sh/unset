@@ -1,10 +1,11 @@
 # chat-door
 
 Apply the [root instructions](../../AGENTS.md). This app is unset.cc's public door for chat (private chat plan, Alex,
-2026-12-02, after old ADRs 0093 to 0115 in `Undefined6799/unset`). It redeems the API's sign-in ticket and has
-chat-admin mint the browser's session, keeps each browser's chat device and sealed storage lock key in its own
-Postgres schema `door`, serves the built chat page (`apps/chat`) under ADR 0099's CSP, runs the recovery-key setup
-claim, issues pushkeys, takes Synapse's counts on its internal count listener, and asks the API for contacts and names.
+2026-12-02, after old ADRs 0093 to 0115 in `Undefined6799/unset`). It redeems the API's sign-in ticket by signing the
+browser's device in on Synapse with it (the module's ticket login, `apps/chat-server-policy`), keeps each browser's
+chat device and sealed storage lock key in its own Postgres schema `door`, serves the built chat page (`apps/chat`)
+under ADR 0099's CSP, runs the recovery-key setup claim, issues pushkeys, takes Synapse's counts on its internal count
+listener, and asks the API for contacts and names and to end a device.
 
 Use `api-engineer` for its routes, `data-engineer` for the `door` schema (its migrations live with the API's),
 `platform-engineer` for its image and Compose service, and `code-security-reviewer` for any change to what it
@@ -13,12 +14,15 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
 ## Local rules
 
 - A ticket is the API's (kid `api`, audience `chat-door`): the door checks it, compares its `state` with the one-time
-  value cookie, and records its jti before anything acts. The door signs only `mint_session` (carrying that same
-  ticket, which chat-admin checks again and takes the member from) and `revoke_session` for chat-admin, and the
-  `contact` and `name` lookups for the API (naming the row's member and the ticket's `sessionRef`, which the API
-  checks is one of that member's live unset.sh sessions), with its own key (kid `door`).
-- A device id is drawn here (16 of `A-Z0-9`) and never given to another row. Log out revokes the session before the
-  row and its lock key go.
+  value cookie, and records its jti before anything acts. Then it forwards that same ticket to Synapse's `/login`
+  (`org.unset.door`) inside its own envelope (kid `door`, audience `chat-server`, exactly `ticket`), with the device id
+  it chose; Synapse checks both, burns the ticket again and takes the member from it. The door also signs the
+  `contact`, `name` and `end_device` asks for the API (naming the row's member and the ticket's `sessionRef`, which
+  the API checks is one of that member's live unset.sh sessions for the lookups).
+- A device id is drawn here (16 of `A-Z0-9`) and never given to another row; a browser's next sign-in for the same
+  member reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours). Log out has the API
+  end the device (only its ticket can sign in to do that) before the row and its lock key go. The door holds a token
+  only within the call that minted it.
 - The page is served at `/` and at `/dm/<did>` (a Message link), with `WEB_ORIGIN` written into its
   `unset-web-origin` meta at start, the one origin the box talks to.
 - `/chat-id` and `/chat-name` (120 a minute together) and `/sign-in/redeem` (10) are limited per browser in memory

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { signEnvelope } from "@unset-sh/chat-envelope";
 import { createCountDoor } from "./count.ts";
-import type { BrowserRow, Browsers, ChatAdmin } from "./domain/browser.ts";
+import type { BrowserRow, Browsers, ChatServer } from "./domain/browser.ts";
 import type { PushKeys } from "./domain/push.ts";
 import type { SetupClaims } from "./domain/setup.ts";
 import { pageCsp } from "./page.ts";
@@ -18,14 +18,13 @@ const LOCAL = "a".repeat(24);
 const STATE = "S".repeat(43);
 const SESSION_REF = "R".repeat(43);
 const NOW = Date.parse("2026-12-02T12:00:00Z");
-const ULID = (n: number) => `01JDXQ7Y3Z8K4M2N6P9R0S1T${String(n).padStart(2, "0")}`;
 
 const api = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
 const silent = createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined });
 
 const done = <T>(value: T) => Promise.resolve(value);
 
-/** The ports in memory, and what chat-admin was asked. */
+/** The ports in memory, and what the homeserver and the API were asked. */
 function memory() {
   const rows: BrowserRow[] = [];
   const burnt = new Set<string>();
@@ -56,21 +55,26 @@ function memory() {
     findSession: (sessionRef) => done(rows.filter((r) => r.sessionRef === sessionRef)),
     burn: (jti) => done(!burnt.has(jti) && Boolean(burnt.add(jti))),
   };
-  let adminDown = false;
-  const chatAdmin: ChatAdmin = {
-    // The fake chat-admin reads the member from the forwarded ticket, as the real one does after checking it.
-    mint: (ticket, device) => {
-      const { localpart } = JSON.parse(Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString()) as {
+  let serverDown = false;
+  const chat: ChatServer = {
+    // The fake homeserver reads the member from the forwarded ticket, as the real one does after checking it.
+    logIn: (ticket, localpart, device) => {
+      const claims = JSON.parse(Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString()) as {
         localpart: string;
       };
-      calls.push(`mint ${localpart} ${device}`);
-      if (adminDown) return done("unavailable" as const);
+      calls.push(`logIn ${localpart} ${device}`);
+      if (claims.localpart !== localpart) return done("refused" as const);
+      if (serverDown) return done("unavailable" as const);
       minted += 1;
-      return done({ token: `token-${minted}`, sessionId: ULID(minted), expiresAt: "2026-12-03T12:00:00.000Z" });
+      return done({ token: `token-${minted}`, expiresAt: "2026-12-03T12:00:00.000Z" });
     },
-    revoke: (user, session) => {
-      calls.push(`revoke ${user} ${session}`);
-      return done(!adminDown);
+    logOut: (token) => {
+      calls.push(`logOut ${token}`);
+      return done(undefined);
+    },
+    endDevice: (row) => {
+      calls.push(`end ${row.localpart} ${row.deviceId}`);
+      return done(!serverDown);
     },
   };
   const claimed = new Map<string, { id: string; until: number }>();
@@ -106,14 +110,15 @@ function memory() {
       asked.push(`name ${viewer.did} ${viewer.sessionRef} ${localpart}`);
       return done({ value: "Other" });
     },
+    endDevice: () => expect.unreachable(),
   };
   return {
     rows,
     calls,
     asked,
-    ports: { browsers, chatAdmin, claims, pushKeys, lookups },
+    ports: { browsers, chat, claims, pushKeys, lookups },
     down: () => {
-      adminDown = true;
+      serverDown = true;
     },
   };
 }
@@ -142,7 +147,7 @@ const countDoor = () =>
     keys: world.ports.pushKeys,
     apiKeys: new Map([["api", api.publicKey]]),
     browsers: world.ports.browsers,
-    chatAdmin: world.ports.chatAdmin,
+    chat: world.ports.chat,
     now: () => new Date(NOW),
     log: silent,
   });
@@ -223,7 +228,8 @@ describe("POST /sign-in/redeem", () => {
     expect(body).toMatchObject({ token: "token-1", userId: `@${LOCAL}:unset.cc`, newDevice: true, returnTo: "/" });
     expect(String(body.deviceId)).toMatch(/^[A-Z0-9]{16}$/);
     expect(Buffer.from(String(body.lockKey), "base64url")).toHaveLength(32);
-    expect(world.calls).toEqual([`mint ${LOCAL} ${String(body.deviceId)}`]);
+    expect(world.calls).toEqual([`logIn ${LOCAL} ${String(body.deviceId)}`]);
+    expect(body.expiresAt).toBe("2026-12-03T12:00:00.000Z");
     expect(world.rows).toHaveLength(1);
     const cookie = setCookies(response).find((c) => c.startsWith(`${BROWSER_COOKIE}=`)) ?? "";
     expect(cookie).toContain("HttpOnly");
@@ -247,7 +253,7 @@ describe("POST /sign-in/redeem", () => {
     expect((await redeemed({ [STATE_COOKIE]: other })).response.status).toBe(401);
   });
 
-  test("a replayed ticket, an expired one and another browser's one-time value are 401, before chat-admin", async () => {
+  test("a replayed ticket, an expired one and another browser's one-time value are 401, before the homeserver", async () => {
     const used = await ticket();
     expect((await post("/sign-in/redeem", { ticket: used }, { [STATE_COOKIE]: STATE })).status).toBe(200);
     world.calls.length = 0;
@@ -256,7 +262,7 @@ describe("POST /sign-in/redeem", () => {
       await post("/sign-in/redeem", { ticket: await ticket({ exp: NOW / 1000 - 1 }) }, { [STATE_COOKIE]: STATE }),
       await post("/sign-in/redeem", { ticket: await ticket() }, { [STATE_COOKIE]: "T".repeat(43) }),
       await post("/sign-in/redeem", { ticket: await ticket() }),
-      await post("/sign-in/redeem", { ticket: await ticket({ aud: "chat-admin" }) }, { [STATE_COOKIE]: STATE }),
+      await post("/sign-in/redeem", { ticket: await ticket({ aud: "chat-server" }) }, { [STATE_COOKIE]: STATE }),
     ];
     for (const refused of refusals) {
       expect(refused.status).toBe(401);
@@ -265,15 +271,32 @@ describe("POST /sign-in/redeem", () => {
     expect(world.calls).toEqual([]);
   });
 
-  test("the same browser signs in again on its own device, and its old session ends", async () => {
+  test("the same browser signs in again on its own device, so its keys and store still open after a session ended", async () => {
     const first = await redeemed();
     const browser = browserOf(first.response);
     const again = await redeemed({ [STATE_COOKIE]: STATE, [BROWSER_COOKIE]: browser });
     expect(again.body).toMatchObject({ deviceId: first.body.deviceId, lockKey: first.body.lockKey, newDevice: false });
-    expect(world.calls.slice(1)).toEqual([
-      `mint ${LOCAL} ${String(first.body.deviceId)}`,
-      `revoke ${LOCAL} ${ULID(1)}`,
-    ]);
+    expect(world.calls.slice(1)).toEqual([`logIn ${LOCAL} ${String(first.body.deviceId)}`]);
+    expect(world.rows).toHaveLength(1);
+  });
+
+  test("a sign-in that loses its row to a Log out ends the device it made again; one that loses a race keeps it", async () => {
+    const first = await redeemed();
+    const browser = browserOf(first.response);
+    const [row] = world.rows;
+    if (row === undefined) throw new Error("no row");
+    // Renewed by another redeem first: the device is that redeem's now.
+    world.ports.browsers.renew = () => Promise.resolve(false);
+    expect((await redeemed({ [STATE_COOKIE]: STATE, [BROWSER_COOKIE]: browser })).response.status).toBe(409);
+    expect(world.calls.filter((call) => call.startsWith("logOut"))).toEqual([]);
+    // Logged out meanwhile: the device this sign-in made again is ended.
+    world.ports.browsers.renew = () => {
+      world.rows.length = 0;
+      return Promise.resolve(false);
+    };
+    world.rows.push(row);
+    expect((await redeemed({ [STATE_COOKIE]: STATE, [BROWSER_COOKIE]: browser })).response.status).toBe(409);
+    expect(world.calls.at(-1)).toBe("logOut token-3");
   });
 
   test("the box's redeem keeps its cookies partitioned to unset.sh's frame", async () => {
@@ -283,7 +306,7 @@ describe("POST /sign-in/redeem", () => {
     expect(cookie).toContain("Partitioned");
   });
 
-  test("chat-admin down is 503 and keeps nothing", async () => {
+  test("the homeserver down is 503 and keeps nothing", async () => {
     world.down();
     expect((await redeemed()).response.status).toBe(503);
     expect(world.rows).toEqual([]);
@@ -302,15 +325,15 @@ describe("the routes behind the browser cookie", () => {
     return { browser: { [BROWSER_COOKIE]: browserOf(response) }, deviceId: String(body.deviceId) };
   };
 
-  test("log-out revokes the session, then forgets the row and its lock key", async () => {
+  test("log-out ends the device, then forgets the row and its lock key", async () => {
     const { browser, deviceId } = await signedIn();
     const response = await post("/log-out", { deviceId }, browser);
     expect(await response.json()).toEqual({ signedOut: true });
-    expect(world.calls.at(-1)).toBe(`revoke ${LOCAL} ${ULID(1)}`);
+    expect(world.calls.at(-1)).toBe(`end ${LOCAL} ${deviceId}`);
     expect(world.rows).toEqual([]);
   });
 
-  test("log-out keeps the row when chat-admin cannot revoke", async () => {
+  test("log-out keeps the row when the device could not be ended", async () => {
     const { browser, deviceId } = await signedIn();
     world.down();
     expect((await post("/log-out", { deviceId }, browser)).status).toBe(503);
@@ -445,12 +468,12 @@ describe("POST /count on the count listener", () => {
 });
 
 describe("POST /sessions/end on the count listener", () => {
-  test("ends every device the unset.sh session signed in: revoked first, then the row and its lock key go", async () => {
+  test("ends every device the unset.sh session signed in: the device first, then the row and its lock key go", async () => {
     await redeemed();
     await redeemed();
     expect(world.rows).toHaveLength(2);
     world.calls.length = 0;
-    const sessions = world.rows.map((r) => `revoke ${LOCAL} ${r.sessionId}`);
+    const sessions = world.rows.map((r) => `end ${LOCAL} ${r.deviceId}`);
     const answer = await postEnd(endSessions());
     expect(answer.status).toBe(200);
     expect(await answer.json()).toEqual({ ended: true });
@@ -464,7 +487,7 @@ describe("POST /sessions/end on the count listener", () => {
     expect(world.rows).toHaveLength(1);
   });
 
-  test("chat-admin down is 503 and keeps the row for the API's retry", async () => {
+  test("a device that could not be ended is 503 and keeps the row for the API's retry", async () => {
     await redeemed();
     world.down();
     expect((await postEnd(endSessions())).status).toBe(503);
@@ -483,7 +506,7 @@ describe("POST /sessions/end on the count listener", () => {
       await postEnd(endSessions({ did: DID })),
       await postEnd(countFor()),
       await postEnd(endSessions({ exp: NOW / 1000 - 1 })),
-      await postEnd(endSessions({ aud: "chat-admin" })),
+      await postEnd(endSessions({ aud: "chat-server" })),
       await postEnd(
         signEnvelope(other.privateKey, "api", {
           aud: "chat-door",

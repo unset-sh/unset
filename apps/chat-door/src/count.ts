@@ -10,7 +10,7 @@
 // gateway does not know, which Synapse then removes (Matrix spec v1.18 push gateway API, POST /_matrix/push/v1/notify).
 import type { KeyMap } from "@unset-sh/chat-envelope";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
-import { type Browsers, type ChatAdmin, endSessions, readApiCommand, readEndSessions } from "./domain/browser.ts";
+import { type Browsers, type ChatServer, endSessions, readApiCommand, readEndSessions } from "./domain/browser.ts";
 import { type PushKeys, readNotification, recordCount } from "./domain/push.ts";
 import type { Logger } from "./routes.ts";
 
@@ -22,7 +22,7 @@ export type CountDoorDeps = {
   /** The API's ticket key, as kid `api`. */
   readonly apiKeys: KeyMap;
   readonly browsers: Browsers;
-  readonly chatAdmin: ChatAdmin;
+  readonly chat: ChatServer;
   readonly now: () => Date;
   readonly log: Logger;
 };

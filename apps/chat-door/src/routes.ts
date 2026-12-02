@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
-import { type Browsers, type ChatAdmin, DEVICE_ID, logOut, redeem } from "./domain/browser.ts";
+import { type Browsers, type ChatServer, DEVICE_ID, logOut, redeem } from "./domain/browser.ts";
 import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
 import { claimSetup, releaseSetup, type SetupClaims } from "./domain/setup.ts";
@@ -22,10 +22,12 @@ export type Logger = ReturnType<typeof createLogger>;
 export type Lookup = { readonly value: string } | null | "unavailable";
 /** Whom the door asks as: the member a browser signed in as, and the reference of the unset.sh session that did. */
 export type Viewer = { readonly did: string; readonly sessionRef: string };
-/** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names). */
+/** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names), and its end of one of
+ * their devices (POST /chat-door/devices/end): true once the API said it ended. */
 export type Lookups = {
   contact(viewer: Viewer, did: string): Promise<Lookup>;
   name(viewer: Viewer, localpart: string): Promise<Lookup>;
+  endDevice(viewer: Viewer, deviceId: string): Promise<boolean>;
 };
 
 export type DoorDeps = {
@@ -41,7 +43,7 @@ export type DoorDeps = {
   /** The API's ticket key, as kid `api`. */
   readonly apiKeys: KeyMap;
   readonly browsers: Browsers;
-  readonly chatAdmin: ChatAdmin;
+  readonly chat: ChatServer;
   readonly claims: SetupClaims;
   readonly pushKeys: PushKeys;
   readonly lookups: Lookups;

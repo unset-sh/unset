@@ -1,10 +1,13 @@
 // A browser's chat sign-in and Log out on unset.cc (Undefined6799/unset ADRs 0093 decision 4 and 0095 decisions 4 and
 // 5). Redeem checks, in order: the ticket's signature, audience and time (the API's key), that this browser holds the
 // hop's one-time value the ticket names, and that its jti is new, which the door records before anything else
-// happens. Then chat-admin mints a session on this browser's device for the member the ticket names: the door forwards
-// the ticket itself, which chat-admin checks and burns again, so the door cannot name the member. The same device when
-// the browser already holds one for them, else a new device and lock key the door draws. Log out revokes the session first and
-// forgets the row, its lock key with it, only then, so a failure leaves the row for another try.
+// happens. Then the homeserver signs this browser's device in for the member the ticket names: the door forwards the
+// ticket itself inside its own envelope, and Synapse's ticket login (apps/chat-server-policy) checks both and burns the
+// ticket again, so the door cannot name the member. The same device when the browser already holds one for them, so
+// its keys and the browser's store still open after a session ended; else a new device and lock key the door draws.
+// Log out has the API end the device first (only the API's ticket can sign in to end it) and forgets the row, its lock
+// key with it, only then, so a failure leaves the row for another try. The door holds a token only within the call
+// that minted it.
 import { timingSafeEqual } from "node:crypto";
 import {
   DID,
@@ -17,9 +20,11 @@ import {
 } from "@unset-sh/chat-envelope";
 
 const API_KID = "api";
-/** A Matrix device id the door draws: letters and digits only, as MAS scopes require (chat-admin commands.ts). */
+/** A Matrix device id the door draws: 16 upper-case letters and digits. */
 export const DEVICE_ID = /^[A-Z0-9]{16}$/;
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+/** The form door.browser.session_id keeps (a ULID's): this sign-in's own id, drawn here, which renew compares. */
+const SIGN_IN_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /** One member signed in on one browser. `lockKey` is the 32 raw bytes; the store seals it. */
 export type BrowserRow = {
@@ -28,6 +33,7 @@ export type BrowserRow = {
   readonly did: string;
   readonly localpart: string;
   readonly deviceId: string;
+  /** This sign-in's id (newSignInId): a renew moves the row only from the sign-in it read. */
   readonly sessionId: string;
   /** The ticket's one-way reference to the unset.sh session that signed it in; the API's lookups check it. */
   readonly sessionRef: string;
@@ -49,17 +55,20 @@ export type Browsers = {
   burn(jti: string, exp: number): Promise<boolean>;
 };
 
-export type Minted = { readonly token: string; readonly sessionId: string; readonly expiresAt: string };
-/** chat-admin's mint_session and revoke_session, signed with the door's key. */
-export type ChatAdmin = {
-  /** A session for the member `ticket` (the API's, as the browser gave it) names; chat-admin reads the member there. */
-  mint(ticket: string, deviceId: string): Promise<Minted | "refused" | "unavailable">;
-  revoke(localpart: string, sessionId: string): Promise<boolean>;
+export type Minted = { readonly token: string; readonly expiresAt: string };
+/** The homeserver's sign-in for the door's browsers, and the end of one of their devices. */
+export type ChatServer = {
+  /** Signs `deviceId` in for the member `ticket` (the API's, as the browser gave it) names, who must be `localpart`. */
+  logIn(ticket: string, localpart: string, deviceId: string): Promise<Minted | "refused" | "unavailable">;
+  /** Ends a token this door minted and will not hand over (`/logout`, which ends its device too). */
+  logOut(token: string): Promise<void>;
+  /** Ends the row's device, through the API: only its ticket signs in on the homeserver for a member. */
+  endDevice(row: BrowserRow): Promise<boolean>;
 };
 
 export type DoorPorts = {
   readonly browsers: Browsers;
-  readonly chatAdmin: ChatAdmin;
+  readonly chat: ChatServer;
   readonly random: (bytes: number) => Uint8Array;
 };
 
@@ -71,6 +80,10 @@ export function newDeviceId(random: (bytes: number) => Uint8Array): string {
   }
   return out;
 }
+
+/** A fresh sign-in id of door.browser.session_id's form: 26 of Crockford's base 32, a ULID's form, from randomness. */
+export const newSignInId = (random: (bytes: number) => Uint8Array): string =>
+  Array.from(random(26), (byte) => SIGN_IN_ALPHABET[byte % 32]).join("");
 
 export type RedeemOutcome =
   | { readonly kind: "signed_in"; readonly row: BrowserRow; readonly minted: Minted; readonly newDevice: boolean }
@@ -94,18 +107,18 @@ export async function redeem(
   const existing = await ports.browsers.find(browserHash, ticket.did);
   if (existing !== null && existing.localpart !== ticket.localpart) return { kind: "refused" };
   const deviceId = existing?.deviceId ?? newDeviceId(ports.random);
-  const minted = await ports.chatAdmin.mint(token, deviceId);
+  const minted = await ports.chat.logIn(token, ticket.localpart, deviceId);
   if (minted === "refused" || minted === "unavailable") return { kind: minted };
+  const sessionId = newSignInId(ports.random);
   if (existing !== null) {
-    if (!(await ports.browsers.renew(existing, minted.sessionId, ticket.sessionRef))) {
-      await ports.chatAdmin.revoke(ticket.localpart, minted.sessionId);
+    // The device stays the same: its earlier token lives on until its own session_lifetime, on this browser only.
+    if (!(await ports.browsers.renew(existing, sessionId, ticket.sessionRef))) {
+      // Another redeem on this browser renewed the row first and uses the device: only a device Log out removed
+      // meanwhile, which this sign-in just made again, is ended.
+      if ((await ports.browsers.findDevice(browserHash, deviceId)) === null) await ports.chat.logOut(minted.token);
       return { kind: "busy" };
     }
-    // The new session holds the device, so ending the old one leaves the device and its keys.
-    // shortcut: a failed revoke leaves the old session to its own expiry (CHAT_SESSION_TTL_SECONDS); retry it from a
-    // queue if that window matters.
-    await ports.chatAdmin.revoke(existing.localpart, existing.sessionId);
-    const row = { ...existing, sessionId: minted.sessionId, sessionRef: ticket.sessionRef };
+    const row = { ...existing, sessionId, sessionRef: ticket.sessionRef };
     return { kind: "signed_in", row, minted, newDevice: false };
   }
   const row: BrowserRow = {
@@ -114,26 +127,26 @@ export async function redeem(
     did: ticket.did,
     localpart: ticket.localpart,
     deviceId,
-    sessionId: minted.sessionId,
+    sessionId,
     sessionRef: ticket.sessionRef,
     lockKey: ports.random(32),
   };
   if ((await ports.browsers.add(row)) === "taken") {
-    await ports.chatAdmin.revoke(ticket.localpart, minted.sessionId);
+    await ports.chat.logOut(minted.token);
     return { kind: "busy" };
   }
   return { kind: "signed_in", row, minted, newDevice: true };
 }
 
-/** Log out of `deviceId` on this browser: the session ends first, then the row and its lock key go. */
+/** Log out of `deviceId` on this browser: the device ends first, then the row and its lock key go. */
 export async function logOut(
-  ports: Pick<DoorPorts, "browsers" | "chatAdmin">,
+  ports: Pick<DoorPorts, "browsers" | "chat">,
   browserHash: Uint8Array,
   deviceId: string,
 ): Promise<"signed_out" | "unavailable"> {
   const row = await ports.browsers.findDevice(browserHash, deviceId);
   if (row === null) return "signed_out";
-  if (!(await ports.chatAdmin.revoke(row.localpart, row.sessionId))) return "unavailable";
+  if (!(await ports.chat.endDevice(row))) return "unavailable";
   await ports.browsers.remove(row);
   return "signed_out";
 }
@@ -181,16 +194,16 @@ export async function readEndSessions(
 }
 
 /**
- * Ends every chat device one unset.sh session signed in, as Log out does for each: the session ends first, then the
- * row and its lock key go. `unavailable` when chat-admin refused one; the rows it ended are gone, and the API retries.
+ * Ends every chat device one unset.sh session signed in, as Log out does for each: the device ends first, then the
+ * row and its lock key go. `unavailable` when one could not be ended; the rows it ended are gone, and the API retries.
  */
 export async function endSessions(
-  ports: Pick<DoorPorts, "browsers" | "chatAdmin">,
+  ports: Pick<DoorPorts, "browsers" | "chat">,
   sessionRef: string,
 ): Promise<"ended" | "unavailable"> {
   let outcome: "ended" | "unavailable" = "ended";
   for (const row of await ports.browsers.findSession(sessionRef)) {
-    if (!(await ports.chatAdmin.revoke(row.localpart, row.sessionId))) {
+    if (!(await ports.chat.endDevice(row))) {
       outcome = "unavailable";
       continue;
     }
