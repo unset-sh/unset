@@ -52,7 +52,9 @@ export type ImageDeps = {
 };
 
 export function imageRoutes({ sessions, images, libraryImages, privateImages, authorizer }: ImageDeps) {
-  // One upload per member at a time in this process, so one account cannot hold several 30 MB bodies at once.
+  // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
+  // It cannot bound memory: Elysia has read the body before the handler runs. Web's receive.ts claims the member
+  // before reading a byte, which is what keeps one account from holding several 30 MB bodies.
   const uploading = new Set<string>();
   return new Elysia({ name: "images" })
     .use(authz({ sessions, authorizer }))
