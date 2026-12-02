@@ -61,8 +61,13 @@ export function after(saved: Saved): string {
   return nextStep(list)?.href ?? messages?.href ?? "/home";
 }
 
-/** What home asks of the member: the required steps left, or Messages when chat setup is open, else nothing. */
-export function reminder(list: readonly Step[]): "setup" | "messages" | null {
-  if (nextStep(list) !== null) return "setup";
+/** Whether a step a member cannot skip is left: the terms and the profile. A passkey can wait (Alex, 2026-12-02). */
+export const requiredLeft = (list: readonly Step[]): boolean =>
+  list.some((step) => (step.id === "account" || step.id === "profile") && step.state !== "done");
+
+/** What home asks of the member: the steps they cannot skip, then a passkey, then Messages while open, else nothing. */
+export function reminder(list: readonly Step[]): "setup" | "passkey" | "messages" | null {
+  if (requiredLeft(list)) return "setup";
+  if (list.some((step) => step.id === "confirmations" && step.state !== "done")) return "passkey";
   return list.some((step) => step.id === "messages" && step.state !== "done") ? "messages" : null;
 }

@@ -93,6 +93,7 @@
         <Button type="submit" class="h-12" disabled={!supported || busy}>Add an Unset passkey</Button>
       </form>
     {/if}
+    {#if !data.added}<Button href={data.skip} variant="outline" class="h-12">Skip for now</Button>{/if}
     <Button href={resolve("/setup/privacy")} variant="ghost" class="h-12">Back</Button>
   {/snippet}
 </SetupPage>

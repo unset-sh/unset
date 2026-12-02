@@ -9,8 +9,10 @@ import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const read = await savedSetup(locals, cookies);
-  if (!read.ok) return { added: false, next: "/setup", error: messageOf(read.code) };
-  return { added: read.saved.passkey, next: after(read.saved), error: null };
+  if (!read.ok) return { added: false, next: "/setup", skip: "/home", error: messageOf(read.code) };
+  // Skipping goes where saving would; home then reminds the member until a passkey exists.
+  const skip = after({ ...read.saved, passkey: true });
+  return { added: read.saved.passkey, next: after(read.saved), skip, error: null };
 };
 
 // Settings › Security's own start and add, run for this route; they read only the request, locals and cookies.

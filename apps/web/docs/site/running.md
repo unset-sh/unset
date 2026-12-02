@@ -220,7 +220,9 @@ only, and the account's other browsers stay signed in.
 
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
-display name, a passkey. Messages is optional and links to the chat page's own setup.
+display name, a passkey. Only the terms and the profile hold a member in setup: the passkey step offers **Skip for
+now**, and home's card reminds them until a passkey exists. Messages is optional, links to the chat page's own setup
+and follows chat's answer (`GET /me/chat/setup`).
 
 Member pages are open only to accounts that agreed to the current terms and privacy notice, and whose email is
 confirmed. Backend keeps the versions a member agreed to (`PUT /me/legal`) and passes them on with every session read
