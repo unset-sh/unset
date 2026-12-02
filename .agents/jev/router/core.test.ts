@@ -18,10 +18,19 @@ describe("shouldRoute", () => {
     expect(shouldRoute("psql keeps asking even though PGPASSWORD=hunter2 is exported")).toBe(false);
     expect(shouldRoute("Connect the worker to postgres://unset:hunter2@localhost:5432/unset please")).toBe(false);
     expect(shouldRoute("This session cookie fails: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl")).toBe(false);
+    expect(shouldRoute("Valkey refuses redis://:hunter2hunter2@localhost:6379/0 in the worker")).toBe(false);
+    expect(shouldRoute('Set {"password": "hunter2"} in the seed config for the test user')).toBe(false);
+    expect(shouldRoute("The worker fails with OPENROUTER_API_KEY=abcd1234efgh5678 exported")).toBe(false);
+    expect(shouldRoute("Sessions break after I set SESSION_SECRET=s3cr3tvalue123 in the env file")).toBe(false);
+    expect(shouldRoute('The OpenFGA config has "token": "abc123abc123" and staging rejects it')).toBe(false);
   });
   test("routes a prompt that only mentions passwords or URLs", () => {
     expect(shouldRoute("Add a password reset page that links to https://unset.sh/help")).toBe(true);
     expect(shouldRoute("Connect the worker to postgres://localhost:5432/unset with the default role")).toBe(true);
+    expect(shouldRoute("Set OPENROUTER_API_KEY in your shell, then rotate the session secret when it expires")).toBe(
+      true,
+    );
+    expect(shouldRoute("Connect the worker to redis://localhost:6379/0 and keep the token: short")).toBe(true);
   });
   test("skips passwords and keys inside longer names", () => {
     expect(shouldRoute("Run the migration with PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only first")).toBe(
