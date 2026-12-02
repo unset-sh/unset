@@ -115,7 +115,7 @@
 {#snippet picture(item: ProjectWrite)}
   {#if item.image !== undefined}
     {@const src = drawingOf(item.image, owner)}
-    {#if src !== undefined}<PicturePlaceholder alt={item.image.alt} {src} />{/if}
+    {#if src !== undefined}<PicturePlaceholder alt={item.image.alt} {src} crop={item.image.crop} />{/if}
   {/if}
 {/snippet}
 

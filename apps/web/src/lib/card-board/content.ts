@@ -509,6 +509,14 @@ export const withAlt = <U extends ImageWrite>(use: U, alt: string): U =>
     ...(use.crop === undefined ? {} : { crop: use.crop }),
   }) as U;
 
+/** The picture shown through `crop`, or whole for none, in the read's key order (image or draft, alt, crop). */
+export const withCrop = <U extends ImageWrite>(use: U, crop: Crop | undefined): U =>
+  ({
+    ...(isDraftImage(use) ? { draft: use.draft } : { image: use.image }),
+    alt: use.alt,
+    ...(crop === undefined ? {} : { crop }),
+  }) as U;
+
 /** A new picture's use: its draft, with no description yet. */
 export const draftUse = (draft: string): DraftImage => ({ draft, alt: "" });
 

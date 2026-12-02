@@ -19,7 +19,7 @@
     projectOf,
     withAlt,
   } from "#lib/card-board/content.ts";
-  import type { Uploaded } from "#lib/image-library/upload.ts";
+  import type { Uploaded, UploadedFile } from "#lib/image-library/upload.ts";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -43,7 +43,7 @@
     /** The DID of the profile the card is on, whose library images alone the picture field draws. */
     owner: string;
     upload: (file: File) => Promise<Uploaded>;
-    uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
+    uploaded: (draft: string) => UploadedFile | undefined;
   } = $props();
 
   /** The fields in the order the form shows them, which is the order Done looks for the first wrong one. */

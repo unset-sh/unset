@@ -27,7 +27,7 @@
 <script lang="ts">
   import type { CardSize } from "@unset-sh/card-grid";
   import { SvelteSet } from "svelte/reactivity";
-  import type { CardOf } from "#lib/card-board/cards.ts";
+  import type { CardOf, Crop } from "#lib/card-board/cards.ts";
   import {
     draftUse,
     isDraftImage,
@@ -36,7 +36,9 @@
     PICTURES_LIMITS,
     type PicturesContent,
     withAlt,
+    withCrop,
   } from "#lib/card-board/content.ts";
+  import { showCrop } from "#lib/image-library/crop.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
   import { Icon } from "#lib/components/icon/index.js";
@@ -143,13 +145,13 @@
     edit.onopen(at);
   }
 
-  function describe(edit: ItemEditor<PicturesContent>, at: number, alt: string) {
+  function describe(edit: ItemEditor<PicturesContent>, at: number, alt: string, crop: Crop | undefined) {
     const use = edit.content.images[at];
     if (use === undefined) return;
     edit.onchange(
-      { ...edit.content, images: edit.content.images.with(at, withAlt(use, alt)) },
+      { ...edit.content, images: edit.content.images.with(at, withCrop(withAlt(use, alt), crop)) },
       {
-        message: "Picture description changed",
+        message: "Picture changed",
       },
     );
     edit.onopen(null);
@@ -240,7 +242,7 @@
         id={itemId(edit, index)}
         open={edit.open === index}
         onopen={(open) => edit.onopen(open ? index : null)}
-        label="Edit picture description"
+        label="Edit picture"
         padding={edit.padding}
       >
         {#snippet trigger(props)}
@@ -263,6 +265,7 @@
                 loading="lazy"
                 decoding="async"
                 {@attach onBroken(() => broken.add(src))}
+                {@attach showCrop(image.crop)}
               />
             {:else if isDraftImage(image)}
               {@const file = edit.uploaded(image.draft)}
@@ -273,12 +276,20 @@
             {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
           </button>
         {/snippet}
+        {@const file = isDraftImage(image) ? edit.uploaded(image.draft) : undefined}
+        {@const src = drawingOf(image, owner)}
         <PictureForm
           alt={image.alt}
+          crop={image.crop}
+          source={file !== undefined
+            ? { file: file.file, pixels: { width: file.width, height: file.height } }
+            : src === undefined
+              ? undefined
+              : { src }}
           refused={refused?.index === index && edit.problem !== undefined
             ? { key: refused.key, reason: edit.problem.reason }
             : undefined}
-          onapply={(alt) => describe(edit, index, alt)}
+          onapply={(alt, crop) => describe(edit, index, alt, crop)}
         />
       </ItemPopover>
     {/if}
@@ -351,7 +362,7 @@
   >
     {#if show === "mosaic"}
       {#each card.images.slice(0, 2) as image, index (index)}
-        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} />
+        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} crop={image.crop} />
       {/each}
       {#if count > 2}
         <p data-picture data-more>
@@ -360,13 +371,17 @@
       {/if}
     {:else if show === "carousel"}
       {@const image = card.images[at]}
-      {#if image !== undefined}<PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} />{/if}
+      {#if image !== undefined}<PicturePlaceholder
+          alt={image.alt}
+          src={drawingOf(image, owner)}
+          crop={image.crop}
+        />{/if}
       <div data-carousel-controls>
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
         {@render arrows()}
       </div>
     {:else if card.images[0] !== undefined}
-      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} />
+      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} crop={card.images[0].crop} />
     {/if}
   </div>
 {/if}

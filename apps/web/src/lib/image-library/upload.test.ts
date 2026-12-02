@@ -19,7 +19,15 @@ const plain = (status: number, code: string) =>
 describe("an upload's answer", () => {
   test("a draft is added with the file's name and size", async () => {
     const answer = Response.json({ id: DRAFT, width: 2560, height: 1440 }, { status: 201 });
-    expect(await uploadedOf(answer, file)).toEqual({ ok: true, draft: DRAFT, name: "dunes.jpg", size: file.size });
+    expect(await uploadedOf(answer, file)).toEqual({
+      ok: true,
+      draft: DRAFT,
+      file,
+      name: "dunes.jpg",
+      size: file.size,
+      width: 2560,
+      height: 1440,
+    });
   });
 
   test("every picture refusal says what to do in the catalog's words", async () => {
@@ -57,6 +65,7 @@ describe("an upload's answer", () => {
     const unavailable = { ok: false, message: messageOf("picture.unavailable"), signIn: false };
     expect(await uploadedOf(plain(500, "<html>"), file)).toEqual(unavailable);
     expect(await uploadedOf(Response.json({ width: 1 }, { status: 201 }), file)).toEqual(unavailable);
+    expect(await uploadedOf(Response.json({ id: DRAFT }, { status: 201 }), file)).toEqual(unavailable);
   });
 });
 

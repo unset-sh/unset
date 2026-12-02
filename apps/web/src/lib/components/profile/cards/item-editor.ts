@@ -4,7 +4,7 @@
 // bar reach the same state as a click on the item.
 
 import type { ItemContent } from "#lib/card-board/content.ts";
-import type { Uploaded } from "#lib/image-library/upload.ts";
+import type { Uploaded, UploadedFile } from "#lib/image-library/upload.ts";
 
 /** What a card body needs to edit its items, of a card whose content is `C`. */
 export type ItemEditor<C extends ItemContent = ItemContent> = {
@@ -42,7 +42,7 @@ export type ItemEditor<C extends ItemContent = ItemContent> = {
    * The file a draft picture was added from, by its draft's id, while this page holds it: the page cannot draw the
    * picture (its CSP allows no blob: image), so it stands in as its name and size.
    */
-  uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
+  uploaded: (draft: string) => UploadedFile | undefined;
 };
 
 /**

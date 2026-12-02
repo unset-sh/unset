@@ -1,13 +1,15 @@
 <!--
   The form a picture opens in the editor (item-popover.svelte): its description, which a screen reader reads in its
-  place. The field starts as the picture holds it, and Done hands back the description (content.ts withAlt keeps the
-  picture's library image and crop as they were read), or says what is wrong under the field and puts focus on it;
+  place, and its crop (crop-field.svelte) when the picture can be drawn. The fields start as the picture holds them,
+  and Done hands back the description and crop, or says what is wrong under the field and puts focus on it;
   Cancel and Escape leave the picture as it was. Why the last save refused this picture shows while the description
   is the one that save sent: under the field when the save named it, else above the field (a picture listed twice).
 -->
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { type ComponentProps, tick, untrack } from "svelte";
+  import type { Crop } from "#lib/card-board/cards.ts";
   import { altError, PICTURES_LIMITS } from "#lib/card-board/content.ts";
+  import CropField from "../../image-library/crop-field.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
@@ -15,20 +17,27 @@
 
   let {
     alt,
+    crop,
+    source,
     refused,
     onapply,
   }: {
     /** The picture's description as it stands. */
     alt: string;
+    /** Its crop as it stands, or undefined for the whole picture. */
+    crop: Crop | undefined;
+    /** Where to draw it from for cropping, or undefined when it cannot be drawn (a draft from before a reload). */
+    source: ComponentProps<typeof CropField>["source"] | undefined;
     /** The part of this picture the last save refused ("alt", or none for the picture as a whole), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
-    onapply: (alt: string) => void;
+    onapply: (alt: string, crop: Crop | undefined) => void;
   } = $props();
 
   const id = $props.id();
   /** The description when the form opened: what the last save sent, while its refusal shows. */
   const opened = untrack(() => alt);
   let value = $state(opened);
+  let cropped = $state(untrack(() => crop));
   /** Done was pressed once: from then on the field says what is wrong with it as the member types. */
   let checked = $state(false);
   const stillRefused = $derived(refused !== undefined && value === opened ? refused : undefined);
@@ -49,7 +58,7 @@
   function done(event: SubmitEvent) {
     event.preventDefault();
     checked = true;
-    if (altError(value) === undefined) onapply(value);
+    if (altError(value) === undefined) onapply(value, cropped);
     else void tick().then(() => document.getElementById(`${id}-alt`)?.focus());
   }
 </script>
@@ -71,6 +80,9 @@
     >
     {#if error !== undefined}<Field.Error id="{id}-error">{error}</Field.Error>{/if}
   </Field.Field>
+  {#if source !== undefined}
+    <CropField {id} {source} crop={cropped} onchange={(next) => (cropped = next)} />
+  {/if}
   <div class="flex justify-end gap-2">
     <Popover.Close>
       {#snippet child({ props })}<Button {...props} variant="outline" size="sm">Cancel</Button>{/snippet}

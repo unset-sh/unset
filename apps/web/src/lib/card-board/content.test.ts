@@ -35,6 +35,7 @@ import {
   type SkillsContent,
   withinLimit,
   withAlt,
+  withCrop,
   withItem,
   withPicturesShow,
   withProjectsShow,
@@ -562,6 +563,13 @@ describe("a pictures card's content", () => {
     expect(withAlt(second, "x")).toEqual({ image: second.image, alt: "x" });
     const edited = { ...pictures, images: [withAlt(picture, picture.alt), withAlt(second, "")] };
     expect(sameContent(edited, pictures)).toBe(true);
+  });
+
+  test("a crop replaces or drops the window and keeps the record, alt text and key order", () => {
+    const square = { aspect: "1:1", x: 0, y: 0, width: 5625, height: 10000 } as const;
+    expect(Object.keys(withCrop(second, square))).toEqual(["image", "alt", "crop"]);
+    expect(withCrop(picture, undefined)).toEqual({ image: picture.image, alt: picture.alt });
+    expect(withCrop({ draft: "d", alt: "x" }, square)).toEqual({ draft: "d", alt: "x", crop: square });
   });
 
   test("shows as one, a carousel or a mosaic, in the read's key order", () => {

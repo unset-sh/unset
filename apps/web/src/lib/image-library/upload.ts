@@ -13,9 +13,21 @@ import { MAX_PICTURE_BYTES } from "./picture-limit.ts";
 /** The formats backend converts (apps/image-worker src/convert.ts): JPEG, PNG, WebP and AVIF, a still picture each. */
 export const PICTURE_TYPES = "image/jpeg,image/png,image/webp,image/avif";
 
+/**
+ * The file a draft was added from, and the stored file's pixel size (the draft answer's), which a crop is exact to.
+ * The crop editor draws the file itself: the page's CSP allows no blob: image.
+ */
+export type UploadedFile = {
+  readonly file: File;
+  readonly name: string;
+  readonly size: number;
+  readonly width: number;
+  readonly height: number;
+};
+
 /** A picture added, or why not: what to tell the member, and whether signing in again is the way on. */
 export type Uploaded =
-  | { readonly ok: true; readonly draft: string; readonly name: string; readonly size: number }
+  | ({ readonly ok: true; readonly draft: string } & UploadedFile)
   | { readonly ok: false; readonly message: string; readonly signIn: boolean };
 
 const refused = (code: ErrorCode): Uploaded => ({
@@ -39,10 +51,12 @@ const AS_STRIP_REFUSAL = {
   unreadable: "picture.unreadable",
 } as const satisfies Record<string, ErrorCode>;
 
-/** The draft id in a 201 answer, or null. */
-function draftOf(value: unknown): string | null {
-  const id = typeof value === "object" && value !== null ? (value as { id?: unknown }).id : undefined;
-  return typeof id === "string" && id !== "" ? id : null;
+/** The draft id and pixel size in a 201 answer, or null. */
+function draftOf(value: unknown): { id: string; width: number; height: number } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { id, width, height } = value as { id?: unknown; width?: unknown; height?: unknown };
+  const isSize = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0;
+  return typeof id === "string" && id !== "" && isSize(width) && isSize(height) ? { id, width, height } : null;
 }
 
 /** What web's POST /me/images answered, for `file`. */
@@ -53,7 +67,9 @@ export async function uploadedOf(response: Response, file: File): Promise<Upload
   }
   if (response.status === 201) {
     const draft = draftOf(await response.json().catch(() => null));
-    return draft === null ? refused("picture.unavailable") : { ok: true, draft, name: file.name, size: file.size };
+    if (draft === null) return refused("picture.unavailable");
+    const { id, width, height } = draft;
+    return { ok: true, draft: id, file, name: file.name, size: file.size, width, height };
   }
   const code = (await response.text().catch(() => "")).trim();
   if (!isErrorCode(code)) return refused("picture.unavailable");

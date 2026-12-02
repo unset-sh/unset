@@ -25,7 +25,7 @@
     withShow,
   } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
-  import { type Uploaded, uploadPicture } from "#lib/image-library/upload.ts";
+  import { type Uploaded, type UploadedFile, uploadPicture } from "#lib/image-library/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "#lib/components/icon/index.js";
@@ -532,7 +532,7 @@
    * The files pictures were added from since the page opened, by draft id: what a draft picture shows in their place.
    * A draft lasts a day on backend, so a page reloaded after that shows the picture by its description only.
    */
-  const uploads = $state<Record<string, { name: string; size: number }>>({});
+  const uploads = $state<Record<string, UploadedFile>>({});
 
   /** The cards a picture is being added to: their menu's Add picture row waits, as their Add picture tile does. */
   const addingTo = new SvelteSet<string>();
@@ -545,7 +545,10 @@
     addingTo.add(id);
     try {
       const answer = await uploadPicture(file, resolve("/(app)/me/images"));
-      if (answer.ok) uploads[answer.draft] = { name: answer.name, size: answer.size };
+      if (answer.ok) {
+        const { file, name, size, width, height } = answer;
+        uploads[answer.draft] = { file, name, size, width, height };
+      }
       return answer;
     } finally {
       addingTo.delete(id);

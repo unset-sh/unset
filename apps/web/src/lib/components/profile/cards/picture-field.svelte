@@ -6,18 +6,27 @@
   the picture is a draft the form's Done keeps (content.ts DraftImage) and the next save publishes. The page cannot draw
   a draft (its CSP allows no blob: image), so a draft shows its file's name and size, and a picture already saved is
   drawn in its tile (picture-placeholder.svelte) and named by its description. Why a file was not added shows under the
-  field. The description is held as typed; the form trims it on Done (content.ts withAlt).
+  field. The description is held as typed; the form trims it on Done (content.ts withAlt). Under it, the crop this use
+  shows (crop-field.svelte), when the picture can be drawn: a draft added on this page, or a saved library image.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
-  import { altError, draftUse, type ImageWrite, isDraftImage, PICTURES_LIMITS } from "#lib/card-board/content.ts";
+  import {
+    altError,
+    draftUse,
+    type ImageWrite,
+    isDraftImage,
+    PICTURES_LIMITS,
+    withCrop,
+  } from "#lib/card-board/content.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
-  import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
+  import { fileSize, PICTURE_TYPES, type Uploaded, type UploadedFile } from "#lib/image-library/upload.ts";
   import { Icon } from "#lib/components/icon/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Field from "#lib/components/ui/field/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import CropField from "../../image-library/crop-field.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
 
@@ -44,7 +53,7 @@
     /** The DID of the profile the card is on: only its own library images are drawn (library-image.ts). */
     owner: string;
     upload: (file: File) => Promise<Uploaded>;
-    uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
+    uploaded: (draft: string) => UploadedFile | undefined;
   } = $props();
 
   let sending = $state<string | null>(null);
@@ -103,7 +112,7 @@
   {#if use !== undefined}
     <!-- Brand's data-picture-now row: the picture's tile, what it is, and Remove. -->
     <div data-picture-now>
-      <PicturePlaceholder alt={use.alt} src={drawingOf(use, owner)} {label} />
+      <PicturePlaceholder alt={use.alt} src={drawingOf(use, owner)} crop={use.crop} {label} />
       <p id="{id}-now"><span>{now[0]}</span><span>{now[1]}</span></p>
       <Button
         type="button"
@@ -150,5 +159,16 @@
       <Field.Description id="{id}-alt-hint">What the picture shows, for people who can't see it.</Field.Description>
       {#if altProblem !== undefined}<Field.Error id="{id}-alt-error">{altProblem}</Field.Error>{/if}
     </Field.Field>
+    {@const src = drawingOf(current, owner)}
+    {#if file !== undefined || src !== undefined}
+      <CropField
+        {id}
+        source={file !== undefined
+          ? { file: file.file, pixels: { width: file.width, height: file.height } }
+          : { src: src ?? "" }}
+        crop={current.crop}
+        onchange={(crop) => (use = withCrop(current, crop))}
+      />
+    {/if}
   {/if}
 </Field.Set>

@@ -49,6 +49,7 @@
   {#if card.cover !== undefined}<PicturePlaceholder
       alt={card.cover.alt}
       src={drawingOf(card.cover, owner)}
+      crop={card.cover.crop}
       label="Cover"
       data-article-cover
     />{/if}
