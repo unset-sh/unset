@@ -131,6 +131,8 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .get(
       "/users/:actor/profile",
       {
+        // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now,
+        // so this route intentionally does not check it.
         public: true,
         params: ActorParam,
         response: {

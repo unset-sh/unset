@@ -48,6 +48,7 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
     .get(
       "/users/:actor/images/:rkey/:cid",
       {
+        // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
         public: true,
         params: LibraryImageParams,
         response: {
@@ -91,6 +92,7 @@ export function imageRoutes({ sessions, images, libraryImages, authorizer }: Ima
     .get(
       "/users/:actor/avatar",
       {
+        // The avatar is part of the public profile record, as its name is.
         public: true,
         params: AvatarParams,
         query: AvatarQuery,
