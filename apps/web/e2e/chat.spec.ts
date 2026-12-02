@@ -168,20 +168,12 @@ async function forgetBrowser(member: Member) {
 const signCount = async (member: Member) =>
   (await credentialsOf(member)).reduce((sum, credential) => sum + Number(credential["signCount"] ?? 0), 0);
 
-/** Settings › Profile: a display name, so the member has a public page (one with no record at all has none). */
-async function saveName(member: Member, name: string) {
-  await member.page.goto(`${WEB}/settings/profile`);
-  await member.page.getByLabel("Display name").fill(name);
-  await member.page.getByRole("button", { name: "Save" }).click();
-  await expect(member.page.getByLabel("Display name")).toHaveValue(name);
-}
-
-/** Settings › Privacy: Everyone, chosen and saved. */
-async function chooseEveryone(member: Member) {
+/** Settings › Privacy: `level` (its label), chosen and saved. */
+async function choosePrivacy(member: Member, level: string) {
   await member.page.goto(`${WEB}/settings/privacy`);
-  await member.page.getByLabel("Everyone").check();
+  await member.page.getByLabel(level).check();
   await member.page.getByRole("button", { name: "Save" }).click();
-  await expect(member.page.getByLabel("Everyone")).toBeChecked();
+  await expect(member.page.getByLabel(level)).toBeChecked();
 }
 
 /** Presses Message on the open profile; the box opens on that chat, signing in first on a fresh page. */
@@ -197,9 +189,7 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   a.context.on("response", (r) => {
     if (r.request().method() === "PUT" && r.url().includes("/room_keys/keys") && r.ok()) backedUp.push(Date.now());
   });
-  await saveName(b, "Member B");
-  // Around known defect 1 (the last test): B chooses who sees their page, so the API's contact lookup finds them.
-  await chooseEveryone(b);
+  // B has never saved a profile or chosen who sees their page: the page and its Message button are there anyway.
   await a.page.goto(`${WEB}/@${b.handle}`);
   await openChatWith(a);
   const boxA = box(a.page);
@@ -238,10 +228,8 @@ test("4. A's new browser with the same passkeys: one prompt unlocks and history 
   await openBox(a.page);
   const frame = box(a.page);
   await frame.getByRole("button", { name: "Use my passkey" }).click();
-  await frame
-    .getByRole("button", { name: /Hello|B|tester-02/ })
-    .first()
-    .click();
+  // The one conversation, with B; B never saved a name, so it reads "Unset member".
+  await frame.getByRole("listitem").getByRole("button").first().click();
   await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello A, request accepted.");
   expect(await signCount(a)).toBe(before + 1);
   await shot(a.page, "4-a-unlocked-history");
@@ -260,10 +248,8 @@ test("5. A fresh browser unlocks with the recovery key instead", async () => {
   await shot(a.page, "5-a-recovery-key-typed");
   await frame.getByRole("button", { name: "Unlock" }).click();
   await frame.getByRole("button", { name: "Not now" }).click();
-  await frame
-    .getByRole("button", { name: /Hello|B|tester-02/ })
-    .first()
-    .click();
+  // The one conversation, with B; B never saved a name, so it reads "Unset member".
+  await frame.getByRole("listitem").getByRole("button").first().click();
   await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
   await shot(a.page, "5-a-unlocked-history");
 });
@@ -309,21 +295,17 @@ test("6. Logging out of unset.sh with the box open ends the chat device", async 
   await shot(page, "6-a-after-sign-out");
 });
 
-test("known defects, checked last so the scenarios above still run", async () => {
-  // 1. A member who never chose who sees their page (A here) has no viewer tuples, so the contact lookup the Message
-  //    button needs refuses them as "cannot be messaged" (apps/api/src/modules/chat/index.ts readable(), against
-  //    domains/profile/operations.ts, which records the tuples only when a level is chosen).
+test("9. A member whose page is only theirs cannot be messaged, even from a page loaded before", async () => {
   await forgetBrowser(b);
   await signIn(b);
-  await saveName(a, "Member A");
   await b.page.goto(`${WEB}/@${a.handle}`);
-  await b.page.getByRole("link", { name: "Message", exact: true }).click();
+  const message = b.page.getByRole("link", { name: "Message", exact: true });
+  await expect(message).toBeVisible();
+  await choosePrivacy(a, "Only you");
+  // B's page still shows the button; the API refuses the contact lookup behind it.
+  await message.click();
   const frame = box(b.page);
   await frame.getByRole("button", { name: "Use my passkey" }).click();
-  const chatOpen = frame.getByRole("button", { name: "Back" });
-  const refused = frame.getByText("This member cannot be messaged.");
-  // The first press on a fresh page opens the chat (or its refusal), not the list, once the box has signed in.
-  await expect(chatOpen.or(refused)).toBeVisible({ timeout: 15_000 });
-  await shot(b.page, "defect-1-cannot-be-messaged");
-  await expect.soft(refused, "defect 1: a member who never chose a page audience can be messaged").toBeHidden();
+  await expect(frame.getByText("This member cannot be messaged.")).toBeVisible({ timeout: 15_000 });
+  await shot(b.page, "9-b-owner-only-refused");
 });
