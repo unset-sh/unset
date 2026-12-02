@@ -174,7 +174,9 @@
       <p>Your corner of the internet.</p>
     </div>
     <nav aria-label="More about unset">
-      <a href="#about">About unset</a><a href="https://github.com/unset-sh">GitHub</a>
+      <a href="#about">About unset</a><a href={resolve("/legal/[document=legal]", { document: "terms" })}>Terms</a><a
+        href={resolve("/legal/[document=legal]", { document: "privacy" })}>Privacy</a
+      ><a href="https://github.com/unset-sh">GitHub</a>
     </nav>
     <span class="protocol-credit">Built on AT Protocol</span>
   </footer>

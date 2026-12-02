@@ -4,6 +4,7 @@
 import { isIP } from "node:net";
 import {
   type Config,
+  type Field,
   defineEntrypointConfig,
   int,
   oneOf,
@@ -22,6 +23,16 @@ import { httpKitConfig } from "../http/index.ts";
 const searchConfig = {
   SEARCH_LISTING: oneOf(["on", "off"], { default: "off" }),
 };
+
+/**
+ * Where the legal pages (lib/legal) send privacy requests and support questions: an email address or an https link.
+ * Unset, the pages say "not published yet", so a stack without them still starts.
+ */
+const contact: Field<string | undefined> = {
+  ...str({ pattern: /[^\s@<>()[\]]+@[a-z0-9.-]+\.[a-z]{2,}|https:\/\/[^\s<>()[\]]+/ }),
+  optional: true,
+};
+const legalConfig = { PRIVACY_CONTACT: contact, SUPPORT_CONTACT: contact };
 
 /**
  * Backend's internal API: web's server calls it, the browser never does. Outside dev and test it is
@@ -76,6 +87,7 @@ export const schema = defineEntrypointConfig("web", {
   }),
   ...httpKitConfig,
   ...searchConfig,
+  ...legalConfig,
   ...backendConfig,
   ...sharedLimitConfig,
 });
