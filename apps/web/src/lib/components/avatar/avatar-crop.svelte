@@ -1,6 +1,7 @@
 <!--
-  Choosing the square of a new picture that becomes the avatar (avatar-picker.svelte): the picture with a 1:1 window
-  and the circle inside it, so the member sees both frames the avatar shows in. Use crops the file itself
+  Choosing the square of a new picture that becomes the avatar (avatar-picker.svelte): the picture with a 1:1 window,
+  moved and zoomed as crop-field.svelte allows, and the circle inside it, so the member sees both frames the avatar
+  shows in. Use crops the file itself
   (crop.ts cropFile), since the profile's avatar is a picture with no crop of its own; Cancel or Escape adds nothing.
 -->
 <script lang="ts">
@@ -18,7 +19,7 @@
   <Dialog.Content>
     <Dialog.Header>
       <Dialog.Title>Choose your avatar's square</Dialog.Title>
-      <Dialog.Description>The circle shows how it looks in a round frame.</Dialog.Description>
+      <Dialog.Description>Move and zoom the square. The circle shows how it looks in a round frame.</Dialog.Description>
     </Dialog.Header>
     <CropField id="avatar" source={{ file }} {crop} square onchange={(next) => (crop = next)} />
     <Dialog.Footer>

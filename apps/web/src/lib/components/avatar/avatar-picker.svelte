@@ -5,12 +5,14 @@
   Used in the profile editor's About panel and in Settings › Profile. It needs the page's script.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import { invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import type { Crop } from "#lib/card-board/cards.ts";
   import { cropFile } from "#lib/image-library/crop.ts";
   import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
+  import { MAX_PICTURE_BYTES } from "#lib/image-library/picture-limit.ts";
   import AvatarCrop from "./avatar-crop.svelte";
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 
@@ -18,6 +20,8 @@
   let { chosen }: { chosen: boolean } = $props();
 
   let input = $state<HTMLInputElement>();
+  /** "Change picture", which gets focus back when the square dialog closes: it stays focusable while busy. */
+  let trigger = $state<HTMLButtonElement | null>(null);
   let busy = $state(false);
   let status = $state("");
 
@@ -44,13 +48,21 @@
     const file = input?.files?.[0];
     if (input !== undefined) input.value = "";
     if (file === undefined) return;
-    if (PICTURE_TYPES.split(",").includes(file.type)) cropping = file;
-    else status = messageOf("picture.unsupported");
+    if (!PICTURE_TYPES.split(",").includes(file.type)) status = messageOf("picture.unsupported");
+    else if (file.size > MAX_PICTURE_BYTES) status = messageOf("picture.too_large");
+    else cropping = file;
+  }
+
+  /** Closes the square dialog and puts focus back on "Change picture". */
+  async function close() {
+    cropping = null;
+    await tick();
+    trigger?.focus();
   }
 
   async function use(file: File, crop: Crop) {
-    cropping = null;
     busy = true;
+    void close();
     status = "Adding your picture…";
     const square = await cropFile(file, crop).catch(() => null);
     if (square === null) {
@@ -81,8 +93,13 @@
     aria-hidden="true"
     onchange={picked}
   />
-  <Button type="button" variant="outline" size="sm" disabled={busy} onclick={() => input?.click()}
-    >Change picture</Button
+  <Button
+    bind:ref={trigger}
+    type="button"
+    variant="outline"
+    size="sm"
+    aria-disabled={busy}
+    onclick={() => !busy && input?.click()}>Change picture</Button
   >
   {#if chosen}
     <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={reset}>Use generated avatar</Button>
@@ -92,5 +109,5 @@
 
 {#if cropping !== null}
   {@const file = cropping}
-  <AvatarCrop {file} onuse={(crop) => use(file, crop)} oncancel={() => (cropping = null)} />
+  <AvatarCrop {file} onuse={(crop) => use(file, crop)} oncancel={close} />
 {/if}
