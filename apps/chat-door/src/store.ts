@@ -18,6 +18,7 @@ type Row = {
   localpart: string;
   device_id: string;
   session_id: string;
+  session_ref: string;
   lock_key: string;
 };
 
@@ -29,6 +30,7 @@ export function createStore(pool: SQL, sealer: Sealer) {
     localpart: row.localpart,
     deviceId: row.device_id,
     sessionId: row.session_id,
+    sessionRef: row.session_ref,
     lockKey: sealer.unseal(row.lock_key, sealContext(LOCK_KEY, row.id)),
   });
   const one = (rows: Row[]) => (rows[0] === undefined ? null : rowOf(rows[0]));
@@ -38,22 +40,22 @@ export function createStore(pool: SQL, sealer: Sealer) {
     find: async (browserHash, did) =>
       one(
         await pool`
-        SELECT id, browser_hash, did, localpart, device_id, session_id, lock_key FROM door.browser
+        SELECT id, browser_hash, did, localpart, device_id, session_id, session_ref, lock_key FROM door.browser
          WHERE browser_hash = ${bytes(browserHash)} AND did = ${did}`,
       ),
     findDevice: async (browserHash, deviceId) =>
       one(
         await pool`
-        SELECT id, browser_hash, did, localpart, device_id, session_id, lock_key FROM door.browser
+        SELECT id, browser_hash, did, localpart, device_id, session_id, session_ref, lock_key FROM door.browser
          WHERE browser_hash = ${bytes(browserHash)} AND device_id = ${deviceId}`,
       ),
-    async add(row, sessionRef) {
+    async add(row) {
       const lockKey = sealer.seal(row.lockKey, sealContext(LOCK_KEY, row.id));
       try {
         await pool`
           INSERT INTO door.browser (id, browser_hash, did, localpart, device_id, session_id, session_ref, lock_key)
           VALUES (${row.id}, ${bytes(row.browserHash)}, ${row.did}, ${row.localpart}, ${row.deviceId},
-                  ${row.sessionId}, ${sessionRef}, ${lockKey})`;
+                  ${row.sessionId}, ${row.sessionRef}, ${lockKey})`;
         return "added";
       } catch (error) {
         if ((error as { errno?: unknown }).errno === UNIQUE) return "taken";
@@ -71,7 +73,7 @@ export function createStore(pool: SQL, sealer: Sealer) {
     findSession: async (sessionRef) =>
       (
         (await pool`
-        SELECT id, browser_hash, did, localpart, device_id, session_id, lock_key FROM door.browser
+        SELECT id, browser_hash, did, localpart, device_id, session_id, session_ref, lock_key FROM door.browser
          WHERE session_ref = ${sessionRef}`) as Row[]
       ).map(rowOf),
     async remove(row) {

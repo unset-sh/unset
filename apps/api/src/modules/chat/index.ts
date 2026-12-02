@@ -127,7 +127,8 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
           summary: "A member's chat localpart, asked by the chat door for the member its browser signed in as",
           description:
             "The envelope is signed by the door's key (kid `door`, audience `api`), lives at most 60 seconds and is " +
-            "accepted once; its fields are exactly `cmd: contact`, `viewer` and `did`. The answer is the one " +
+            "accepted once; its fields are exactly `cmd: contact`, `viewer`, `sessionRef` and `did`, and " +
+            "`sessionRef` must be the ticket reference of one of `viewer`'s live unset.sh sessions. The answer is the one " +
             "`GET /users/:actor/chat-contact` gives `viewer`, the same 404 included. A refused envelope is " +
             "`door_refused`; chat not configured is `chat_unavailable`.",
           tags: ["chat"],
@@ -152,7 +153,8 @@ export function chatRoutes({ sessions, chat, authorizer }: ChatDeps) {
         detail: {
           summary: "A chat partner's public name, asked by the chat door (Undefined6799/unset ADR 0107)",
           description:
-            "The envelope's fields are exactly `cmd: name`, `viewer` and `localpart`. The answer is the member's " +
+            "The envelope's fields are exactly `cmd: name`, `viewer`, `sessionRef` (as for contacts) and `localpart`. " +
+            "The answer is the member's " +
             "profile display name, else their handle, when `viewer` may read their profile and their chat account " +
             "is ready; an unknown localpart, a profile `viewer` may not read and a member with no name are the same " +
             "`not_found`.",

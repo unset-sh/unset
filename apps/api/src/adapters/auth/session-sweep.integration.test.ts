@@ -5,6 +5,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
+import { createLiveSessions } from "./live-sessions.ts";
 import { createSessionSweep } from "./session-sweep.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
@@ -15,6 +16,7 @@ let postgres: TestPostgres;
 let database: string;
 let close: () => Promise<void>;
 let sweep: ReturnType<typeof createSessionSweep>;
+let live: ReturnType<typeof createLiveSessions>;
 const ended: { did: Did; remaining: number }[] = [];
 const admin = (text: string) => postgres.sql(database, text);
 
@@ -28,6 +30,7 @@ beforeAll(async () => {
     log,
   });
   close = authDatabase.close;
+  live = createLiveSessions(authDatabase);
   // The real endIfLast ends the grant by deleting the token set; the cascade (migration 0006) takes its sessions.
   sweep = createSessionSweep(authDatabase, {
     async endIfLast(did, remaining) {
@@ -55,6 +58,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await close?.();
   await postgres?.stop();
+});
+
+test("a member's live sessions are the ones not yet expired (the chat door's lookups check against them)", async () => {
+  const liveId = (await admin(`SELECT id FROM auth."session" WHERE token = 'back-live'`)).trim();
+  expect(await live(BACK as Did)).toEqual([liveId]);
+  expect(await live(GONE as Did)).toEqual([]);
 });
 
 test("a run cut short keeps the rows of every grant it did not end, so the next run still finds them", async () => {

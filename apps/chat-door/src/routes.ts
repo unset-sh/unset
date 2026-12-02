@@ -19,10 +19,12 @@ export type Logger = ReturnType<typeof createLogger>;
 
 /** One answer of the API: a value, none (its one 404), or no answer at all. */
 export type Lookup = { readonly value: string } | null | "unavailable";
+/** Whom the door asks as: the member a browser signed in as, and the reference of the unset.sh session that did. */
+export type Viewer = { readonly did: string; readonly sessionRef: string };
 /** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names). */
 export type Lookups = {
-  contact(viewer: string, did: string): Promise<Lookup>;
-  name(viewer: string, localpart: string): Promise<Lookup>;
+  contact(viewer: Viewer, did: string): Promise<Lookup>;
+  name(viewer: Viewer, localpart: string): Promise<Lookup>;
 };
 
 export type DoorDeps = {
@@ -242,7 +244,7 @@ export function createDoor(deps: DoorDeps) {
         async ({ body, browserHash, status }) => {
           const row = browserHash === null ? null : await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
-          const localpart = await deps.lookups.contact(row.did, body.did);
+          const localpart = await deps.lookups.contact(row, body.did);
           if (localpart === "unavailable") return status(503, { code: "unavailable" });
           return localpart === null ? status(404, { code: "not_found" }) : { chatId: userId(localpart.value) };
         },
@@ -262,7 +264,7 @@ export function createDoor(deps: DoorDeps) {
           const suffix = `:${serverName}`;
           const local = body.chatId.endsWith(suffix) ? body.chatId.slice(1, -suffix.length) : "";
           if (!body.chatId.startsWith("@") || !LOCALPART.test(local)) return status(404, { code: "not_found" });
-          const name = await deps.lookups.name(row.did, local);
+          const name = await deps.lookups.name(row, local);
           if (name === "unavailable") return status(503, { code: "unavailable" });
           return name === null ? status(404, { code: "not_found" }) : { name: name.value };
         },

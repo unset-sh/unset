@@ -53,15 +53,16 @@ test("chat-admin's 409 or ticket refusal is a refusal and anything else unanswer
   expect(await down.revoke(USER, "01JDXQ7Y3Z8K4M2N6P9R0S1T2V")).toBe(false);
 });
 
-test("the API's lookups name the viewer; 404 is no answer and anything else unavailable", async () => {
+test("the API's lookups name the viewer and its session reference; 404 is no answer, anything else unavailable", async () => {
   let status = 200;
   const { sent, fetcher } = recorder(() => Response.json({ localpart: USER }, { status }));
   const lookups = createLookups({ origin: "http://backend:8080", key: door.privateKey, fetcher });
-  const viewer = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const viewer = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", sessionRef: "R".repeat(43) };
   const did = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
   expect(await lookups.contact(viewer, did)).toEqual({ value: USER });
   const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "api", new Date());
-  expect(body).toMatchObject({ kid: "door", cmd: "contact", viewer, did });
+  expect(body).toMatchObject({ kid: "door", cmd: "contact", viewer: viewer.did, sessionRef: viewer.sessionRef, did });
+  expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "did", "exp", "jti", "kid", "sessionRef", "viewer"]);
   expect(sent[0]?.url).toBe("http://backend:8080/chat-door/contacts");
   status = 404;
   expect(await lookups.contact(viewer, did)).toBeNull();

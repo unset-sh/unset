@@ -28,7 +28,6 @@ const done = <T>(value: T) => Promise.resolve(value);
 /** The ports in memory, and what chat-admin was asked. */
 function memory() {
   const rows: BrowserRow[] = [];
-  const refs = new Map<string, string>();
   const burnt = new Set<string>();
   const calls: string[] = [];
   const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -37,16 +36,14 @@ function memory() {
     find: (hash, did) => done(rows.find((r) => hex(r.browserHash) === hex(hash) && r.did === did) ?? null),
     findDevice: (hash, device) =>
       done(rows.find((r) => hex(r.browserHash) === hex(hash) && r.deviceId === device) ?? null),
-    add: (row, sessionRef) => {
+    add: (row) => {
       if (rows.some((r) => hex(r.browserHash) === hex(row.browserHash) && r.did === row.did)) return done("taken");
       rows.push(row);
-      refs.set(row.id, sessionRef);
       return done("added");
     },
     renew: (row, sessionId, sessionRef) => {
       const at = rows.findIndex((r) => r.id === row.id);
-      if (at !== -1) rows[at] = { ...row, sessionId };
-      if (at !== -1) refs.set(row.id, sessionRef);
+      if (at !== -1) rows[at] = { ...row, sessionId, sessionRef };
       return done(at !== -1);
     },
     remove: (row) => {
@@ -56,7 +53,7 @@ function memory() {
       );
       return done(undefined);
     },
-    findSession: (sessionRef) => done(rows.filter((r) => refs.get(r.id) === sessionRef)),
+    findSession: (sessionRef) => done(rows.filter((r) => r.sessionRef === sessionRef)),
     burn: (jti) => done(!burnt.has(jti) && Boolean(burnt.add(jti))),
   };
   let adminDown = false;
@@ -102,11 +99,11 @@ function memory() {
   const asked: string[] = [];
   const lookups: Lookups = {
     contact: (viewer, did) => {
-      asked.push(`contact ${viewer} ${did}`);
+      asked.push(`contact ${viewer.did} ${viewer.sessionRef} ${did}`);
       return done(did === OTHER ? { value: LOCAL } : null);
     },
     name: (viewer, localpart) => {
-      asked.push(`name ${viewer} ${localpart}`);
+      asked.push(`name ${viewer.did} ${viewer.sessionRef} ${localpart}`);
       return done({ value: "Other" });
     },
   };
@@ -326,7 +323,9 @@ describe("the routes behind the browser cookie", () => {
     expect((await post("/chat-id", { deviceId, did: DID }, browser)).status).toBe(404);
     const named = await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser);
     expect(await named.json()).toEqual({ name: "Other" });
-    expect(world.asked).toEqual([`contact ${DID} ${OTHER}`, `contact ${DID} ${DID}`, `name ${DID} ${LOCAL}`]);
+    // The viewer is the row's member and the reference of the unset.sh session that signed the row in.
+    const as = `${DID} ${SESSION_REF}`;
+    expect(world.asked).toEqual([`contact ${as} ${OTHER}`, `contact ${as} ${DID}`, `name ${as} ${LOCAL}`]);
     expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
   });
 

@@ -92,7 +92,9 @@ export function createLookups(options: Caller): Lookups {
     return typeof value === "string" ? { value } : "unavailable";
   };
   return {
-    contact: (viewer, did) => ask("/chat-door/contacts", { cmd: "contact", viewer, did }, "localpart"),
-    name: (viewer, localpart) => ask("/chat-door/names", { cmd: "name", viewer, localpart }, "name"),
+    contact: (viewer, did) =>
+      ask("/chat-door/contacts", { cmd: "contact", viewer: viewer.did, sessionRef: viewer.sessionRef, did }, "localpart"),
+    name: (viewer, localpart) =>
+      ask("/chat-door/names", { cmd: "name", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart }, "name"),
   };
 }

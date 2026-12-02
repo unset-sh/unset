@@ -28,6 +28,8 @@ export type BrowserRow = {
   readonly localpart: string;
   readonly deviceId: string;
   readonly sessionId: string;
+  /** The ticket's one-way reference to the unset.sh session that signed it in; the API's lookups check it. */
+  readonly sessionRef: string;
   readonly lockKey: Uint8Array;
 };
 
@@ -36,7 +38,7 @@ export type Browsers = {
   /** The row holding `deviceId` on this browser only: a device is never found through another browser. */
   findDevice(browserHash: Uint8Array, deviceId: string): Promise<BrowserRow | null>;
   /** "taken" when the browser already holds a row for the member (a concurrent first sign-in won). */
-  add(row: BrowserRow, sessionRef: string): Promise<"added" | "taken">;
+  add(row: BrowserRow): Promise<"added" | "taken">;
   /** Moves the row to its new session; false when the row is gone. */
   renew(row: BrowserRow, sessionId: string, sessionRef: string): Promise<boolean>;
   remove(row: BrowserRow): Promise<void>;
@@ -102,7 +104,8 @@ export async function redeem(
     // shortcut: a failed revoke leaves the old session to its own expiry (CHAT_SESSION_TTL_SECONDS); retry it from a
     // queue if that window matters.
     await ports.chatAdmin.revoke(existing.localpart, existing.sessionId);
-    return { kind: "signed_in", row: { ...existing, sessionId: minted.sessionId }, minted, newDevice: false };
+    const row = { ...existing, sessionId: minted.sessionId, sessionRef: ticket.sessionRef };
+    return { kind: "signed_in", row, minted, newDevice: false };
   }
   const row: BrowserRow = {
     id: crypto.randomUUID(),
@@ -111,9 +114,10 @@ export async function redeem(
     localpart: ticket.localpart,
     deviceId,
     sessionId: minted.sessionId,
+    sessionRef: ticket.sessionRef,
     lockKey: ports.random(32),
   };
-  if ((await ports.browsers.add(row, ticket.sessionRef)) === "taken") {
+  if ((await ports.browsers.add(row)) === "taken") {
     await ports.chatAdmin.revoke(ticket.localpart, minted.sessionId);
     return { kind: "busy" };
   }
