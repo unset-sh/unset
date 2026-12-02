@@ -38,7 +38,6 @@
     withAlt,
     withCrop,
   } from "#lib/card-board/content.ts";
-  import { showCrop } from "#lib/image-library/crop.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -51,7 +50,7 @@
   import { picturesShow } from "./bodies.ts";
   import { type ItemEditor, itemId, pictureFileId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
-  import { onBroken } from "./picture-drawing.ts";
+  import CroppedImage from "../../image-library/cropped-image.svelte";
   import PictureForm from "./picture-form.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
@@ -252,6 +251,7 @@
             {...props}
             tabindex={edit.active ? 0 : -1}
             data-picture
+            class="@container-size"
             data-editable-item
             data-item
             aria-label={tileName(image.alt, index)}
@@ -259,13 +259,11 @@
           >
             <Icon name="tabler:photo" />
             {#if src !== undefined && !broken.has(src)}
-              <img
+              <CroppedImage
                 {src}
-                alt={image.alt.trim() === "" ? "Picture without a description" : image.alt}
-                loading="lazy"
-                decoding="async"
-                {@attach onBroken(() => broken.add(src))}
-                {@attach showCrop(image.crop)}
+                name={image.alt.trim() === "" ? "Picture without a description" : image.alt}
+                crop={image.crop}
+                onbroken={() => broken.add(src)}
               />
             {:else if isDraftImage(image)}
               {@const file = edit.uploaded(image.draft)}

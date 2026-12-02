@@ -1,7 +1,8 @@
 <!--
   How one use of a picture is cropped (sh.unset.embed.defs#crop): the whole picture, or a 1:1, 2:1 or 1:2 window the
   member moves by dragging it or with the arrow keys (Shift for bigger steps). The library image itself stays whole, so
-  each use (a card's picture, a cover) keeps its own window. The picture is drawn on a canvas from its file, the draft's
+  each use (a card's picture, a cover) keeps its own window. `square` offers only a 1:1 window, with the circle a round
+  frame shows inside it (the avatar). The picture is drawn on a canvas from its file, the draft's
   own or the library image's: the page's CSP allows no blob: image. A window is exact to the stored file's pixel size
   (crop.ts cropAt), which a draft knows from its answer and a library image from its file.
 -->
@@ -15,6 +16,7 @@
     id,
     source,
     crop,
+    square = false,
     onchange,
   }: {
     /** The base of the field's ids. */
@@ -22,6 +24,8 @@
     /** The picture's file, and the stored file's size when it differs from the file's own (a draft's). */
     source: { readonly file: Blob; readonly pixels?: Pixels } | { readonly src: string };
     crop: Crop | undefined;
+    /** Only a square window, which starts in the middle, and its circle. */
+    square?: boolean;
     onchange: (crop: Crop | undefined) => void;
   } = $props();
 
@@ -48,6 +52,7 @@
         target.getContext("2d")?.drawImage(bitmap, 0, 0);
         pixels = given ?? { width: bitmap.width, height: bitmap.height };
         bitmap.close();
+        if (square && crop === undefined) onchange(cropAt("1:1", pixels));
       })
       .catch(() => (failed = !gone));
     return () => {
@@ -106,20 +111,20 @@
 
 <Field.Set>
   <Field.Legend variant="label">Crop</Field.Legend>
-  <ToggleGroup.Root
-    type="single"
-    variant="outline"
-    size="sm"
-    spacing={1}
-    disabled={pixels === null}
-    bind:value={() => crop?.aspect ?? "whole", (value) => choose(value)}
-  >
-    {#each ["whole", ...Object.keys(ASPECTS)] as aspect (aspect)}
-      <ToggleGroup.Item value={aspect}
-        >{NAMES[aspect as Aspect | "whole"]}{aspect === "whole" ? "" : ` ${aspect}`}</ToggleGroup.Item
-      >
-    {/each}
-  </ToggleGroup.Root>
+  {#if !square}<ToggleGroup.Root
+      type="single"
+      variant="outline"
+      size="sm"
+      spacing={1}
+      disabled={pixels === null}
+      bind:value={() => crop?.aspect ?? "whole", (value) => choose(value)}
+    >
+      {#each ["whole", ...Object.keys(ASPECTS)] as aspect (aspect)}
+        <ToggleGroup.Item value={aspect}
+          >{NAMES[aspect as Aspect | "whole"]}{aspect === "whole" ? "" : ` ${aspect}`}</ToggleGroup.Item
+        >
+      {/each}
+    </ToggleGroup.Root>{/if}
   {#if failed}
     <Field.Description>The picture could not be drawn here, so it shows whole.</Field.Description>
   {:else}
@@ -131,7 +136,7 @@
           aria-roledescription="crop window"
           aria-label="Crop window. Arrow keys move it."
           aria-describedby="{id}-crop-place"
-          class="absolute block cursor-move touch-none outline-2 -outline-offset-2 outline-white shadow-[0_0_0_100vmax] shadow-black/50 focus-visible:outline-ring"
+          class="absolute block cursor-move touch-none outline-2 -outline-offset-2 outline-white focus-visible:outline-ring"
           style:left="{crop.x / 100}%"
           style:top="{crop.y / 100}%"
           style:width="{crop.width / 100}%"
@@ -144,7 +149,12 @@
           onpointermove={drag}
           onpointerup={() => (held = null)}
           onpointercancel={() => (held = null)}
-        ></button>
+          ><!-- The dim around the window, apart from the button, whose focus style replaces its own shadow. -->
+          <span class="pointer-events-none absolute inset-0 shadow-[0_0_0_100vmax] shadow-black/50"
+          ></span>{#if square}<span
+              class="pointer-events-none absolute inset-0 rounded-full outline-2 outline-white/80 outline-dashed"
+            ></span>{/if}</button
+        >
       {/if}
     </div>
     <Field.Description id="{id}-crop-place" aria-live="polite">{placed}</Field.Description>
