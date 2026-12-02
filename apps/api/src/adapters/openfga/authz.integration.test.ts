@@ -83,6 +83,25 @@ describe("the OpenFGA access adapter", () => {
     await access.facts.recordProfileVisibility(OWNER, "owner-only");
   });
 
+  test("forgetting a member leaves them nothing, and forgetting again is harmless", async () => {
+    const GONE = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+    const [me, other] = [principalOf({ did: GONE }), principalOf({ did: OTHER })];
+    const account = { kind: "account", id: GONE } as const;
+    await access.facts.recordProfileOwner(GONE);
+    await access.facts.recordAccountOwner(GONE);
+    await access.facts.recordProfileVisibility(GONE, "public");
+    expect(await access.authorizer.may(me, "delete", account)).toBe("allow");
+    expect(await access.authorizer.may(other, "delete", account)).toBe("deny");
+    await access.facts.forgetMember(GONE);
+    await access.facts.forgetMember(GONE);
+    expect([
+      await access.authorizer.may(me, "delete", account),
+      await access.authorizer.may(me, "update", ownProfile(GONE)),
+      await access.authorizer.may(other, "read", ownProfile(GONE)),
+      await access.authorizer.may(principalOf(null), "read", ownProfile(GONE)),
+    ]).toEqual(["deny", "deny", "deny", "deny"]);
+  });
+
   test("a server that accepts and never answers is unavailable within the timeout, and not ready", async () => {
     const hung = Bun.listen({
       hostname: "127.0.0.1",

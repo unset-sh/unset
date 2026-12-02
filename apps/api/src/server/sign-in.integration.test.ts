@@ -11,13 +11,22 @@ import { grantCovers } from "../adapters/atproto/oauth/scopes.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
-import { createAuth, createAuthDatabase, createPasskeys, createSessions } from "../adapters/auth/index.ts";
+import {
+  createAccounts,
+  createAuth,
+  createAuthDatabase,
+  createPasskeys,
+  createSessions,
+} from "../adapters/auth/index.ts";
 import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
+import { createMemberRows } from "../adapters/postgres/member-rows.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { eraseMember } from "../domains/account/erasure.ts";
+import type { Localpart } from "../domains/chat/account.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
@@ -27,6 +36,8 @@ import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+/** The member who deletes their account; no other test signs them in. */
+const DID_C = "did:plc:cccccccccccccccccccccccc" as Did;
 const HANDLE_A = "alice.example.com";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
@@ -65,7 +76,15 @@ const facts = {
     if (engineDown) throw new Error("openfga down");
     accountOwners.push(did);
   },
+  async forgetMember(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    forgotten.push(did);
+  },
 };
+/** The members whose facts were retracted, and the chat accounts the stand-in chat-admin deactivated. */
+const forgotten: Did[] = [];
+const deactivated: Localpart[] = [];
+let chatDown = false;
 
 /**
  * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
@@ -125,12 +144,30 @@ beforeAll(async () => {
   });
   closeAuth = authDatabase.close;
   const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
+  const grant = standInGrant(store, await postgres.connectAs(database, "backend"));
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(AUTH_SECRET),
     webOrigin: WEB_ORIGIN,
-    grant: standInGrant(store, await postgres.connectAs(database, "backend")),
+    grant,
     facts,
+    // The real erasure over the real rows and grant; only chat-admin and the authorization engine stand in.
+    erase: (member, deadline) =>
+      eraseMember(
+        {
+          chatAccounts: createChatAccountStore(backend),
+          deactivateChat: async (localpart) => {
+            if (chatDown) return false;
+            deactivated.push(localpart);
+            return true;
+          },
+          rows: createMemberRows(backend),
+          endGrant: (did, signal) => grant.end(did, signal),
+          facts,
+        },
+        member,
+        deadline,
+      ),
     log,
   });
   const sessions = createSessions(auth);
@@ -145,6 +182,7 @@ beforeAll(async () => {
       }),
       sessions,
       passkeys,
+      accounts: createAccounts(auth, log),
       // The real step-up in front of a stand-in chat-admin and signer: only the passkey gate is under test here.
       chat: createChat({
         viewerOf: (headers) => sessions.viewer(headers),
@@ -692,6 +730,98 @@ describe("devices", () => {
   });
 });
 
+describe("deleting the account", () => {
+  const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+  const remove = async (token: string) => {
+    const response = await call("DELETE", "/me/account", { headers: bearer(token) });
+    return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
+  };
+  /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
+  const rowsOf = async (userId: string) =>
+    admin(`SELECT
+      (SELECT count(*) FROM app.notification WHERE user_id = '${userId}'),
+      (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${userId}'),
+      (SELECT count(*) FROM app.notification_session_seen s
+        WHERE s.session_id IN (SELECT id FROM auth.session WHERE "userId" = '${userId}')),
+      (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
+  const LOCAL = "c".repeat(24) as Localpart;
+
+  test("needs a sign-in within the day, and erases nothing before", async () => {
+    const token = await signIn(DID_C);
+    await admin(
+      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${token.split(".")[0]}'`,
+    );
+    expect(await remove(token)).toEqual([403, "sign_in_again"]);
+    expect(await whoami(token)).toBe(DID_C);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a chat account chat-admin cannot deactivate stops it, and the next try finishes the job", async () => {
+    const laptop = await signIn(DID_C);
+    const phone = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    const sessionId = (await admin(`SELECT id FROM auth.session WHERE "userId" = '${userId}' LIMIT 1`)).trim();
+    await admin(`
+      INSERT INTO app.notification (user_id, reason) VALUES ('${userId}', 'sign_in');
+      INSERT INTO app.notification_account_seen (user_id, seen_at) VALUES ('${userId}', now());
+      INSERT INTO app.notification_session_seen (session_id, seen_at) VALUES ('${sessionId}', now());
+      INSERT INTO app.chat_account (did, localpart, state) VALUES ('${DID_C}', '${LOCAL}', 'ready');
+    `);
+    chatDown = true;
+    expect(await remove(phone)).toEqual([503, "failed"]);
+    chatDown = false;
+    expect(await whoami(laptop)).toBe(DID_C);
+    expect(await rowsOf(userId)).toBe("1|1|1|1");
+
+    ended.length = 0;
+    expect(await remove(phone)).toEqual([204]);
+    expect(deactivated).toEqual([LOCAL]);
+    expect(ended).toEqual([DID_C]);
+    expect(forgotten).toEqual([DID_C]);
+    expect(await rowsOf(userId)).toBe("0|0|0|0");
+    expect(await admin(`SELECT count(*) FROM app.notification_session_seen WHERE session_id = '${sessionId}'`)).toBe(
+      "0",
+    );
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(
+      await admin(`SELECT
+        (SELECT count(*) FROM auth."user" WHERE id = '${userId}'),
+        (SELECT count(*) FROM auth.account WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth.session WHERE "userId" = '${userId}')`),
+    ).toBe("0|0|0");
+    // Every browser is signed out, and the deleted account cannot be deleted again.
+    expect(await whoami(laptop)).toBe(401);
+    expect(await remove(laptop)).toEqual([401, "no_session"]);
+  });
+
+  test("when the authorizer cannot retract the facts the member is signed out; signing in again lets them finish", async () => {
+    forgotten.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    engineDown = false;
+    // The grant ended with every session on it; the user stays until a try completes.
+    expect(await whoami(token)).toBe(401);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    const again = await signIn(DID_C);
+    expect(await userIdOf(DID_C)).toBe(userId);
+    expect(await remove(again)).toEqual([204]);
+    expect(forgotten).toEqual([DID_C]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+  });
+
+  test("its log names the step that failed and nothing about the member", () => {
+    const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));
+    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat", "facts"]);
+    for (const line of incomplete) {
+      expect(line).not.toContain(DID_C);
+      expect(line).not.toContain(LOCAL);
+    }
+  });
+});
+
 describe("sign-in and session", () => {
   test("the_callback_returns_the_created_session_expiry", async () => {
     const response = await call("POST", "/auth/sign-in/atproto/callback", {
@@ -1014,7 +1144,16 @@ describe("sign-in and session", () => {
   test("logs hold no DID, handle, email or token", () => {
     const text = lines.join("\n");
     expect(lines.length).toBeGreaterThan(0);
-    for (const secret of [DID_A, DID_B, "aaaaaaaaaaaaaaaaaaaaaaaa", HANDLE_A, "mallory", "@did.invalid", ...tokens]) {
+    for (const secret of [
+      DID_A,
+      DID_B,
+      DID_C,
+      "aaaaaaaaaaaaaaaaaaaaaaaa",
+      HANDLE_A,
+      "mallory",
+      "@did.invalid",
+      ...tokens,
+    ]) {
       expect(text).not.toContain(secret);
     }
   });

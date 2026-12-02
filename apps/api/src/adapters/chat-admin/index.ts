@@ -1,12 +1,12 @@
 // The API's side of the chat envelopes (packages/chat-envelope): the Ed25519 keys it signs with, chat-admin's
-// `create_account` (apps/chat-admin, `POST /commands {envelope}`, kid `api`), and the sign-in ticket the door on
-// unset.cc verifies. chat-admin is one fixed, configured origin on the internal network, reached over mutual TLS
+// `create_account` and `deactivate` (apps/chat-admin, `POST /commands {envelope}`, kid `api`), and the sign-in ticket
+// the door on unset.cc verifies. chat-admin is one fixed, configured origin on the internal network, reached over mutual TLS
 // outside dev and test as the image worker is (adapters/image-worker); the egress guard has no client certificate, so
 // it does not carry this hop. Nothing here logs a localpart, DID or token.
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { type Field, Secret } from "@unset-sh/server-kit";
-import type { CreateChatAccount } from "../../domains/chat/account.ts";
+import type { CreateChatAccount, DeactivateChatAccount, Localpart } from "../../domains/chat/account.ts";
 import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import type { TicketSigner } from "../../domains/chat/ticket.ts";
 
@@ -52,23 +52,25 @@ export const createTicketSigner =
 
 export type ChatAdminTls = { readonly cert: string; readonly key: string; readonly ca: string };
 
-/** `create_account` for one localpart: true only on chat-admin's 200, which it also answers for an account MAS holds. */
-export function createChatAdmin(options: {
+export type ChatAdminOptions = {
   readonly origin: string;
   readonly key: CryptoKey;
   readonly tls?: ChatAdminTls;
   readonly now?: () => Date;
   readonly fetcher?: typeof fetch;
-}): CreateChatAccount {
+};
+
+/** One signed account command for one localpart: true only on chat-admin's 200. Never throws. */
+function accountCommand(options: ChatAdminOptions, cmd: "create_account" | "deactivate") {
   const send = options.fetcher ?? fetch;
   const url = new URL("/commands", options.origin).href;
   const now = options.now ?? (() => new Date());
-  return async (localpart) => {
+  return async (localpart: Localpart): Promise<boolean> => {
     const body: EnvelopeBody = {
       aud: AUDIENCE,
       jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
       exp: Math.floor(now().getTime() / 1000) + LIFETIME_S,
-      cmd: "create_account",
+      cmd,
       user: localpart,
     };
     try {
@@ -87,6 +89,17 @@ export function createChatAdmin(options: {
     }
   };
 }
+
+/** `create_account` for one localpart: true only on chat-admin's 200, which it also answers for an account MAS holds. */
+export const createChatAdmin = (options: ChatAdminOptions): CreateChatAccount =>
+  accountCommand(options, "create_account");
+
+/**
+ * `deactivate` for one localpart, when the member deletes their unset.sh account: true only on chat-admin's 200, which
+ * it also answers when MAS holds no such account, so a repeated erasure still succeeds.
+ */
+export const createChatDeactivation = (options: ChatAdminOptions): DeactivateChatAccount =>
+  accountCommand(options, "deactivate");
 
 /** The door's raw Ed25519 public key (CHAT_DOOR_PUBLIC_KEY), as the key map its envelopes are checked with. */
 export const doorKeys = async (raw: string): Promise<KeyMap> =>

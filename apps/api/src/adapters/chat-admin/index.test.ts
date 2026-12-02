@@ -5,7 +5,13 @@ import { verifyEnvelope } from "@unset-sh/chat-envelope";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Localpart } from "../../domains/chat/account.ts";
 import { parseDoorState, ticketBody } from "../../domains/chat/ticket.ts";
-import { createChatAdmin, createTicketSigner, ed25519KeyFile, importSigningKey } from "./index.ts";
+import {
+  createChatAdmin,
+  createChatDeactivation,
+  createTicketSigner,
+  ed25519KeyFile,
+  importSigningKey,
+} from "./index.ts";
 
 const pair = () => crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as Promise<CryptoKeyPair>;
 const pemOf = async (key: CryptoKey) =>
@@ -85,5 +91,31 @@ describe("createChatAdmin", () => {
       });
       expect(await create(LOCAL)).toBe(false);
     }
+  });
+});
+
+describe("createChatDeactivation", () => {
+  test("posts a deactivate envelope for the localpart, and only 200 is done", async () => {
+    const { privateKey, publicKey } = await pair();
+    const sent: RequestInit[] = [];
+    for (const [status, done] of [
+      [200, true],
+      [503, false],
+      [409, false],
+    ] as const) {
+      const deactivate = createChatDeactivation({
+        origin: "http://chat-admin:8090",
+        key: privateKey,
+        now: () => NOW,
+        fetcher: (async (_url: string, init: RequestInit) => {
+          sent.push(init);
+          return new Response("{}", { status });
+        }) as unknown as typeof fetch,
+      });
+      expect(await deactivate(LOCAL)).toBe(done);
+    }
+    const { envelope } = JSON.parse(String(sent[0]?.body)) as { envelope: string };
+    const body = await verifyEnvelope(new Map([["api", publicKey]]), envelope, "chat-admin", NOW);
+    expect(body).toMatchObject({ cmd: "deactivate", user: LOCAL, kid: "api" });
   });
 });

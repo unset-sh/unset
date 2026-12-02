@@ -1186,6 +1186,82 @@ describe("the caller's signed-in browsers", () => {
   });
 });
 
+describe("deleting the caller's account", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const remove = (app: ReturnType<typeof internalApi>, headers: Record<string, string> = {}) =>
+    app.handle(new Request("http://backend/me/account", { method: "DELETE", headers }));
+
+  test("asks to delete the caller's own account, and a refusal deletes nothing", async () => {
+    for (const [decision, status, code] of [
+      ["deny", 403, "forbidden"],
+      ["unavailable", 503, "authorization_unavailable"],
+    ] as const) {
+      const asked: unknown[] = [];
+      // testDeps' accounts.delete fails the test if called, so reaching it fails here.
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: {
+            may: async (_principal, action, resource) => {
+              asked.push({ action, resource });
+              return decision;
+            },
+          },
+        }),
+      );
+      const response = await remove(app);
+      expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([status, code]);
+      expect(asked).toEqual([{ action: "delete", resource: { kind: "account", id: ME } }]);
+    }
+  });
+
+  test("without a session it is 401 before the authorizer is asked", async () => {
+    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
+    const response = await remove(app);
+    expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([401, "no_session"]);
+  });
+
+  test("each outcome is its answer, and the session's headers reach Better Auth", async () => {
+    for (const [outcome, status, code] of [
+      ["ok", 204, undefined],
+      ["no_session", 401, "no_session"],
+      ["sign_in_again", 403, "sign_in_again"],
+      ["failed", 503, "failed"],
+    ] as const) {
+      const seen: (string | null)[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          accounts: {
+            delete: async (headers) => {
+              seen.push(headers.get("authorization"));
+              return outcome;
+            },
+          },
+        }),
+      );
+      const response = await remove(app, { authorization: "Bearer t.s" });
+      expect(seen).toEqual(["Bearer t.s"]);
+      expect(response.status).toBe(status);
+      if (code === undefined) expect(await response.text()).toBe("");
+      else {
+        expect(response.headers.get("content-type")).toBe("application/problem+json");
+        expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+      }
+    }
+  });
+
+  test("a cookie from another origin is refused before anything runs", async () => {
+    const response = await remove(internalApi(testDeps()), { cookie: "x=1", origin: "https://evil.example" });
+    expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([
+      403,
+      "untrusted_origin",
+    ]);
+  });
+});
+
 describe("the caller's notification inbox", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };

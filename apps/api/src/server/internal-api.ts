@@ -6,6 +6,7 @@
 // added here.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../domains/authz/index.ts";
+import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
 import { type ChatDeps, chatRoutes } from "../modules/chat/index.ts";
 import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
 import { type HealthDeps, healthRoutes } from "../modules/health/index.ts";
@@ -21,6 +22,7 @@ import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 /** What the internal API needs from the rest of the process: what each module needs, and web's origin. */
 export type InternalApiDeps = HealthDeps &
   SessionDeps &
+  AccountDeps &
   ProfileDeps &
   PageDeps &
   ImageDeps &
@@ -102,6 +104,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     })
     .use(healthRoutes(given))
     .use(sessionRoutes(given))
+    .use(accountRoutes(given))
     .use(profileRoutes(given))
     .use(pageRoutes(given))
     .use(imageRoutes(given))

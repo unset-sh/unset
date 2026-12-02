@@ -43,6 +43,11 @@ export type ChatAccountStore = {
 
 /** chat-admin's `create_account`: true once the account exists in MAS, false when chat-admin did not say so. */
 export type CreateChatAccount = (localpart: Localpart) => Promise<boolean>;
+/**
+ * chat-admin's `deactivate`: true once MAS holds the account deactivated, or holds none by that name (apps/chat-admin
+ * src/commands.ts `run` answers both alike), false when chat-admin did not say so.
+ */
+export type DeactivateChatAccount = (localpart: Localpart) => Promise<boolean>;
 
 export type EnsuredAccount =
   | { readonly ok: true; readonly localpart: Localpart }
