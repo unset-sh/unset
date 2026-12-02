@@ -40,6 +40,7 @@
     "@unset-sh/authz": "workspace:*",
     "@unset-sh/avatar": "workspace:*",
     "@unset-sh/card-grid": "workspace:*",
+    "@unset-sh/chat-envelope": "workspace:*",
     "@unset-sh/server-kit": "workspace:*",
     "@unset-sh/db": "workspace:*",
     "@unset-sh/lexicons": "workspace:*",

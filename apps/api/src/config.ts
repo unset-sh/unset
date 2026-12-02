@@ -1,6 +1,7 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
+import { ed25519KeyFile } from "./adapters/chat-admin/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
 import { sealFields } from "./adapters/seal/index.ts";
@@ -88,6 +89,33 @@ const uploadFields = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
 };
 
+/**
+ * Chat (apps/chat-admin and the door on unset.cc): chat-admin's origin and the CA that signed its certificate, the
+ * Ed25519 key that signs its envelopes (its public half is chat-admin's CHAT_ADMIN_API_KEY), and the key that signs
+ * the sign-in tickets the door verifies. All or none of the URL and keys; with none, a ticket answers
+ * `chat_unavailable`. Outside dev and test chat-admin is https with its CA, and the API shows INTERNAL_TLS_CERT and
+ * _KEY as its client certificate.
+ */
+const chatHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const set = [config.CHAT_ADMIN_URL, config.CHAT_ADMIN_SIGNING_KEY, config.CHAT_TICKET_SIGNING_KEY];
+  if (set.every((value) => value === undefined)) return config.CHAT_ADMIN_CA === undefined;
+  if (set.some((value) => value === undefined)) return false;
+  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const tls =
+    String(config.CHAT_ADMIN_URL).startsWith("https:") &&
+    config.CHAT_ADMIN_CA !== undefined &&
+    config.INTERNAL_TLS_CERT !== undefined;
+  return tls || (dev && config.CHAT_ADMIN_CA === undefined);
+};
+const chatFields = {
+  CHAT_ADMIN_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
+  CHAT_ADMIN_CA: withRule(optionalSecretFile({ minBytes: 64 }), chatHolds),
+  CHAT_ADMIN_SIGNING_KEY: withRule(ed25519KeyFile(), chatHolds),
+  CHAT_TICKET_SIGNING_KEY: withRule(ed25519KeyFile(), chatHolds),
+  /** The door's internal count port; unset, the count is null. */
+  CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
+};
+
 export const backendConfig = defineEntrypointConfig("backend", {
   ...postgresFields,
   ...poolFields,
@@ -120,6 +148,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
   ...tlsFields,
   ...uploadFields,
+  ...chatFields,
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */

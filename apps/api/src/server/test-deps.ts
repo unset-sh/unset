@@ -3,6 +3,7 @@
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
+import type { ChatPort } from "../modules/chat/service.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
@@ -33,6 +34,7 @@ export function testDeps(
       | "privateImages"
       | "passkeys"
       | "notifications"
+      | "chat"
       | "authorizer"
     >
   > & {
@@ -48,6 +50,7 @@ export function testDeps(
     privateImages?: Partial<PrivateImagesPort>;
     passkeys?: Partial<PasskeysPort>;
     notifications?: Partial<NotificationsPort>;
+    chat?: Partial<ChatPort>;
     authorizer?: Partial<Authorizer>;
   } = {},
 ) {
@@ -131,6 +134,12 @@ export function testDeps(
     recordSignIn: unused("notifications.recordSignIn"),
     ...overrides.notifications,
   };
+  const chat: ChatPort = {
+    ticket: unused("chat.ticket"),
+    contact: unused("chat.contact"),
+    count: unused("chat.count"),
+    ...overrides.chat,
+  };
   const authorizer: Authorizer = {
     may: unused("authorizer.may"),
     ready: unused("authorizer.ready"),
@@ -154,6 +163,7 @@ export function testDeps(
     privateImages,
     passkeys,
     notifications,
+    chat,
     authorizer,
   } satisfies InternalApiDeps;
 }

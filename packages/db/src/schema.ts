@@ -64,3 +64,25 @@ export const notificationAccountSeen = app.table("notification_account_seen", {
   userId: uuid("user_id").primaryKey(),
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
 });
+
+/**
+ * A member's chat account: the opaque Matrix localpart drawn for them, never derived from the DID or handle, so a
+ * Synapse key query cannot confirm who has chat. Keyed by DID, as `oauth_session` is: the contact lookup arrives by DID
+ * and the backend role cannot see `auth.user`. `pending` until chat-admin has created the account, then `ready`;
+ * `locked` and `deleted` follow the unset.sh account.
+ */
+export const chatAccount = app.table(
+  "chat_account",
+  {
+    did: did().primaryKey(),
+    localpart: text().notNull().unique("chat_account_localpart"),
+    state: text().notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    check("chat_account_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("chat_account_state", sql`${table.state} IN ('pending', 'ready', 'locked', 'deleted')`),
+  ],
+);

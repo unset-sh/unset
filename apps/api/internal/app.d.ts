@@ -2634,6 +2634,214 @@ declare function routes(): {
             };
         };
     };
+} & {
+    me: {
+        chat: {
+            count: {
+                get: {
+                    body: {};
+                    params: {};
+                    query: {};
+                    headers: {};
+                    response: {
+                        200: {
+                            unread: number | null;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "untrusted_origin";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                    };
+                    error: never;
+                };
+            };
+            tickets: {
+                post: {
+                    body: {
+                        state: string;
+                    };
+                    params: {};
+                    query: {};
+                    headers: {};
+                    response: {
+                        201: {
+                            ticket: string;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "chat_closed" | "untrusted_origin";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "chat_unavailable";
+                        };
+                    };
+                    error: never;
+                };
+            };
+        };
+    };
+    users: {
+        ":did": {
+            "chat-contact": {
+                get: {
+                    body: {};
+                    params: {
+                        did: string;
+                    };
+                    query: {};
+                    headers: {};
+                    response: {
+                        200: {
+                            localpart: string;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "no_session";
+                        };
+                        403: {
+                            type: "about:blank";
+                            title: "Forbidden";
+                            status: 403;
+                            code: "untrusted_origin";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "authorization_unavailable";
+                        };
+                    };
+                    error: never;
+                };
+            };
+        };
+    };
 };
 declare function errors(): {
     typebox: {};

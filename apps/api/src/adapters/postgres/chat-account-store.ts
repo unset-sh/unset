@@ -1,0 +1,36 @@
+// A member's chat account row (migration 20261202154912_chat_account), as `backend`. Drawing keeps whichever row came
+// first, so two first tickets at once agree on one localpart.
+import type { ChatAccount, ChatAccountState, ChatAccountStore, Localpart } from "../../domains/chat/account.ts";
+import type { Pool } from "./pool.ts";
+
+type Row = { localpart: string; state: string };
+const accountOf = (row: Row): ChatAccount => ({
+  localpart: row.localpart as Localpart,
+  state: row.state as ChatAccountState,
+});
+
+export function createChatAccountStore(pool: Pool): ChatAccountStore {
+  return {
+    async find(did) {
+      const [row] = (await pool`SELECT localpart, state FROM app.chat_account WHERE did = ${did}`) as Row[];
+      return row === undefined ? null : accountOf(row);
+    },
+    async draw(did, localpart) {
+      // Two statements: a row another first ticket committed while this insert waited is visible only to the next
+      // statement's snapshot (PostgreSQL 18 docs, "Read Committed Isolation Level").
+      await pool`INSERT INTO app.chat_account (did, localpart) VALUES (${did}, ${localpart}) ON CONFLICT (did) DO NOTHING`;
+      const [row] = (await pool`SELECT localpart, state FROM app.chat_account WHERE did = ${did}`) as Row[];
+      if (row === undefined) throw new Error("chat_account.draw_lost");
+      return accountOf(row);
+    },
+    async markReady(did) {
+      await pool`UPDATE app.chat_account SET state = 'ready' WHERE did = ${did} AND state = 'pending'`;
+    },
+    async readyLocalpart(did) {
+      const [row] = (await pool`
+        SELECT localpart FROM app.chat_account WHERE did = ${did} AND state = 'ready'
+      `) as { localpart: string }[];
+      return row === undefined ? null : (row.localpart as Localpart);
+    },
+  };
+}

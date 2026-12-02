@@ -21,6 +21,8 @@ import {
   createSessionSweep,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
+import { createChatAdmin, createTicketSigner, importSigningKey } from "./adapters/chat-admin/index.ts";
+import { createChatCount } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
@@ -33,6 +35,7 @@ import {
   createOAuthStateStore,
   oauthSessionExists,
 } from "./adapters/postgres/oauth-stores.ts";
+import { createChatAccountStore } from "./adapters/postgres/chat-account-store.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "./adapters/seal/index.ts";
@@ -43,6 +46,7 @@ import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
+import { createChat } from "./modules/chat/service.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
 import type { WebSearchPort } from "./modules/search/service.ts";
 import { serve } from "./server/serve.ts";
@@ -248,6 +252,45 @@ const searchWeb: WebSearchPort =
           accept: ["application/json"],
         }),
       });
+// Chat: chat-admin and both keys are configured together or not at all (config.ts); the count is the door's, and
+// without its URL, or past 2 s, it is null.
+const { CHAT_ADMIN_URL: chatAdmin, CHAT_ADMIN_SIGNING_KEY: envelopeKey, CHAT_TICKET_SIGNING_KEY: ticketKey } = config;
+const chatAdminTls =
+  config.CHAT_ADMIN_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
+    ? {
+        cert: config.INTERNAL_TLS_CERT.reveal(),
+        key: config.INTERNAL_TLS_KEY.reveal(),
+        ca: config.CHAT_ADMIN_CA.reveal(),
+      }
+    : undefined;
+const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
+const chat = createChat({
+  viewerOf: (headers) => sessions.viewer(headers),
+  accounts: createChatAccountStore(pool),
+  ...(chatAdmin && envelopeKey && ticketKey
+    ? {
+        ticketing: {
+          create: createChatAdmin({
+            origin: new URL(chatAdmin).origin,
+            key: await importSigningKey(envelopeKey),
+            ...(chatAdminTls ? { tls: chatAdminTls } : {}),
+          }),
+          sign: createTicketSigner(await importSigningKey(ticketKey)),
+        },
+      }
+    : {}),
+  count:
+    doorCount === undefined
+      ? async () => null
+      : createChatCount({
+          origin: doorCount,
+          fetch: guardedFetch(guard, internalPolicy("chat-door", [doorCount]), {
+            timeoutMs: 2_000,
+            maxBytes: 1024,
+            accept: ["application/json"],
+          }),
+        }),
+});
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -301,6 +344,7 @@ serve(
     }),
     notifications,
     searchWeb,
+    chat,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
   },

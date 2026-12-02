@@ -1421,6 +1421,7 @@ describe("route access", () => {
     "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
     "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
     "POST /me/images": PICTURE,
+    "POST /me/chat/tickets": { state: "S".repeat(43) },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];

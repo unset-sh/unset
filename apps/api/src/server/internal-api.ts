@@ -6,6 +6,7 @@
 // added here.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../domains/authz/index.ts";
+import { type ChatDeps, chatRoutes } from "../modules/chat/index.ts";
 import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
 import { type HealthDeps, healthRoutes } from "../modules/health/index.ts";
 import { type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
@@ -25,7 +26,8 @@ export type InternalApiDeps = HealthDeps &
   ImageDeps &
   PasskeyDeps &
   NotificationDeps &
-  SearchDeps & {
+  SearchDeps &
+  ChatDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
@@ -105,7 +107,8 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(imageRoutes(given))
     .use(passkeyRoutes(given))
     .use(notificationRoutes(given))
-    .use(searchRoutes(given));
+    .use(searchRoutes(given))
+    .use(chatRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;
 }
