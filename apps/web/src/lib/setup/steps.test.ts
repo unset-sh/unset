@@ -1,0 +1,27 @@
+import { describe, expect, test } from "vitest";
+import { after, nextStep, steps } from "./steps.ts";
+
+const states = (saved: Parameters<typeof steps>[0]) => steps(saved).map((step) => `${step.id}:${step.state}`);
+
+describe("setup steps", () => {
+  test("a_new_member_starts_at_the_profile_and_messages_stay_optional", () => {
+    expect(states({ profile: false, passkey: false, chat: true })).toEqual([
+      "profile:next",
+      "confirmations:to-do",
+      "messages:optional",
+    ]);
+  });
+
+  test("resuming_goes_to_the_first_required_step_left_whatever_order_it_was_saved_in", () => {
+    const list = steps({ profile: false, passkey: true, chat: true });
+    expect(nextStep(list)?.href).toBe("/setup/profile");
+    expect(after({ profile: true, passkey: false, chat: false })).toBe("/setup/passkey");
+  });
+
+  test("with_the_required_steps_done_messages_comes_next_or_home_when_chat_is_off", () => {
+    expect(nextStep(steps({ profile: true, passkey: true, chat: true }))).toBeNull();
+    expect(after({ profile: true, passkey: true, chat: true })).toBe("/setup/messages");
+    expect(after({ profile: true, passkey: true, chat: false })).toBe("/home");
+    expect(states({ profile: true, passkey: true, chat: false })).toEqual(["profile:done", "confirmations:done"]);
+  });
+});

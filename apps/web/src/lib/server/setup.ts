@@ -1,0 +1,37 @@
+// What the setup roadmap (#lib/setup/steps.ts) reads for a member: their profile record and their passkeys, side by
+// side. A gone session sends them to sign in again; any other refusal is the code the page shows.
+import { type Cookies, redirect } from "@sveltejs/kit";
+import { withErrorParam, type ErrorCode } from "#lib/errors/index.ts";
+import type { Saved } from "#lib/setup/steps.ts";
+import { services } from "./compose.ts";
+import { config } from "./runtime.ts";
+import { dropCookie } from "./sign-in/cookies.ts";
+
+export async function savedSetup(
+  locals: App.Locals,
+  cookies: Cookies,
+): Promise<{ ok: true; saved: Saved } | { ok: false; code: ErrorCode }> {
+  const member = locals.member;
+  if (member === undefined) throw new Error("setup: reached without a session");
+  const accounts = services().accounts;
+  const [profile, passkeys] = await Promise.all([
+    accounts.profile(member.token, locals.deadline),
+    accounts.passkeys(member.token, locals.deadline),
+  ]);
+  for (const read of [profile, passkeys]) {
+    if (read.ok) continue;
+    if (read.sessionEnded) {
+      dropCookie(cookies, "session");
+      redirect(303, withErrorParam("/login", read.code));
+    }
+    return { ok: false, code: read.code };
+  }
+  return {
+    ok: true,
+    saved: {
+      profile: profile.ok && profile.profile.displayName !== undefined,
+      passkey: passkeys.ok && passkeys.passkeys.length > 0,
+      chat: config.CHAT_ORIGIN !== undefined,
+    },
+  };
+}

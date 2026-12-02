@@ -100,5 +100,5 @@ export async function completeSignIn(request: Request, cookies: Cookies, deadlin
   // Sent to sign in from the chat hop: back to it, with the door's value (routes/chat/sign-in).
   const chat = cookieValue(request.headers.get("cookie"), "chat");
   dropCookie(cookies, "chat");
-  redirect(303, chat === null ? "/settings/profile" : `/chat/sign-in?${new URLSearchParams({ state: chat })}`);
+  redirect(303, chat === null ? "/setup/continue" : `/chat/sign-in?${new URLSearchParams({ state: chat })}`);
 }

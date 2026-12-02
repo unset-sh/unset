@@ -453,7 +453,7 @@ describe("signing in", () => {
     const reads = state.calls.filter((c) => c.path.startsWith("/me/"));
     expect(reads.every((c) => c.authorization === `Bearer ${token}` && c.cookie === undefined)).toBe(true);
     // A signed-in member has nothing to sign in to.
-    expect((await browser.call("/login")).headers.location).toBe("/settings/profile");
+    expect((await browser.call("/login")).headers.location).toBe("/setup/continue");
   });
 
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
