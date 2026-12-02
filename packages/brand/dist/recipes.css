@@ -132,6 +132,11 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    slightly stronger shade of the surface they sit on, a neutral mix of the text colour, never the blue selection role or
    the system highlight; the words keep their own colour (Alex, 2026-12-01: "just a slightly darker shade of background"). */
 [data-recipes="true"] :is(.milkdown .ProseMirror *, [data-slot="textarea"][data-source])::selection {background:color-mix(in oklab,var(--foreground) 22%,transparent);color:inherit}
+/* A whole block selected in the editor (a press on its box, ready to drag) takes a neutral shade of the text colour that
+   reaches a little past its words (a box shadow, so the text does not move); the line that marks where a dragged block will land is drawn
+   in the text colour, solid. Crepe's own are a faint accent mix. */
+[data-recipes="true"] .milkdown .ProseMirror .ProseMirror-selectednode {background:color-mix(in oklab,var(--foreground) 16%,transparent);box-shadow:0 0 0 .3rem color-mix(in oklab,var(--foreground) 16%,transparent);outline:none;border-radius:var(--radius-sm)}
+[data-recipes="true"] .milkdown .crepe-drop-cursor {background-color:var(--foreground);opacity:1}
 /* Prose: the words of a page or card in markdown, one scale for the editor (Milkdown Crepe 7.23.0) and the page that shows them
    (a container marked data-prose, whose headings carry data-level: the markdown depth, since the page sets its headings one
    element level below the profile name). Body 1rem/1.65 in a 68ch measure; markdown level 1 is 1.5rem, 2 is 1.25rem, 3 is
