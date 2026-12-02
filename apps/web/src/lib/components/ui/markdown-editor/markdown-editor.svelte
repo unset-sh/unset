@@ -78,18 +78,11 @@
 	// CodeMirror's keymap makes Tab indent inside a code block, and its own way out (Escape, then Tab; view 6.44.0
 	// `tabFocusMode`) is not announced to anyone, so a keyboard user is stuck there (WCAG 2.1.2). The listener runs
 	// before CodeMirror's, on the way down to the code block, and only stops the event: the browser's own Tab then
-	// moves focus. Crepe's code-mirror feature takes extensions, but they are CodeMirror imports, and this app has no
-	// direct dependency on CodeMirror to import them from.
-	// Two things Crepe draws that axe reports as serious, and that its config does not reach. A code block's editable
-	// area is a CodeMirror `.cm-content` with no accessible name (`aria-input-field-name`); CodeMirror names it through
-	// `EditorView.contentAttributes`, which needs `@codemirror/view` as a direct dependency of this app, which it is not,
-	// so until then each one that appears is named here. A list is drawn as `ol > div > li`, which is not a list
-	// (`list`, `listitem`); the wrapper takes the item's role and the `li` gives it up, which axe accepts.
+	// moves focus.
+	// Crepe draws a list as `ol > div > li`, which axe reports as not a list (`list`, `listitem`), and its config does not
+	// reach it: the wrapper takes the item's role and the `li` gives it up, which axe accepts.
 	function repairAccessibility(root: HTMLElement): MutationObserver {
 		const repair = () => {
-			for (const content of root.querySelectorAll(".cm-content:not([aria-label])")) {
-				content.setAttribute("aria-label", "Code");
-			}
 			for (const item of root.querySelectorAll(".milkdown-list-item-block:not([role])")) {
 				item.setAttribute("role", "listitem");
 				item.querySelector(":scope > li")?.setAttribute("role", "presentation");
@@ -117,15 +110,23 @@
 			const root = ref;
 			if (!root) return;
 
-			const [{ Crepe }, { editorViewCtx, editorViewOptionsCtx }, { replaceAll, callCommand }, { indentPlugin }, commonmark, { selectAll }] =
-				await Promise.all([
-					import("@milkdown/crepe"),
-					import("@milkdown/kit/core"),
-					import("@milkdown/kit/utils"),
-					import("@milkdown/kit/plugin/indent"),
-					import("@milkdown/kit/preset/commonmark"),
-					import("@milkdown/kit/prose/commands"),
-				]);
+			const [
+				{ Crepe },
+				{ editorViewCtx, editorViewOptionsCtx },
+				{ replaceAll, callCommand },
+				{ indentPlugin },
+				commonmark,
+				{ selectAll },
+				{ EditorView },
+			] = await Promise.all([
+				import("@milkdown/crepe"),
+				import("@milkdown/kit/core"),
+				import("@milkdown/kit/utils"),
+				import("@milkdown/kit/plugin/indent"),
+				import("@milkdown/kit/preset/commonmark"),
+				import("@milkdown/kit/prose/commands"),
+				import("@codemirror/view"),
+			]);
 			if (destroyed) return;
 
 			const crepe = new Crepe({
@@ -145,6 +146,8 @@
 					// on screen after focus left. Crepe's `virtual: false` (crepe 7.23.0 lib/esm/feature/cursor/index.js)
 					// leaves the browser's own caret, which is only shown while the editor has focus.
 					[Crepe.Feature.Cursor]: { virtual: false },
+					// A code block's editable area has no accessible name otherwise (axe `aria-input-field-name`).
+					[Crepe.Feature.CodeMirror]: { extensions: [EditorView.contentAttributes.of({ "aria-label": "Code" })] },
 					[Crepe.Feature.Placeholder]: {
 						text: placeholder,
 						mode: "block",

@@ -73,6 +73,7 @@
       "name": "@unset-sh/web",
       "version": "0.0.0",
       "devDependencies": {
+        "@codemirror/view": "6.44.0",
         "@elysia/eden": "catalog:",
         "@floating-ui/dom": "1.8.0",
         "@milkdown/crepe": "7.23.0",
