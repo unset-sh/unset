@@ -444,7 +444,12 @@ describe("publicMember", () => {
   const PROFILE = `at://${DID}/sh.unset.actor.profile/self`;
 
   test("a member with cards and no profile record is shown with an empty profile", async () => {
-    const { read } = readOf(new Map<string, unknown>([["page", page([NOTE])], [NOTE, note("Hello")]]));
+    const { read } = readOf(
+      new Map<string, unknown>([
+        ["page", page([NOTE])],
+        [NOTE, note("Hello")],
+      ]),
+    );
     const member = await publicMember(DID, read);
     expect(member.ok && member.profile).toEqual({});
     expect(member.ok && member.cards.length).toBe(1);

@@ -14,11 +14,7 @@
   <title>{text}</title>
 </svelte:head>
 
-<ShellFrame
-  shell={page.data.shell ?? shellFor(ownActor !== null)}
-  {ownActor}
-  bell={page.data.bell ?? null}
->
+<ShellFrame shell={page.data.shell ?? shellFor(ownActor !== null)} {ownActor} bell={page.data.bell ?? null}>
   <div class="flex flex-col items-center gap-3 py-16 text-center">
     <h1 class="text-2xl font-semibold">{text}</h1>
     <p class="text-sm text-muted-foreground">
