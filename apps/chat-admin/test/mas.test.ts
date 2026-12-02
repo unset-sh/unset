@@ -17,9 +17,10 @@ const mas = createMas({
   clientSecret: env("MAS_CLIENT_SECRET"),
 });
 const newUser = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) => "abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36]).join(
-    "",
-  );
+  Array.from(
+    crypto.getRandomValues(new Uint8Array(24)),
+    (byte) => "abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36],
+  ).join("");
 const user = newUser();
 const other = newUser();
 

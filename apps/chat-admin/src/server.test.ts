@@ -105,7 +105,13 @@ describe("POST /commands", () => {
 
   test("the door cannot name the member of a mint: a user field is 400, and a ticket it did not get is 401", async () => {
     expect((await mint(await ticketFor(USER), { user: OTHER })).status).toBe(400);
-    expect((await send(await envelope(door.privateKey, "door", { cmd: "mint_session", deviceId: "ABCDEFGHIJ", user: OTHER }))).status).toBe(400);
+    expect(
+      (
+        await send(
+          await envelope(door.privateKey, "door", { cmd: "mint_session", deviceId: "ABCDEFGHIJ", user: OTHER }),
+        )
+      ).status,
+    ).toBe(400);
     // Signed by any key but the API's ticket key, for another audience, past its life, or not a ticket at all.
     for (const ticket of [
       await ticketFor(OTHER, {}, door.privateKey),

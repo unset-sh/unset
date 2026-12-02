@@ -96,7 +96,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       ["names", await envelope({ cmd: "name", viewer: OTHER, sessionRef: REF, localpart: LOCAL })],
       // VIEWER with a forged reference, or the reference of a session that has ended.
       ["contacts", await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: "f".repeat(43), did: OTHER })],
-      ["contacts", await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: await sessionRef("ended"), did: OTHER })],
+      [
+        "contacts",
+        await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: await sessionRef("ended"), did: OTHER }),
+      ],
       // No reference at all, as the door sent before.
       ["contacts", await envelope({ cmd: "contact", viewer: VIEWER, did: OTHER })],
     ] as const) {
@@ -109,7 +112,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
 
   test("a viewer who may not read the profile gets the same 404 bytes as the session route", async () => {
     const { envelope, post } = await setup("deny");
-    const denied = await post("contacts", await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }));
+    const denied = await post(
+      "contacts",
+      await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }),
+    );
     expect(denied).toEqual({
       status: 404,
       body: '{"type":"about:blank","title":"Not Found","status":404,"code":"not_found"}',
@@ -132,10 +138,16 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
 
   test("a partner's public name by localpart; an unknown localpart is not_found", async () => {
     const { asked, envelope, post } = await setup();
-    const found = await post("names", await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }));
+    const found = await post(
+      "names",
+      await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
+    );
     expect(found).toEqual({ status: 200, body: JSON.stringify({ name: "Other Member" }) });
     expect(asked).toEqual([`${VIEWER} read ${OTHER}`]);
-    const unknown = await post("names", await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: "f".repeat(24) }));
+    const unknown = await post(
+      "names",
+      await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: "f".repeat(24) }),
+    );
     expect(unknown.status).toBe(404);
   });
 

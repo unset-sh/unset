@@ -93,7 +93,11 @@ export function createLookups(options: Caller): Lookups {
   };
   return {
     contact: (viewer, did) =>
-      ask("/chat-door/contacts", { cmd: "contact", viewer: viewer.did, sessionRef: viewer.sessionRef, did }, "localpart"),
+      ask(
+        "/chat-door/contacts",
+        { cmd: "contact", viewer: viewer.did, sessionRef: viewer.sessionRef, did },
+        "localpart",
+      ),
     name: (viewer, localpart) =>
       ask("/chat-door/names", { cmd: "name", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart }, "name"),
   };
