@@ -13,6 +13,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as RadioGroup from "@unset-sh/ui/components/ui/radio-group/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
   import { REPORT_REASONS } from "#lib/profile/report.ts";
 
   let {
@@ -42,9 +43,7 @@
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      <Button {...props} type="button" variant="ghost" size="icon-sm" aria-label="More for {name}">
-        <Icon name="more" size={16} />
-      </Button>
+      <IconButton {...props} type="button" variant="ghost" icon="more" label="More for {name}" />
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content class="w-56" align="end" collisionPadding={8}>
@@ -131,7 +130,13 @@
       {/if}
       <Dialog.Footer>
         <Dialog.Close>
-          {#snippet child({ props })}<Button {...props} type="button" variant="ghost">Cancel</Button>{/snippet}
+          {#snippet child({ props })}<IconButton
+              {...props}
+              type="button"
+              variant="outline"
+              icon="close"
+              label="Cancel"
+            />{/snippet}
         </Dialog.Close>
         <Button type="submit" disabled={sending}>Send report</Button>
       </Dialog.Footer>
