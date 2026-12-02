@@ -7,6 +7,8 @@ import { filesIn, read } from "./repo.mjs";
 const ELEMENTS = new Set(["svg", "g", "path", "rect"]);
 const ATTRIBUTES = new Set(["xmlns", "viewBox", "fill", "fill-rule", "d", "transform", "width", "height"]);
 // Platinum and Onyx, and the pure white and black of the print-only files (guidelines/logo.md).
+// The one exception: the favicon's style picks Onyx or Platinum by the device's theme (decision 0005).
+const FAVICON_STYLE = "<style>path{fill:#0a090c}@media (prefers-color-scheme:dark){path{fill:#f0edee}}</style>";
 const FILLS = new Set(["#f0edee", "#0a090c", "#ffffff", "#000000"]);
 
 const svgs = [...filesIn("logo"), ...filesIn("icons")].filter((path) => path.endsWith(".svg"));
@@ -19,7 +21,12 @@ test("there are SVG and PNG files to check", () => {
 
 for (const path of svgs) {
   test(`${path} holds only the mark's shapes`, () => {
-    const text = read(path).toString("utf8");
+    let text = read(path).toString("utf8");
+    if (path === "icons/unset-favicon.svg") {
+      assert.ok(text.includes(FAVICON_STYLE), "the favicon follows the device theme");
+      text = text.replace(FAVICON_STYLE, "");
+    }
+    assert.ok(!text.includes("<rect"), "transparent: no background tile");
     assert.ok(text.startsWith('<svg xmlns="http://www.w3.org/2000/svg" '), "starts with the svg element");
 
     const outsideTags = text.replaceAll(/<\/?[A-Za-z][^<>]*>/g, "");
@@ -45,11 +52,7 @@ for (const path of svgs) {
 // Width and height are the two big-endian integers after the IHDR tag: https://www.w3.org/TR/png-3/#11IHDR
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_SIZES = {
-  "icons/unset-favicon-16.png": 16,
-  "icons/unset-favicon-32.png": 32,
   "icons/unset-apple-touch-icon.png": 180,
-  "icons/unset-icon-192.png": 192,
-  "icons/unset-icon-512.png": 512,
   "logo/unset-mark-source.png": 1080,
   "logo/unset-link-card.png": [1200, 630],
 };

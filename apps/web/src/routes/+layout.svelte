@@ -1,6 +1,7 @@
 <script lang="ts">
   import "../app.css";
-  import favicon from "@unset-sh/brand/logo/unset-mark-on-onyx.svg?url";
+  import favicon from "@unset-sh/brand/icons/unset-favicon.svg?url";
+  import touchIcon from "@unset-sh/brand/icons/unset-apple-touch-icon.png?url";
   import Seo from "#lib/components/seo.svelte";
   import { page } from "$app/state";
   import { mirrorPopoverState } from "#lib/shell/popover-expanded.ts";
@@ -13,6 +14,7 @@
 
 <svelte:head>
   <link rel="icon" type="image/svg+xml" href={favicon} />
+  <link rel="apple-touch-icon" href={touchIcon} />
 </svelte:head>
 <Seo seo={page.status === 200 ? page.data.seo : undefined} />
 
