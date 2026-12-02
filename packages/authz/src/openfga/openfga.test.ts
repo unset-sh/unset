@@ -86,6 +86,23 @@ describe("may() through OpenFGA", () => {
     expect(await readers()).toEqual(["allow", "deny", "deny"]);
   });
 
+  test("a card for signed-in members: members see it while the page lets them, a visitor never", async () => {
+    await facts.record({ kind: "profile-owner", did: carol });
+    const readers = async () => [
+      await access.may(me(carol), "read_signed_in", read(carol)),
+      await access.may(me(bob), "read_signed_in", read(carol)),
+      await access.may(visitor, "read_signed_in", read(carol)),
+    ];
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "public" });
+    expect(await readers()).toEqual(["allow", "allow", "deny"]);
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "signed-in" });
+    expect(await readers()).toEqual(["allow", "allow", "deny"]);
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "owner-only" });
+    expect(await readers()).toEqual(["allow", "deny", "deny"]);
+    await facts.record({ kind: "profile-visibility", did: carol, visibility: "public" });
+    expect(await readers()).toEqual(["allow", "allow", "deny"]);
+  });
+
   test("an account's owner, and nobody else, manages its security", async () => {
     await facts.record({ kind: "account-owner", did: alice });
     await facts.record({ kind: "account-owner", did: alice });

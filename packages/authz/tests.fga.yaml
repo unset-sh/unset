@@ -4,6 +4,7 @@ tuples:
   - { user: member:did%3Aplc%3Aalice, relation: owner, object: profile:did%3Aplc%3Aalice }
   - { user: "member:*", relation: public_viewer, object: profile:did%3Aplc%3Aalice }
   - { user: "visitor:*", relation: public_viewer, object: profile:did%3Aplc%3Aalice }
+  - { user: "member:*", relation: signed_in_viewer, object: profile:did%3Aplc%3Aalice }
   - { user: member:did%3Aplc%3Abob, relation: owner, object: profile:did%3Aplc%3Abob }
   - { user: member:did%3Aplc%3Acarol, relation: owner, object: profile:did%3Aplc%3Acarol }
   - { user: "member:*", relation: signed_in_viewer, object: profile:did%3Aplc%3Acarol }
@@ -60,3 +61,13 @@ tests:
       # bob: only him (no viewer tuple).
       - { user: visitor:anonymous, object: profile:did%3Aplc%3Abob, assertions: { can_read: false } }
       - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Abob, assertions: { can_read: true } }
+  - name: who sees a card marked for signed-in members
+    check:
+      # alice's page is public: members see it, a visitor does not.
+      - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Aalice, assertions: { can_read_signed_in: true } }
+      - { user: visitor:anonymous, object: profile:did%3Aplc%3Aalice, assertions: { can_read_signed_in: false } }
+      # carol's page is for signed-in members: the same.
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Acarol, assertions: { can_read_signed_in: true } }
+      # bob's page is his alone: the page bounds the card, so only he sees it.
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Abob, assertions: { can_read_signed_in: false } }
+      - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Abob, assertions: { can_read_signed_in: true } }

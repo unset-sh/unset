@@ -84,6 +84,7 @@ export const visibilityTuples = (did: string, visibility: Visibility): Tuple[] =
       return [
         { user: "member:*", relation: "public_viewer", object },
         { user: "visitor:*", relation: "public_viewer", object },
+        { user: "member:*", relation: "signed_in_viewer", object },
       ];
     case "signed-in":
       return [{ user: "member:*", relation: "signed_in_viewer", object }];
@@ -107,13 +108,19 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
         writes: [{ user: `member:${encodeDid(fact.did)}`, relation: "owner", object: accountOf(fact.did) }],
         deletes: [],
       };
-    case "profile-visibility":
-      return {
-        writes: visibilityTuples(fact.did, fact.visibility),
-        deletes: LEVELS.filter((level) => level !== fact.visibility).flatMap((level) =>
-          visibilityTuples(fact.did, level),
-        ),
-      };
+    case "profile-visibility": {
+      const writes = visibilityTuples(fact.did, fact.visibility);
+      // Public and signed-in share the members' tuple: kept when written, and deleted once when neither is chosen.
+      const key = (tuple: Tuple) => `${tuple.relation} ${tuple.user}`;
+      const kept = new Set(writes.map(key));
+      const deletes = new Map(
+        LEVELS.filter((level) => level !== fact.visibility)
+          .flatMap((level) => visibilityTuples(fact.did, level))
+          .filter((tuple) => !kept.has(key(tuple)))
+          .map((tuple) => [key(tuple), tuple]),
+      );
+      return { writes, deletes: [...deletes.values()] };
+    }
   }
 };
 
