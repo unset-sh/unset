@@ -11,7 +11,7 @@ const FALLBACK_DESCRIPTION = "A profile on unset.";
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) => {
   const actor = params.actor;
   if (actor === undefined || actor === "") error(404, "http.not_found");
-  const read = await services().accounts.publicProfile(actor, locals.deadline);
+  const read = await services().accounts.publicProfile(actor, locals.deadline, locals.member?.token);
   if (!read.ok) {
     if (read.code === "http.not_found") {
       setHeaders({ "cache-control": "no-cache" });
@@ -26,6 +26,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
     profile: read.profile,
     name,
     cards: read.cards,
+    restricted: read.restricted === true,
+    signedIn: locals.member !== undefined,
     seo: publicPageSeo(
       {
         path,

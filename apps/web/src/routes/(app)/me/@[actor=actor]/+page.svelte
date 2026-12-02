@@ -8,6 +8,7 @@
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { isErrorCode, messageOf } from "#lib/errors/index.ts";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
   import {
@@ -42,12 +43,14 @@
   import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
+    type CardPrivacy,
     cardContribution,
     type ItemsActions,
     cardGroups,
     LINKS_SHOW_OPTIONS,
     PICTURES_SHOW_OPTIONS,
     PROJECTS_SHOW_OPTIONS,
+    PRIVACY_NAMES,
     showChoices,
     SURFACE_NAMES,
   } from "#lib/components/profile/card-actions.ts";
@@ -863,6 +866,36 @@
     return next;
   }
 
+  /**
+   * Who sees one saved card, at once rather than at the next save: the card may move between the member's repo and
+   * their personal space, and its CID changes with it. A refusal is said and the card stays as it was.
+   */
+  async function setPrivacy(draft: Draft, level: CardPrivacy | null, name: string) {
+    const body = new FormData();
+    body.append("cid", draft.cid);
+    body.append("visibility", level ?? "");
+    const response = await fetch(resolve("/(app)/me/cards/[rkey]/visibility", { rkey: draft.rkey }), {
+      method: "POST",
+      body,
+      redirect: "manual",
+    }).catch(() => null);
+    const label = PRIVACY_NAMES.find(([value]) => value === level)?.[1] ?? "";
+    if (response?.ok) {
+      const card = (await response.json()) as { cid: string; visibility?: CardPrivacy };
+      draft.cid = card.cid;
+      draft.visibility = card.visibility ?? null;
+      void announce(`${name}: seen by ${label.toLowerCase()}. Saved.`);
+      return;
+    }
+    const code = response === null ? "" : (await response.text().catch(() => "")).trim();
+    // The sign-in predates the space permission (adapters/atproto/oauth/scopes.ts SPACE_SCOPE).
+    if (code === "profile.sign_in_again") {
+      void announce("Private cards need a fresh sign-in. Sign in again, then choose who sees it.");
+      return;
+    }
+    void announce(messageOf(isErrorCode(code) ? code : "profile.pds_unavailable"));
+  }
+
   /** A card as its menus see it: the cell's right-click menu and its More button show the same rows. */
   function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
     const name = nameAt(index);
@@ -888,6 +921,15 @@
         void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
       },
       ondelete: () => (focusAfterMenu = remove(draft)),
+      ...(draft.rkey === ""
+        ? {}
+        : {
+            privacy: {
+              level: draft.visibility ?? null,
+              disabled: changed.some((entry) => entry.id === draft.id),
+              onprivacy: (level: CardPrivacy | null) => void setPrivacy(draft, level, name),
+            },
+          }),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
       ...contentActions(draft),

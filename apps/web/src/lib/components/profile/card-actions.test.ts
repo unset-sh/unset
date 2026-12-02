@@ -228,3 +228,34 @@ describe("cardContribution", () => {
     expect(moves?.actions[0]?.label).toBe("Move left");
   });
 });
+
+describe("who sees a card", () => {
+  const privacy = (group: ReturnType<typeof cardGroups>[number] | undefined) =>
+    group?.actions.map(({ label, checked, disabled }) => ({ label, checked, disabled }));
+
+  test("a saved card offers the four levels before Delete, its own checked, and a choice calls back once", () => {
+    const chosen: unknown[] = [];
+    const groups = cardGroups(
+      card({ privacy: { level: "signed-in", disabled: false, onprivacy: (l) => chosen.push(l) } }),
+    );
+    const group = groups.find((each) => each.heading === "Who sees this");
+    expect(privacy(group)).toEqual([
+      { label: "Same as page", checked: false, disabled: false },
+      { label: "Everyone", checked: false, disabled: false },
+      { label: "Signed-in members", checked: true, disabled: false },
+      { label: "Only me", checked: false, disabled: false },
+    ]);
+    group?.actions[3]?.onSelect();
+    group?.actions[2]?.onSelect();
+    expect(chosen).toEqual(["owner-only"]);
+    expect(groups.at(-1)?.actions[0]?.label).toBe("Delete card");
+  });
+
+  test("a card with unsaved changes says to save first, and a new card has no row", () => {
+    const groups = cardGroups(card({ privacy: { level: null, disabled: true, onprivacy: () => undefined } }));
+    expect(groups.find((each) => each.heading === "Who sees this (save first)")?.actions.every((a) => a.disabled)).toBe(
+      true,
+    );
+    expect(cardGroups(card()).some((each) => each.heading?.startsWith("Who sees this"))).toBe(false);
+  });
+});

@@ -140,6 +140,9 @@ export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly
  * A refusal: the code a page shows, whether the session is gone (the cookie is cleared and the member signs in), and
  * for a refused profile edit, the field it was about.
  */
+/** A card's own level (sh.unset.actor.page#cardRef `visibility`). */
+export type CardLevel = "public" | "signed-in" | "owner-only";
+
 export type Refusal = {
   readonly ok: false;
   readonly code: ErrorCode;
@@ -168,11 +171,13 @@ export type Accounts = {
    * cannot answer. */
   memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** A public profile for a DID or handle, and every card on its public page that web can draw, in page order. No session. */
+  /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
   publicProfile(
     actor: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[] } | Refusal>;
+    /** The viewer's session, so the API shows them the private cards they may see; none reads as a visitor. */
+    token?: string,
+  ): Promise<{ ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true } | Refusal>;
   /**
    * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
    * Backend checked it is that file and WebP; the bytes never change for that address. No session.
@@ -198,6 +203,14 @@ export type Accounts = {
    * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
    * answer's rkey and CID replace the draft's.
    */
+  /** Who sees one card: its own level, or null to follow the page; the card may move between repo and space. */
+  setCardVisibility(
+    token: string,
+    rkey: string,
+    cid: string,
+    visibility: CardLevel | null,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; card: { readonly cid: string; readonly visibility?: CardLevel } } | Refusal>;
   saveDocuments(
     token: string,
     documents: readonly DocumentDraft[],

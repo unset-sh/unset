@@ -36,7 +36,10 @@ type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
 type LibraryImageCodes =
   CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]> | CodesOf<Api["users"][":actor"]["avatar"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
-type DocumentCodes = CodesOf<Api["me"]["page"]["documents"]["get"]> | CodesOf<Api["me"]["page"]["documents"]["patch"]>;
+type DocumentCodes =
+  | CodesOf<Api["me"]["page"]["documents"]["get"]>
+  | CodesOf<Api["me"]["page"]["documents"]["patch"]>
+  | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
   | CodesOf<Api["me"]["passkeys"]["post"]>
@@ -151,6 +154,10 @@ const DOCUMENT = {
   pds_unreachable: "profile.pds_unavailable",
   failed: "profile.pds_unavailable",
   invalid_request: "profile.invalid",
+  // A card's level: the card changed since the editor read it, or is gone.
+  conflict: "profile.conflict",
+  not_found: "profile.conflict",
+  record_invalid: "profile.invalid",
 } as const satisfies Record<DocumentCodes, ErrorCode>;
 const IMAGES = {
   no_session: "login.session_ended",
@@ -337,15 +344,17 @@ export function createBackendAccounts(options: {
         throw new AppError("service.unavailable");
       }),
 
-    publicProfile: (actor, deadline) =>
+    publicProfile: (actor, deadline, token) =>
       call(async () => {
-        const result = await api.users({ actor }).profile.get({ fetch: { signal: deadline } });
+        const result = await api
+          .users({ actor })
+          .profile.get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, ...profile } = result.data;
+        const { cards, restricted, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
-        return { ok: true, profile, cards };
+        return { ok: true, profile, cards, ...(restricted === true ? { restricted } : {}) };
       }),
 
     libraryImage: ({ did, rkey, cid }, deadline) =>
@@ -413,6 +422,13 @@ export function createBackendAccounts(options: {
           throw new AppError("service.unavailable");
         }
         return { ok: true, cards };
+      }),
+
+    setCardVisibility: (token, rkey, cid, visibility, deadline) =>
+      call(async () => {
+        const result = await api.me.page.cards({ rkey }).visibility.put({ cid, visibility }, as(token, deadline));
+        if (result.error) return mapped(result.error, DOCUMENT);
+        return { ok: true, card: result.data };
       }),
 
     saveDocuments: (token, documents, deadline) =>

@@ -22,6 +22,9 @@
     description={data.profile.description}
     avatar={data.profile.avatar}
   />
+  {#if data.restricted}
+    <p>{data.name} keeps this page private. {data.signedIn ? "" : "Signing in may show more."}</p>
+  {/if}
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
     {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
       <ProfileCard

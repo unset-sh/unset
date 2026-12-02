@@ -36,6 +36,8 @@ export type Draft = {
   openedLayout: CardLayout | null;
   layout: CardLayout | null;
   openedSurface: Surface;
+  /** The saved card's own level, null following the page; changed only through the card menu, never by a save. */
+  visibility: OwnedCard["visibility"] | null;
   surface: Surface;
   deleted: boolean;
 };
@@ -89,7 +91,7 @@ export function sentText(text: string): string {
   return text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
 }
 
-export function openedDraft({ rkey, cid, layout: stored, ...card }: OwnedCard): Draft {
+export function openedDraft({ rkey, cid, layout: stored, visibility, ...card }: OwnedCard): Draft {
   const layout = stored ?? null;
   const surface = card.surface ?? "filled";
   const text = card.kind === "text" ? card.text : "";
@@ -104,6 +106,7 @@ export function openedDraft({ rkey, cid, layout: stored, ...card }: OwnedCard): 
     openedLayout: layout,
     layout,
     openedSurface: surface,
+    visibility: visibility ?? null,
     surface,
     deleted: false,
   };
@@ -518,5 +521,6 @@ function createdDraft(draft: Draft, card: OwnedCard): Draft {
     opened: read.opened,
     openedLayout: read.openedLayout,
     openedSurface: read.openedSurface,
+    visibility: read.visibility,
   };
 }

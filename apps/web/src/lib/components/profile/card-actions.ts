@@ -76,6 +76,15 @@ export type CardActions = {
   items?: ItemsActions;
   /** Opens the one form for all a card holds (a code card's "Edit code…"), for a card that has one. */
   edit?: { label: string; onedit: () => void };
+  /**
+   * Who sees the card: its own level, or null to follow the page's. Absent for a card not saved yet. `disabled` while
+   * the card has unsaved changes, since a change of level may move the saved card to another store.
+   */
+  privacy?: {
+    level: CardPrivacy | null;
+    disabled: boolean;
+    onprivacy: (level: CardPrivacy | null) => void;
+  };
   /** Says something to assistive technology, when the browser refuses a clipboard action. */
   onnote: (message: string) => void;
   /** The id of the card's cell, where focus goes back when a menu closes. */
@@ -93,6 +102,16 @@ const MOVES: readonly { move: Move; label: string; icon: IconName; shortcut: str
   { move: "up", label: "Move up", icon: "tabler:arrow-up", shortcut: "Alt ↑" },
   { move: "down", label: "Move down", icon: "tabler:arrow-down", shortcut: "Alt ↓" },
 ];
+/** A card's own level, as the editor offers it. */
+export type CardPrivacy = "public" | "signed-in" | "owner-only";
+/** What the menu and the page's announcements call each choice of who sees a card; null follows the page. */
+export const PRIVACY_NAMES: readonly (readonly [CardPrivacy | null, string])[] = [
+  [null, "Same as page"],
+  ["public", "Everyone"],
+  ["signed-in", "Signed-in members"],
+  ["owner-only", "Only me"],
+];
+
 /** What the menu and the page's announcements call each surface. */
 export const SURFACE_NAMES: Record<Surface, string> = { filled: "Filled", outlined: "Outlined", plain: "Plain" };
 
@@ -221,11 +240,26 @@ function placeGroups(card: CardActions): ContextGroup[] {
             })),
           },
         ]),
+    ...(card.privacy === undefined ? [] : [privacyGroup(card.privacy)]),
     {
       actions: [{ label: "Delete card", icon: "delete", shortcut: "Del", destructive: true, onSelect: card.ondelete }],
     },
   ];
 }
+
+/** Who sees the card, folded into a submenu; disabled, with the reason, while the card has unsaved changes. */
+const privacyGroup = ({ level, disabled, onprivacy }: NonNullable<CardActions["privacy"]>): ContextGroup => ({
+  heading: disabled ? "Who sees this (save first)" : "Who sees this",
+  submenu: true,
+  actions: PRIVACY_NAMES.map(([value, label]) => ({
+    label,
+    checked: value === level,
+    disabled,
+    onSelect: () => {
+      if (value !== level) onprivacy(value);
+    },
+  })),
+});
 
 /** How a card shows its items, as a choice among its displays, folded into a submenu next to Style. */
 const showGroup = (choices: readonly ShowChoice[]): ContextGroup => ({

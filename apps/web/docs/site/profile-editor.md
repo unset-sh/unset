@@ -21,6 +21,9 @@ your own page; a visitor's header has the name and handle alone. Brand's profile
 
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
+- Each saved card's menu has **Who sees this**: Same as page, Everyone, Signed-in members, or Only me. A card shows
+  only to viewers both its own level and the page's allow. A card that is not public moves into your private space
+  on your own PDS at once, where nobody but you and unset can read it. Save a card's other changes first.
 - **Edit** shows your cards as drafts. Nothing you change is stored until you save, and a save is public at once:
   there is no separate publish step. The editor's own address is `/me/@your-handle`; `/me/@<your DID>` goes there.
 - **Preview** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your
