@@ -4,9 +4,12 @@
 
 /** A file that does not follow its format's structure. */
 export class Malformed extends Error {}
+/** A moving picture: refused here as the image worker refuses it, so its frames are never sent. */
+export class Animated extends Error {}
 
-/** `bytes[start, end)`, or Malformed when the range is not inside them. */
+/** `bytes[start, end)`, or Malformed when the range is not whole numbers inside them. */
 export function slice(bytes: Uint8Array, start: number, end: number): Uint8Array {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) throw new Malformed();
   if (start < 0 || end < start || end > bytes.byteLength) throw new Malformed();
   return bytes.subarray(start, end);
 }

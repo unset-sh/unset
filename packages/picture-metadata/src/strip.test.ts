@@ -208,3 +208,155 @@ describe("any file", () => {
     expect(orientationOf(text("II*\0\xff\xff\xff\x7f"))).toBe(1);
   });
 });
+
+/** An ISO base media box, and a full box (version, then three flag bytes). */
+const box = (type: string, ...payload: (Uint8Array | readonly number[])[]) => {
+  const body = join(...payload);
+  return join(be32(body.byteLength + 8), text(type), body);
+};
+const fullBox = (type: string, version: number, ...payload: (Uint8Array | readonly number[])[]) =>
+  box(type, [version, 0, 0, 0], ...payload);
+
+/**
+ * A still AVIF's structure with every kind of metadata, built from the box layouts libheif reads (avif.ts): a primary
+ * item (1), Exif (2), XMP (3), a thumbnail of the primary item (4), a plain-text `mime` item (5), a `uuid` box with
+ * XMP, an `xml ` box in `meta` and a `udes` description property. The item data sits in `mdat`, before `meta`.
+ */
+function avif(options: { moov?: boolean; exifInIdat?: boolean } = {}): Uint8Array {
+  const ftyp = box("ftyp", text("avif"), [0, 0, 0, 0], text("mif1avif"));
+  const data = [
+    text("PRIMARY"),
+    join([0, 0, 0, 0], text("MM\0*\0\0\0\x08SecretCam")),
+    text("<x>Jane</x>"),
+    text("THUMB"),
+    text("a note"),
+  ];
+  const mdatStart = ftyp.byteLength + 8;
+  const offsets = data.map((_, i) => mdatStart + data.slice(0, i).reduce((sum, part) => sum + part.byteLength, 0));
+  const mdat = box("mdat", ...data);
+  const infe = (id: number, type: string, ...rest: Uint8Array[]) =>
+    fullBox("infe", 2, be16(id), [0, 0], text(type), text("\0"), ...rest);
+  const iloc = fullBox(
+    "iloc",
+    1,
+    [0x44, 0x00],
+    be16(data.length),
+    ...data.map((part, i) => {
+      const inIdat = options.exifInIdat === true && i === 1;
+      return join(
+        be16(i + 1),
+        [0, inIdat ? 1 : 0],
+        [0, 0],
+        be16(1),
+        be32(inIdat ? 0 : (offsets[i] ?? 0)),
+        be32(part.byteLength),
+      );
+    }),
+  );
+  const meta = fullBox(
+    "meta",
+    0,
+    fullBox("hdlr", 0, [0, 0, 0, 0], text("pict"), new Uint8Array(12), [0]),
+    fullBox("pitm", 0, be16(1)),
+    fullBox(
+      "iinf",
+      0,
+      be16(5),
+      infe(1, "av01"),
+      infe(2, "Exif"),
+      infe(3, "mime", text("application/rdf+xml\0")),
+      infe(4, "av01"),
+      infe(5, "mime", text("text/plain\0")),
+    ),
+    iloc,
+    fullBox("iref", 0, box("thmb", be16(4), be16(1), be16(1))),
+    box(
+      "iprp",
+      box("ipco", fullBox("ispe", 0, be32(1), be32(1)), box("udes", text("Holiday at Jane's"))),
+      fullBox("ipma", 0, be32(0)),
+    ),
+    box("xml ", text("<creator>Jane</creator>")),
+  );
+  const extra = options.moov === true ? [box("moov", text("frames"))] : [];
+  return join(ftyp, mdat, meta, box("uuid", text("XMP uuid Jane")), ...extra);
+}
+
+describe("AVIF", () => {
+  test("blanks the metadata items, the thumbnail and unknown boxes in place, and keeps the picture's data", () => {
+    const input = avif();
+    const { bytes, type } = stripped(input);
+    expect(type).toBe("image/avif");
+    expect(bytes.byteLength).toBe(input.byteLength);
+    for (const gone of ["SecretCam", "Jane", "THUMB", "a note", "uuid", "xml ", "udes", "Holiday"]) {
+      expect(has(bytes, gone)).toBe(false);
+    }
+    for (const kept of ["PRIMARY", "ftyp", "mdat", "iloc", "iinf", "iref", "ispe", "hdlr", "pitm"]) {
+      expect(has(bytes, kept)).toBe(true);
+    }
+    // The Exif item becomes an empty Exif block: a zero offset, then a big-endian TIFF header with no entries.
+    const exifAt = Buffer.from(input).indexOf("MM\0*") - 4;
+    expect([...bytes.subarray(exifAt, exifAt + 8)]).toEqual([0, 0, 0, 0, 0x4d, 0x4d, 0x00, 0x2a]);
+  });
+
+  test("refuses a sequence as a moving picture, and an item placed where it cannot be overwritten", () => {
+    expect(stripMetadata(avif({ moov: true }))).toEqual({ ok: false, reason: "animated" });
+    // Exif placed in an `idat` the file does not have.
+    expect(stripMetadata(avif({ exifInIdat: true }))).toEqual({ ok: false, reason: "unreadable" });
+    const whole = avif();
+    expect(stripMetadata(whole.subarray(0, whole.byteLength - 4))).toEqual({ ok: false, reason: "unreadable" });
+  });
+});
+
+describe("moving pictures and odd files", () => {
+  test("an animated PNG or WebP is refused as one", () => {
+    const sig = text("\x89PNG\r\n\x1a\n");
+    const apng = join(
+      sig,
+      pngChunk("IHDR", text("h")),
+      pngChunk("acTL", new Uint8Array(8)),
+      pngChunk("IDAT", text("p")),
+    );
+    expect(stripMetadata(apng)).toEqual({ ok: false, reason: "animated" });
+    const body = join(
+      text("WEBP"),
+      webpChunk("VP8X", Uint8Array.of(0x02, 0, 0, 0, 1, 0, 0, 1, 0, 0)),
+      webpChunk("ANIM", new Uint8Array(6)),
+    );
+    expect(stripMetadata(join(text("RIFF"), le32(body.byteLength), body))).toEqual({ ok: false, reason: "animated" });
+  });
+
+  test("a WebP whose last chunk lacks its padding byte comes out padded, with orientation after it", () => {
+    const body = join(
+      text("WEBP"),
+      webpChunk("VP8X", Uint8Array.of(0x08, 0, 0, 0, 1, 0, 0, 1, 0, 0)),
+      webpChunk("EXIF", cameraExif(6)),
+      text("VP8L"),
+      le32(5),
+      text("odd!!"),
+    );
+    const { bytes } = stripped(join(text("RIFF"), le32(body.byteLength), body));
+    expect(bytes.byteLength % 2).toBe(0);
+    const exif = Buffer.from(bytes).indexOf("EXIF");
+    expect(exif % 2).toBe(0);
+    expect(orientationOf(bytes.subarray(exif + 8))).toBe(6);
+  });
+
+  test("only the first Exif block's orientation counts, even when it is upright", () => {
+    const second = segment(0xe1, join(text("Exif\0\0"), cameraExif(6)));
+    const input = jpeg(1);
+    const withSecond = join(
+      input.subarray(0, 2),
+      segment(0xe1, join(text("Exif\0\0"), cameraExif(1))),
+      second,
+      input.subarray(2),
+    );
+    const { bytes } = stripped(withSecond);
+    expect([...bytes.subarray(0, 4)]).not.toEqual([0xff, 0xd8, 0xff, 0xe1]);
+  });
+
+  test("a JPEG's JPGn and reserved marker segments are dropped", () => {
+    const input = jpeg(1);
+    const withJpgn = join(input.subarray(0, 2), segment(0xf0, text("JPGn payload")), input.subarray(2));
+    expect(has(stripped(withJpgn).bytes, "JPGn payload")).toBe(false);
+  });
+});

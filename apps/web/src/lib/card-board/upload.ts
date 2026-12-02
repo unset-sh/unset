@@ -33,6 +33,13 @@ const AS_PICTURE: Partial<Record<ErrorCode, ErrorCode>> = {
   "internal.error": "picture.unavailable",
 };
 
+/** Why the picture could not be stripped, as the member reads it (the same codes the image worker answers). */
+const AS_STRIP_REFUSAL = {
+  unsupported: "picture.unsupported",
+  animated: "picture.animated",
+  unreadable: "picture.unreadable",
+} as const satisfies Record<string, ErrorCode>;
+
 /** The draft id in a 201 answer, or null. */
 function draftOf(value: unknown): string | null {
   const id = typeof value === "object" && value !== null ? (value as { id?: unknown }).id : undefined;
@@ -64,7 +71,7 @@ export async function uploadPicture(file: File, url: string, send: typeof fetch 
   const read = await file.arrayBuffer().catch(() => null);
   if (read === null) return refused("picture.unreadable");
   const stripped = stripMetadata(new Uint8Array(read));
-  if (!stripped.ok) return refused(stripped.reason === "unsupported" ? "picture.unsupported" : "picture.unreadable");
+  if (!stripped.ok) return refused(AS_STRIP_REFUSAL[stripped.reason]);
   const body = new FormData();
   body.append("picture", new File([stripped.bytes], "picture", { type: stripped.type }));
   const response = await send(url, { method: "POST", body, redirect: "manual" }).catch(() => null);

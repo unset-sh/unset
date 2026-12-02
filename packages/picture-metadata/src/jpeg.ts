@@ -2,23 +2,25 @@
 // markers 0xFF xx, each segment but SOI, EOI, RSTn and TEM followed by a 2-byte length that counts itself, and after
 // each SOS header the entropy-coded data, in which 0xFF is followed by 0x00 (a stuffed byte) or RSTn.
 //
-// Kept: the tables, frame and scan headers (DQT, DHT, DAC, DRI, DNL, SOFn, SOS, and every other non-APP marker), the
+// Kept: the tables, frame and scan headers (SOFn, DHT, DAC, DQT, DRI, DNL, SOS, DHP, EXP), restart markers, the
 // ICC profile (APP2 "ICC_PROFILE", so colours stay right) and Adobe's APP14 (it says how to read the colour channels).
 // Dropped: every other APPn (Exif with its GPS position, camera and date; XMP; JFIF and its thumbnail; MPF and its
-// secondary images; maker notes), comments, and anything after EOI. Orientation goes back as an Exif APP1 of its own.
+// secondary images; maker notes), comments, JPGn and reserved markers, and anything after EOI. Orientation goes back as an Exif APP1 of its own.
 import { ascii, be16, concat, Malformed, slice, startsWith, u16 } from "./bytes.ts";
 import { EXIF_HEADER, orientationOf, orientationTiff } from "./exif.ts";
 
 const SOI = 0xd8;
 const EOI = 0xd9;
 const SOS = 0xda;
-const COM = 0xfe;
 const APP1 = 0xe1;
 const APP2 = 0xe2;
 const APP14 = 0xee;
 
 const isRst = (marker: number) => marker >= 0xd0 && marker <= 0xd7;
 const isApp = (marker: number) => marker >= 0xe0 && marker <= 0xef;
+/** SOF0 to SOF15 (0xC4, 0xC8 and 0xCC are DHT, JPG and DAC), then DNL, DQT, DRI, DHP and EXP (T.81 table B.1). */
+const isCoding = (marker: number) =>
+  (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc8) || (marker >= 0xdb && marker <= 0xdf);
 
 /** Whether an APPn segment's payload is one a decoder needs. */
 function keepsApp(marker: number, payload: Uint8Array): boolean {
@@ -44,7 +46,7 @@ export function isJpeg(bytes: Uint8Array): boolean {
 
 export function stripJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const kept: Uint8Array[] = [];
-  let orientation = 1;
+  let orientation: number | undefined;
   let scans = 0;
   let at = 2;
   for (;;) {
@@ -66,10 +68,10 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     at += length;
     if (marker === APP1 && startsWith(payload, EXIF_HEADER)) {
       // The first Exif block is the picture's own; any later one (a maker's) is dropped unread.
-      if (orientation === 1) orientation = orientationOf(payload);
+      orientation ??= orientationOf(payload);
       continue;
     }
-    if (marker === COM || (isApp(marker) && !keepsApp(marker, payload))) continue;
+    if (isApp(marker) ? !keepsApp(marker, payload) : !isCoding(marker) && marker !== SOS) continue;
     if (marker !== SOS) {
       kept.push(segment);
       continue;
@@ -81,7 +83,7 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   }
   if (scans === 0) throw new Malformed();
   const exif: Uint8Array[] = [];
-  if (orientation !== 1) {
+  if (orientation !== undefined && orientation !== 1) {
     const body = concat([ascii(EXIF_HEADER), orientationTiff(orientation)]);
     exif.push(Uint8Array.of(0xff, APP1), be16(body.byteLength + 2), body);
   }

@@ -3,10 +3,9 @@
 // signature, then chunks of a 4-byte length, a 4-byte type, the data and a CRC-32 over type and data, ending with IEND.
 //
 // Kept: the critical chunks (IHDR, PLTE, IDAT, IEND), the ones that set how pixels look (tRNS, gAMA, cHRM, sRGB,
-// iCCP, sBIT, cICP, mDCV, cLLI, hRWL) and APNG's animation chunks (acTL, fcTL, fdAT), so a moving picture is still refused
-// as one. Dropped: text (tEXt, zTXt, iTXt, where software writes authors, comments and XMP), eXIf, tIME, pHYs, every
+// iCCP, sBIT, cICP, mDCV, cLLI, hRWL). An animated PNG (acTL) is refused as a moving picture. Dropped: text (tEXt, zTXt, iTXt, where software writes authors, comments and XMP), eXIf, tIME, pHYs, every
 // other ancillary or private chunk, and anything after IEND. Orientation goes back as an eXIf chunk of its own.
-import { ascii, be32, concat, fourcc, Malformed, slice, startsWith, u32 } from "./bytes.ts";
+import { Animated, ascii, be32, concat, fourcc, Malformed, slice, startsWith, u32 } from "./bytes.ts";
 import { orientationOf, orientationTiff } from "./exif.ts";
 
 const SIGNATURE = "\x89PNG\r\n\x1a\n";
@@ -26,9 +25,6 @@ const KEPT = new Set([
   "mDCV",
   "cLLI",
   "hRWL",
-  "acTL",
-  "fcTL",
-  "fdAT",
 ]);
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
@@ -55,7 +51,7 @@ export function isPng(bytes: Uint8Array): boolean {
 
 export function stripPng(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const kept: Uint8Array[] = [];
-  let orientation = 1;
+  let orientation: number | undefined;
   let firstData = -1;
   let at = SIGNATURE.length;
   if (fourcc(bytes, at + 4) !== "IHDR") throw new Malformed();
@@ -64,7 +60,8 @@ export function stripPng(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     const type = fourcc(bytes, at + 4);
     const whole = slice(bytes, at, at + 12 + length);
     at += 12 + length;
-    if (type === "eXIf" && orientation === 1) orientation = orientationOf(whole.subarray(8, 8 + length));
+    if (type === "acTL") throw new Animated();
+    if (type === "eXIf") orientation ??= orientationOf(whole.subarray(8, 8 + length));
     if (!KEPT.has(type)) continue;
     if (type === "IDAT" && firstData === -1) firstData = kept.length;
     kept.push(whole);
@@ -72,6 +69,7 @@ export function stripPng(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   }
   if (firstData === -1) throw new Malformed();
   // eXIf goes before IDAT (the specification's chunk ordering table).
-  if (orientation !== 1) kept.splice(firstData, 0, chunk("eXIf", orientationTiff(orientation)));
+  if (orientation !== undefined && orientation !== 1)
+    kept.splice(firstData, 0, chunk("eXIf", orientationTiff(orientation)));
   return concat([ascii(SIGNATURE), ...kept]);
 }

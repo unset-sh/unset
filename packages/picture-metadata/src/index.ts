@@ -5,7 +5,7 @@
 // leaves the device. The image worker (apps/image-worker) still re-encodes every upload without metadata, so a client
 // that skips this step leaks nothing further than the upload itself.
 import { isAvif, stripAvif } from "./avif.ts";
-import { Malformed } from "./bytes.ts";
+import { Animated, Malformed } from "./bytes.ts";
 import { isJpeg, stripJpeg } from "./jpeg.ts";
 import { isPng, stripPng } from "./png.ts";
 import { isWebp, stripWebp } from "./webp.ts";
@@ -14,12 +14,13 @@ import { isWebp, stripWebp } from "./webp.ts";
 export type PictureType = "image/jpeg" | "image/png" | "image/webp" | "image/avif";
 
 /**
- * `unsupported`: not JPEG, PNG, WebP or AVIF. `unreadable`: one of them, but its structure does not parse, so it is
- * not sent at all rather than sent with its metadata.
+ * `unsupported`: not JPEG, PNG, WebP or AVIF. `animated`: a moving one, which the image worker refuses too.
+ * `unreadable`: one of them, but its structure does not parse, so it is not sent at all rather than sent with its
+ * metadata.
  */
 export type Stripped =
   | { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer>; readonly type: PictureType }
-  | { readonly ok: false; readonly reason: "unsupported" | "unreadable" };
+  | { readonly ok: false; readonly reason: "unsupported" | "animated" | "unreadable" };
 
 const FORMATS = [
   { type: "image/jpeg", is: isJpeg, strip: stripJpeg },
@@ -36,6 +37,7 @@ export function stripMetadata(picture: Uint8Array): Stripped {
     return { ok: true, bytes: format.strip(picture), type: format.type };
   } catch (cause) {
     if (cause instanceof Malformed) return { ok: false, reason: "unreadable" };
+    if (cause instanceof Animated) return { ok: false, reason: "animated" };
     throw cause;
   }
 }
