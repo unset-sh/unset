@@ -295,7 +295,7 @@ const skills: SkillsContent = { kind: "skills", items: ["Svelte", "Typography"] 
 const picture = {
   image: { uri: "at://did:plc:example/sh.unset.image/a", cid: "bafy-a" },
   alt: "A bridge at dusk",
-  crop: { aspect: "16:9", x: 0, y: 10, width: 1600, height: 900 },
+  crop: { aspect: "2:1", x: 0, y: 10, width: 1600, height: 900 },
 } as const;
 
 const projects = {

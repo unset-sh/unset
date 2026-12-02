@@ -11,7 +11,7 @@ export type FramedSurface = Exclude<Surface, "filled">;
 
 /** Where a crop cuts an image, in the stored file's pixels, and the aspect it keeps (sh.unset.embed.defs#crop). */
 export type Crop = {
-  readonly aspect: "1:1" | "9:16" | "16:9";
+  readonly aspect: "1:1" | "2:1" | "1:2";
   readonly x: number;
   readonly y: number;
   readonly width: number;

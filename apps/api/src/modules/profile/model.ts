@@ -30,7 +30,7 @@ export const ProfileBody = closed({
  */
 const Uri = t.String({ minLength: 1, maxLength: 2000 });
 const Crop = closed({
-  aspect: t.UnionEnum(["1:1", "9:16", "16:9"]),
+  aspect: t.UnionEnum(["1:1", "2:1", "1:2"]),
   x: t.Integer({ minimum: 0, maximum: 9999 }),
   y: t.Integer({ minimum: 0, maximum: 9999 }),
   width: t.Integer({ minimum: 1, maximum: 10000 }),

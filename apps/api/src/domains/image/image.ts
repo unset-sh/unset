@@ -19,8 +19,8 @@ export type Pixels = { readonly width: number; readonly height: number };
 /** Width to height of each aspect. */
 const ASPECT: Readonly<Record<Aspect, readonly [bigint, bigint]>> = {
   "1:1": [1n, 1n],
-  "16:9": [16n, 9n],
-  "9:16": [9n, 16n],
+  "2:1": [2n, 1n],
+  "1:2": [1n, 2n],
 };
 
 const isCount = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;

@@ -629,7 +629,7 @@ function contactOfJson(value: Json): ContactContent | null {
   return buttons.every((button) => buttonOfJson(button) !== null) ? (value as ContactContent) : null;
 }
 
-const CROP_ASPECTS = ["1:1", "9:16", "16:9"] as const;
+const CROP_ASPECTS = ["1:1", "2:1", "1:2"] as const;
 
 /** Whether `value` is an integer from `least` to `most`. */
 const integer = (value: unknown, least: number, most: number): boolean =>

@@ -750,7 +750,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -771,7 +771,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -852,7 +852,7 @@ declare function routes(): {
                                         };
                                         alt: string;
                                         crop?: {
-                                            aspect: "16:9" | "1:1" | "9:16";
+                                            aspect: "1:1" | "1:2" | "2:1";
                                             x: number;
                                             y: number;
                                             width: number;
@@ -889,7 +889,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -1086,7 +1086,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -1110,7 +1110,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -1203,7 +1203,7 @@ declare function routes(): {
                                         };
                                         alt: string;
                                         crop?: {
-                                            aspect: "16:9" | "1:1" | "9:16";
+                                            aspect: "1:1" | "1:2" | "2:1";
                                             x: number;
                                             y: number;
                                             width: number;
@@ -1246,7 +1246,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -1406,7 +1406,7 @@ declare function routes(): {
                                         };
                                         alt: string;
                                         crop?: {
-                                            aspect: "16:9" | "1:1" | "9:16";
+                                            aspect: "1:1" | "1:2" | "2:1";
                                             x: number;
                                             y: number;
                                             width: number;
@@ -1416,7 +1416,7 @@ declare function routes(): {
                                         draft: string;
                                         alt: string;
                                         crop?: {
-                                            aspect: "16:9" | "1:1" | "9:16";
+                                            aspect: "1:1" | "1:2" | "2:1";
                                             x: number;
                                             y: number;
                                             width: number;
@@ -1436,7 +1436,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -1446,7 +1446,7 @@ declare function routes(): {
                                     draft: string;
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -1463,7 +1463,7 @@ declare function routes(): {
                                     };
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
@@ -1473,7 +1473,7 @@ declare function routes(): {
                                     draft: string;
                                     alt: string;
                                     crop?: {
-                                        aspect: "16:9" | "1:1" | "9:16";
+                                        aspect: "1:1" | "1:2" | "2:1";
                                         x: number;
                                         y: number;
                                         width: number;
