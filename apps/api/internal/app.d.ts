@@ -620,7 +620,7 @@ declare function routes(): {
                         data: {
                             id: string;
                             current: boolean;
-                            userAgent?: string;
+                            label: string;
                             createdAt: string;
                             lastActiveAt: string;
                         }[];

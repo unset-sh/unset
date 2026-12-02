@@ -1,5 +1,5 @@
 // Each User-Agent below is a current one from its browser, as MDN's examples give them.
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { deviceLabel } from "./device-label.ts";
 
 describe("deviceLabel", () => {

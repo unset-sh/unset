@@ -35,7 +35,7 @@ export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
 /** What a source sends. No text a person wrote: the screens draw the words from the reason. */
 export type Notification = {
   readonly reason: Reason;
-  /** What the reason is about, in the reason's own terms. 1 to 64 printable ASCII. */
+  /** What the reason is about, in the reason's own terms: a sign-in's browser ("Firefox on macOS"). 1 to 64 printable ASCII, spaces inside. */
   readonly topic?: string;
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
@@ -65,8 +65,9 @@ export const COUNT_CAP = 10;
 export const KEEP_DAYS = 30;
 
 const KEY = /^[\x21-\x7e]+$/;
-const fits = (value: string | undefined, max: number): boolean =>
-  value === undefined || (value.length >= 1 && value.length <= max && KEY.test(value));
+const TOPIC = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
+const fits = (value: string | undefined, max: number, shape = KEY): boolean =>
+  value === undefined || (value.length >= 1 && value.length <= max && shape.test(value));
 
 export type NotifyResult = { readonly ok: true } | { readonly ok: false; readonly error: "notification_invalid" };
 
@@ -78,7 +79,7 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
   if (!(REASONS as readonly string[]).includes(notification.reason)) {
     return { ok: false, error: "notification_invalid" };
   }
-  if (!fits(notification.topic, 64) || !fits(notification.dedupeKey, 128)) {
+  if (!fits(notification.topic, 64, TOPIC) || !fits(notification.dedupeKey, 128)) {
     return { ok: false, error: "notification_invalid" };
   }
   await outbox.insert(notification);

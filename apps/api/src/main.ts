@@ -494,7 +494,7 @@ serve(
           else {
             // Not awaited: the homeserver never slows a sign-in; a failed try is the sweep's.
             void chatAccountMaker?.now(viewer.did);
-            await notifications.recordSignIn(viewer);
+            await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {
           // The sign-in already succeeded. The next one can send the alert; this line carries no identifier.

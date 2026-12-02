@@ -167,8 +167,8 @@ export type Device = {
   readonly id: string;
   /** The browser this page is open in. */
   readonly current: boolean;
-  /** The browser's own User-Agent at sign-in, when it sent one; the page shows a short label made from it. */
-  readonly userAgent?: string;
+  /** "Firefox on macOS": the API's coarse name for it, made from its User-Agent at sign-in. */
+  readonly label: string;
   readonly createdAt: string;
   /** Within a day: backend renews a session on its first use each day. */
   readonly lastActiveAt: string;
@@ -220,7 +220,7 @@ export type Accounts = {
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
-   * `userAgent`: the member's browser's, kept with the session so Settings › Security can name it.
+   * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
    */
   completeSignIn(
     query: string,

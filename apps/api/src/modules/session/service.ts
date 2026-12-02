@@ -48,13 +48,13 @@ export const COMPLETE_FAILURES = [
 export type StartFailure = (typeof START_FAILURES)[number];
 export type CompleteFailure = (typeof COMPLETE_FAILURES)[number];
 
-/** One of the member's signed-in browsers, as their Devices settings list it. Its token never leaves backend. */
+/** One of the member's signed-in browsers, as Security settings list it. Its token never leaves backend. */
 export type SessionSummary = {
   readonly id: string;
   /** The browser this request came from. */
   readonly current: boolean;
-  /** The browser's own description of itself at sign-in, when it gave one; web turns it into a label. */
-  readonly userAgent?: string;
+  /** "Firefox on macOS": coarse, from the User-Agent it sent at sign-in (domains/identity/device-label.ts). */
+  readonly label: string;
   readonly createdAt: Date;
   /** When it was last renewed: Better Auth renews a session on its first use each day, so this is within a day. */
   readonly lastActiveAt: Date;
@@ -62,7 +62,7 @@ export type SessionSummary = {
 
 export type SessionsPort = {
   start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
-  /** `userAgent`: the member's browser, as web passes it on, kept with the session so Devices can name it. */
+  /** `userAgent`: the member's browser, as web passes it on, kept with the session so Security can name it. */
   complete(
     query: string,
     nonce: string,

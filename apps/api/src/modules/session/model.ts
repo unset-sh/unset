@@ -128,8 +128,8 @@ export const SessionBody = closed({
   id: t.String({ format: "uuid" }),
   /** The browser this request came from, which signs out instead of being ended here. */
   current: t.Boolean(),
-  /** The browser's own User-Agent at sign-in, when it sent one; web shows a short label made from it. */
-  userAgent: t.Optional(t.String({ minLength: 1 })),
+  /** "Firefox on macOS": a coarse name made from the User-Agent it sent at sign-in, never the User-Agent itself. */
+  label: t.String({ minLength: 1, maxLength: 64 }),
   createdAt: t.String({ format: "date-time" }),
   /** Within a day: Better Auth renews a session on its first use each day. */
   lastActiveAt: t.String({ format: "date-time" }),

@@ -1,5 +1,6 @@
 // What the notification routes call. No Elysia here: the controller turns each outcome into an HTTP answer.
 // The viewer is this browser's Better Auth session. The user id and session id stay inside the API.
+import { deviceLabel } from "../../domains/identity/device-label.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import {
   type Entry,
@@ -29,8 +30,11 @@ export type NotificationsPort = {
   markSeen(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
   dismiss(headers: Headers, ids: readonly string[]): Promise<{ ok: true } | { ok: false; reason: "no_session" }>;
   dismissUpTo(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
-  /** A completed sign-in, recorded for the member's other browsers. Failure is the caller's to log. */
-  recordSignIn(viewer: InboxViewer): Promise<void>;
+  /**
+   * A completed sign-in, recorded for the member's other browsers and named by the browser it came from, coarsely
+   * ("Firefox on macOS"), never its User-Agent or address. Failure is the caller's to log.
+   */
+  recordSignIn(viewer: InboxViewer, userAgent: string | undefined): Promise<void>;
 };
 
 export function createNotifications(
@@ -68,11 +72,11 @@ export function createNotifications(
       await store.dismissUpTo(viewer, id);
       return { ok: true };
     },
-    async recordSignIn(viewer) {
+    async recordSignIn(viewer, userAgent) {
       const sentAt = viewer.sessionCreatedAt;
       const result = await notify(
         { insert: (notification) => store.insert(viewer.userId, notification, sentAt) },
-        { reason: "sign_in", olderSessionsOnly: true },
+        { reason: "sign_in", topic: deviceLabel(userAgent), olderSessionsOnly: true },
       );
       if (!result.ok) throw new Error("notification.sign_in_refused");
     },

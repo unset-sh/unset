@@ -8,6 +8,7 @@ import {
   type EmailCheck,
   type EmailMember,
 } from "../../domains/identity/email.ts";
+import { deviceLabel } from "../../domains/identity/device-label.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/service.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -198,7 +199,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
           .map((row): SessionSummary => ({
             id: row.id,
             current: row.id === me.session.id,
-            ...(row.userAgent ? { userAgent: row.userAgent } : {}),
+            label: deviceLabel(row.userAgent ?? undefined),
             createdAt: new Date(row.createdAt),
             lastActiveAt: new Date(row.updatedAt),
           }))

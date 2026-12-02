@@ -195,7 +195,7 @@ describe("backend accounts", () => {
     const device = {
       id: "0193b2a8-0000-7000-8000-000000000001",
       current: false,
-      userAgent: "Firefox/140.0",
+      label: "Firefox on Linux",
       createdAt: "2026-11-26T01:00:00.000Z",
       lastActiveAt: "2026-11-26T01:00:00.000Z",
     };

@@ -681,7 +681,7 @@ describe("passkey step-up", () => {
   });
 });
 
-type Device = { id: string; current: boolean; userAgent?: string; createdAt: string; lastActiveAt: string };
+type Device = { id: string; current: boolean; label: string; createdAt: string; lastActiveAt: string };
 const devicesOf = async (token: string) => {
   const response = await call("GET", "/me/sessions", { headers: bearer(token) });
   expect(response.status).toBe(200);
@@ -693,33 +693,30 @@ const SAFARI =
   "Mobile/15E148 Safari/604.1";
 
 describe("devices", () => {
-  test("a member sees their signed-in browsers, newest first, each with its user agent and never a token", async () => {
+  test("a member sees their signed-in browsers, newest first, each named from its user agent, never a token", async () => {
     const laptop = await signIn(DID_A, FIREFOX);
     const phone = await signIn(DID_A, SAFARI);
     const devices = await devicesOf(phone);
-    expect(devices.map(({ current, userAgent }) => ({ current, userAgent }))).toEqual([
-      { current: true, userAgent: SAFARI },
-      { current: false, userAgent: FIREFOX },
+    expect(devices.map(({ current, label }) => ({ current, label }))).toEqual([
+      { current: true, label: "Safari on iPhone" },
+      { current: false, label: "Firefox on Linux" },
     ]);
-    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual([
-      "createdAt",
-      "current",
-      "id",
-      "lastActiveAt",
-      "userAgent",
-    ]);
+    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual(["createdAt", "current", "id", "label", "lastActiveAt"]);
     const stored = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
     for (const token of stored) expect(JSON.stringify(devices)).not.toContain(token);
     // The other browser sees itself as the current one.
-    expect((await devicesOf(laptop)).find((d) => d.current)?.userAgent).toBe(FIREFOX);
+    expect((await devicesOf(laptop)).find((d) => d.current)?.label).toBe("Firefox on Linux");
     await signOutEverywhere(DID_A);
   });
 
   test("a sign-in with no user agent, or a very long one, keeps no more than 512 characters", async () => {
     const plain = await signIn(DID_A);
     await signIn(DID_A, "x".repeat(2000));
-    const [long, none] = await devicesOf(plain);
-    expect([long?.userAgent?.length, none?.userAgent]).toEqual([512, undefined]);
+    const kept = await admin(
+      `SELECT coalesce(length("userAgent"), 0) FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+    );
+    expect(kept.split("\n").filter(Boolean)).toEqual(["512", "0"]);
+    expect((await devicesOf(plain)).map((d) => d.label)).toEqual(["Unknown browser", "Unknown browser"]);
     await signOutEverywhere(DID_A);
   });
 

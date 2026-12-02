@@ -17,7 +17,6 @@ import { services } from "#lib/server/compose.ts";
 import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
-import { deviceLabel } from "./device-label.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 /** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
@@ -70,10 +69,9 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   const chatPasskeys = chat.ok
     ? { chatPasskeys: chat.passkeys, chatError: null }
     : { chatPasskeys: null, chatError: shown(chat, cookies) };
-  // The label is made here, so the page never holds a User-Agent.
   const devices = browsers.ok
     ? {
-        devices: browsers.devices.map(({ userAgent, ...device }) => ({ ...device, label: deviceLabel(userAgent) })),
+        devices: browsers.devices,
         devicesError: null,
         deviceSignInAgain: false,
       }

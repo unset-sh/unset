@@ -6,6 +6,8 @@ import type { StaticRoute } from "#lib/static-route.ts";
 
 export type ReasonScreen = {
   readonly title: string;
+  /** The title when the entry names its topic: `{topic}` stands for it. */
+  readonly topicTitle?: string;
   readonly hint: string;
   readonly body: string;
   readonly action: string;
@@ -16,6 +18,7 @@ export type ReasonScreen = {
 export const REASON_SCREENS = {
   sign_in: {
     title: "New sign-in to your account",
+    topicTitle: "New sign-in from {topic}",
     hint: "Not you? Sign that browser out in Security.",
     body: "Your account was signed in to from another browser. If it was you, there is nothing to do. If not, sign that browser out in Security.",
     action: "Review signed-in browsers",
