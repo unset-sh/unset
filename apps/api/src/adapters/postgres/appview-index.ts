@@ -1,6 +1,7 @@
 // The AppView's index (schema appview, written by apps/indexer from Tap), as `backend`, which may only read it. A copy
 // of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so a miss is not
 // a "not found" and the caller asks the member's PDS.
+import type { PersonCandidate } from "../../domains/profile/people.ts";
 import type { PublicRecordRead } from "../../domains/profile/public-page.ts";
 import type { Pool } from "./pool.ts";
 
@@ -19,6 +20,25 @@ export function createAppviewIndex(pool: Pool) {
       } catch {
         return undefined;
       }
+    },
+
+    /**
+     * Up to `limit` active accounts with a profile, whose handle or display name holds `words` (every one, when null),
+     * handle prefixes first, then the latest profile edits.
+     * Throws when the database cannot answer.
+     * shortcut: ILIKE scans every profile row; add a pg_trgm index on handle and displayName once a search is slow.
+     */
+    async people(words: string | null, limit: number): Promise<readonly PersonCandidate[]> {
+      const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
+      const contains = escaped === null ? null : `%${escaped}%`;
+      const prefix = escaped === null ? null : `${escaped}%`;
+      return (await pool`
+        SELECT p.did, a.handle, p.value FROM appview.record p
+        LEFT JOIN appview.account a ON a.did = p.did
+        WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
+          AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains})
+        ORDER BY coalesce(a.handle ILIKE ${prefix}, false) DESC, p.indexed_at DESC, p.did
+        LIMIT ${limit}`) as PersonCandidate[];
     },
   };
 }

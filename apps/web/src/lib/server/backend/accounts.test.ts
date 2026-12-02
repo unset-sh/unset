@@ -690,6 +690,21 @@ describe("backend accounts", () => {
     expect(await accounts.saveDocuments(TOKEN, [], deadline())).toEqual({ ok: false, code: "profile.sign_in_again" });
   });
 
+  test("search_people_sends_the_query_or_none_and_maps_its_refusals", async () => {
+    const ada = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
+    const found = over(200, { data: [ada] });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), "ada")).toEqual({ ok: true, results: [ada] });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), null)).toEqual({ ok: true, results: [ada] });
+    expect(found.seen.map((request) => request.url)).toEqual([
+      "http://backend.internal:3000/search/people?q=ada",
+      "http://backend.internal:3000/search/people",
+    ]);
+    expect(await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x")).toEqual({
+      ok: false,
+      code: "people.unavailable",
+    });
+  });
+
   test("search_web_sends_the_query_and_maps_its_refusals", async () => {
     const result = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime" };
     const found = over(200, { data: [result] });

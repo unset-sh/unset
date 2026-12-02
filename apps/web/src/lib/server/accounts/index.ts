@@ -159,6 +159,15 @@ export type NotificationPage = {
   readonly more: boolean;
 };
 
+/** A member found by people search: only the public basics of their profile. `avatar` is the chosen picture's CID. */
+export type Person = {
+  readonly did: string;
+  readonly handle?: string;
+  readonly displayName?: string;
+  readonly description?: string;
+  readonly avatar?: string;
+};
+
 /** One web search result. `url` is an http(s) link the API has already checked. */
 export type WebResult = { readonly title: string; readonly url: string; readonly snippet: string };
 
@@ -447,4 +456,10 @@ export type Accounts = {
   dismissNotificationsUpTo(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
   /** Up to 10 results from the wider web for `query` (1 to 256 characters). */
   searchWeb(token: string, deadline: AbortSignal, query: string): Promise<{ ok: true; results: WebResult[] } | Refusal>;
+  /** Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. */
+  searchPeople(
+    token: string,
+    deadline: AbortSignal,
+    query: string | null,
+  ): Promise<{ ok: true; results: Person[] } | Refusal>;
 };

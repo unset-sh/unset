@@ -76,6 +76,7 @@ type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
   | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
 type SearchCodes = CodesOf<Api["search"]["web"]["get"]>;
+type PeopleCodes = CodesOf<Api["search"]["people"]["get"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
@@ -354,6 +355,12 @@ const SEARCH = {
   invalid_request: "http.bad_request",
   failed: "search.unavailable",
 } as const satisfies Record<SearchCodes, ErrorCode>;
+const PEOPLE = {
+  no_session: "login.session_ended",
+  search_unavailable: "people.unavailable",
+  invalid_request: "http.bad_request",
+  failed: "people.unavailable",
+} as const satisfies Record<PeopleCodes, ErrorCode>;
 const EMAIL = {
   no_session: "login.session_ended",
   pds_unreachable: "email.unavailable",
@@ -933,6 +940,16 @@ export function createBackendAccounts(options: {
             snippet: r.snippet,
           })),
         };
+      }),
+
+    searchPeople: (token, deadline, query) =>
+      call(async () => {
+        const result = await api.search.people.get({
+          query: query === null ? {} : { q: query },
+          ...as(token, deadline),
+        });
+        if (result.error) return mapped(result.error, PEOPLE);
+        return { ok: true, results: result.data.data };
       }),
   };
 }

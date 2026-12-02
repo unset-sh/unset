@@ -93,7 +93,8 @@ import { createChat } from "./modules/chat/service.ts";
 import { createChatAccountMaker } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
-import type { WebSearchPort } from "./modules/search/service.ts";
+import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/service.ts";
+import { personOf } from "./domains/profile/people.ts";
 import { serve } from "./server/serve.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
@@ -339,11 +340,12 @@ const searchWeb: WebSearchPort =
 // Chat: the homeserver and both keys are configured together or not at all (config.ts); the count is the door's,
 // signed with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
 const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
+const appview = createAppviewIndex(pool);
 const publicProfiles = createPublicProfiles({
   fetch: libraryFetch(guard),
   plcUrl,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
-  index: createAppviewIndex(pool),
+  index: appview,
 });
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
 const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
@@ -362,6 +364,7 @@ const graph = createGraph({
   newKey: () => TID.nextStr(),
   now: () => new Date().toISOString(),
 });
+const searchPeople: PeopleSearchPort = async (words) => (await appview.people(words, MAX_PEOPLE)).map(personOf);
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined
@@ -541,6 +544,7 @@ serve(
     },
     notifications,
     searchWeb,
+    searchPeople,
     chat,
     authorizer,
     webOrigin: config.WEB_ORIGIN,

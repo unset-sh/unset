@@ -37,4 +37,30 @@ describe("the AppView index", () => {
     );
     expect(await index.read(DID, "sh.unset.actor.profile", "self")).toBeUndefined();
   });
+
+  test("finds people by handle or name, whatever their page audience", async () => {
+    const rows = [
+      ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "ada.test", "Ada", null],
+      ["did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "grace.test", "Grace Ada_", "signed-in"],
+      ["did:plc:cccccccccccccccccccccccc", "adafriends.test", "Ada F", "friends"],
+    ] as const;
+    for (const [did, handle, name, visibility] of rows) {
+      await postgres.sql(
+        database,
+        `INSERT INTO appview.account (did, handle, active, status) VALUES ('${did}', '${handle}', true, 'active');
+         INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+           VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"${name}"}')` +
+          (visibility === null
+            ? ""
+            : `; INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+                 VALUES ('${did}', 'sh.unset.actor.page', 'self', 'bafy', '3n3pfgfshrz2d', '{"visibility":"${visibility}"}')`),
+      );
+    }
+    const handles = async (words: string | null) => (await index.people(words, 10)).map((row) => row.handle);
+    // Handle prefixes come first; among them, the latest edit.
+    expect(await handles("ada")).toEqual(["adafriends.test", "ada.test", "grace.test"]);
+    // A LIKE wildcard in the words is a plain character.
+    expect(await handles("a_")).toEqual(["grace.test"]);
+    expect(await handles(null)).toHaveLength(3);
+  });
 });

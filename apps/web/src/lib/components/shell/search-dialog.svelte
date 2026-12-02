@@ -7,9 +7,9 @@
   Brand's pinned wrappers provide the styling. Groups are composed as brand's command-group.svelte because its
   wrapper does not type-check under web's exactOptionalPropertyTypes. Every entry opens a page, posts a real
   form to its route, which checks its own policy, or runs an action the open page offers (commands.ts
-  `offerPageAction`). For a member, a search with no prefix also offers the web: "Search the web for …" opens
-  /search, and once typing pauses (commands.ts WEB_MIN_CHARS, WEB_PAUSE_MS) the first results are fetched from
-  /search/web and listed as links that send no referrer. Searching content is not built yet.
+  `offerPageAction`). For a member, a search with no prefix also offers people and the web: "Find people named …"
+  opens /explore, "Search the web for …" opens /search, and once typing pauses (commands.ts WEB_MIN_CHARS, WEB_PAUSE_MS) the first results are fetched from
+  /search/web and listed as links that send no referrer. Searching posts is not built yet.
 -->
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -68,6 +68,7 @@
   let web = $state<{ words: string; results: WebResult[] } | { words: string; error: string } | null>(null);
   const live = $derived(web?.words === words ? web : null);
   const webPage = $derived(`${resolve("/(app)/search")}?${new URLSearchParams({ q: words })}`);
+  const peoplePage = $derived(`${resolve("/(app)/explore")}?${new URLSearchParams({ q: words })}`);
 
   // Each change of words cancels the search waiting or running for the old ones, so only a pause sends one.
   $effect(() => {
@@ -218,6 +219,18 @@
           {/each}
           {#if words !== ""}
             {#if groups.length > 0}<CommandSeparator />{/if}
+            <CommandPrimitive.Group class="cn-command-group" value="people">
+              <CommandPrimitive.GroupHeading class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                {T.people}
+              </CommandPrimitive.GroupHeading>
+              <CommandPrimitive.GroupItems>
+                <!-- The web-search value prefix, so it matches every search with no prefix as the web items do. -->
+                <CommandLinkItem value="{WEB_VALUE}people" href={peoplePage} onSelect={close}>
+                  <Icon name="profile" />{T.findPeople(words)}
+                </CommandLinkItem>
+              </CommandPrimitive.GroupItems>
+            </CommandPrimitive.Group>
+            <CommandSeparator />
             <CommandPrimitive.Group class="cn-command-group" value="web">
               <CommandPrimitive.GroupHeading class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
                 {T.web}

@@ -97,6 +97,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",
+  "people.unavailable": "People search is not answering right now. Try again in a moment.",
 };
 
 /** What a page says for a code that arrives as a plain string (an error's message); an unknown one reads as the generic failure. */

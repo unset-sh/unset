@@ -8,14 +8,14 @@
 // Coming soon (show them inactive, and keep a note so they are not forgotten). Each is drawn
 // disabled: not a link, not focusable, its name read with "coming soon". What each needs when its feature lands:
 // - Search: the palette opens (shadcn's Command on Bits UI) with pages and commands
-//   (#lib/shell/commands.ts), and for a member the web through SearXNG; searching people and posts needs a
+//   (#lib/shell/commands.ts), and for a member people (Explore) and the web through SearXNG; searching posts needs a
 //   server route with its policy and honest results, then the palette lists them.
 // - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.
 // - Messages: with chat configured (CHAT_ORIGIN), the chat page on unset.cc: a link on a phone, the chat box
 //   (components/shell/chat-dock.svelte) on a wider screen, with its count. Without it, it says it is coming.
 // - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
-// - Community and Explore (tabs): a page each with its route and policy; then the entry gets its `route`.
+// - Community (tab): a page with its route and policy; then the entry gets its `route`.
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
 
@@ -48,7 +48,9 @@ export const SHELL_TEXT = {
   more: "More on unset.sh",
   search: "Search unset.sh",
   searchSoon: "Search is coming soon. You will search unset.sh here.",
-  noMatch: "No page or command matches. Searching people and posts is coming soon.",
+  noMatch: "No page or command matches. Searching posts is coming soon.",
+  people: "People",
+  findPeople: (words: string) => `Find people named “${words}”`,
   web: "Web",
   searchWeb: (words: string) => `Search the web for “${words}”`,
   webSearching: "Searching the web…",
@@ -75,7 +77,7 @@ export const SHELL_TEXT = {
 const TABS: readonly Destination[] = [
   { label: "Home", icon: "home", route: "/(app)/home" },
   { label: "Community", icon: "community" },
-  { label: "Explore", icon: "explore" },
+  { label: "Explore", icon: "explore", route: "/(app)/explore" },
 ];
 
 const VISITOR_MENU: readonly Destination[] = [{ label: "Help", icon: "help" }];

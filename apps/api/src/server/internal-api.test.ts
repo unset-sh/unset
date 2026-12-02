@@ -1957,6 +1957,51 @@ describe("a library image", () => {
   });
 });
 
+describe("people search", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const find = (app: ReturnType<typeof internalApi>, query = "") =>
+    app.handle(new Request(`http://backend/search/people${query}`));
+  const ADA = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
+
+  test("a member gets the people the query finds, and the latest edits without one", async () => {
+    const asked: (string | null)[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchPeople: async (words) => {
+          asked.push(words);
+          return [ADA];
+        },
+      }),
+    );
+    const response = await find(app, "?q=ada");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [ADA] });
+    expect((await find(app)).status).toBe(200);
+    expect(asked).toEqual(["ada", null]);
+  });
+
+  test("without a session it is 401 and the index is never asked", async () => {
+    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
+    expect((await find(app, "?q=ada")).status).toBe(401);
+  });
+
+  test("an index that cannot answer is 503 search_unavailable", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchPeople: async () => {
+          throw new Error("down");
+        },
+      }),
+    );
+    const response = await find(app, "?q=ada");
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("search_unavailable");
+  });
+});
+
 describe("web search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };

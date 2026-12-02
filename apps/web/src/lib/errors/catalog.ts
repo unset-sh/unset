@@ -105,6 +105,7 @@ export const ERROR_CODES = {
   "notifications.unavailable": { status: 503, public: true },
   // Web search (SearXNG through the API).
   "search.unavailable": { status: 503, public: true },
+  "people.unavailable": { status: 503, public: true },
 } as const satisfies Record<string, { status: Status; public: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

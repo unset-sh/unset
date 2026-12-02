@@ -137,8 +137,11 @@ not exist yet are drawn disabled and marked "coming soon". Search opens a comman
 It lists pages to go to and commands to run in one flat list. Members can open each settings page directly, choose
 Dark, Light or System theme, and sign out. Bits UI Command supplies its default scored search, selection and keyboard
 navigation; labels and keywords are searchable. Group prefixes (`/` or `>`) and paths such as `/settings/profile`
-are not supported search syntax, and there are no nested command menus. Searching people and posts is coming soon;
-without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
+are not supported search syntax, and there are no nested command menus. For a member, any search also offers **Find
+people named …**, which opens Explore (`/explore`): every active member with an unset profile whose handle or display
+name holds the words, drawn from the AppView's index and showing only the profile's public name, avatar and
+description; with no words it lists the latest profile edits. Searching posts is coming soon; without script, the
+search buttons open a panel that says search is coming. The shell's pages run SvelteKit's browser script under the app's strict
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 

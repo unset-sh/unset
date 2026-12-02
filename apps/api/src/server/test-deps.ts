@@ -184,6 +184,7 @@ export function testDeps(
     oauthClientMetadata: unused("oauthClientMetadata"),
     signInServer: unused("signInServer"),
     searchWeb: unused("searchWeb"),
+    searchPeople: unused("searchPeople"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },
     audiencePages: { read: unused("audiencePages.read") },
