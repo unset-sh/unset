@@ -68,7 +68,11 @@ missing field means the grant cannot say, not that the email is unconfirmed
 The answer is cached on Better Auth's `user.emailVerified`, with `user.emailCheckedAt` recording when the PDS gave
 it; a null `emailCheckedAt` means no answer yet. Each sign-in asks afresh. `GET /me/session` serves the cache for
 15 minutes and then asks again, within a 3-second limit, and answers `email` as `confirmed`, `unconfirmed` or
-`unknown`. `POST /me/email/check` asks now; web's verify page calls it when the member says they have confirmed.
+`unknown`. `POST /me/email/check` asks now; web's email page calls it when the member says they have confirmed.
+
+The versions of the terms and the privacy notice a member agreed to are kept beside it, on `user.legalTerms` and
+`user.legalPrivacy` with `user.legalAcceptedAt`, written by `PUT /me/legal` and answered as `legal` by
+`GET /me/session`; web asks again when either version changes. They go with the user when the account is deleted.
 
 | The PDS says                | Stored                                | `email`                       |
 | --------------------------- | ------------------------------------- | ----------------------------- |

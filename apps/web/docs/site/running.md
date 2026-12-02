@@ -218,16 +218,22 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 
-Member pages are open only to accounts whose email is confirmed. unset.sh never sees the address and sends no mail:
-backend asks the member's sign-in server and passes on its answer with every session read (`GET /me/session`
-`email`). A route whose policy says `session: "required"` sends a member whose server says "not confirmed" to
-`/verify-email` before it runs (`src/lib/server/sign-in/email-gate.ts`). That page, which runs no script, explains
-that the sign-in server confirms the email, offers **Check again** (`POST /verify-email`, which asks that server now
-and carries on to `/settings/profile` once it says confirmed) and **Sign out**. Its policy is `session: "onboarding"`:
-it needs a member, and the gate does not apply to it. Pages anyone may see, sign-in, sign-out and health are not
-gated. A member the server cannot judge (`unknown`: a sign-in from before unset.sh asked to read the email, or a
-server that has not answered yet) is let through: the gate keeps out unconfirmed accounts, and backend still
-authorises every operation.
+A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
+goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
+display name, a passkey. Messages is optional and links to the chat page's own setup.
+
+Member pages are open only to accounts that agreed to the current terms and privacy notice, and whose email is
+confirmed. Backend keeps the versions a member agreed to (`PUT /me/legal`) and passes them on with every session read
+(`GET /me/session` `legal`); a route whose policy says `session: "required"` sends a member who never agreed, or agreed
+to older versions than the dates at the top of `src/lib/legal/*.md`, to `/setup/terms` first. unset.sh never sees the
+email address and sends no mail: backend asks the member's sign-in server and passes on its answer (`email`). The same
+routes send a member whose server says "not confirmed" to `/setup/email` (`src/lib/server/sign-in/email-gate.ts`).
+That page explains that the sign-in server confirms the email, offers **Check again** (`POST /setup/email`, which asks
+that server now and carries on to `/setup/continue` once it says confirmed) and **Sign out**. Both pages' policy is
+`session: "onboarding"`: they need a member, and the gates do not apply to them. Pages anyone may see, sign-in,
+sign-out and health are not gated. A member the server cannot judge (`unknown`: a sign-in from before unset.sh asked
+to read the email, or a server that has not answered yet) is let through: the gate keeps out unconfirmed accounts,
+and backend still authorises every operation.
 
 ## The image
 
