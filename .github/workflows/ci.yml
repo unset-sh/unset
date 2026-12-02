@@ -41,6 +41,7 @@ jobs:
       chat-envelope: ${{ steps.affected.outputs.chat-envelope }}
       db: ${{ steps.affected.outputs.db }}
       image-worker: ${{ steps.affected.outputs.image-worker }}
+      indexer: ${{ steps.affected.outputs.indexer }}
       lex: ${{ steps.affected.outputs.lex }}
       picture-metadata: ${{ steps.affected.outputs.picture-metadata }}
       rendering: ${{ steps.affected.outputs.rendering }}
@@ -237,6 +238,19 @@ jobs:
       install: true
       command: bun run --filter @unset-sh/image-worker check
 
+  indexer:
+    needs: changes
+    if: needs.changes.outputs.indexer == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      # The store tests run against Postgres with the API's migrations; the image the api job runs.
+      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+      command: bun run --filter @unset-sh/indexer check
+
   lex:
     needs: changes
     if: needs.changes.outputs.lex == 'true'
@@ -321,6 +335,7 @@ jobs:
         chat-envelope,
         db,
         image-worker,
+        indexer,
         lex,
         picture-metadata,
         rendering,
@@ -370,6 +385,8 @@ jobs:
           DB_AFFECTED: ${{ needs.changes.outputs.db }}
           IMAGE_WORKER: ${{ needs.image-worker.result }}
           IMAGE_WORKER_AFFECTED: ${{ needs.changes.outputs.image-worker }}
+          INDEXER: ${{ needs.indexer.result }}
+          INDEXER_AFFECTED: ${{ needs.changes.outputs.indexer }}
           LEX: ${{ needs.lex.result }}
           LEX_AFFECTED: ${{ needs.changes.outputs.lex }}
           PICTURE_METADATA: ${{ needs.picture-metadata.result }}

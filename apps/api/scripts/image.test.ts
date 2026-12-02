@@ -65,6 +65,7 @@ describe("the build context", () => {
       "!apps/chat/package.json",
       "!apps/chat-door/package.json",
       "!apps/image-worker/package.json",
+      "!apps/indexer/package.json",
       "!apps/web/package.json",
       "!packages/authz/package.json",
       "!packages/avatar/package.json",
