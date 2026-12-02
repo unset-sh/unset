@@ -36,6 +36,7 @@
 !packages/brand/source.json
 !packages/card-grid/src/
 !packages/picture-metadata/src/
+!packages/lex/src/crop.ts
 !packages/server-kit/src/
 !packages/ui/src/
 apps/web/src/**/*.test.ts
