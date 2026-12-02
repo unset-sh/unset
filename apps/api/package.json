@@ -45,19 +45,19 @@
     "@unset-sh/lexicons": "workspace:*",
     "@unset-sh/rendering": "workspace:*",
     "better-auth": "1.7.25",
-    "drizzle-orm": "1.0.0-rc.6",
+    "drizzle-orm": "catalog:",
     "elysia": "catalog:",
     "pg": "8.23.1"
   },
   "devDependencies": {
     "@elysia/eden": "catalog:",
     "@swc/core": "1.16.18",
-    "@types/bun": "1.4.5",
+    "@types/bun": "catalog:",
     "@types/pg": "8.23.1",
     "auth": "1.7.25",
-    "dependency-cruiser": "18.7.2",
+    "dependency-cruiser": "catalog:",
     "drizzle-kit": "1.0.0-rc.6",
-    "fast-check": "4.10.2",
+    "fast-check": "catalog:",
     "typescript": "7.0.2"
   }
 }
