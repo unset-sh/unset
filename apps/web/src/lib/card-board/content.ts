@@ -6,7 +6,7 @@
 // not know, or a string longer than its schema allows, by refusing the whole save (422, apps/api
 // src/modules/page/model.ts and src/modules/profile/model.ts `linksFields`, `contactFields`, `skillsFields`,
 // `projectsFields`, `picturesFields`, `codeFields`, `articleFields`), so the editor offers only known values and holds
-// each field within the lexicon's limits (packages/lexicons/lexicons/sh/unset/card/*.json): graphemes, which a member
+// each field within the lexicon's limits (lexicons/sh/unset/card/*.json): graphemes, which a member
 // counts, and UTF-8 bytes, which the lexicon's maxLength counts and which are never fewer than the UTF-16 code units
 // the API's schema counts.
 

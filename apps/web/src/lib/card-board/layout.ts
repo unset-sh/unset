@@ -1,5 +1,5 @@
 // Where a page's cards sit on the desktop board, read as sh.unset.actor.page#gridPlace describes
-// (packages/lexicons/lexicons/sh/unset/actor/page.json): five columns; a card's size is clamped to its type's limits
+// (lexicons/sh/unset/actor/page.json): five columns; a card's size is clamped to its type's limits
 // (@unset-sh/card-grid) and a card that runs past the last column is clamped; a card with no layout, or one that overlaps a
 // card placed before it, takes the next free full-width row in reading order. Both the owner's editor and the public
 // page draw what `arrange` returns, and the editor's move actions are `moved`. A tablet and a phone pack the cards in

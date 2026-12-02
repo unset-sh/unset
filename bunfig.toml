@@ -43,7 +43,7 @@ printWidth = 120
 # Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
 # files; shadcn-svelte files copied from brand and pinned by hash in packages/ui's ui/source.json; and the generated API
 # declaration, which its generator writes and `--check` compares byte for byte
-# (the lexicon code: packages/lexicons/scripts/generate.ts); and Better Auth's Drizzle schema, which `auth generate`
+# (the lexicon code: packages/lex/scripts/generate.ts); and Better Auth's Drizzle schema, which `auth generate`
 # writes (`bun run auth:generate` in apps/api); and Drizzle Kit's generated snapshots, which
 # `drizzle-kit generate` writes (`bun run db:generate` in apps/api).
 ignorePatterns = [
@@ -69,6 +69,6 @@ ignorePatterns = [
   "apps/api/internal/",
   "apps/api/src/adapters/auth/schema.ts",
   "apps/api/src/adapters/postgres/migrations/*/snapshot.json",
-  "packages/lexicons/src/generated/",
-  "packages/lexicons/types/",
+  "packages/lex/src/generated/",
+  "packages/lex/types/",
 ]

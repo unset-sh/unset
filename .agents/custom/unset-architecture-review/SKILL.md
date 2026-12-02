@@ -47,7 +47,7 @@ For the affected portion of Unset, inspect:
   [authorization](../../../packages/authz/AGENTS.md) guidance.
 - Protocol and trust boundaries: Lexicon/XRPC compatibility, DID/URI/CID meaning, public federation,
   private app state, browser/server credentials and device-held messaging keys. Verify whether a path is
-  implemented, merely provisioned or proposed. Consult [Lexicons](../../../packages/lexicons/AGENTS.md)
+  implemented, merely provisioned or proposed. Consult [Lexicons](../../../packages/lex/AGENTS.md)
   and [deployment](../../../deploy/AGENTS.md) guidance rather than assuming service presence proves a feature.
 
 Record only the facts needed to assess the change. If a runtime claim cannot be checked from authorized

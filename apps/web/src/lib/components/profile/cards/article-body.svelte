@@ -1,7 +1,7 @@
 <!--
   An article card: what the member saved about a post (its cover, title, description, site and date), linking to it in
   a new tab outside SvelteKit's router (rel="external"), which it says (NEW_TAB_NOTE). The card is a group named by
-  its label. The page never fetches the post (packages/lexicons/docs/decisions/0001-card-grid-format.md). Its cover is
+  its label. The page never fetches the post (packages/lex/docs/decisions/0001-card-grid-format.md). Its cover is
   its picture tile (picture-placeholder.svelte), drawn once it is a library image. Brand's article recipe (data-article) sets the cover beside the words.
 
   In the editor (`editor`) the title goes nowhere: it is a button (brand's data-editable-item) that opens the card's

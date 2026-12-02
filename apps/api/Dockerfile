@@ -30,7 +30,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lexicons/package.json packages/lexicons/
+COPY packages/lex/package.json packages/lex/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
@@ -72,7 +72,7 @@ COPY packages/db/src /app/packages/db/src
 COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
-COPY packages/lexicons/src /app/packages/lexicons/src
+COPY packages/lex/src /app/packages/lex/src
 # The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and
 # @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
 # above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.

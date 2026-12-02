@@ -247,7 +247,7 @@
         "typescript": "catalog:",
       },
     },
-    "packages/lexicons": {
+    "packages/lex": {
       "name": "@unset-sh/lexicons",
       "dependencies": {
         "@atproto/lex-cbor": "0.1.11",
@@ -1256,7 +1256,7 @@
 
     "@unset-sh/image-worker": ["@unset-sh/image-worker@workspace:apps/image-worker"],
 
-    "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lexicons"],
+    "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lex"],
 
     "@unset-sh/picture-metadata": ["@unset-sh/picture-metadata@workspace:packages/picture-metadata"],
 

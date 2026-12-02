@@ -132,7 +132,7 @@ describe("this repository", () => {
       ["chat-envelope", []],
       ["db", []],
       ["image-worker", ["@unset-sh/picture-metadata"]],
-      ["lexicons", []],
+      ["lex", []],
       ["picture-metadata", []],
       ["rendering", ["@unset-sh/brand"]],
       ["seal", ["@unset-sh/server-kit"]],
@@ -192,7 +192,8 @@ describe("this repository", () => {
       "card-grid",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual(["api", "lexicons", "web"]);
+    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual(["api", "lex", "web"]);
+    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual(["api", "lex", "web"]);
     expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
     expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
     expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
@@ -202,9 +203,12 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
-    expect(
-      sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lexicons/src/index.ts"], workspaces)),
-    ).toEqual(["api", "lexicons", "rendering", "web"]);
+    expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "lex",
+      "rendering",
+      "web",
+    ]);
   });
 });
 
@@ -225,7 +229,7 @@ describe("script output", () => {
         "chat=true",
         "db=false",
         "image-worker=false",
-        "lexicons=false",
+        "lex=false",
         "picture-metadata=false",
         "rendering=true",
         "seal=false",
@@ -252,7 +256,7 @@ describe("script output", () => {
         "chat=false",
         "db=false",
         "image-worker=false",
-        "lexicons=false",
+        "lex=false",
         "picture-metadata=false",
         "rendering=false",
         "seal=false",
@@ -279,7 +283,7 @@ describe("script output", () => {
         "chat=true",
         "db=true",
         "image-worker=true",
-        "lexicons=true",
+        "lex=true",
         "picture-metadata=true",
         "rendering=true",
         "seal=true",
@@ -385,7 +389,7 @@ describe("ci.yml", () => {
       "chat-door": ["postgres"],
       "chat-envelope": [],
       db: [],
-      lexicons: [],
+      lex: [],
       "picture-metadata": [],
       rendering: [],
       seal: [],
@@ -404,7 +408,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );
-    expect(jobBlock(yml, "lexicons")).toContain("bun test packages/lexicons");
+    expect(jobBlock(yml, "lex")).toContain("bun test packages/lex");
     expect(jobBlock(yml, "brand")).toContain("bun run --filter @unset-sh/brand check");
     expect(jobBlock(yml, "db")).toContain("bun run --filter @unset-sh/db check");
     expect(jobBlock(yml, "card-grid")).toContain(

@@ -73,7 +73,7 @@ describe("the build context", () => {
       "!packages/card-grid/package.json",
       "!packages/chat-envelope/package.json",
       "!packages/db/package.json",
-      "!packages/lexicons/package.json",
+      "!packages/lex/package.json",
       "!packages/picture-metadata/package.json",
       "!packages/rendering/package.json",
       "!packages/seal/package.json",
@@ -88,7 +88,7 @@ describe("the build context", () => {
       "!packages/chat-envelope/src/",
       "!packages/seal/src/",
       "!packages/server-kit/src/",
-      "!packages/lexicons/src/",
+      "!packages/lex/src/",
       "!packages/avatar/src/",
       "!packages/rendering/tsconfig.json",
       "!packages/rendering/tsconfig.build.json",
@@ -114,10 +114,10 @@ describe("the build context", () => {
   });
 
   test("holds the generated lexicon code the domains import, but not its tests", () => {
-    expect(dockerfile).toContain("COPY packages/lexicons/src /app/packages/lexicons/src");
-    expect(included("packages/lexicons/src/index.ts")).toBe(true);
-    expect(included("packages/lexicons/src/generated/sh/unset/profile.defs.ts")).toBe(true);
-    expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
+    expect(dockerfile).toContain("COPY packages/lex/src /app/packages/lex/src");
+    expect(included("packages/lex/src/index.ts")).toBe(true);
+    expect(included("packages/lex/src/generated/sh/unset/profile.defs.ts")).toBe(true);
+    expect(included("packages/lex/src/index.test.ts")).toBe(false);
   });
 
   test("holds packages/authz and its model, but not its tests", () => {

@@ -1,4 +1,4 @@
-// Writes the code for the schemas in lexicons/ (README.md):
+// Writes the code for the schemas in the repository's lexicons/ folder (README.md):
 // 1. src/generated/: @atproto/lex-builder, the generator behind `lex build` (@atproto/lex 0.7.0 README, "TypeScript
 //    Schemas"). Its output imports `l` from @atproto/lex-schema, the runtime half, so the generator stays a dev
 //    dependency (same README, "Installation").
@@ -23,7 +23,7 @@ async function generate(at: string): Promise<void> {
   // by NSID first; `--check` fails if an upgrade changes what those two steps do.
   const options = { pretty: true, importExt: ".ts", fileExt: ".ts" } as const;
   const builder = new LexBuilder(options);
-  const indexer = new LexiconDirectoryIndexer({ lexicons: join(root, "lexicons") });
+  const indexer = new LexiconDirectoryIndexer({ lexicons: join(root, "..", "..", "lexicons") });
   const docs: LexiconDocument[] = [];
   for await (const doc of indexer) docs.push(doc);
   docs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -83,9 +83,7 @@ if (process.argv.includes("--check")) {
     const stale = [...new Set([...fresh.keys(), ...committed.keys()])].filter((f) => fresh.get(f) !== committed.get(f));
     if (stale.length > 0) {
       const list = stale.map((file) => `  ${file}\n`).join("");
-      process.stderr.write(
-        `Generated lexicon code is out of date; run \`bun run generate\` in packages/lexicons:\n${list}`,
-      );
+      process.stderr.write(`Generated lexicon code is out of date; run \`bun run generate\` in packages/lex:\n${list}`);
       process.exit(1);
     }
   } finally {

@@ -19,7 +19,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lexicons/package.json packages/lexicons/
+COPY packages/lex/package.json packages/lex/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/

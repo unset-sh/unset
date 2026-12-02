@@ -14,7 +14,7 @@ flowchart LR
 
 **Web** (`apps/web`) is SvelteKit 3 on Bun, with Svelte 5 and Tailwind 4. Screens use shadcn-svelte, styled from `packages/brand`. Web keeps the session cookie and calls the server with Eden Treaty.
 
-**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lex`, and `lex` generates the types.
 
 ## Where the files are
 
@@ -51,7 +51,7 @@ packages
 | `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                 |
 | `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                 |
 | `packages/authz/src/openfga/`        | Turns `may()` into an OpenFGA check.                                                                                           |
-| `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                  |
+| `lexicons/`                          | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                  |
 | `packages/authz/model/`              | The OpenFGA model. Apps call `may()`, not the SDK.                                                                             |
 
 ## How a feature is wired
@@ -80,7 +80,7 @@ A new feature adds the same folders, named for the concept:
 4. The route in `apps/api/src/modules/<feature>/`.
 5. The rule in `apps/api/src/domains/<feature>/`.
 6. A new outside system only if one is needed, as `apps/api/src/adapters/<system>/`.
-7. A new record shape in `packages/lexicons/lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
+7. A new record shape in `lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
 
 `src/main.ts` is where the server constructs the domain and passes it into the module. A feature folder does not construct its own database or its own PDS client.
 

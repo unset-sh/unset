@@ -8,7 +8,7 @@
 export const COLUMNS = 5;
 
 /**
- * How a card's outer surface is drawn: sh.unset.card `surface` (packages/lexicons/lexicons/sh/unset/card.json). Absent
+ * How a card's outer surface is drawn: sh.unset.card `surface` (lexicons/sh/unset/card.json). Absent
  * or unknown means filled. Brand draws each one from the card's `data-surface` (packages/brand/src/recipes.css).
  */
 export const SURFACES = ["filled", "outlined", "plain"] as const;

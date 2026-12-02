@@ -1,7 +1,7 @@
 // Who sees a member's profile: the `visibility` of their main page, the sh.unset.actor.page record under the key
 // `self`. The lexicon makes the main page's choice the account's ("readers apply it to the profile's details shown
 // with the page and wherever they show the account"), so it belongs to the profile here. Absent, or no page at all,
-// means public; a value this version does not know means owner-only (packages/lexicons/lexicons/sh/unset/actor/page.json).
+// means public; a value this version does not know means owner-only (lexicons/sh/unset/actor/page.json).
 // ADVISORY for now: the choice is saved and mirrored to the authorizer (packages/authz
 // `profile-visibility`) but the public profile route does not enforce it. Everything on the profile is public until
 // AT Protocol private spaces arrive. The tuples are therefore not reconciled with the PDS records (#92).

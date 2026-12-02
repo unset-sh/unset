@@ -1,6 +1,6 @@
 // A library image is one sh.unset.embed.image record holding one processed file; each use of it may put a crop window
 // on it (sh.unset.embed.defs#crop). The shapes and limits are the lexicons', through the code @unset-sh/lexicons
-// generates (packages/lexicons). The lexicon cannot say that a window fits the image and matches its aspect in pixels;
+// generates (packages/lex). The lexicon cannot say that a window fits the image and matches its aspect in pixels;
 // acceptedCrop does, and readers show the full frame for a window that fails.
 import { blobCid, bytesMatchCid, fromJson, sh } from "@unset-sh/lexicons";
 

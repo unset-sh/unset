@@ -10,7 +10,7 @@
     "--exclude",
     "apps/api/internal/",
     "--exclude",
-    "packages/lexicons/types/",
+    "packages/lex/types/",
     "--exclude",
     "apps/api/src/adapters/auth/schema.ts",
     "--exclude",
@@ -75,7 +75,7 @@
   "environmentPolicy": "Use sanitized environment without provider/auth/cloud tokens; GRAPHIFY_BACKEND=none must remain set. Do not add --backend none (unsupported CLI value).",
   "excludes": [
     "apps/api/internal/",
-    "packages/lexicons/types/",
+    "packages/lex/types/",
     "apps/api/src/adapters/auth/schema.ts",
     ".agents/",
     ".agents/",

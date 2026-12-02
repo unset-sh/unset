@@ -1,6 +1,6 @@
 // What the card bodies decide before they draw: which display a card's size and `show` give, the icon and label of a
 // link, a mailto address the reader trusts, how many skills fit, and an article's date. The defaults are the lexicon's (`show` absent or unknown is
-// carousel, list or full, packages/lexicons/lexicons/sh/unset/card/*.json).
+// carousel, list or full, lexicons/sh/unset/card/*.json).
 
 import type { CardSize } from "@unset-sh/card-grid";
 import type { CardOf, ContactButton, LinkIconName, LinkItem } from "#lib/card-board/cards.ts";

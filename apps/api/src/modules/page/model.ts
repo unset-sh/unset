@@ -16,7 +16,7 @@ import {
   skillsFields,
 } from "../profile/model.ts";
 
-/** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json). */
+/** The levels sh.unset.actor.page `visibility` knows (lexicons/sh/unset/actor/page.json). */
 const Level = t.Union([t.Literal("public"), t.Literal("signed-in"), t.Literal("owner-only")]);
 
 /** Who sees the caller's profile, as their main page chooses it. */

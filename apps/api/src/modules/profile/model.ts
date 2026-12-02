@@ -25,7 +25,7 @@ export const ProfileBody = closed({
   avatar: t.Optional(t.String({ minLength: 1 })),
 });
 /**
- * Lexicon limits for the card bodies (packages/lexicons/lexicons/sh/unset/card/*.json, embed/defs.json). A lexicon
+ * Lexicon limits for the card bodies (lexicons/sh/unset/card/*.json, embed/defs.json). A lexicon
  * maxLength counts UTF-8 bytes, never fewer than UTF-16 code units, so it bounds a string's length here too.
  */
 const Uri = t.String({ minLength: 1, maxLength: 2000 });

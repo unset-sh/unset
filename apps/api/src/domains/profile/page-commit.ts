@@ -43,7 +43,7 @@ export type DocumentCommit =
   | { readonly ok: true; readonly writes: readonly DocumentWrite[] }
   | { readonly ok: false; readonly code: CommitRefusal };
 
-/** The lexicon's cap on a page's cards (packages/lexicons/lexicons/sh/unset/actor/page.json, `maxLength`). */
+/** The lexicon's cap on a page's cards (lexicons/sh/unset/actor/page.json, `maxLength`). */
 const PAGE_CARDS = 100;
 
 /**
