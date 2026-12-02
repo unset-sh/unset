@@ -1,0 +1,364 @@
+// Two members chatting end to end, headless: the page's own matrix/ adapter (openChat, the conversations) on
+// matrix-js-sdk's real Rust crypto, against Synapse and MAS from the root compose.yaml's `chat` profile. Sessions are
+// minted by chat-admin's own commands on MAS; the door is a stand-in that always lets setup go ahead. Needs
+// SYNAPSE_URL, MAS_ADMIN_URL, MAS_TOKEN_URL, MAS_CLIENT_ID and MAS_CLIENT_SECRET (deploy/services/synapse/README.md,
+// "Run it"); it fails, not skips, without them. Not part of `bun run check`.
+//
+// The one change to the page's code: the Rust crypto store is in memory, since Bun has no IndexedDB
+// (initRustCrypto's own `useIndexedDB: false`). Every other call is the code the page ships.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { run } from "../../chat-admin/src/commands.ts";
+import { createMas } from "../../chat-admin/src/mas.ts";
+import type { ChatSession, ChatState } from "../src/core/chat.ts";
+import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
+import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
+
+const env = (key: string) => {
+  const value = process.env[key];
+  if (value === undefined || value === "") throw new Error(`${key} is required: see deploy/services/synapse/README.md`);
+  return value;
+};
+const SYNAPSE = env("SYNAPSE_URL");
+const mas = createMas({
+  adminUrl: env("MAS_ADMIN_URL"),
+  tokenUrl: env("MAS_TOKEN_URL"),
+  clientId: env("MAS_CLIENT_ID"),
+  clientSecret: env("MAS_CLIENT_SECRET"),
+});
+/** The root compose server_name. */
+const SERVER = process.env.SERVER_NAME ?? "unset.test";
+const ROUNDS = 20;
+const STEP_MS = 30_000;
+
+// eslint-disable-next-line no-console -- the SDK and the Rust crypto log every request and room key at these levels.
+console.debug = console.info = () => undefined;
+
+type Client = ReturnType<typeof chatClient>;
+type Member = { readonly localpart: string; readonly userId: string };
+type Device = {
+  readonly id: string;
+  readonly token: string;
+  readonly client: Client;
+  readonly chat: Chat;
+  readonly state: () => ChatState;
+};
+
+const random = (alphabet: string, length: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(length)), (byte) => alphabet[byte % alphabet.length]).join("");
+
+/** Polls `read` until it gives a value, or fails with `what` and the last thing seen. */
+async function until<T>(what: string, read: () => T | undefined | Promise<T | undefined>, ms = STEP_MS): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await read();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await Bun.sleep(50);
+  }
+}
+
+/** Every to-device Olm message each signed-in device sent, as "<user>|<device>" targets, read off the wire. */
+const olmSentBy = new Map<string, Set<string>>();
+const realFetch = globalThis.fetch;
+globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input instanceof Request ? input.url : input);
+  const token = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "");
+  if (token !== undefined && url.includes("/sendToDevice/m.room.encrypted/") && typeof init?.body === "string") {
+    const { messages } = JSON.parse(init.body) as { messages: Record<string, Record<string, unknown>> };
+    const sent = olmSentBy.get(token) ?? new Set<string>();
+    for (const [user, devices] of Object.entries(messages))
+      for (const device of Object.keys(devices)) sent.add(`${user}|${device}`);
+    olmSentBy.set(token, sent);
+  }
+  return realFetch(input, init);
+}, realFetch);
+
+const members: Member[] = [];
+const devices: Device[] = [];
+
+async function newMember(): Promise<Member> {
+  const localpart = random("abcdefghijklmnopqrstuvwxyz0123456789", 24);
+  expect(await run(mas, { cmd: "create_account", user: localpart }, 600, Date.now)).toMatchObject({ kind: "ok" });
+  const member = { localpart, userId: `@${localpart}:${SERVER}` };
+  members.push(member);
+  return member;
+}
+
+/** A new browser for `member`: chat-admin mints its session, then the page's openChat runs on it. */
+async function signIn(member: Member): Promise<Device> {
+  const id = random("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 16);
+  const minted = await run(mas, { cmd: "mint_session", user: member.localpart, deviceId: id }, 600, Date.now);
+  if (minted.kind !== "ok") throw new Error(`mint_session: ${minted.kind}`);
+  const token = String(minted.body.token);
+  const session: ChatSession = {
+    accessToken: token,
+    userId: member.userId,
+    deviceId: id,
+    expiresAtMs: Date.parse(String(minted.body.expiresAt)),
+    storageKey: crypto.getRandomValues(new Uint8Array(32)),
+    newDevice: true,
+  };
+  let client: Client | undefined;
+  let state: ChatState = { kind: "signing_in" };
+  const chat = await openChat(
+    session,
+    {
+      baseUrl: SYNAPSE,
+      takenOver: new AbortController().signal,
+      onState: (next) => (state = next),
+      onSignedOut: () => (state = { kind: "error", code: "session_refused" }),
+      door: {
+        claim: () => Promise.resolve("claimed"),
+        release: () => Promise.resolve(),
+        pushKey: () => Promise.resolve(null),
+        logOut: () => Promise.resolve(true),
+        names: () => Promise.resolve(null),
+      },
+      openWith: null,
+      seen: () => true,
+    },
+    (...args) => {
+      const made = chatClient(...args);
+      const init = made.initRustCrypto.bind(made);
+      made.initRustCrypto = (options) => init({ ...options, useIndexedDB: false });
+      client = made;
+      return made;
+    },
+  );
+  if (client === undefined) throw new Error("openChat made no client");
+  const device = { id, token, client, chat, state: () => state };
+  devices.push(device);
+  return device;
+}
+
+const stateOf = <K extends ChatState["kind"]>(device: Device, kind: K) =>
+  until(`${device.id} reaches ${kind}`, () => {
+    const state = device.state();
+    if (state.kind === "error") throw new Error(`${device.id}: error ${state.code}`);
+    return state.kind === kind ? (state as Extract<ChatState, { kind: K }>) : undefined;
+  });
+
+/** Setup with a generated recovery key, as the page runs it: the key is shown, saved, then the vault and backup made. */
+async function setUp(device: Device): Promise<{ key: string; conversations: Conversations }> {
+  const shown = await stateOf(device, "save_key");
+  shown.save();
+  return { key: shown.key, conversations: (await stateOf(device, "ready")).conversations };
+}
+
+/** Watches one conversation until `done` holds for a view, and returns that view and every view seen before it. */
+async function viewUntil(
+  conversations: Conversations,
+  id: ConversationId,
+  what: string,
+  done: (v: ConversationView) => boolean,
+) {
+  const seen: ConversationView[] = [];
+  let match: ConversationView | undefined;
+  const stop = conversations.watch(id, (view) => {
+    if (view === null || match !== undefined) return;
+    seen.push(view);
+    if (done(view)) match = view;
+  });
+  try {
+    return { view: await until(what, () => match), seen };
+  } finally {
+    stop();
+  }
+}
+
+const texts = (view: ConversationView) => view.messages.flatMap((m) => (m.kind === "text" ? [m.text] : []));
+const hasText = (text: string) => (view: ConversationView) => texts(view).includes(text);
+/** The raw room events a device holds for a room, as Synapse sent them. */
+const rawEvents = (device: Device, id: string) => device.client.getRoom(id)?.getLiveTimeline().getEvents() ?? [];
+
+/** A request from one member, accepted by the other, until the sender's composer is on. */
+async function conversationBetween(from: Conversations, to: Conversations, toId: string) {
+  const id = await from.start(toId);
+  if (id === null) throw new Error("start returned null");
+  let found: true | undefined;
+  const stop = to.watchList((list) => (found ||= list.some((c) => c.id === id && c.request) || undefined));
+  try {
+    await until("the request reaches the invitee", () => found);
+  } finally {
+    stop();
+  }
+  return id;
+}
+
+let alice: Member;
+let bob: Member;
+let a: Device;
+let b1: Device;
+let aChat: Conversations;
+let bChat: Conversations;
+let bobKey: string;
+let firstRoom: ConversationId;
+
+beforeAll(async () => {
+  [alice, bob] = await Promise.all([newMember(), newMember()]);
+});
+
+afterAll(async () => {
+  for (const device of devices) device.chat.stop();
+  for (const member of members) await run(mas, { cmd: "deactivate", user: member.localpart }, 600, Date.now);
+  globalThis.fetch = realFetch;
+});
+
+describe("two members chat end to end", () => {
+  test("1. each sets up chat with a generated recovery key: cross-signing, vault and backup", async () => {
+    [a, b1] = await Promise.all([signIn(alice), signIn(bob)]);
+    const [mine, theirs] = await Promise.all([setUp(a), setUp(b1)]);
+    aChat = mine.conversations;
+    bChat = theirs.conversations;
+    bobKey = theirs.key;
+    for (const device of [a, b1]) {
+      const crypto = device.client.getCrypto();
+      expect(await crypto?.isCrossSigningReady()).toBe(true);
+      expect(await crypto?.isSecretStorageReady()).toBe(true);
+      expect(await crypto?.getActiveSessionBackupVersion()).not.toBeNull();
+    }
+  }, 120_000);
+
+  test("2 and 7. a request carries no text: the invitee sees no message, and a send before the accept is refused", async () => {
+    firstRoom = await conversationBetween(aChat, bChat, bob.userId);
+    const { view } = await viewUntil(bChat, firstRoom, "B sees the request", (v) => v.composer === "request");
+    expect(view.messages).toEqual([]);
+    expect(view.conversation.request).toBe(true);
+
+    // The page itself will not send while the other person has not joined.
+    expect(await aChat.send(firstRoom, "before the accept")).toBe(false);
+    // The SDK, made to send anyway, is refused by Synapse.
+    const refused = await a.client.sendTextMessage(firstRoom, "before the accept").then(
+      () => null,
+      (error: { errcode?: string; httpStatus?: number }) => ({ status: error.httpStatus, errcode: error.errcode }),
+    );
+    expect(refused).toEqual({ status: 403, errcode: "M_FORBIDDEN" });
+    for (const event of rawEvents(a, firstRoom)) if (event.status !== null) a.client.cancelPendingEvent(event);
+    // Nothing but state reached the invitee.
+    expect(
+      rawEvents(b1, firstRoom)
+        .filter((e) => !e.isState())
+        .map((e) => e.getType()),
+    ).toEqual([]);
+
+    expect(await bChat.accept(firstRoom)).toBe(true);
+  }, 60_000);
+
+  test(`3. ${ROUNDS} fresh requests: the inviter's first message after the accept decrypts on the other side`, async () => {
+    // The room policy lets a new account send 10 requests a day, so the two members take turns inviting.
+    const failures: string[] = [];
+    let unreadableFirst = 0;
+    const sides = [
+      { name: "A", device: () => a, chat: () => aChat, member: () => alice },
+      { name: "B", device: () => b1, chat: () => bChat, member: () => bob },
+    ] as const;
+    for (let round = 0; round < ROUNDS; round++) {
+      const [from, to] = round % 2 === 0 ? sides : [sides[1], sides[0]];
+      // Round 0 is the request of test 2, already accepted.
+      const id = round === 0 ? firstRoom : await conversationBetween(from.chat(), to.chat(), to.member().userId);
+      if (round !== 0) expect(await to.chat().accept(id)).toBe(true);
+      await viewUntil(from.chat(), id, `round ${round}: composer on`, (v) => v.composer === "on");
+      const text = `round ${round} from ${from.name}`;
+      expect(await from.chat().send(id, text)).toBe(true);
+      try {
+        const { seen } = await viewUntil(to.chat(), id, `round ${round}: decrypted`, hasText(text));
+        if (seen.some((v) => v.messages.some((m) => m.kind === "unreadable"))) unreadableFirst++;
+      } catch {
+        const event = rawEvents(to.device(), id).findLast((e) => e.getSender() === from.member().userId);
+        failures.push(`round ${round} ${from.name}->${to.name}: ${event?.decryptionFailureReason ?? "no event"}`);
+      }
+    }
+    // A message shown unreadable before its key arrives is a failure the member sees, so it counts too.
+    expect({ failures, unreadableFirst }).toEqual({ failures: [], unreadableFirst: 0 });
+  }, 600_000);
+
+  test("4. messages decrypt both ways", async () => {
+    expect(await bChat.send(firstRoom, "hello from B")).toBe(true);
+    await viewUntil(aChat, firstRoom, "A reads B", hasText("hello from B"));
+    expect(await aChat.send(firstRoom, "hello from A")).toBe(true);
+    await viewUntil(bChat, firstRoom, "B reads A", hasText("hello from A"));
+  }, 60_000);
+
+  let b2: Device;
+  test("5. B's new browser without the recovery key is locked, gets no room key and reads nothing new", async () => {
+    b2 = await signIn(bob);
+    await stateOf(b2, "locked");
+    const aCrypto = a.client.getCrypto();
+    // A knows the device, and that B has not signed it.
+    const status = await until("A sees B's new device", async () => {
+      const known = (await aCrypto?.getUserDeviceInfo([bob.userId], true))?.get(bob.userId)?.has(b2.id);
+      return known ? aCrypto?.getDeviceVerificationStatus(bob.userId, b2.id) : undefined;
+    });
+    expect(status?.signedByOwner).toBe(false);
+
+    const text = "sent while B2 is locked";
+    expect(await aChat.send(firstRoom, text)).toBe(true);
+    await viewUntil(bChat, firstRoom, "B1 reads it", hasText(text));
+    const onB2 = await until("the message reaches B2", () =>
+      rawEvents(b2, firstRoom).findLast((e) => e.getType() === "m.room.encrypted" || e.isDecryptionFailure()),
+    );
+    // Give a late key every chance to arrive: B1 read the message, then B2 still cannot.
+    await Bun.sleep(5_000);
+    expect(onB2.isDecryptionFailure()).toBe(true);
+    expect(b2.state().kind).toBe("locked");
+
+    const aSent = olmSentBy.get(a.token) ?? new Set();
+    expect(aSent.has(`${bob.userId}|${b1.id}`)).toBe(true);
+    expect(aSent.has(`${bob.userId}|${b2.id}`)).toBe(false);
+  }, 120_000);
+
+  test("6. B's third browser enters the recovery key: cross-signed, history from the backup, new messages too", async () => {
+    // History comes from B1's backup uploads, which wait up to 10 s; let them finish so the check is of the restore.
+    const sessions = rawEvents(b1, firstRoom)
+      .filter((e) => e.getWireType() === "m.room.encrypted")
+      .map((e) => String(e.getWireContent().session_id));
+    const version = await b1.client.getCrypto()?.getActiveSessionBackupVersion();
+    await until("B1's backup holds the room's sessions", async () => {
+      const path = `/_matrix/client/v3/room_keys/keys/${encodeURIComponent(firstRoom)}?version=${version}`;
+      const res = await realFetch(`${SYNAPSE}${path}`, { headers: { authorization: `Bearer ${b1.token}` } });
+      const held = Object.keys(((await res.json()) as { sessions?: object }).sessions ?? {});
+      return sessions.every((s) => held.includes(s)) || undefined;
+    });
+
+    const b3 = await signIn(bob);
+    const locked = await stateOf(b3, "locked");
+    expect(await locked.unlock("EsTc LW2K PGiF wKEo")).toBe("wrong_key");
+    expect(await locked.unlock(bobKey)).toBe("unlocked");
+    const ready = await stateOf(b3, "ready");
+    expect((await b3.client.getCrypto()?.getDeviceVerificationStatus(bob.userId, b3.id))?.crossSigningVerified).toBe(
+      true,
+    );
+
+    const history = ["round 0 from A", "hello from B", "hello from A", "sent while B2 is locked"];
+    await viewUntil(ready.conversations, firstRoom, "B3 reads the history", (v) =>
+      history.every((t) => texts(v).includes(t)),
+    );
+
+    await until(
+      "A sees B3 signed",
+      async () =>
+        (await a.client.getCrypto()?.getDeviceVerificationStatus(bob.userId, b3.id))?.signedByOwner || undefined,
+    );
+    expect(await aChat.send(firstRoom, "after B3 unlocked")).toBe(true);
+    await viewUntil(ready.conversations, firstRoom, "B3 reads the new message", hasText("after B3 unlocked"));
+
+    // B2, still locked, got no key at any point.
+    expect((olmSentBy.get(a.token) ?? new Set()).has(`${bob.userId}|${b2.id}`)).toBe(false);
+    expect(b2.state().kind).toBe("locked");
+  }, 180_000);
+
+  test("7. a plain m.room.message is refused by Synapse in an accepted conversation", async () => {
+    const res = await realFetch(
+      `${SYNAPSE}/_matrix/client/v3/rooms/${encodeURIComponent(firstRoom)}/send/m.room.message/plain${Date.now()}`,
+      {
+        method: "PUT",
+        headers: { authorization: `Bearer ${a.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ msgtype: "m.text", body: "in the clear" }),
+      },
+    );
+    expect({ status: res.status, errcode: ((await res.json()) as { errcode?: string }).errcode }).toEqual({
+      status: 403,
+      errcode: "M_FORBIDDEN",
+    });
+  });
+});

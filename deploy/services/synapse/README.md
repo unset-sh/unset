@@ -49,6 +49,10 @@ MAS_CLIENT_ID=01M7XSE66CYPNSDBAK0KZR45NM MAS_CLIENT_SECRET=local-only-mas-client
 bun test apps/chat-server-policy
 ```
 
+Two members chatting end to end (the chat page's `matrix/` adapter on the real Rust crypto, sessions minted by
+chat-admin's commands) runs against the same profile, with `MAS_TOKEN_URL=http://127.0.0.1:8081/oauth2/token` added
+to the variables above: `bun test apps/chat/test`. Neither suite is part of `bun run check`.
+
 ## Not checked
 
 - Trivy has not scanned the image: it is not installed on the machine that built it (2026-12-02). No waiver exists.
