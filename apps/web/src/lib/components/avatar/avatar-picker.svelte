@@ -1,10 +1,10 @@
 <!--
-  Change the member's avatar on one page: Choose picture opens the editor in place, a round live preview of exactly
+  Change the member's avatar: Choose picture opens the editor in a dialog over the page, a round live preview of exactly
   what the avatar will show, moved by dragging it or the arrow keys and zoomed by its slider (or + and −, or the
   wheel), then Save or Cancel. Save cuts that square from the picture in the browser (crop.ts cropFile, which draws
   it upright, smaller and without metadata) and sends it the standard way: a picture draft (POST /me/images, which
   strips and converts it like any picture) that becomes the avatar (POST /me/avatar). The old avatar stays until a
-  save succeeds; "Preparing…" and every error show here, in place. "Use generated avatar" goes back to the generated
+  save succeeds; "Preparing…" and every error show in the dialog. "Use generated avatar" goes back to the generated
   one. Used in the profile editor's About panel and in Settings › Profile. It needs the page's script.
 -->
 <script lang="ts">
@@ -13,6 +13,7 @@
   import { invalidateAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import type { Crop } from "#lib/card-board/cards.ts";
   import { centreOf, cropAt, cropFile, MAX_ZOOM, type Pixels, zoomOf } from "#lib/image-library/crop.ts";
   import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
@@ -32,6 +33,7 @@
   let input = $state<HTMLInputElement>();
   let chooser = $state<HTMLButtonElement | null>(null);
   let canvas = $state<HTMLCanvasElement>();
+  let preview = $state<HTMLButtonElement>();
   let busy = $state(false);
   let status = $state("");
 
@@ -76,7 +78,7 @@
     crop = cropAt("1:1", opened.pixels);
     status = "";
     await tick();
-    canvas?.parentElement?.focus();
+    preview?.focus();
   }
 
   /** The file's upright size, and a copy at most twice the preview's size, so a large photo draws quickly. */
@@ -225,50 +227,73 @@
     variant="outline"
     size="sm"
     aria-disabled={busy}
-    onclick={() => !busy && input?.click()}>{editing === null ? "Choose picture" : "Choose another"}</Button
+    onclick={() => !busy && input?.click()}>Choose picture</Button
   >
-  {#if chosen && editing === null}
+  {#if chosen}
     <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={reset}>Use generated avatar</Button>
   {/if}
+  {#if editing === null}<p class="text-muted-foreground w-full text-sm" role="status">{status}</p>{/if}
 </div>
 
-{#if editing !== null}
-  <div class="grid w-fit gap-3">
-    <button
-      type="button"
-      aria-label="Your new avatar. Drag or use the arrow keys to move the picture; + and − zoom."
-      class="focus-visible:ring-ring block cursor-move touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-      onkeydown={key}
-      onpointerdown={down}
-      onpointermove={drag}
-      onpointerup={() => (held = null)}
-      onpointercancel={() => (held = null)}
-      {@attach wheel}
-      ><canvas
-        bind:this={canvas}
-        width={SIDE * 2}
-        height={SIDE * 2}
-        class="block rounded-full"
-        style:width="{SIDE}px"
-        style:height="{SIDE}px"
-      ></canvas></button
-    >
-    <label class="grid gap-1 text-sm">
-      <span>Zoom</span>
-      <input
-        type="range"
-        min="1"
-        max={MAX_ZOOM}
-        step="0.01"
-        value={zoom}
-        disabled={busy}
-        oninput={(event) => place({ zoom: Number(event.currentTarget.value) })}
-      />
-    </label>
-    <div class="flex gap-2">
-      <Button type="button" size="sm" disabled={busy} onclick={save}>Save</Button>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onclick={cancel}>Cancel</Button>
+<Dialog.Root open={editing !== null} onOpenChange={(open) => !open && !busy && cancel()}>
+  <Dialog.Content
+    class="sm:max-w-sm"
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      preview?.focus();
+    }}
+    onCloseAutoFocus={(event) => {
+      event.preventDefault();
+      chooser?.focus();
+    }}
+  >
+    <Dialog.Header>
+      <Dialog.Title>Your avatar</Dialog.Title>
+      <Dialog.Description>Drag the picture or use the arrow keys to place it, and zoom to fit.</Dialog.Description>
+    </Dialog.Header>
+    <div class="grid justify-items-center gap-3">
+      <button
+        bind:this={preview}
+        type="button"
+        aria-label="Your new avatar. Drag or use the arrow keys to move the picture; + and − zoom."
+        class="focus-visible:ring-ring block cursor-move touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+        onkeydown={key}
+        onpointerdown={down}
+        onpointermove={drag}
+        onpointerup={() => (held = null)}
+        onpointercancel={() => (held = null)}
+        {@attach wheel}
+        ><canvas
+          bind:this={canvas}
+          width={SIDE * 2}
+          height={SIDE * 2}
+          class="block rounded-full"
+          style:width="{SIDE}px"
+          style:height="{SIDE}px"
+        ></canvas></button
+      >
+      <label class="grid w-full gap-1 text-sm">
+        <span>Zoom</span>
+        <input
+          type="range"
+          min="1"
+          max={MAX_ZOOM}
+          step="0.01"
+          value={zoom}
+          disabled={busy}
+          oninput={(event) => place({ zoom: Number(event.currentTarget.value) })}
+        />
+      </label>
+      <p class="text-muted-foreground min-h-5 w-full text-sm" role="status">{status}</p>
     </div>
-  </div>
-{/if}
-<p class="text-muted-foreground w-full text-sm" role="status">{status}</p>
+    <Dialog.Footer class="sm:justify-between">
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={() => input?.click()}
+        >Choose another</Button
+      >
+      <div class="flex gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onclick={cancel}>Cancel</Button>
+        <Button type="button" size="sm" disabled={busy} onclick={save}>Save</Button>
+      </div>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
