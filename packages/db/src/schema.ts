@@ -10,7 +10,9 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -265,3 +267,38 @@ export const doorPasskeyChallenge = door.table(
     check("passkey_challenge_length", sql`octet_length(${table.challenge}) = 32`),
   ],
 );
+
+/**
+ * The AppView's index (apps/indexer): a derived copy of members' public sh.unset records, as Tap delivered them from
+ * their repos, written only by role `indexer` and read by `backend`. Never authoritative: the PDS is, and the index can
+ * be dropped and filled again from Tap.
+ */
+const appview = pgSchema("appview");
+
+/** One public record, at the newest repo revision seen for it (a replayed older event changes nothing). */
+export const appviewRecord = appview.table(
+  "record",
+  {
+    did: did().notNull(),
+    collection: text().notNull(),
+    rkey: text().notNull(),
+    cid: text().notNull(),
+    rev: text().notNull(),
+    value: jsonb().notNull(),
+    indexedAt: timestamp("indexed_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [primaryKey({ name: "record_key", columns: [table.did, table.collection, table.rkey] })],
+);
+
+/** An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted). */
+export const appviewAccount = appview.table("account", {
+  did: did().primaryKey(),
+  handle: text(),
+  active: boolean().notNull(),
+  status: text().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});

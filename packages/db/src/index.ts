@@ -2,6 +2,8 @@
 // apps/api, which owns sign-in. Each app keeps its own pool, roles and settings.
 export { compile, createDb, type Db, type Pool, ping } from "./db.ts";
 export {
+  appviewAccount,
+  appviewRecord,
   chatAccount,
   chatJti,
   notification,
