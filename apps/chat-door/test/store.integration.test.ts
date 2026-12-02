@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { signEnvelope } from "@unset-sh/chat-envelope";
 import { createSealer, type Keyring, parseKeyring, sealContext } from "@unset-sh/seal";
+import { createCountDoor } from "../src/count.ts";
 import { createLogger, createDoor, BROWSER_COOKIE, STATE_COOKIE } from "../src/routes.ts";
 import { pushKeyHash } from "../src/domain/push.ts";
 import { createStore } from "../src/store.ts";
@@ -111,6 +112,46 @@ describe("the door's store", () => {
     for (const table of ["browser WHERE id", "chat_setup WHERE browser_id", "push WHERE browser_id"]) {
       expect(await db.asSuperuser(`SELECT 1 FROM door.${table} = '${id ?? ""}'`)).toHaveLength(0);
     }
+  });
+
+  test("end_sessions from unset.sh revokes and deletes every row its session signed in, once", async () => {
+    const { app, store } = door();
+    await redeem(app);
+    await redeem(app);
+    const sessions = (
+      await db.asSuperuser(`SELECT session_id FROM door.browser WHERE session_ref = '${"R".repeat(43)}'`)
+    ).map((row) => row.session_id);
+    expect(sessions.length).toBeGreaterThanOrEqual(2);
+    const count = createCountDoor({
+      keys: store.pushKeys,
+      apiKeys: new Map([["api", api.publicKey]]),
+      browsers: store.browsers,
+      chatAdmin: {
+        mint: () => Promise.resolve("unavailable"),
+        revoke: (_user, session) => Promise.resolve(Boolean(revoked.push(session))),
+      },
+      now: () => new Date(),
+      log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
+    });
+    const envelope = await signEnvelope(api.privateKey, "api", {
+      aud: "chat-door",
+      jti: crypto.randomUUID().replaceAll("-", ""),
+      exp: Math.floor(Date.now() / 1000) + 60,
+      cmd: "end_sessions",
+      sessionRef: "R".repeat(43),
+    });
+    const end = () =>
+      count.handle(
+        new Request("http://10.250.38.19:8090/sessions/end", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ envelope }),
+        }),
+      );
+    expect((await end()).status).toBe(200);
+    for (const session of sessions) expect(revoked).toContain(session ?? "missing");
+    expect(await db.asSuperuser(`SELECT 1 FROM door.browser WHERE session_ref = '${"R".repeat(43)}'`)).toHaveLength(0);
+    expect((await end()).status).toBe(401);
   });
 
   test("two browsers of one account: the second's claim is a conflict while the first holds it", async () => {

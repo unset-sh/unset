@@ -39,23 +39,27 @@ const apiKey = await crypto.subtle.importKey(
   ["verify"],
 );
 
+const apiKeys = new Map([["api", apiKey]]);
+const chatAdmin = createChatAdmin({ origin: new URL(config.CHAT_ADMIN_URL).origin, key, ...tls(adminCa) });
+const now = () => new Date();
+
 const door = createDoor({
   origin: config.PUBLIC_ORIGIN,
   webOrigin: config.WEB_ORIGIN,
   serverName: config.CHAT_SERVER_NAME,
   notifyUrl: `http://${config.COUNT_HOST}:${config.COUNT_PORT}${NOTIFY_PATH}`,
   page: loadChatPage(config.CHAT_PAGE_DIR, config.UNSET_ENV === "prod", config.WEB_ORIGIN),
-  apiKeys: new Map([["api", apiKey]]),
+  apiKeys,
   ...store,
-  chatAdmin: createChatAdmin({ origin: new URL(config.CHAT_ADMIN_URL).origin, key, ...tls(adminCa) }),
+  chatAdmin,
   lookups: createLookups({ origin: new URL(config.API_URL).origin, key, ...tls(apiCa) }),
   random: (bytes) => new Uint8Array(randomBytes(bytes)),
-  now: () => new Date(),
+  now,
   log,
 });
 
 door.listen({ hostname: "0.0.0.0", port: config.LISTEN_PORT, maxRequestBodySize: 8192 });
-createCountDoor({ keys: store.pushKeys, log }).listen({
+createCountDoor({ keys: store.pushKeys, apiKeys, browsers: store.browsers, chatAdmin, now, log }).listen({
   hostname: config.COUNT_HOST,
   port: config.COUNT_PORT,
   maxRequestBodySize: 16_384,

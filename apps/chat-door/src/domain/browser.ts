@@ -48,6 +48,8 @@ export type Browsers = {
   /** Moves the row to its new session; false when the row is gone. */
   renew(row: BrowserRow, sessionId: string, sessionRef: string): Promise<boolean>;
   remove(row: BrowserRow): Promise<void>;
+  /** Every row an unset.sh session signed in (its one-way reference), on any browser. */
+  findSession(sessionRef: string): Promise<BrowserRow[]>;
   /** Records a ticket's jti until `exp`; false when it was redeemed before. */
   burn(jti: string, exp: number): Promise<boolean>;
 };
@@ -153,4 +155,50 @@ export async function logOut(
   if (!(await ports.chatAdmin.revoke(row.localpart, row.sessionId))) return "unavailable";
   await ports.browsers.remove(row);
   return "signed_out";
+}
+
+/**
+ * unset.sh's `end_sessions` (apps/api domains/chat/session-end.ts): the API's key and audience, exactly the fields
+ * aud, cmd, exp, jti, kid and sessionRef, then its jti, recorded once. A sign-in ticket never passes for one.
+ */
+export async function readEndSessions(
+  apiKeys: KeyMap,
+  browsers: Pick<Browsers, "burn">,
+  token: string,
+  now: Date,
+): Promise<string | null> {
+  let body;
+  try {
+    body = await verifyEnvelope(apiKeys, token, TICKET_AUDIENCE, now);
+  } catch (error) {
+    if (error instanceof EnvelopeError) return null;
+    throw error;
+  }
+  const { kid, cmd, sessionRef } = body;
+  const formed =
+    kid === API_KID &&
+    cmd === "end_sessions" &&
+    Object.keys(body).sort().join() === "aud,cmd,exp,jti,kid,sessionRef" &&
+    typeof sessionRef === "string" &&
+    VALUE_43.test(sessionRef);
+  return formed && (await browsers.burn(body.jti, body.exp)) ? sessionRef : null;
+}
+
+/**
+ * Ends every chat device one unset.sh session signed in, as Log out does for each: the session ends first, then the
+ * row and its lock key go. `unavailable` when chat-admin refused one; the rows it ended are gone, and the API retries.
+ */
+export async function endSessions(
+  ports: Pick<DoorPorts, "browsers" | "chatAdmin">,
+  sessionRef: string,
+): Promise<"ended" | "unavailable"> {
+  let outcome: "ended" | "unavailable" = "ended";
+  for (const row of await ports.browsers.findSession(sessionRef)) {
+    if (!(await ports.chatAdmin.revoke(row.localpart, row.sessionId))) {
+      outcome = "unavailable";
+      continue;
+    }
+    await ports.browsers.remove(row);
+  }
+  return outcome;
 }

@@ -66,6 +66,14 @@ export function createStore(pool: SQL, sealer: Sealer) {
          WHERE id = ${row.id} AND session_id = ${row.sessionId} RETURNING id`;
       return updated.length === 1;
     },
+    // shortcut: no index on session_ref, so this scans door.browser (one row per member per browser); add one, with
+    // a `-- query:` the API's migration lint can reach, once the table holds many thousands of rows.
+    findSession: async (sessionRef) =>
+      (
+        (await pool`
+        SELECT id, browser_hash, did, localpart, device_id, session_id, lock_key FROM door.browser
+         WHERE session_ref = ${sessionRef}`) as Row[]
+      ).map(rowOf),
     async remove(row) {
       await pool`DELETE FROM door.browser WHERE id = ${row.id}`;
     },

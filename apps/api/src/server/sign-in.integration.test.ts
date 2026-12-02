@@ -13,6 +13,7 @@ import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
 import { createAuth, createAuthDatabase, createPasskeys, createSessions } from "../adapters/auth/index.ts";
 import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
+import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end-store.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -21,6 +22,8 @@ import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
+import { createSessionEnds, endingChatDevices } from "../domains/chat/session-end.ts";
+import { sessionRef } from "../domains/chat/ticket.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
@@ -56,6 +59,10 @@ let grantDown = false;
 const owners: Did[] = [];
 const accountOwners: Did[] = [];
 let engineDown = false;
+/** The session references the stand-in door was asked to end, and whether it answers. */
+const doorEnded: string[] = [];
+let doorDown = false;
+let sessionEnds: ReturnType<typeof createSessionEnds>;
 const facts = {
   async recordProfileOwner(did: Did) {
     if (engineDown) throw new Error("openfga down");
@@ -135,6 +142,12 @@ beforeAll(async () => {
   });
   const sessions = createSessions(auth);
   const passkeys = createPasskeys(auth);
+  // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
+  sessionEnds = createSessionEnds(createChatSessionEndStore(backend), async (ref) => {
+    if (doorDown) return false;
+    doorEnded.push(ref);
+    return true;
+  });
   app = createServer(
     {
       ...testDeps({
@@ -143,7 +156,7 @@ beforeAll(async () => {
         // No PDS to read the handle from: the passkey is labelled with the DID.
         profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
       }),
-      sessions,
+      sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
       // The real step-up in front of a stand-in chat-admin and signer: only the passkey gate is under test here.
       chat: createChat({
@@ -689,6 +702,55 @@ describe("devices", () => {
     expect([end.status, ((await end.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
     expect(await whoami(laptop)).toBe(DID_A);
     await signOutEverywhere(DID_A);
+  });
+});
+
+describe("an ended unset.sh session ends its chat devices", () => {
+  const idOf = async (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+  const queued = () => admin(`SELECT count(*) FROM app.chat_session_end`);
+  // Sessions the earlier tests ended other ways are still queued; send them first.
+  beforeAll(() => sessionEnds.sweep());
+
+  test("sign-out tells the door its session reference at once, and the queue is left empty", async () => {
+    const token = await signIn(DID_A);
+    const id = await idOf(token);
+    doorEnded.length = 0;
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+    expect(doorEnded).toEqual([await sessionRef(id)]);
+    expect(await queued()).toBe("0");
+  });
+
+  test("with the door down, sign-out still succeeds; the session waits in the queue for the sweep", async () => {
+    const laptop = await signIn(DID_A);
+    const phone = await signIn(DID_A);
+    const ids = [await idOf(laptop), await idOf(phone)];
+    doorEnded.length = 0;
+    doorDown = true;
+    const other = (await devicesOf(phone)).find((d) => !d.current);
+    expect((await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) })).status).toBe(204);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
+    expect(await queued()).toBe("2");
+    expect(await sessionEnds.sweep()).toBe(0);
+    doorDown = false;
+    expect(await sessionEnds.sweep()).toBe(2);
+    expect(doorEnded.sort()).toEqual((await Promise.all(ids.map((id) => sessionRef(id)))).sort());
+    expect(await queued()).toBe("0");
+  });
+
+  test("any delete of a session row queues it, as backend_auth or by cascade, and backend cannot add one", async () => {
+    const token = await signIn(DID_B);
+    const id = await idOf(token);
+    doorDown = true;
+    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
+    expect(await admin(`SELECT session_id FROM app.chat_session_end`)).toBe(id);
+    doorDown = false;
+    expect(await sessionEnds.sweep()).toBe(1);
+    expect(
+      await backend`INSERT INTO app.chat_session_end (session_id) VALUES (${id})`.then(
+        () => "ran",
+        () => "refused",
+      ),
+    ).toBe("refused");
   });
 });
 

@@ -28,6 +28,7 @@ const done = <T>(value: T) => Promise.resolve(value);
 /** The ports in memory, and what chat-admin was asked. */
 function memory() {
   const rows: BrowserRow[] = [];
+  const refs = new Map<string, string>();
   const burnt = new Set<string>();
   const calls: string[] = [];
   const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -36,14 +37,16 @@ function memory() {
     find: (hash, did) => done(rows.find((r) => hex(r.browserHash) === hex(hash) && r.did === did) ?? null),
     findDevice: (hash, device) =>
       done(rows.find((r) => hex(r.browserHash) === hex(hash) && r.deviceId === device) ?? null),
-    add: (row) => {
+    add: (row, sessionRef) => {
       if (rows.some((r) => hex(r.browserHash) === hex(row.browserHash) && r.did === row.did)) return done("taken");
       rows.push(row);
+      refs.set(row.id, sessionRef);
       return done("added");
     },
-    renew: (row, sessionId) => {
+    renew: (row, sessionId, sessionRef) => {
       const at = rows.findIndex((r) => r.id === row.id);
       if (at !== -1) rows[at] = { ...row, sessionId };
+      if (at !== -1) refs.set(row.id, sessionRef);
       return done(at !== -1);
     },
     remove: (row) => {
@@ -53,6 +56,7 @@ function memory() {
       );
       return done(undefined);
     },
+    findSession: (sessionRef) => done(rows.filter((r) => refs.get(r.id) === sessionRef)),
     burn: (jti) => done(!burnt.has(jti) && Boolean(burnt.add(jti))),
   };
   let adminDown = false;
@@ -131,6 +135,36 @@ beforeEach(() => {
     log: silent,
   });
 });
+
+const countDoor = () =>
+  createCountDoor({
+    keys: world.ports.pushKeys,
+    apiKeys: new Map([["api", api.publicKey]]),
+    browsers: world.ports.browsers,
+    chatAdmin: world.ports.chatAdmin,
+    now: () => new Date(NOW),
+    log: silent,
+  });
+const endSessions = (claims: Record<string, string | number> = {}) =>
+  signEnvelope(api.privateKey, "api", {
+    aud: "chat-door",
+    jti: crypto.randomUUID().replaceAll("-", ""),
+    exp: NOW / 1000 + 60,
+    cmd: "end_sessions",
+    sessionRef: SESSION_REF,
+    ...claims,
+  });
+const postEnd = async (
+  envelope: string | Promise<string>,
+  door: { handle(r: Request): Promise<Response> } = countDoor(),
+) =>
+  door.handle(
+    new Request("http://10.250.38.19:8090/sessions/end", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ envelope: await envelope }),
+    }),
+  );
 
 const ticket = (claims: Record<string, string | number> = {}) =>
   signEnvelope(api.privateKey, "api", {
@@ -296,7 +330,7 @@ describe("the routes behind the browser cookie", () => {
     const { browser, deviceId } = await signedIn();
     const { pushkey, url } = (await (await post("/push/key", { deviceId }, browser)).json()) as Record<string, string>;
     expect(url).toBe("http://10.250.38.19:8090/_matrix/push/v1/notify");
-    const count = createCountDoor({ keys: world.ports.pushKeys, log: silent });
+    const count = countDoor();
     const notify = (keys: string[], unread: number) =>
       count.handle(
         new Request("http://10.250.38.19:8090/_matrix/push/v1/notify", {
@@ -319,8 +353,67 @@ describe("the routes behind the browser cookie", () => {
   });
 });
 
+describe("POST /sessions/end on the count listener", () => {
+  test("ends every device the unset.sh session signed in: revoked first, then the row and its lock key go", async () => {
+    await redeemed();
+    await redeemed();
+    expect(world.rows).toHaveLength(2);
+    world.calls.length = 0;
+    const sessions = world.rows.map((r) => `revoke ${LOCAL} ${r.sessionId}`);
+    const answer = await postEnd(endSessions());
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ ended: true });
+    expect(world.calls).toEqual(sessions);
+    expect(world.rows).toHaveLength(0);
+  });
+
+  test("another session's rows stay, and a session with none still answers 200", async () => {
+    await redeemed();
+    expect((await postEnd(endSessions({ sessionRef: "Q".repeat(43) }))).status).toBe(200);
+    expect(world.rows).toHaveLength(1);
+  });
+
+  test("chat-admin down is 503 and keeps the row for the API's retry", async () => {
+    await redeemed();
+    world.down();
+    expect((await postEnd(endSessions())).status).toBe(503);
+    expect(world.rows).toHaveLength(1);
+  });
+
+  test("a replayed envelope, a sign-in ticket, a wrong command or extra field, and the wrong key are refused", async () => {
+    await redeemed();
+    const used = await endSessions({ sessionRef: "Q".repeat(43) });
+    expect((await postEnd(used)).status).toBe(200);
+    const other = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
+    const refusals = [
+      await postEnd(used),
+      await postEnd(ticket()),
+      await postEnd(endSessions({ cmd: "end_session" })),
+      await postEnd(endSessions({ did: DID })),
+      await postEnd(endSessions({ exp: NOW / 1000 - 1 })),
+      await postEnd(endSessions({ aud: "chat-admin" })),
+      await postEnd(
+        signEnvelope(other.privateKey, "api", {
+          aud: "chat-door",
+          jti: "j".repeat(32),
+          exp: NOW / 1000 + 60,
+          cmd: "end_sessions",
+          sessionRef: SESSION_REF,
+        }),
+      ),
+    ];
+    for (const refused of refusals) {
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ code: "refused" });
+    }
+    expect(world.rows).toHaveLength(1);
+  });
+});
+
 describe("what the public listener serves", () => {
-  test("the count routes are not on it", async () => {
+  test("the count routes and /sessions/end are not on it", async () => {
+    expect((await postEnd(endSessions(), app)).status).toBe(404);
+    expect((await post("/sessions/end", { envelope: await endSessions() })).status).toBe(404);
     expect((await app.handle(new Request(`${ORIGIN}/count?did=${DID}`))).status).toBe(404);
     const notify = await post("/_matrix/push/v1/notify", { notification: { devices: [] } });
     expect(notify.status).toBe(404);

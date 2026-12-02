@@ -118,6 +118,18 @@ export const chatJti = app.table(
   ],
 );
 
+/**
+ * unset.sh sessions that ended, whose chat devices the door has not yet confirmed ending (`end_sessions`). A trigger on
+ * `auth.session` adds the row in the same transaction as any delete (sign-out, Devices, expiry, a cascade), so none is
+ * missed; the API sends each one at once and again from the hourly session sweep, and deletes it when the door answers.
+ */
+export const chatSessionEnd = app.table("chat_session_end", {
+  sessionId: uuid("session_id").primaryKey(),
+  queuedAt: timestamp("queued_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});
+
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");
 

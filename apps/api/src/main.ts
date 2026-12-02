@@ -28,7 +28,7 @@ import {
   doorKeys,
   importSigningKey,
 } from "./adapters/chat-admin/index.ts";
-import { createChatCount } from "./adapters/chat-door/index.ts";
+import { createChatCount, createEndDoorSessions } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
@@ -43,6 +43,7 @@ import {
 } from "./adapters/postgres/oauth-stores.ts";
 import { createChatAccountStore } from "./adapters/postgres/chat-account-store.ts";
 import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
+import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
@@ -54,6 +55,7 @@ import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { createChat } from "./modules/chat/service.ts";
+import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
 import type { WebSearchPort } from "./modules/search/service.ts";
 import { serve } from "./server/serve.ts";
@@ -282,11 +284,29 @@ const chatAdminTls =
       }
     : undefined;
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
+const doorFetch =
+  doorCount === undefined
+    ? undefined
+    : guardedFetch(guard, internalPolicy("chat-door", [doorCount]), {
+        timeoutMs: 2_000,
+        maxBytes: 1024,
+        accept: ["application/json"],
+      });
+const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(ticketKey)) : undefined;
+// shortcut: without the door's URL and the ticket key, ended sessions stay queued (nothing to end them on); they are
+// sent once chat is configured.
+const sessionEnds =
+  doorCount && doorFetch && ticketSigner
+    ? createSessionEnds(
+        createChatSessionEndStore(pool),
+        createEndDoorSessions({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+      )
+    : undefined;
 const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
   stepUp: (headers) => passkeys.stepUp(headers),
   accounts: createChatAccountStore(pool),
-  ...(chatAdmin && envelopeKey && ticketKey
+  ...(chatAdmin && envelopeKey && ticketSigner
     ? {
         ticketing: {
           create: createChatAdmin({
@@ -294,7 +314,7 @@ const chat = createChat({
             key: await importSigningKey(envelopeKey),
             ...(chatAdminTls ? { tls: chatAdminTls } : {}),
           }),
-          sign: createTicketSigner(await importSigningKey(ticketKey)),
+          sign: ticketSigner,
         },
       }
     : {}),
@@ -309,16 +329,9 @@ const chat = createChat({
     return displayName ?? (handle === "handle.invalid" ? null : handle);
   },
   count:
-    doorCount === undefined
+    doorCount === undefined || doorFetch === undefined
       ? async () => null
-      : createChatCount({
-          origin: doorCount,
-          fetch: guardedFetch(guard, internalPolicy("chat-door", [doorCount]), {
-            timeoutMs: 2_000,
-            maxBytes: 1024,
-            accept: ["application/json"],
-          }),
-        }),
+      : createChatCount({ origin: doorCount, fetch: doorFetch }),
 });
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
@@ -326,8 +339,13 @@ const noteCleanup = startCleanup({
   events: { done: "notification.sweep_done", failed: "notification.sweep_failed" },
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
+const sessionSweep = createSessionSweep(authDatabase, grant);
 const sessionCleanup = startCleanup({
-  sweep: createSessionSweep(authDatabase, grant),
+  // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones too.
+  sweep: async (options) => {
+    const [swept, ended] = await Promise.all([sessionSweep(options), sessionEnds?.sweep(options) ?? 0]);
+    return swept + ended;
+  },
   log,
   events: { done: "session.sweep_done", failed: "session.sweep_failed" },
   timeoutMs: 60_000,
@@ -338,6 +356,7 @@ serve(
     oauthClientMetadata: () => oauthClientMetadata,
     sessions: {
       ...sessions,
+      ...(sessionEnds ? endingChatDevices(sessions, sessionEnds) : {}),
       async complete(query, nonce, userAgent) {
         const result = await sessions.complete(query, nonce, userAgent);
         if (!result.ok) return result;
