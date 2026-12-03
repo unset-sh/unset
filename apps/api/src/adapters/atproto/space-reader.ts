@@ -40,6 +40,9 @@ function context(): PdsContext {
   return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
 }
 
+/** How many pages of 100 writers one inbox read follows. */
+const WRITER_PAGES = 10;
+
 export function createSpaceReader(options: SpaceReaderOptions) {
   const guarded = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
   const dids = createDidResolver({ fetch: guarded, plcDirectoryUrl: options.plcUrl });
@@ -186,22 +189,26 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       if (authority === undefined) return { ok: false, reason: "not_found" };
       const auth = await signed(viewer, space, authority, undefined);
       if (!auth.ok) return auth;
-      const response = await guarded(
-        new URL(`/xrpc/com.atproto.space.listWriters?${new URLSearchParams({ space, limit: "100" })}`, auth.host),
-        { headers: auth.headers },
-      );
-      const body = (await response.json().catch(() => ({}))) as Json;
-      if (!response.ok) return failed(response, body);
-      const repos = Array.isArray(body.repos) ? (body.repos as { $type?: unknown; repo?: unknown }[]) : [];
-      // shortcut: the first 100 writers; page with the cursor when an inbox has more.
-      return {
-        ok: true,
-        repos: repos.flatMap((entry) =>
-          typeof entry.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved"
-            ? [entry.repo as Did]
-            : [],
-        ),
-      };
+      const found: Did[] = [];
+      let cursor: string | undefined;
+      // At most WRITER_PAGES pages: an inbox past that many writers is read only that far.
+      for (let page = 0; page < WRITER_PAGES; page++) {
+        const query = new URLSearchParams({ space, limit: "100", ...(cursor === undefined ? {} : { cursor }) });
+        const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query}`, auth.host), {
+          headers: auth.headers,
+        });
+        const body = (await response.json().catch(() => ({}))) as Json;
+        if (!response.ok) return failed(response, body);
+        const repos = Array.isArray(body.repos) ? (body.repos as { $type?: unknown; repo?: unknown }[]) : [];
+        for (const entry of repos) {
+          if (typeof entry.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved") {
+            found.push(entry.repo as Did);
+          }
+        }
+        cursor = repos.length > 0 && typeof body.cursor === "string" ? body.cursor : undefined;
+        if (cursor === undefined) break;
+      }
+      return { ok: true, repos: found };
     },
   };
 }
