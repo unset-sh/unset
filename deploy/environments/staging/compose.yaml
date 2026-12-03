@@ -89,6 +89,8 @@ services:
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       WEB_ORIGIN: https://staging.unset.sh
+      # Every staging account is a test account: with no Ozone here, pictures go unchecked.
+      PICTURE_CHECK: skip
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
       OPENFGA_URL: https://openfga:8080
       # Empty during bootstrap; API configuration refuses to start until both IDs are set.

@@ -53,12 +53,15 @@ export type PictureCheck = (
   record?: string,
 ) => Promise<"clear" | "refused" | "unavailable">;
 
-/** Origins whose accounts are all test accounts: the local machine, `.test` hosts, and staging. */
-export function uploadsAllowed(webOrigin: string): boolean {
+/**
+ * Whether every account here is a test account: the local machine, `.test` hosts, or a stack whose config says so
+ * (`PICTURE_CHECK=skip`, staging).
+ */
+export function uploadsAllowed(webOrigin: string, testStack = false): boolean {
   if (!URL.canParse(webOrigin)) return false;
   const { protocol, hostname, origin } = new URL(webOrigin);
   if (origin !== webOrigin) return false;
-  if (origin === "https://staging.unset.sh") return true;
+  if (testStack) return true;
   if (hostname === "localhost" || hostname === "127.0.0.1") return protocol === "http:" || protocol === "https:";
   return hostname.endsWith(".test") && (protocol === "http:" || protocol === "https:");
 }

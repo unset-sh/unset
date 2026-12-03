@@ -32,16 +32,14 @@ const keeps: DraftStore = {
 
 describe("uploadsAllowed", () => {
   test("only_test_origins_take_uploads", () => {
-    for (const origin of [
-      "http://127.0.0.1:8080",
-      "http://localhost:5173",
-      "https://unset.test",
-      "https://staging.unset.sh",
-    ]) {
+    for (const origin of ["http://127.0.0.1:8080", "http://localhost:5173", "https://unset.test"]) {
       expect(uploadsAllowed(origin)).toBe(true);
     }
+    expect(uploadsAllowed("https://staging.unset.sh", true)).toBe(true);
+    expect(uploadsAllowed("https://staging.unset.sh/", true)).toBe(false);
     for (const origin of [
       "https://unset.sh",
+      "https://staging.unset.sh",
       "https://staging.unset.sh.evil",
       "https://x.test.evil",
       "https://staging.unset.sh/",

@@ -277,7 +277,7 @@ const discoverability = createDiscoverability({
 // Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
 // configured together (config.ts); without them, or without a check, uploads answer `uploads_off`
 // (domains/image/upload.ts). The check is our Ozone's labels (adapters/ozone), capped at 2 s and 1 MiB; without Ozone
-// configured, only test origins skip it.
+// configured, only loopback and `.test` origins, or a stack configured `PICTURE_CHECK=skip`, skip it.
 const ozone = config.OZONE_URL === undefined ? undefined : new URL(config.OZONE_URL).origin;
 const pictureCheck =
   ozone !== undefined && config.OZONE_DID !== undefined
@@ -290,7 +290,7 @@ const pictureCheck =
           accept: ["application/json"],
         }),
       })
-    : uploadsAllowed(config.WEB_ORIGIN)
+    : uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
       ? skipCheckForTestAccounts
       : undefined;
 const valkey =

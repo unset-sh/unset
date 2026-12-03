@@ -124,6 +124,14 @@ const ozoneFields = {
   OZONE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), ozoneHolds),
   /** The moderation account's DID (OZONE_SERVER_DID): the only source of labels the picture check believes. */
   OZONE_DID: withRule({ ...str({ pattern: /did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]+)/ }), optional: true }, ozoneHolds),
+  /**
+   * `skip` on a stack whose accounts are all test accounts (staging): with no Ozone, pictures go unchecked there.
+   * Loopback and `.test` origins need no flag. Refused beside an Ozone, which always checks.
+   */
+  PICTURE_CHECK: withRule(
+    { ...str({ pattern: /skip/ }), optional: true } as Field<string | undefined>,
+    (config) => config.PICTURE_CHECK === undefined || config.OZONE_URL === undefined,
+  ),
 };
 
 const chatFields = {

@@ -25,6 +25,8 @@ with an upstream failure.
 The API checks every picture against it (apps/api adapters/ozone): set `OZONE_URL=http://ozone:3000` and
 `OZONE_DID` to `OZONE_SERVER_DID`. It reads labels with the public `com.atproto.label.queryLabels`, so it needs no
 login; a takedown, hide or adult label on a picture's record or its account hides the picture within five minutes.
+Without Ozone, pictures are unchecked only on loopback and `.test` origins, or where `PICTURE_CHECK=skip` says every
+account is a test account (staging); anywhere else uploads stay off.
 
 ## What works (checked 2 December 2026, Ozone 0.10.9 on PDS 0.6.0)
 
