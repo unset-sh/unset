@@ -7,7 +7,8 @@
   opens and closes through `menu`, and the conversation is one window (dock-window.svelte) that the menu opens over,
   that minimises to a 288×64 tab (wider than Figma's 228, Alex: it names the draft or the new messages), and that keeps each conversation's unsent text while the member switches. The
   window's options menu holds "Verify <name>", which starts the comparison of security codes that conversation.svelte
-  then shows; a verified person carries a check in the rows and the header. This
+  then shows, and "Block <name>" and "Report <name>", whose panels it shows too; a verified person carries a check in
+  the rows and the header. This
   component reports what it shows to the shell (`box.layout`); nothing of a conversation crosses. In a tab, the rows
   and the conversation sit side by side, one at a time on a narrow screen.
 -->
@@ -19,6 +20,7 @@
     type Conversation as Item,
     type ConversationId,
     type Conversations,
+    type Safety,
   } from "../../../core/conversations.ts";
   import type { DockLayout, DockWindow as WindowState } from "../../../core/dock.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -67,6 +69,8 @@
   /** The window's options menu: open, and whether its last Verify could not start. */
   let options = $state(false);
   let verifyFailed = $state(false);
+  /** The block or report panel in the open conversation. */
+  let safety: Safety | null = $state(null);
   let tabRef: HTMLElement | undefined = $state();
   const drafts = new SvelteMap<ConversationId, string>();
 
@@ -109,6 +113,7 @@
 
   function select(id: ConversationId) {
     options = false;
+    safety = null;
     open = id;
     asking = null;
     problem = null;
@@ -128,6 +133,7 @@
   }
 
   function closeWindow() {
+    safety = null;
     open = null;
     asking = null;
     minimised = false;
@@ -249,7 +255,7 @@
 {/snippet}
 
 {#snippet windowActions()}
-  {#if openItem !== undefined && !openItem.request}
+  {#if openItem !== undefined}
     <!-- A plain disclosure: ui's dropdown menu sets inline styles, which this page's rules refuse. -->
     <div class="relative" onkeydown={(event) => event.key === "Escape" && (options = false)} role="presentation">
       <Button
@@ -270,14 +276,32 @@
           id="conversation-options"
           class="absolute top-full right-0 z-30 mt-1 flex w-60 flex-col gap-1 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
         >
-          <Button variant="ghost" size="sm" class="justify-start" onclick={verify}>
-            <Icon name="tabler:circle-check" size={16} />Verify <PersonName {names} chatId={openItem.with} />
-          </Button>
-          {#if verifyFailed}
-            <p class="px-2 pb-1 text-xs text-muted-foreground" role="status">
-              Verifying can't start now. Try again once you can write to each other.
-            </p>
+          {#if !openItem.request}
+            <Button variant="ghost" size="sm" class="justify-start" onclick={verify}>
+              <Icon name="tabler:circle-check" size={16} />Verify <PersonName {names} chatId={openItem.with} />
+            </Button>
+            {#if verifyFailed}
+              <p class="px-2 pb-1 text-xs text-muted-foreground" role="status">
+                Verifying can't start now. Try again once you can write to each other.
+              </p>
+            {/if}
           {/if}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="justify-start"
+            onclick={() => ((safety = { kind: "block" }), (options = false))}
+          >
+            <Icon name="tabler:user-x" size={16} />Block <PersonName {names} chatId={openItem.with} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="justify-start"
+            onclick={() => ((safety = { kind: "report", messageId: null }), (options = false))}
+          >
+            <Icon name="warning" size={16} />Report <PersonName {names} chatId={openItem.with} />
+          </Button>
         </div>
       {/if}
     </div>
@@ -296,7 +320,7 @@
 {#snippet windowBody()}
   {#if open !== null}
     {#key open}
-      <Conversation {conversations} {names} id={open} {drafts} onDeclined={closeWindow} />
+      <Conversation {conversations} {names} id={open} {drafts} onDeclined={closeWindow} bind:safety />
     {/key}
   {:else if asking !== null}
     <div class="flex flex-1 flex-col gap-4 p-4">

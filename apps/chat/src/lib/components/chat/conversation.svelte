@@ -11,6 +11,8 @@
   Sending clears the composer at once: the message shows "Sending…", then "Sent" while it is the newest, or "Not
   sent." with Try again (Figma desktop_sending, desktop_sent, desktop_failed). The unsent text lives in `drafts`, which
   the list keeps per conversation, so it outlasts a switch, a minimise and the menu.
+  Blocking and reporting (the window's options, or "Report" under a message) show above the composer as verification
+  does. A report sends only what the member picks: the message and up to 5 before it, as this browser decrypted them.
 -->
 <script lang="ts">
   import type { SvelteMap } from "svelte/reactivity";
@@ -21,6 +23,10 @@
     type Conversations,
     type ConversationView,
     dayLabel,
+    REPORT_CONTEXT,
+    REPORT_REASONS,
+    type ReportReason,
+    type Safety,
   } from "../../../core/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -37,12 +43,14 @@
     id,
     drafts,
     onDeclined,
+    safety = $bindable(null),
   }: {
     conversations: Conversations;
     names: (chatId: string) => Promise<string | null>;
     id: ConversationId;
     drafts: SvelteMap<ConversationId, string>;
     onDeclined: () => void;
+    safety?: Safety | null;
   } = $props();
 
   let view = $state<ConversationView | null>(null);
@@ -106,6 +114,37 @@
     problem = (await conversations.retry(id, messageId)) ? null : "Your message was not sent. Try again.";
   }
 
+  let reason: ReportReason | undefined = $state();
+  let earlier = $state(0);
+  let busy = $state(false);
+
+  async function block() {
+    busy = true;
+    const done = await conversations.block(id);
+    busy = false;
+    if (!done) problem = "They weren't blocked. Try again in a moment.";
+    else {
+      safety = null;
+      onDeclined();
+    }
+  }
+
+  async function report(event: SubmitEvent) {
+    event.preventDefault();
+    if (safety?.kind !== "report" || reason === undefined) return;
+    busy = true;
+    const outcome = await conversations.report(id, reason, safety.messageId, earlier);
+    busy = false;
+    if (outcome === "reported") {
+      problem = null;
+      safety = { kind: "reported" };
+    } else
+      problem =
+        outcome === "rate_limited"
+          ? "Too many reports, wait a minute."
+          : "The report did not go through. Try again in a moment.";
+  }
+
   const focusOnMount = (node: HTMLElement) => node.focus();
 </script>
 
@@ -156,6 +195,15 @@
             <p class="text-xs text-muted-foreground">Sending…</p>
           {:else if message.mine && message === last}
             <p class="text-xs text-muted-foreground">Sent</p>
+          {:else if !message.mine && message.kind === "text"}
+            <Button
+              variant="link"
+              size="sm"
+              class="h-auto p-0 text-xs text-muted-foreground"
+              onclick={() => (safety = { kind: "report", messageId: message.id })}
+            >
+              Report<span class="sr-only"> this message</span>
+            </Button>
           {/if}
         </li>
       {/each}
@@ -281,6 +329,67 @@
       </Button>
     </form>
   {/if}
+{/if}
+{#if view !== null && safety !== null}
+  {@const other = view.conversation.with}
+  <section aria-labelledby="safety-title" class="m-3 flex flex-col gap-3 rounded-md border p-3 text-sm">
+    {#if safety.kind === "block"}
+      <h3 id="safety-title" class="font-medium">Block <PersonName {names} chatId={other} />?</h3>
+      <p>
+        They can't send you requests, and you leave this conversation. They're blocked across unset, as from their
+        profile. They aren't told.
+      </p>
+      <div class="flex gap-2">
+        <Button size="sm" variant="destructive" disabled={busy} onclick={block}>Block</Button>
+        <Button size="sm" variant="outline" onclick={() => (safety = null)}>Cancel</Button>
+      </div>
+    {:else if safety.kind === "report"}
+      <form class="flex flex-col gap-3" onsubmit={report}>
+        <h3 id="safety-title" class="font-medium">
+          {#if safety.messageId === null}Report <PersonName {names} chatId={other} />{:else}Report this message{/if}
+        </h3>
+        <p>
+          unset's moderators review every report. <PersonName {names} chatId={other} /> isn't told who reported them.
+        </p>
+        {#if safety.messageId !== null}
+          <p>
+            Your browser sends the message's text, and any earlier messages you add, to the moderators. The server can't
+            read your messages, so it can't check them.
+          </p>
+        {/if}
+        <fieldset class="flex flex-col gap-2">
+          <legend class="mb-1 font-medium">What's wrong?</legend>
+          {#each Object.entries(REPORT_REASONS) as [value, label] (value)}
+            <label class="flex items-center gap-2">
+              <input type="radio" name="reason" {value} required bind:group={reason} class="size-4 accent-primary" />
+              {label}
+            </label>
+          {/each}
+        </fieldset>
+        {#if safety.messageId !== null}
+          <Label for="report-earlier">Earlier messages to include</Label>
+          <select id="report-earlier" bind:value={earlier} class="h-9 rounded-md border bg-background px-2">
+            {#each Array.from({ length: REPORT_CONTEXT + 1 }, (_, n) => n) as n (n)}
+              <option value={n}>{n === 0 ? "None" : n}</option>
+            {/each}
+          </select>
+        {/if}
+        <div class="flex gap-2">
+          <Button type="submit" size="sm" disabled={busy}>Send report</Button>
+          <Button type="button" size="sm" variant="outline" onclick={() => (safety = null)}>Cancel</Button>
+        </div>
+      </form>
+    {:else}
+      <h3 id="safety-title" class="font-medium" aria-live="polite">Report sent</h3>
+      <p>Thanks. unset's moderators will review it.</p>
+      <div class="flex gap-2">
+        <Button size="sm" variant="outline" onclick={() => (safety = { kind: "block" })}>
+          Also block <PersonName {names} chatId={other} />
+        </Button>
+        <Button size="sm" variant="ghost" onclick={() => (safety = null)}>Done</Button>
+      </div>
+    {/if}
+  </section>
 {/if}
 {#if problem !== null}
   <Alert.Root class="m-3 w-auto"><Alert.Description>{problem}</Alert.Description></Alert.Root>

@@ -36,8 +36,11 @@ const event = (fields: {
 /** `trust`: how this member's browser holds the other person's identity. */
 type Trust = "tofu" | "changed" | "verified" | "verified_changed";
 
-function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust = "tofu") {
+function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust = "tofu", blocks = true) {
   const sent: unknown[] = [];
+  const ignored: string[] = [];
+  const left: string[] = [];
+  const door: unknown[] = [];
   const created: unknown[] = [];
   const emitter = new EventEmitter();
   const state = (type: string) =>
@@ -55,7 +58,14 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     getUnreadNotificationCount: () => 0,
     getLastActiveTimestamp: () => 0,
     loadMembersIfNeeded: () => Promise.resolve(true),
-    getLiveTimeline: () => ({ getEvents: () => [event({ id: "$1", sender: THEM, body: "hello" })] }),
+    getLiveTimeline: () => ({
+      getEvents: () => [
+        event({ id: "$1", sender: THEM, body: "hello" }),
+        event({ id: "$2", sender: ME, body: "hi" }),
+        event({ id: "$3", sender: THEM, failed: true }),
+        event({ id: "$4", sender: THEM, body: "the bad one" }),
+      ],
+    }),
     oldState: { paginationToken: null },
     hasUserReadEvent: () => true,
   };
@@ -70,6 +80,10 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     },
     setAccountData: () => Promise.resolve({}),
     sendTextMessage: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
+    isUserIgnored: (id: string) => ignored.includes(id),
+    getIgnoredUsers: () => [...ignored],
+    setIgnoredUsers: (ids: string[]) => (ignored.splice(0, ignored.length, ...ids), Promise.resolve({})),
+    leave: (id: string) => (left.push(id), Promise.resolve({})),
   }) as unknown as MatrixClient;
   const pinned: string[] = [];
   const withdrawn: string[] = [];
@@ -86,7 +100,12 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     // matrix-sdk-crypto 0.19.1's withdraw_verification forgets the old verification and pins the new identity.
     withdrawVerificationRequirement: (userId: string) => (withdrawn.push(userId), (now = "tofu"), Promise.resolve()),
   } as unknown as CryptoApi;
-  return { conversations: createConversations(client, crypto, ME, () => true), sent, created, pinned, withdrawn };
+  const safety = {
+    block: (chatId: string) => (door.push(`block ${chatId}`), Promise.resolve(blocks)),
+    report: (chatId: string, report: unknown) => (door.push({ chatId, report }), Promise.resolve("reported" as const)),
+  };
+  const conversations = createConversations(client, crypto, ME, () => true, safety);
+  return { conversations, sent, created, pinned, withdrawn, ignored, left, door };
 }
 
 const viewOf = (conversations: ReturnType<typeof standIn>["conversations"]) =>
@@ -122,7 +141,12 @@ test("once both have joined, text goes", async () => {
   const { conversations, sent } = standIn("join", "join");
   const view = await viewOf(conversations);
   expect(view?.composer).toBe("on");
-  expect(view?.messages).toEqual([{ id: "$1", mine: false, at: 1, delivery: "sent", kind: "text", text: "hello" }]);
+  expect(view?.messages.map((m) => (m.kind === "text" ? m.text : m.kind))).toEqual([
+    "hello",
+    "hi",
+    "unreadable",
+    "the bad one",
+  ]);
   expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(true);
   expect(sent).toEqual([[ROOM, "hi"]]);
 });
@@ -205,4 +229,44 @@ test("m.direct records a room for one person only", () => {
     "@c:unset.cc": ["!other"],
     [THEM]: [ROOM],
   });
+});
+
+test("block makes the app's block first, then ignores the other person and leaves; their request is not listed", async () => {
+  const { conversations, ignored, left, door } = standIn("invite", "join");
+  expect(await conversations.block(ROOM as ConversationId)).toBe(true);
+  expect(door).toEqual([`block ${THEM}`]);
+  expect(ignored).toEqual([THEM]);
+  expect(left).toEqual([ROOM]);
+  const list = await new Promise((resolve) => conversations.watchList(resolve));
+  expect(list).toEqual([]);
+});
+
+test("a block the app did not make changes nothing here", async () => {
+  const { conversations, ignored, left } = standIn("join", "join", "tofu", false);
+  expect(await conversations.block(ROOM as ConversationId)).toBe(false);
+  expect(ignored).toEqual([]);
+  expect(left).toEqual([]);
+});
+
+test("a report carries the chosen message's decrypted text and the readable messages before it", async () => {
+  const { conversations, door } = standIn("join", "join");
+  expect(await conversations.report(ROOM as ConversationId, "harassment", "$4", 5)).toBe("reported");
+  expect(await conversations.report(ROOM as ConversationId, "spam", "$4", 1)).toBe("reported");
+  expect(await conversations.report(ROOM as ConversationId, "spam", "$4", 0)).toBe("reported");
+  expect(await conversations.report(ROOM as ConversationId, "spam", "$3", 0)).toBe("failed");
+  expect(await conversations.report(ROOM as ConversationId, "other", null, 5)).toBe("reported");
+  const line = (mine: boolean, text: string) => ({ mine, at: 1, text });
+  expect(door).toEqual([
+    {
+      chatId: THEM,
+      report: {
+        reason: "harassment",
+        message: line(false, "the bad one"),
+        earlier: [line(false, "hello"), line(true, "hi")],
+      },
+    },
+    { chatId: THEM, report: { reason: "spam", message: line(false, "the bad one"), earlier: [line(true, "hi")] } },
+    { chatId: THEM, report: { reason: "spam", message: line(false, "the bad one"), earlier: [] } },
+    { chatId: THEM, report: { reason: "other", earlier: [] } },
+  ]);
 });

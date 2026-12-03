@@ -72,6 +72,8 @@ async function browser(localpart: string, resetEnvelope: string | null = null) {
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
+        block: () => Promise.resolve(false),
+        report: () => Promise.resolve("failed"),
       },
       openWith: null,
       resetEnvelope,

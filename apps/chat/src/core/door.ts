@@ -1,7 +1,9 @@
 // The page's calls to its own door (apps/chat-door src/routes.ts): same-origin POSTs, uncached, never redirected. The
-// door's answers become our own outcomes; nothing it says is shown as is. Only the ticket, the device id and a DID or
-// chat id are ever sent; the token and lock key come back once, at redeem, and stay in this page's memory.
+// door's answers become our own outcomes; nothing it says is shown as is. Only the ticket, the device id, a DID or
+// chat id, and a report's reason and the text the member chose are ever sent; the token and lock key come back once,
+// at redeem, and stay in this page's memory.
 import type { ChatSession, ErrorCode } from "./chat.ts";
+import type { ChatReport, ReportOutcome } from "./conversations.ts";
 import { fromBase64url, type PasskeyAnswer } from "./passkey-unlock.ts";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -217,6 +219,23 @@ export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) 
     }
     return answer;
   };
+}
+
+/** POST /block: blocks the chat partner across unset, as from their profile; true once the API made the block. */
+export async function blockPartner(fetchFn: Fetch, deviceId: string, chatId: string): Promise<boolean> {
+  return (await post(fetchFn, "/block", { deviceId, chatId }))?.body.done === true;
+}
+
+/** POST /report: the reason and the text this browser decrypted, to unset's moderators. */
+export async function reportPartner(
+  fetchFn: Fetch,
+  deviceId: string,
+  chatId: string,
+  report: ChatReport,
+): Promise<ReportOutcome> {
+  const answer = await post(fetchFn, "/report", { deviceId, chatId, ...report });
+  if (answer?.status === 429) return "rate_limited";
+  return answer?.body.done === true ? "reported" : "failed";
 }
 
 /** sh.unset.profile `displayName` maxGraphemes. */

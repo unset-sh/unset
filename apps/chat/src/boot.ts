@@ -10,6 +10,7 @@ import type { ChatSession, ChatState } from "./core/chat.ts";
 import { type BoxMessage, type DockLayout, shellMessage, type Theme, webOriginOf } from "./core/dock.ts";
 import {
   archiveVault,
+  blockPartner,
   chatIdFor,
   claimSetup,
   dockState,
@@ -22,6 +23,7 @@ import {
   type Redeemed,
   releaseOnHide,
   releaseSetup,
+  reportPartner,
   setupInterrupted,
 } from "./core/door.ts";
 import {
@@ -188,6 +190,8 @@ async function run(
       pushKey: () => pushKey(door, session.deviceId),
       logOut: () => logOutDevice(door, session.deviceId),
       names: publicNames(door, session.deviceId),
+      block: (chatId) => blockPartner(door, session.deviceId, chatId),
+      report: (chatId, report) => reportPartner(door, session.deviceId, chatId, report),
     },
     openWith,
     resetEnvelope: redeemed.resetEnvelope,

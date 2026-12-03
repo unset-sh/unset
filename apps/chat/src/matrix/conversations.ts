@@ -49,6 +49,9 @@ import {
   composerOf,
   type Delivery,
   type Message,
+  REPORT_CONTEXT,
+  type ReportedLine,
+  type SafetyDoor,
 } from "../core/conversations.ts";
 import { createVerifications } from "./verification.ts";
 
@@ -108,10 +111,13 @@ export function toConversation(
   room: Room,
   direct: ReadonlyMap<string, string>,
   verified: (userId: string) => boolean = () => false,
+  ignored: (userId: string) => boolean = () => false,
 ): Conversation | null {
   const mine = room.getMyMembership();
   if (mine !== "join" && mine !== "invite") return null;
   const other = otherPerson(room, direct);
+  // A blocked person's request is never shown, whatever the server lets through.
+  if (mine === "invite" && other !== undefined && ignored(other)) return null;
   // An invite carries only stripped state, so its encryption is not yet seen: the request is listed, never trusted.
   if (other === undefined || (mine === "join" && !isAvailable(room))) return null;
   return {
@@ -184,7 +190,9 @@ export function createConversations(
   me: string,
   /** Whether the member sees the page now, for read receipts. */
   seen: () => boolean,
+  safety: SafetyDoor,
 ): Conversations {
+  const ignored = (userId: string) => client.isUserIgnored(userId);
   const direct = () => directRooms(client.getAccountData(EventType.Direct)?.getContent());
   const changes = changeFeed(client);
   const verifications = createVerifications(client, crypto, changes.changed);
@@ -198,7 +206,7 @@ export function createConversations(
     for (const other of new Set(rooms.map((room) => otherPerson(room, direct()))))
       if (other !== undefined && (await statusOf(other))?.isCrossSigningVerified()) verified.add(other);
     return rooms
-      .map((room) => toConversation(room, direct(), (userId) => verified.has(userId)))
+      .map((room) => toConversation(room, direct(), (userId) => verified.has(userId), ignored))
       .filter((c): c is Conversation => c !== null)
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
   };
@@ -206,7 +214,7 @@ export function createConversations(
   /** The room, its other person and its composer; null for a room that is not an available conversation. */
   const facts = async (id: string) => {
     const room = client.getRoom(id);
-    const found = room === null ? null : toConversation(room, direct());
+    const found = room === null ? null : toConversation(room, direct(), undefined, ignored);
     if (room === null || found === null) return null;
     const mine = room.getMyMembership() === "join" ? "join" : "invite";
     // Lazy loading leaves out members who have sent nothing; loaded once, as Element's RoomView does.
@@ -366,6 +374,38 @@ export function createConversations(
     async older(id) {
       const room = client.getRoom(id);
       if (room !== null) await client.scrollback(room, OLDER_PAGE).catch(() => undefined);
+    },
+    async block(id) {
+      const found = await facts(id);
+      if (found === null || !(await safety.block(found.conversation.with))) return false;
+      try {
+        await client.setIgnoredUsers([...new Set([...client.getIgnoredUsers(), found.conversation.with])]);
+        await client.leave(id);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async report(id, reason, messageId, earlier) {
+      const found = await facts(id);
+      if (found === null) return "failed";
+      if (messageId === null) return safety.report(found.conversation.with, { reason, earlier: [] });
+      const messages = toMessages(found.room.getLiveTimeline().getEvents(), me);
+      const at = messages.findIndex((m) => m.id === messageId);
+      const lineOf = (m: Message | undefined): ReportedLine | null =>
+        m?.kind === "text" && m.delivery === "sent" ? { mine: m.mine, at: m.at, text: m.text } : null;
+      const message = lineOf(messages[at]);
+      if (message === null) return "failed";
+      const count = Math.min(REPORT_CONTEXT, Math.max(0, Math.trunc(earlier)));
+      const before = messages
+        .slice(0, at)
+        .map(lineOf)
+        .filter((line): line is ReportedLine => line !== null);
+      return safety.report(found.conversation.with, {
+        reason,
+        message,
+        earlier: count === 0 ? [] : before.slice(-count),
+      });
     },
   };
 }

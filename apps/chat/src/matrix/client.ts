@@ -22,6 +22,7 @@ import {
 } from "matrix-js-sdk/lib/matrix.js";
 import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
 import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
+import type { SafetyDoor } from "../core/conversations.ts";
 import type { ClaimOutcome, PushTarget } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
 import {
@@ -80,7 +81,7 @@ export type ChatOptions = {
     readonly pushKey: () => Promise<PushTarget | null>;
     readonly logOut: () => Promise<boolean>;
     readonly names: (chatId: string) => Promise<string | null>;
-  };
+  } & SafetyDoor;
   /** A Message link's chat id, "not_found", "rate_limited", or null; handed to the ready state. */
   readonly openWith: string | null;
   /** The door's envelope around the reset hop's second ticket: the one cross-signing reset it allows, used once. */
@@ -209,7 +210,7 @@ export async function openChat(
     },
   };
   const unclaimed = (claimed: ClaimOutcome) => (claimed === "elsewhere" ? tell(elsewhere) : fail("unavailable"));
-  const conversations = createConversations(client, crypto, session.userId, options.seen);
+  const conversations = createConversations(client, crypto, session.userId, options.seen, options.door);
   let pusher: Promise<unknown> | undefined;
   // Each report makes earlier ones stale, so trust events arriving together start one setup, never a second key.
   let latest = 0;

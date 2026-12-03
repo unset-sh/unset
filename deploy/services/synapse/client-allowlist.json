@@ -49,6 +49,12 @@
   },
   {
     "methods": ["PUT"],
+    "path": "^/_matrix/client/v3/user/[^/]+/account_data/m\\.ignored_user_list$",
+    "example": "/_matrix/client/v3/user/@u:unset.test/account_data/m.ignored_user_list",
+    "source": "e2e"
+  },
+  {
+    "methods": ["PUT"],
     "path": "^/_matrix/client/v3/user/[^/]+/account_data/m\\.direct$",
     "example": "/_matrix/client/v3/user/@u:unset.test/account_data/m.direct",
     "source": "e2e"

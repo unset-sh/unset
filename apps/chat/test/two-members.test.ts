@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { doorArchive, newLocalpart, resetAuth, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
-import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
+import type { ChatReport, ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
 import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { Method } from "matrix-js-sdk/lib/matrix.js";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
@@ -81,6 +81,8 @@ globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) 
 }, realFetch);
 
 const devices: Device[] = [];
+const blocked: string[] = [];
+const reports: { by: string; chatId: string; report: ChatReport }[] = [];
 
 /** A member; their account is made by their first sign-in. */
 function newMember(): Member {
@@ -123,6 +125,9 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
+        // The door's block and report stand in for apps/api's: the block is made, the report kept here.
+        block: (chatId) => (blocked.push(`${member.userId} ${chatId}`), Promise.resolve(true)),
+        report: (chatId, report) => (reports.push({ by: member.userId, chatId, report }), Promise.resolve("reported")),
       },
       openWith: null,
       seen: () => true,
@@ -536,6 +541,64 @@ describe("two members chat end to end", () => {
     expect(onC.seen.some((v) => v.composer === "key_changed")).toBe(false);
     expect(await cChat.send(fresh, "hello from C")).toBe(true);
   }, 240_000);
+});
+
+describe("block and report from chat", () => {
+  test("10. B blocks A: A's new request is refused; once unblocked, a request goes again", async () => {
+    const [ann, ben] = [newMember(), newMember()];
+    const [annDevice, benDevice] = await Promise.all([signIn(ann), signIn(ben)]);
+    const [{ conversations: annChat }, { conversations: benChat }] = await Promise.all([
+      setUp(annDevice),
+      setUp(benDevice),
+    ]);
+    const asked = await conversationBetween(annChat, benChat, ben.userId);
+    expect(await benChat.block(asked)).toBe(true);
+    expect(blocked).toEqual([`${ben.userId} ${ann.userId}`]);
+    await until("B left", () => benDevice.client.getRoom(asked)?.getMyMembership() === "leave" || undefined);
+    await until("B ignores A", () => benDevice.client.isUserIgnored(ann.userId) || undefined);
+    expect(await annChat.start(ben.userId)).toBeNull();
+
+    // The unblock, as apps/api makes it with B's own sign-in (adapters/chat-server `ignore`).
+    const path = `/_matrix/client/v3/user/${encodeURIComponent(ben.userId)}/account_data/m.ignored_user_list`;
+    const cleared = await realFetch(`${SYNAPSE}${path}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${benDevice.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ ignored_users: {} }),
+    });
+    expect(cleared.status).toBe(200);
+    await until("B no longer ignores A", () => !benDevice.client.isUserIgnored(ann.userId) || undefined);
+    expect(await conversationBetween(annChat, benChat, ben.userId)).toBeTruthy();
+  }, 120_000);
+
+  test("11. a report sends the reported message's decrypted text and the earlier ones the reporter chose", async () => {
+    const [cat, dan] = [newMember(), newMember()];
+    const [catDevice, danDevice] = await Promise.all([signIn(cat), signIn(dan)]);
+    const [{ conversations: catChat }, { conversations: danChat }] = await Promise.all([
+      setUp(catDevice),
+      setUp(danDevice),
+    ]);
+    const id = await conversationBetween(catChat, danChat, dan.userId);
+    expect(await danChat.accept(id)).toBe(true);
+    await viewUntil(catChat, id, "C's composer is on", (v) => v.composer === "on");
+    for (const text of ["one", "two", "three"]) {
+      expect(await catChat.send(id, text)).toBe(true);
+      await viewUntil(catChat, id, `${text} is sent`, (v) => v.messages.at(-1)?.delivery === "sent");
+    }
+    const { view } = await viewUntil(danChat, id, "D reads three", hasText("three"));
+    const reported = view.messages.find((m) => m.kind === "text" && m.text === "three");
+    expect(await danChat.report(id, "harassment", reported?.id ?? "", 1)).toBe("reported");
+    expect(reports).toMatchObject([
+      {
+        by: dan.userId,
+        chatId: cat.userId,
+        report: {
+          reason: "harassment",
+          message: { mine: false, text: "three" },
+          earlier: [{ mine: false, text: "two" }],
+        },
+      },
+    ]);
+  }, 120_000);
 });
 
 // Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).

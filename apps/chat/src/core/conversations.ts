@@ -95,6 +95,37 @@ export type Verification =
   | { readonly kind: "done"; readonly dismiss: () => void }
   | { readonly kind: "cancelled"; readonly mismatch: boolean; readonly dismiss: () => void };
 
+/** What a member can report someone for (apps/api REASONS), with the words the form shows. */
+export const REPORT_REASONS = {
+  spam: "Spam",
+  harassment: "Harassment or bullying",
+  sexual: "Unwanted sexual content",
+  misleading: "Impersonation or a scam",
+  violation: "Something illegal or against the rules",
+  other: "Something else",
+} as const;
+export type ReportReason = keyof typeof REPORT_REASONS;
+/** The most earlier messages a report may carry as context. */
+export const REPORT_CONTEXT = 5;
+
+/** A message as a report carries it: the text this browser decrypted. */
+export type ReportedLine = { readonly mine: boolean; readonly at: number; readonly text: string };
+export type ChatReport = {
+  readonly reason: ReportReason;
+  readonly message?: ReportedLine;
+  readonly earlier: readonly ReportedLine[];
+};
+export type ReportOutcome = "reported" | "rate_limited" | "failed";
+
+/** The door's block and report of a chat partner, which apps/api makes as from their profile. */
+export type SafetyDoor = {
+  readonly block: (chatId: string) => Promise<boolean>;
+  readonly report: (chatId: string, report: ChatReport) => Promise<ReportOutcome>;
+};
+
+/** The block or report panel in a conversation: asked from its options or a message, and a report's outcome. */
+export type Safety = { kind: "block" } | { kind: "report"; messageId: string | null } | { kind: "reported" };
+
 export type ConversationView = {
   readonly conversation: Conversation;
   /** A verification with the other person under way here, or its outcome; null for none. */
@@ -132,6 +163,18 @@ export type Conversations = {
   /** Sends a "failed" message of this member's again; false when there is no such message or it could not start. */
   readonly retry: (id: ConversationId, messageId: string) => Promise<boolean>;
   readonly older: (id: ConversationId) => Promise<void>;
+  /** Blocks the other person across unset, then ignores them here and leaves; false when the block was not made. */
+  readonly block: (id: ConversationId) => Promise<boolean>;
+  /**
+   * Reports the other person; with `messageId`, that message's text and up to `earlier` (at most REPORT_CONTEXT) sent
+   * messages before it, as this browser decrypted them.
+   */
+  readonly report: (
+    id: ConversationId,
+    reason: ReportReason,
+    messageId: string | null,
+    earlier: number,
+  ) => Promise<ReportOutcome>;
 };
 
 /** The chat icon's number: conversations with new messages, and requests waiting for an answer. */

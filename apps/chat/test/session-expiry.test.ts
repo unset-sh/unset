@@ -79,6 +79,8 @@ async function open(browser: Browser): Promise<void> {
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
+        block: () => Promise.resolve(false),
+        report: () => Promise.resolve("failed"),
       },
       openWith: null,
       seen: () => true,

@@ -124,6 +124,8 @@ function options(states: ChatState[], door: Partial<ChatOptions["door"]> = {}): 
       pushKey: () => Promise.resolve(null),
       logOut: () => Promise.resolve(true),
       names: () => Promise.resolve(null),
+      block: () => Promise.resolve(false),
+      report: () => Promise.resolve("failed"),
       ...door,
     },
     openWith: null,
