@@ -180,10 +180,14 @@ export function createProfileVisibility(options: VisibilityOptions) {
     );
 
   return {
-    async get(did: Did): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: StoreFailure }> {
+    async get(
+      did: Did,
+    ): Promise<{ ok: true; visibility: Visibility; chosen: boolean } | { ok: false; reason: StoreFailure }> {
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false, reason: loaded.failure };
-      return { ok: true, visibility: readVisibility(loaded.value) };
+      // Whether the member ever chose: a page with no level reads as public, but nobody picked that.
+      const chosen = typeof loaded.value === "object" && loaded.value !== null && "visibility" in loaded.value;
+      return { ok: true, visibility: readVisibility(loaded.value), chosen };
     },
 
     async set(

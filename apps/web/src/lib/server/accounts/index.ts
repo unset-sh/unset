@@ -340,7 +340,10 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
-  visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
+  visibility(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean } | Refusal>;
   /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
   setVisibility(
     token: string,
@@ -389,6 +392,20 @@ export type Accounts = {
     ask: boolean,
     deadline: AbortSignal,
   ): Promise<{ ok: true; state: Relation } | Refusal>;
+  /** Any account's DID and handle, by handle or DID; it need not use unset. */
+  identity(
+    actor: string,
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  /** Who the member picked for their "People I choose" pages, by DID. */
+  chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
+  /** Replaces who the member picked; anyone on the network. */
+  setChosen(
+    token: string,
+    members: readonly string[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; members: readonly string[] } | Refusal>;
   /** Requests and notices others left for the member, read now. */
   inbox(token: string, deadline: AbortSignal): Promise<{ ok: true; inbox: Inbox } | Refusal>;
   /** Approves or denies one request. */

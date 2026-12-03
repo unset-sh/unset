@@ -8,6 +8,9 @@ const State = t.UnionEnum(["none", "pending", "accepted"]);
 const Kind = t.UnionEnum(["follow", "friend"]);
 
 export const ActorParams = t.Object({ actor: Did });
+/** A handle or a DID. */
+export const ActorText = t.Object({ actor: t.String({ minLength: 3, maxLength: 2048 }) });
+export const IdentityBody = closed({ did: Did, handle: t.String() });
 export const KindParams = t.Object({ actor: Did, kind: Kind });
 export const DidParams = t.Object({ did: Did });
 

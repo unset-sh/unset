@@ -3,7 +3,7 @@
   audience a whole row to tap, and, folded away under a native <details>, whether their follows and friends get a
   public copy. Both opt-ins start off and stay apart from the audience: choosing an audience never changes them.
   `lists` is null when they could not be read (`listsError` says why); the form then saves the audience alone.
-  shortcut: People I choose has no picker yet (no API keeps the list), so it shows only to the member until one does.
+  Who is in "People I choose" is picked in Settings › Privacy.
 -->
 <script lang="ts">
   type Lists = Readonly<{ publicFollows: boolean; publicFriends: boolean }>;
@@ -16,7 +16,7 @@
     {
       value: "chosen",
       label: "People I choose",
-      hint: "Only you for now. Picking people from anywhere on the network comes soon.",
+      hint: "People you pick, from anywhere on the network, in Settings › Privacy.",
     },
     { value: "only-me", label: "Only me", hint: "Nobody else." },
   ] as const;

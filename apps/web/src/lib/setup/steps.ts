@@ -1,21 +1,23 @@
 // The first-run setup roadmap: which steps a member has left, read from what they have saved, never from which pages
 // they visited. Required steps come first; Messages is optional and only offered when chat is on. Discovery lives on
 // home, not here.
-// shortcut: the privacy page has no "saved" signal (no choice reads as public), so it counts as done with the
-// profile; give it its own state once GET /me/page/audience tells an unset choice apart.
+// The privacy page is part of the profile step: the step is done once the member has a name and has chosen who sees
+// their page (GET /me/page `chosen`), and resumes at the privacy page when only the choice is left.
 // Messages reads chat's own answer (GET /me/chat/setup): done once ready, flagged when a setup stopped half-way.
 
 export type StepId = "account" | "profile" | "confirmations" | "messages";
 export type StepState = "done" | "next" | "to-do" | "optional" | "attention";
 
 /** A step's page; each is a route and its own path. */
-export type StepHref = "/setup/terms" | "/setup/profile" | "/setup/passkey" | "/setup/messages";
+export type StepHref = "/setup/terms" | "/setup/profile" | "/setup/privacy" | "/setup/passkey" | "/setup/messages";
 export type Step = Readonly<{ id: StepId; title: string; hint: string; href: StepHref; state: StepState }>;
 
 /** What the member has saved, as the roadmap's load reads it. */
 export type Saved = Readonly<{
   legal: boolean;
   profile: boolean;
+  /** Whether the member has chosen who sees their page; absent counts as chosen (an older read). */
+  privacy?: boolean;
   passkey: boolean;
   chat: boolean;
   /** Chat's own answer, or null when it could not be read. */
@@ -33,11 +35,16 @@ const STEPS: readonly Omit<Step, "state">[] = [
 export function steps(saved: Saved): readonly Step[] {
   const done: Record<StepId, boolean> = {
     account: saved.legal,
-    profile: saved.profile,
+    profile: saved.profile && saved.privacy !== false,
     confirmations: saved.passkey,
     messages: false,
   };
   let nextTaken = false;
+  const withState = (step: Omit<Step, "state">): Step => {
+    const state = nextTaken ? "to-do" : "next";
+    nextTaken = true;
+    return { ...step, state };
+  };
   return STEPS.filter((step) => step.id !== "messages" || saved.chat).map((step) => {
     if (step.id === "messages") {
       const state =
@@ -47,9 +54,9 @@ export function steps(saved: Saved): readonly Step[] {
       return { ...step, hint, state };
     }
     if (done[step.id]) return { ...step, state: "done" };
-    const state = nextTaken ? "to-do" : "next";
-    nextTaken = true;
-    return { ...step, state };
+    // A name saved and no choice yet: the step goes on at the privacy page.
+    if (step.id === "profile" && saved.profile) return withState({ ...step, href: "/setup/privacy" });
+    return withState(step);
   });
 }
 

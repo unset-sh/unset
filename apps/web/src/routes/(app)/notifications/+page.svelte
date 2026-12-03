@@ -4,6 +4,7 @@
   There is no drag handle: the split is a fixed two-fifths / three-fifths grid.
 -->
 <script lang="ts">
+  import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -55,7 +56,16 @@
           >
             {#snippet media()}<MemberAvatar did={request.did} size={40} avatar={null} />{/snippet}
             {#snippet actions()}
-              <form method="POST" action="?/answer" class="flex gap-2">
+              <!-- The answer stays on its card: the status line reads it out, so the list is not reloaded under it. -->
+              <form
+                method="POST"
+                action="?/answer"
+                class="flex gap-2"
+                use:enhance={() =>
+                  async ({ update }) => {
+                    await update({ invalidateAll: false, reset: false });
+                  }}
+              >
                 <input type="hidden" name="did" value={request.did} />
                 <input type="hidden" name="kind" value={request.kind} />
                 <Button type="submit" name="answer" value="approve" size="sm">Approve</Button>

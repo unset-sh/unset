@@ -35,13 +35,31 @@ function shown(refusal: Refusal, cookies: Cookies): string {
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
-  const [read, search, preferences] = await Promise.all([
+  const [read, search, preferences, chosen] = await Promise.all([
     services().accounts.visibility(member.token, locals.deadline),
     services().accounts.searchChoices(member.token, locals.deadline),
     services()
       .accounts.preferences(member.token, locals.deadline)
       .catch(() => null),
+    services()
+      .accounts.chosen(member.token, locals.deadline)
+      .catch(() => null),
   ]);
+  // Each person picked, named from their public profile; one that cannot be read shows by DID.
+  const people = chosen?.ok
+    ? await Promise.all(
+        chosen.members.map(async (did) => {
+          const read = await services()
+            .accounts.publicProfile(did, locals.deadline)
+            .catch(() => null);
+          return {
+            did,
+            name: read?.ok ? (read.profile.displayName ?? read.profile.handle ?? did) : did,
+            handle: read?.ok ? read.profile.handle : undefined,
+          };
+        }),
+      )
+    : null;
   const lists =
     preferences?.ok === true
       ? { publicFollows: preferences.preferences.publicFollows, publicFriends: preferences.preferences.publicFriends }
@@ -55,6 +73,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
     lists,
     listsError,
+    people,
     error: read.ok ? null : shown(read, cookies),
     search: search.ok ? search.choices : null,
     searchError: search.ok ? null : shown(search, cookies),
@@ -62,7 +81,35 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   };
 };
 
+/** Replaces the people picked, from the current list and one change; the page shows the outcome. */
+async function choose(locals: App.Locals, cookies: Cookies, change: (current: readonly string[]) => string[]) {
+  const member = memberOf(locals);
+  const current = await services().accounts.chosen(member.token, locals.deadline);
+  if (!current.ok) return fail(ERROR_CODES[current.code].status, { chosenError: shown(current, cookies) });
+  const saved = await services().accounts.setChosen(member.token, change(current.members), locals.deadline);
+  if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { chosenError: shown(saved, cookies) });
+  return { chosenSaved: true };
+}
+
 export const actions: Actions = {
+  /** Adds someone to "People I choose", by handle or DID: anyone on the network. */
+  addChosen: async ({ request, locals, cookies }) => {
+    const actor = single(await request.formData(), "actor")
+      ?.trim()
+      .replace(/^@/, "");
+    if (!actor) return fail(400, { chosenError: "Type a handle, such as alex.bsky.social." });
+    const found = await services()
+      .accounts.identity(actor, memberOf(locals).token, locals.deadline)
+      .catch(() => null);
+    if (found === null || !found.ok) return fail(404, { chosenError: `No account was found for ${actor}.` });
+    const did = found.did;
+    return choose(locals, cookies, (current) => [...new Set([...current, did])]);
+  },
+  removeChosen: async ({ request, locals, cookies }) => {
+    const did = single(await request.formData(), "did");
+    if (did === null || !did.startsWith("did:")) return fail(400, { chosenError: messageOf("http.bad_request") });
+    return choose(locals, cookies, (current) => current.filter((each) => each !== did));
+  },
   visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();

@@ -25,6 +25,8 @@ export const PageBody = closed({
   visibility: Level,
   /** Cards that could not be moved to match the new level yet (the PDS did not answer); choosing again retries. */
   unmoved: t.Optional(t.Integer({ minimum: 1 })),
+  /** On a read: whether the member ever chose a level (setup asks until they have). */
+  chosen: t.Optional(t.Boolean()),
 });
 export const PageEditBody = closed({ visibility: Level });
 

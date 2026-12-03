@@ -5,12 +5,14 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Failure } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { authz } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { ALWAYS, Problem, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { PublicProfilesPort } from "../profile/service.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   ActorParams,
+  ActorText,
+  IdentityBody,
   AnswerBody,
   ChosenBody,
   DidParams,
@@ -276,6 +278,27 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         if (!held.ok) return refusal(status, held.failure);
         const people = (dids: ReadonlySet<string>) => named([...dids].map((did) => ({ did: did as Did })));
         return { blocked: await people(held.value.blocked), muted: await people(held.value.muted) };
+      },
+    )
+    .get(
+      "/users/:actor/identity",
+      {
+        authz: { resource: "profile", action: "read" },
+        params: ActorText,
+        response: { 200: IdentityBody, 404: Problem(404, ["not_found"]), ...refusals },
+        detail: {
+          summary: "Any account's DID and handle, by handle or DID",
+          description:
+            'For picking people from anywhere on the network ("People I choose"): the account need not use unset.',
+          tags: ["graph"],
+        },
+      },
+      async ({ params, status }) => {
+        const read = await publicProfiles.read(params.actor);
+        if (read.ok) return { did: read.profile.did, handle: read.profile.handle };
+        if (read.reason === "no_records") return { did: read.did, handle: read.handle };
+        if (read.reason === "not_found") return status(404, problem(404, "not_found"));
+        return refusal(status, read.reason === "unavailable" ? "pds_unreachable" : "failed");
       },
     )
     .get(

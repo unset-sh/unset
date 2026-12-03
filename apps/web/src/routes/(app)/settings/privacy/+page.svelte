@@ -10,6 +10,8 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
@@ -72,6 +74,53 @@
     <Card.Footer>
       {#if current !== null}<Button type="submit" form="privacy-form">Save</Button>{/if}
     </Card.Footer>
+  </Card.Root>
+
+  <Card.Root class="w-full" role="region" aria-labelledby="chosen-title">
+    <Card.Header>
+      <Card.Title><h2 id="chosen-title">People I choose</h2></Card.Title>
+      <Card.Description>
+        The people who see what you share with "People I choose": anyone on the AT Protocol network, picked by you.
+      </Card.Description>
+    </Card.Header>
+    <Card.Content class="grid gap-4">
+      {#if data.people === null}
+        <p role="status" class="text-muted-foreground text-sm">Your list could not be loaded right now. Try again.</p>
+      {:else}
+        {#if data.people.length === 0}
+          <p class="text-muted-foreground text-sm">Nobody yet.</p>
+        {:else}
+          <ul class="m-0 flex list-none flex-col gap-2 p-0">
+            {#each data.people as person (person.did)}
+              <li class="flex items-center gap-3">
+                <MemberAvatar did={person.did} size={32} avatar={null} />
+                <span class="min-w-0 flex-1 truncate"
+                  >{person.name}{#if person.handle && person.name !== person.handle}
+                    <span class="text-muted-foreground"> @{person.handle}</span>{/if}</span
+                >
+                <form method="POST" action="?/removeChosen">
+                  <input type="hidden" name="did" value={person.did} />
+                  <Button type="submit" variant="ghost" size="sm" aria-label="Remove {person.name}">Remove</Button>
+                </form>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <form method="POST" action="?/addChosen" class="flex flex-wrap items-end gap-2">
+          <div class="grid min-w-0 flex-1 gap-1">
+            <Label for="chosen-actor">Add someone by handle</Label>
+            <Input id="chosen-actor" name="actor" autocomplete="off" placeholder="alex.bsky.social" required />
+          </div>
+          <Button type="submit">Add</Button>
+        </form>
+      {/if}
+      {#if form && "chosenError" in form && form.chosenError}
+        <Alert.Root variant="destructive" role="alert"
+          ><Alert.Description>{form.chosenError}</Alert.Description></Alert.Root
+        >
+      {/if}
+      {#if form && "chosenSaved" in form && form.chosenSaved}<p role="status">Saved.</p>{/if}
+    </Card.Content>
   </Card.Root>
 
   <Card.Root class="w-full" role="region" aria-labelledby="search-title">

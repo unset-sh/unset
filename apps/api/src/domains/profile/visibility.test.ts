@@ -186,10 +186,16 @@ describe("changing who sees the profile", () => {
     expect(w.events).toEqual([]);
   });
 
-  test("reading answers the page's level", async () => {
+  test("reading answers the page's level, and whether the member ever chose one", async () => {
     expect(await world({ stored: { visibility: "signed-in" } }).visibility.get(DID)).toEqual({
       ok: true,
       visibility: "signed-in",
+      chosen: true,
+    });
+    expect(await world({ stored: { cards: [] } }).visibility.get(DID)).toEqual({
+      ok: true,
+      visibility: "public",
+      chosen: false,
     });
   });
 });

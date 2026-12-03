@@ -52,7 +52,10 @@ type GraphCodes =
   | CodesOf<Api["users"][":actor"]["block"]["delete"]>
   | CodesOf<Api["users"][":actor"]["mute"]["put"]>
   | CodesOf<Api["users"][":actor"]["mute"]["delete"]>
-  | CodesOf<Api["me"]["hidden"]["get"]>;
+  | CodesOf<Api["me"]["hidden"]["get"]>
+  | CodesOf<Api["me"]["chosen"]["get"]>
+  | CodesOf<Api["users"][":actor"]["identity"]["get"]>
+  | CodesOf<Api["me"]["chosen"]["put"]>;
 type ReportCodes = CodesOf<Api["reports"]["post"]>;
 type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
@@ -210,6 +213,7 @@ const GRAPH = {
   invalid_request: "graph.unavailable",
   self: "graph.unavailable",
   inbox_missing: "graph.inbox_missing",
+  not_found: "http.not_found",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",
   authorization_unavailable: "graph.unavailable",
@@ -620,7 +624,8 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.page.get(as(token, deadline));
         if (result.error) return mapped(result.error, PAGE);
-        return { ok: true, visibility: result.data.visibility };
+        const { visibility, chosen } = result.data;
+        return { ok: true, visibility, ...(chosen === undefined ? {} : { chosen }) };
       }),
 
     relationship: (token, did, deadline) =>
@@ -673,6 +678,27 @@ export function createBackendAccounts(options: {
         const result = await api.me.inbox.get(as(token, deadline));
         if (result.error) return mapped(result.error, GRAPH);
         return { ok: true, inbox: result.data };
+      }),
+
+    identity: (actor, token, deadline) =>
+      call(async () => {
+        const result = await api.users({ actor }).identity.get(as(token, deadline));
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true, did: result.data.did, handle: result.data.handle };
+      }),
+
+    chosen: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.chosen.get(as(token, deadline));
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true, members: result.data.members };
+      }),
+
+    setChosen: (token, members, deadline) =>
+      call(async () => {
+        const result = await api.me.chosen.put({ members: [...members] }, as(token, deadline));
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true, members: result.data.members };
       }),
 
     answer: (token, did, kind, approved, deadline) =>

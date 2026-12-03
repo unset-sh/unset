@@ -9,7 +9,8 @@ type ReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "fail
 type WriteFailure = ReadFailure | "conflict" | "record_invalid" | "authorization_unavailable";
 
 export type PagesPort = {
-  get(did: Did): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: ReadFailure }>;
+  /** `chosen`: the page names a level; without one it reads as public, though the member never picked it. */
+  get(did: Did): Promise<{ ok: true; visibility: Visibility; chosen?: boolean } | { ok: false; reason: ReadFailure }>;
   set(
     did: Did,
     visibility: Visibility,

@@ -274,7 +274,9 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
       },
       async ({ session, status }) => {
         const result = await pages.get(session.did);
-        if (result.ok) return { visibility: result.visibility };
+        if (result.ok) {
+          return { visibility: result.visibility, ...(result.chosen === undefined ? {} : { chosen: result.chosen }) };
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":

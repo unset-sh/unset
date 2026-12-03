@@ -17,11 +17,13 @@ export async function savedSetup(
   const member = locals.member;
   if (member === undefined) throw new Error("setup: reached without a session");
   const accounts = services().accounts;
-  const [profile, passkeys, chatSetup] = await Promise.all([
+  const [profile, passkeys, chatSetup, page] = await Promise.all([
     accounts.profile(member.token, locals.deadline),
     accounts.passkeys(member.token, locals.deadline),
     // Optional: chat not answering leaves Messages optional rather than failing the roadmap.
     config.CHAT_ORIGIN === undefined ? null : accounts.chatSetup(member.token, locals.deadline).catch(() => null),
+    // Optional too: a page that cannot be read leaves the privacy choice as done rather than asking again.
+    accounts.visibility(member.token, locals.deadline).catch(() => null),
   ]);
   for (const read of [profile, passkeys]) {
     if (read.ok) continue;
@@ -37,6 +39,7 @@ export async function savedSetup(
       legal:
         agreed || (member.legal?.terms === AGREED_VERSIONS.terms && member.legal.privacy === AGREED_VERSIONS.privacy),
       profile: profile.ok && profile.profile.displayName !== undefined,
+      privacy: page?.ok !== true || page.chosen !== false,
       passkey: passkeys.ok && passkeys.passkeys.length > 0,
       chat: config.CHAT_ORIGIN !== undefined,
       chatSetup,

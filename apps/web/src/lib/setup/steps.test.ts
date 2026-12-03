@@ -25,6 +25,13 @@ describe("setup steps", () => {
     expect(after({ legal: true, profile: true, passkey: false, chat: false })).toBe("/setup/passkey");
   });
 
+  test("a_name_saved_without_a_privacy_choice_resumes_at_the_privacy_page", () => {
+    const saved = { legal: true, profile: true, privacy: false, passkey: true, chat: false };
+    expect(nextStep(steps(saved))?.href).toBe("/setup/privacy");
+    expect(after(saved)).toBe("/setup/privacy");
+    expect(after({ ...saved, privacy: true })).toBe("/home");
+  });
+
   test("with_the_required_steps_done_messages_comes_next_or_home_when_chat_is_off", () => {
     expect(nextStep(steps({ legal: true, profile: true, passkey: true, chat: true }))).toBeNull();
     expect(after({ legal: true, profile: true, passkey: true, chat: true })).toBe("/setup/messages");
