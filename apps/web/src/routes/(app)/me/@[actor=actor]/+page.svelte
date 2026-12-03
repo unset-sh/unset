@@ -441,6 +441,25 @@
     adding = true;
   }
 
+  /**
+   * Delete or Backspace (the Mac's Delete key) deletes the selected card, wherever focus sits on the board or the page,
+   * unless it is in a field or the words' editor, where the key edits text. Undo in the save bar brings it back.
+   */
+  function deleteShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key !== "Delete" && event.key !== "Backspace") return;
+    const target = event.target;
+    if (data.asPublic || dragging !== null || selected === null || !(target instanceof HTMLElement)) return;
+    if (target !== document.body && target.closest("[data-card-board]") === null) return;
+    if (target.isContentEditable || target.matches("input, textarea, select")) return;
+    const draft = documents.find((each) => each.id === selected);
+    if (draft === undefined) return;
+    event.preventDefault();
+    const next = remove(draft);
+    void tick().then(() => document.getElementById(next)?.focus());
+  }
+
   const cellId = (draft: Draft) => `card-${draft.id}`;
   const MOVED: Record<Move, string> = {
     left: "moved left",
@@ -606,6 +625,7 @@
   function move(draft: Draft, how: Move): Promise<void> | null {
     const next = draftsAfterMove(documents, draft.id, how);
     if (next === null) return null;
+    offerUndo("Card moved", next, draft);
     void announce(`Card ${MOVED[how]}, ${whereIs(draft.id, next)}. Not saved yet.`);
     return relayout(() => (documents = next));
   }
@@ -614,6 +634,7 @@
   function resizeRows(draft: Draft, taller: 1 | -1, name: string): Promise<void> | null {
     const next = draftsAfterResize(documents, draft.id, "se", 0, taller);
     if (next === null) return null;
+    offerUndo(`${name} resized`, next, draft);
     void announce(`${name} made ${taller > 0 ? "taller" : "shorter"}, ${whereIs(draft.id, next)}. Not saved yet.`);
     return relayout(() => (documents = next));
   }
@@ -622,8 +643,14 @@
   function resize(draft: Draft, size: CardSize, name: string): Promise<void> | null {
     const next = draftsAfterSize(documents, draft.id, size);
     if (next === null) return null;
+    offerUndo(`${name} resized`, next, draft);
     void announce(`${name} resized, ${whereIs(draft.id, next)}. Not saved yet.`);
     return relayout(() => (documents = next));
+  }
+
+  /** Offers Undo in the save bar for a board change that leaves `next`, back to the drafts as they stand now. */
+  function offerUndo(what: string, next: Draft[], draft: Draft, before: Draft[] = $state.snapshot(documents)) {
+    undoable = { what, before, after: JSON.stringify(next), focus: cellId(draft) };
   }
 
   /**
@@ -674,7 +701,8 @@
     ArrowDown: { across: 0, down: 1 },
   };
   const STEPS: Record<string, Move> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-  const SIZE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete Shift+F10";
+  const SIZE_KEYS =
+    "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete Backspace Shift+F10";
   /** The keys a card takes, as aria-keyshortcuts names them: on a tablet or a phone a card moves only up and down. */
   const keysOf = (columns: number) =>
     `Alt+ArrowUp Alt+ArrowDown${columns === COLUMNS ? " Alt+ArrowLeft Alt+ArrowRight" : ""} ${SIZE_KEYS}`;
@@ -726,7 +754,7 @@
           : resizeRows(draft, arrow.down > 0 ? 1 : -1, name);
       if (shownNow === null) void announce(`${cardName(draft.card.kind)}: that is as far as it goes.`);
       else reveal(draft, shownNow);
-    } else if (event.key === "Delete" && !event.altKey && !event.shiftKey) {
+    } else if ((event.key === "Delete" || event.key === "Backspace") && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       const next = remove(draft);
       void tick().then(() => document.getElementById(next)?.focus());
@@ -803,6 +831,8 @@
     } else {
       const was = before.drafts.find((each) => each.id === draft.id)?.layout ?? null;
       const now = result.find((each) => each.id === draft.id)?.layout ?? null;
+      if (!sameLayout(was, now))
+        offerUndo(before.kind === "move" ? "Card moved" : `${name} resized`, result, draft, before.drafts);
       void announce(
         sameLayout(was, now)
           ? `${name} stayed where it was.`
@@ -1054,6 +1084,7 @@
       previewing={data.asPublic}
       ownPage={page.params.actor}
       origin={page.url.origin}
+      shared={data.pageLevel === "public"}
     />
     {#if data.asPublic}
       <!-- "Preview as": the API answers what each audience reads. -->
@@ -1397,6 +1428,7 @@
   onkeydown={(event) => {
     saveShortcut(event);
     addShortcut(event);
+    deleteShortcut(event);
   }}
 />
 

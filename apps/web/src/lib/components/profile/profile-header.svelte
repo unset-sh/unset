@@ -19,6 +19,7 @@
     origin,
     avatar,
     message,
+    shared = true,
   }: {
     name: string;
     handle?: string;
@@ -34,6 +35,8 @@
     avatar?: string;
     /** The chat with this member (#lib/shell/dock.ts messageHref); the shell opens it in the chat box when it can. */
     message?: string;
+    /** False when the member's page is not shown to everyone: the copied address then says it adds no one. */
+    shared?: boolean;
   } = $props();
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
@@ -79,6 +82,11 @@
             aria-label="Copy your page's address"
           />
         </p>
+        {#if !shared}
+          <p class="text-sm text-muted-foreground">
+            Only your page's audience can open this link. Sharing it adds no one.
+          </p>
+        {/if}
       {:else if handle}
         <p data-profile-handle>@{handle}</p>
       {/if}

@@ -10,6 +10,7 @@
   import { Separator } from "@unset-sh/ui/components/ui/separator/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
+  import { beforeNavigate } from "$app/navigation";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
@@ -24,6 +25,15 @@
   // A save reloads the page, which leaves focus on the document. Put it on what the save produced: the field it refused,
   // or the notice (Svelte attachments, svelte.dev/docs/svelte/@attach).
   const focus: Attachment<HTMLElement> = (node) => node.focus();
+
+  // Leaving with typed but unsaved words asks first, as the page editor does; saving is a plain POST, so it is let go.
+  let edited = $state(false);
+  let saving = false;
+  beforeNavigate(({ cancel, willUnload }) => {
+    if (!edited || saving) return;
+    // On an unload the browser asks itself (SvelteKit beforeNavigate, `willUnload`).
+    if (willUnload || !confirm("Leave this page? Your unsaved profile changes will be lost.")) cancel();
+  });
 </script>
 
 <svelte:head><title>Your profile · Unset</title></svelte:head>
@@ -49,7 +59,7 @@
         <p class="break-all text-sm">{data.profile.did}</p>
         <Separator class="my-6" />
       {/if}
-      <form method="POST" id="profile-form">
+      <form method="POST" id="profile-form" oninput={() => (edited = true)} onsubmit={() => (saving = true)}>
         <Field.Group>
           <Field.Field data-invalid={nameError !== null ? true : undefined}>
             <Field.Label for="displayName">Display name</Field.Label>

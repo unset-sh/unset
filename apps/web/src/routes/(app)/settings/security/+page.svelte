@@ -368,7 +368,9 @@
       <AlertDialog.Description>
         {removing?.chat
           ? "It will no longer unlock your messages. Your other chat passkeys and your recovery key still will."
-          : "You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later."}
+          : data.passkeys?.length === 1
+            ? "It's your only passkey. You'll need to add one again before you can open your messages on a new browser."
+            : "You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
