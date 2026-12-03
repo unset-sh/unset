@@ -698,6 +698,18 @@ test("12. Settings › Security: Remove closes its dialog and removes only the p
   await page.goto(`${WEB}/settings/security`);
   const passkeys = page.getByRole("region", { name: "Passkeys and security keys" });
   const removeButtons = passkeys.getByRole("button", { name: /^Remove / });
+  // A second device: the first already holds the account's passkey, so the server excludes it.
+  await a.cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      ctap2Version: "ctap2_1",
+      transport: "usb",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
   await page.getByRole("button", { name: "Add a passkey or security key" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Passkey added." })).toBeVisible();
   await expect(removeButtons).toHaveCount(2);
