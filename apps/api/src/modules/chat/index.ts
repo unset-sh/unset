@@ -1,12 +1,12 @@
 // Chat on unset.cc, unset.sh's side: the caller's sign-in ticket for the door, another member's chat contact, and the
-// caller's count of conversations with new messages. The contact lookup asks the authorizer whether the caller may
-// read the member's profile, and answers one 404 for every way it can fail, so it never
-// tells a private member from a stranger or from a member without chat. The door on unset.cc asks the same two
+// caller's count of conversations with new messages. Any member with chat can be sent a request, whatever their page
+// privacy (Alex, 2026-12-03); the contact lookup refuses only a member who blocked the caller, and answers one 404 for
+// every way it can fail, so it never tells a block from a stranger or from a member without chat. The door on unset.cc asks the same two
 // questions (a contact, and a partner's public name) with an envelope it signs, naming the member its browser signed
 // in as; those get the same read and the same 404 as that member would. The door also has the API end one chat device
 // of that member when its browser logs out: only the API's ticket can sign in on the homeserver to end it.
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownProfile, type Principal, principalOf } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { chatReportComment } from "../../domains/chat/report.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
 import type { Failure } from "../../domains/graph/graph.ts";
@@ -43,7 +43,6 @@ import {
   TicketRequest,
 } from "./model.ts";
 import type { GraphPort } from "../graph/service.ts";
-import type { PublicProfilesPort } from "../profile/service.ts";
 import { ReportedBody } from "../reports/model.ts";
 import type { ReportPort } from "../reports/service.ts";
 import type { ChatPort } from "./service.ts";
@@ -52,8 +51,7 @@ export type ChatDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly chat: ChatPort;
   readonly authorizer: Authorizer;
-  readonly publicProfiles: PublicProfilesPort;
-  readonly graph: Pick<GraphPort, "block">;
+  readonly graph: Pick<GraphPort, "block" | "safety">;
   readonly report: ReportPort;
 };
 
@@ -82,22 +80,20 @@ const safetyRefusals = {
   503: DoorSafetyRefused[503],
 };
 
-export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, report }: ChatDeps) {
+export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDeps) {
   /**
-   * What `viewer` may learn of `did`: `found` only when they may read their profile, by the same rule as their page.
-   * The page's level on their PDS decides: a public page (or none saved yet) is open to all; only a narrower level
-   * asks the authorizer. Every other no is `null`.
+   * What `viewer` may learn of `did` for chat: `found`, unless `did` blocked `viewer` (then `null`, as for a stranger).
+   * A block that cannot be read because the member's grant is gone or lacks the scope falls to chat's own check: the
+   * homeserver refuses an invite from a user the invitee ignores, and a block is kept there too (createChatBlocks).
    */
-  const readable = async <T>(viewer: Principal, did: Did, found: () => Promise<T | null>) => {
-    const page = await publicProfiles.read(did);
-    if (!page.ok && page.reason === "unavailable") return "unavailable" as const;
-    if ((page.ok && page.visibility === "public") || (!page.ok && page.reason === "no_records")) return found();
-    if (!page.ok) return null;
-    const decision = await authorizer.may(viewer, "read", ownProfile(did));
-    if (decision === "unavailable") return "unavailable" as const;
-    return decision === "allow" ? found() : null;
+  const unblocked = async <T>(viewer: Did, did: Did, found: () => Promise<T | null>) => {
+    const safety = await graph.safety(did, viewer);
+    if (safety.ok) return safety.value.blocked ? null : found();
+    return safety.failure === "session_ended" || safety.failure === "scope_missing"
+      ? found()
+      : ("unavailable" as const);
   };
-  const contactFor = (viewer: Principal, did: Did) => readable(viewer, did, () => chat.contact(did));
+  const contactFor = (viewer: Did, did: Did) => unblocked(viewer, did, () => chat.contact(did));
   /** The door's `block` or `report` ask, as its viewer and the chat partner it names. */
   const partnerOf = async (cmd: "block" | "report", envelope: string) => {
     const ask = await chat.doorAsk(cmd, envelope);
@@ -161,7 +157,7 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
     .get(
       "/users/:actor/chat-contact",
       {
-        // A session to ask as; whether it may read this member is the authorizer's, asked in the handler.
+        // A session to ask as: the member's blocks are read in the handler.
         caller: true,
         params: ActorDidParam,
         response: {
@@ -175,15 +171,15 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
         detail: {
           summary: "A member's chat localpart, for the Message button",
           description:
-            "The member's chat localpart when the authorizer lets the caller read their profile (`profile` " +
-            "`read`) and their chat account is ready. A DID that is not a member, a profile the caller may not read " +
-            "and a member without a ready chat account all answer the same `not_found`.",
+            "The member's chat localpart when their chat account is ready and they have not blocked the caller, " +
+            "whatever their page privacy: a request still needs their acceptance. A DID that is not a member, a " +
+            "member who blocked the caller and a member without a ready chat account all answer the same `not_found`.",
           tags: ["chat"],
         },
       },
       async ({ params, session, status }) => {
         const did = parseDid(params.actor);
-        const localpart = did === null ? null : await contactFor(principalOf(session), did);
+        const localpart = did === null ? null : await contactFor(session.did, did);
         if (localpart === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         return localpart === null ? status(404, problem(404, "not_found")) : { localpart };
       },
@@ -191,7 +187,7 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
     .post(
       "/chat-door/contacts",
       {
-        // No session: the door's signed envelope names the viewer, and the authorizer is asked for them.
+        // No session: the door's signed envelope names the viewer, and the lookup answers as for them.
         public: true,
         parse: "json",
         body: DoorEnvelope,
@@ -211,7 +207,7 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
         const ask = await chat.doorAsk("contact", body.envelope);
         if (ask === "unavailable") return status(503, problem(503, "chat_unavailable"));
         if (ask?.cmd !== "contact") return status(401, problem(401, "door_refused"));
-        const localpart = await contactFor(principalOf({ did: ask.viewer }), ask.did);
+        const localpart = await contactFor(ask.viewer, ask.did);
         if (localpart === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         return localpart === null ? status(404, problem(404, "not_found")) : { localpart };
       },
@@ -228,8 +224,8 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
           description:
             "The envelope's fields are exactly `cmd: name`, `viewer`, `sessionRef` (as for contacts) and `localpart`. " +
             "The answer is the member's " +
-            "profile display name, else their handle, when `viewer` may read their profile and their chat account " +
-            "is ready; an unknown localpart, a profile `viewer` may not read and a member with no name are the same " +
+            "profile display name, else their handle, when their chat account is ready and they have not blocked " +
+            "`viewer`; an unknown localpart, a member who blocked `viewer` and a member with no name are the same " +
             "`not_found`.",
           tags: ["chat"],
         },
@@ -239,8 +235,7 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
         if (ask === "unavailable") return status(503, problem(503, "chat_unavailable"));
         if (ask?.cmd !== "name") return status(401, problem(401, "door_refused"));
         const owner = await chat.owner(ask.localpart);
-        const name =
-          owner === null ? null : await readable(principalOf({ did: ask.viewer }), owner, () => chat.name(owner));
+        const name = owner === null ? null : await unblocked(ask.viewer, owner, () => chat.name(owner));
         if (name === "unavailable") return status(503, problem(503, "authorization_unavailable"));
         return name === null ? status(404, problem(404, "not_found")) : { name };
       },

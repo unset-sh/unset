@@ -94,9 +94,8 @@ describe("links", () => {
   });
 
   test("the_message_link_shows_only_on_a_readable_profile_of_someone_else", () => {
-    const page = { chat: CHAT, viewer: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", did: DID, restricted: false };
+    const page = { chat: CHAT, viewer: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", did: DID };
     expect(messageHref(page)).toBe(dmHref(CHAT, DID));
-    expect(messageHref({ ...page, restricted: true })).toBeNull();
     expect(messageHref({ ...page, viewer: DID })).toBeNull();
     expect(messageHref({ ...page, viewer: null })).toBeNull();
     expect(messageHref({ ...page, chat: null })).toBeNull();

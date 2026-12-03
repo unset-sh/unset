@@ -94,7 +94,7 @@ services:
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
-      # Each run's members take tester-01 and -02 from the last run's (apps/web/e2e/members.ts).
+      # Each run's members take tester-01 to -03 from the last run's (apps/web/e2e/members.ts).
       HANDLE_VERIFY_TTL_S: "1"
       HANDLE_INVALID_TTL_S: "1"
       DID_DOC_CACHE_TTL_S: "1"

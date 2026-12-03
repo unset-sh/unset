@@ -27,10 +27,8 @@
   const blocked = $derived(data.relations?.blocked === true);
   // A member the viewer blocked is hidden from them: their page shows no cards until they unblock.
   const placed = $derived(arrange(blocked ? [] : data.cards, (card) => card.layout ?? null, rulesOf));
-  // Only on a profile this member may read that is not their own; the API decides who may be messaged.
-  const message = $derived(
-    messageHref({ chat: data.shell.chat, viewer: data.ownActor, did: data.profile.did, restricted: data.restricted }),
-  );
+  // On any profile but their own, private ones too; the API decides who may be messaged.
+  const message = $derived(messageHref({ chat: data.shell.chat, viewer: data.ownActor, did: data.profile.did }));
 </script>
 
 <div class="flex flex-col gap-4">

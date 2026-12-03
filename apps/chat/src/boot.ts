@@ -286,7 +286,10 @@ export function bootDock(
       onChat: (opened, signedIn) => {
         chat = opened;
         session = signedIn;
-        if (asked !== null) void open(asked);
+        // Once: a later chat (after a lock or a sign-in again) must not open this conversation again on its own.
+        const did = asked;
+        asked = null;
+        if (did !== null) void open(did);
       },
     },
     ticket,

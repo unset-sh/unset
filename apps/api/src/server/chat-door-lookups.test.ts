@@ -12,16 +12,6 @@ import { createChat } from "../modules/chat/service.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps } from "./test-deps.ts";
 
-// A page for signed-in members only, so the authorizer decides (a public page would answer without it).
-const NARROW_PAGE = {
-  read: async () => ({
-    ok: true as const,
-    profile: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "m.test" },
-    cards: [],
-    visibility: "signed-in" as const,
-  }),
-};
-
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const LOCAL = "e".repeat(24) as Localpart;
 /** The viewer's one live unset.sh session; the door holds its reference from the ticket. */
@@ -43,7 +33,7 @@ const VIEWER = "did:plc:cccccccccccccccccccccccc";
 const DELETED = "did:plc:dddddddddddddddddddddddd" as Did;
 
 describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", () => {
-  const setup = async (may: "allow" | "deny" = "allow", serverAnswers = true) => {
+  const setup = async (blocked = false, serverAnswers = true) => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const stranger = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const burnt = new Set<string>();
@@ -83,12 +73,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const app = internalApi(
       testDeps({
         sessions: { current: async () => null },
-        publicProfiles: NARROW_PAGE,
-        authorizer: {
-          may: async (principal, action, resource) => {
-            asked.push(`${principal.kind === "member" ? principal.did : "anonymous"} ${action} ${resource.id}`);
-            return may;
-          },
+        // Whether the member blocked the viewer; page privacy plays no part.
+        graph: {
+          ...testDeps().graph,
+          safety: async (me, other) => (asked.push(`${me} ${other}`), { ok: true, value: { blocked, muted: false } }),
         },
         chat,
       }),
@@ -117,7 +105,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const { asked, envelope, post } = await setup();
     const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
     expect(await post("contacts", token)).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL }) });
-    expect(asked).toEqual([`${VIEWER} read ${OTHER}`]);
+    expect(asked).toEqual([`${OTHER} ${VIEWER}`]);
     expect((await post("contacts", token)).status).toBe(401);
   });
 
@@ -143,8 +131,8 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     expect(asked).toEqual([]);
   });
 
-  test("a viewer who may not read the profile gets the same 404 bytes as the session route", async () => {
-    const { envelope, post } = await setup("deny");
+  test("a viewer the member blocked gets the same 404 bytes as the session route", async () => {
+    const { envelope, post } = await setup(true);
     const denied = await post(
       "contacts",
       await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }),
@@ -176,7 +164,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
     );
     expect(found).toEqual({ status: 200, body: JSON.stringify({ name: "Other Member" }) });
-    expect(asked).toEqual([`${VIEWER} read ${OTHER}`]);
+    expect(asked).toEqual([`${OTHER} ${VIEWER}`]);
     const unknown = await post(
       "names",
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: "f".repeat(24) }),
@@ -208,7 +196,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       expect((await post("devices/end", token)).status).toBe(200);
     }
     expect(ended).toEqual([]);
-    const down = await setup("allow", false);
+    const down = await setup(false, false);
     const token = await down.envelope({
       cmd: "end_device",
       viewer: OTHER,

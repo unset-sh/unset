@@ -2,6 +2,7 @@
 // the box framed from unset.cc, message each other, and come back in new browsers. Runs against
 // deploy/environments/chatbrowser (its up.sh), with a virtual WebAuthn authenticator per member that has PRF, so the
 // passkeys the app asks for are real WebAuthn ceremonies. Screenshots go to .agents/artifacts/private-chat/browser/.
+import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import {
   type Browser,
@@ -50,12 +51,26 @@ async function authenticator(page: Page, credentials: readonly Credential[] = []
   return { cdp, authenticatorId };
 }
 
+/** Each Matrix call the browsers made ("METHOD /path"), and those the edge refused: answered by the door, not Synapse. */
+const matrixCalls = new Set<string>();
+const refused = new Set<string>();
+function watchMatrix(context: BrowserContext) {
+  context.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.origin !== CHAT || !url.pathname.startsWith("/_matrix/")) return;
+    const call = `${response.request().method()} ${url.pathname}`;
+    matrixCalls.add(call);
+    if (!response.headers()["server"]?.startsWith("Synapse/")) refused.add(call);
+  });
+}
+
 async function openBrowser(
   browser: Browser,
   member: Pick<Member, "handle" | "password">,
   credentials: Credential[] = [],
 ) {
   const context = await browser.newContext();
+  watchMatrix(context);
   const page = await context.newPage();
   const { cdp, authenticatorId } = await authenticator(page, credentials);
   return Object.assign(member, { context, page, cdp, authenticator: authenticatorId }) as Member;
@@ -156,7 +171,7 @@ async function setUpChat(member: Member, name: string) {
   if (name === "1-a") await page.screenshot({ path: `${FIGMA}desktop_setup_closed.png` });
   await openBox(page);
   const frame = box(page);
-  const confirmInBox = frame.getByRole("button", { name: "Confirm with a passkey" });
+  const confirmInBox = frame.getByRole("button", { name: "Confirm it's you" });
   const setUp = frame.getByRole("button", { name: "Continue setup" });
   await expect(confirmInBox.or(setUp).first()).toBeVisible();
   if (await confirmInBox.isVisible()) await confirmInBox.click();
@@ -167,7 +182,7 @@ async function setUpChat(member: Member, name: string) {
   await tab.close();
 
   await page.goto(`${CHAT}/setup?return=%2Fhome`);
-  const confirm = page.getByRole("button", { name: "Confirm with a passkey" });
+  const confirm = page.getByRole("button", { name: "Confirm it's you" });
   const key = page.getByLabel("Recovery key");
   await expect(confirm.or(key).first()).toBeVisible();
   if (await confirm.isVisible()) await confirm.click();
@@ -188,9 +203,17 @@ async function setUpChat(member: Member, name: string) {
 }
 
 test.describe.configure({ mode: "serial" });
+// A call the edge refuses fails what the member was doing, often with no sign of it (a sync that never starts): the
+// browser's calls are checked here, as the Bun tests check the page's own (apps/chat/test/matrix-calls.ts).
+test.afterEach(() => expect([...refused], "Matrix calls the edge refused").toEqual([]));
+test.afterAll(() => {
+  if (process.env["MATRIX_CALLS_OUT"]) writeFileSync(process.env["MATRIX_CALLS_OUT"], [...matrixCalls].join("\n"));
+});
 
 const a = { handle: env("MEMBER_1_HANDLE"), password: env("MEMBER_1_PASSWORD") } as Member;
 const b = { handle: env("MEMBER_2_HANDLE"), password: env("MEMBER_2_PASSWORD") } as Member;
+/** A member who signs in and makes their page private, and never opens chat. */
+const c = { handle: env("MEMBER_3_HANDLE"), password: env("MEMBER_3_PASSWORD") } as Member;
 
 test("1. member A signs in, adds a passkey and sets chat up in the box", async ({ browser }) => {
   await openBrowser(browser, a);
@@ -314,7 +337,7 @@ test("5. A fresh browser unlocks with the recovery key instead", async () => {
   await frame.getByRole("button", { name: "Use recovery key" }).click();
   // Without the chat passkey, the box asks for the unset.sh passkey step-up first; the page back from it opens the
   // menu again, whose Unlock messages opens the window with the key field.
-  await frame.getByRole("button", { name: "Confirm with a passkey" }).click();
+  await frame.getByRole("button", { name: "Confirm it's you" }).click();
   const field = frame.getByLabel("Recovery key");
   await expect(field.or(frame.getByRole("button", { name: "Unlock messages" })).first()).toBeVisible();
   if (!(await field.isVisible())) await frame.getByRole("button", { name: "Unlock messages" }).click();
@@ -479,6 +502,31 @@ test("11. A phone: More opens Messages first, the menu inset and the conversatio
   }
 });
 
+test("13. The Messages icon opens only the menu, in place; a conversation opens only when clicked", async () => {
+  const { page } = a;
+  // Pressed as soon as the icon shows, before the page may have finished loading its script.
+  await page.goto(`${WEB}/home`, { waitUntil: "commit" });
+  await page.getByRole("link", { name: /^Messages/ }).click();
+  const here = `${WEB}/home`;
+  const frame = box(page);
+  await readyBox(page);
+  const window = frame.getByRole("button", { name: "Minimise conversation" });
+  await expect(frame.getByRole("heading", { name: "Messages", level: 2, exact: true })).toBeVisible();
+  await framed(page, 1280);
+  expect(page.url()).toBe(here);
+  await expect(window).toBeHidden();
+  // Closed and opened again, still only the menu.
+  await page.getByRole("link", { name: /^Messages/ }).click();
+  await expect(page.locator(IFRAME)).toBeHidden();
+  await page.getByRole("link", { name: /^Messages/ }).click();
+  await expect(frame.getByRole("heading", { name: "Messages", level: 2, exact: true })).toBeVisible();
+  await expect(window).toBeHidden();
+  expect(page.url()).toBe(here);
+  await frame.getByRole("listitem").getByRole("button").first().click();
+  await expect(window).toBeVisible();
+  expect(page.url()).toBe(here);
+});
+
 test("6. Logging out of unset.sh with the box open ends the chat device", async () => {
   const { page } = a;
   const frame = box(page);
@@ -494,21 +542,24 @@ test("6. Logging out of unset.sh with the box open ends the chat device", async 
   await shot(page, "6-a-after-sign-out");
 });
 
-test("9. A member whose page is only theirs cannot be messaged, even from a page loaded before", async () => {
+test("9. A member whose page is only theirs, who never opened chat, can be sent a request", async ({ browser }) => {
+  await openBrowser(browser, c);
+  await signIn(c);
+  await choosePrivacy(c, "Only me");
   await forgetBrowser(b);
   await signIn(b);
-  await b.page.goto(`${WEB}/@${a.handle}`);
-  const message = b.page.getByRole("link", { name: "Message", exact: true });
-  await expect(message).toBeVisible();
-  await choosePrivacy(a, "Only you");
-  // B's page still shows the button; the API refuses the contact lookup behind it.
-  await message.click();
+  await b.page.goto(`${WEB}/@${c.handle}`);
+  await b.page.getByRole("link", { name: "Message", exact: true }).click();
   await expect(b.page.locator(IFRAME)).toBeVisible();
-  // The box is locked: its window shows the unlock at once, and then the link is answered.
+  // The box is locked: its window shows the unlock at once, and then the link is answered with the request.
   const frame = box(b.page);
   await frame.getByRole("button", { name: "Unlock with passkey" }).click();
-  await expect(frame.getByText("This member cannot be messaged.")).toBeVisible({ timeout: 15_000 });
-  await shot(b.page, "9-b-owner-only-refused");
+  const request = frame.getByRole("button", { name: "Send a request" });
+  await expect(request).toBeVisible({ timeout: 15_000 });
+  const created = b.page.waitForResponse((r) => r.url().endsWith("/_matrix/client/v3/createRoom"));
+  await request.click();
+  expect((await created).status()).toBe(200);
+  await shot(b.page, "9-b-request-to-private-member");
 });
 
 test("12. Settings › Security: Remove closes its dialog and removes only the passkey it was opened for", async () => {

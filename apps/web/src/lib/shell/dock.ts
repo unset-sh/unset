@@ -114,15 +114,14 @@ export function dmTarget(href: string, chatOrigin: string): string | null {
 }
 
 /**
- * A profile's Message link, or null: only for a signed-in member, with chat on, on a profile the viewer may read
- * (not `restricted`) that is not their own. Hiding it is presentation; the API refuses a contact it may not read.
+ * A profile's Message link, or null: only for a signed-in member, with chat on, on a profile that is not their own,
+ * whatever its privacy (anyone can be sent a request, Alex 2026-12-03). The API refuses a member who blocked them.
  */
 export function messageHref(page: {
   readonly chat: string | null;
   readonly viewer: string | null;
   readonly did: string;
-  readonly restricted: boolean;
 }): string | null {
-  if (page.chat === null || page.viewer === null || page.restricted || page.viewer === page.did) return null;
+  if (page.chat === null || page.viewer === null || page.viewer === page.did) return null;
   return dmHref(page.chat, page.did);
 }
