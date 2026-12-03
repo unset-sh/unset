@@ -113,6 +113,8 @@ export const chatClient = (session: ChatSession, baseUrl: string, cryptoCallback
     deviceId: session.deviceId,
     cryptoCallbacks,
     localTimeoutMs: REQUEST_DEADLINE_MS,
+    // No calls: without this a browser with WebRTC polls /voip/turnServer every minute, which the edge refuses.
+    disableVoip: true,
     // SAS only: emoji and decimal (matrix/verification.ts says why not QR).
     verificationMethods: [VerificationMethod.Sas],
   });
