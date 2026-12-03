@@ -40,6 +40,8 @@
   let oldKey = $state("");
   let oldKeyBusy = $state(false);
   let oldKeyOutcome = $state<"unlocked" | "wrong_key" | "failed" | null>(null);
+  /** The same screen for "Restore from my space": the key opens the copy the member's own space keeps. */
+  let fromSpace = $state(false);
   /** "Lost your passkey and recovery key?": what a reset means, before its hop. */
   let explainingLost = $state(false);
   let lostOffered = false;
@@ -240,6 +242,15 @@
     />
     {#if !dock}
       <footer class="mx-auto flex w-full max-w-3xl justify-end p-4">
+        {#if view.fromSpace !== undefined}
+          <Button
+            variant="ghost"
+            onclick={() => {
+              fromSpace = true;
+              askingOldKey = true;
+            }}>Restore from my space</Button
+          >
+        {/if}
         <Button variant="ghost" onclick={() => (askingOldKey = true)}>Unlock older messages</Button>
         <Button variant="ghost" onclick={() => (askingNewKey = true)}>Get a new recovery key</Button>
       </footer>
@@ -320,8 +331,10 @@
   {:else if view.kind === "ready" && askingOldKey}
     <SetupScreen
       eyebrow="Messages · Older messages"
-      title="Unlock older messages"
-      text="Enter a recovery key you used before a reset. The messages it locked open here, and then open with your current key too."
+      title={fromSpace ? "Restore from my space" : "Unlock older messages"}
+      text={fromSpace
+        ? "Your own space keeps an encrypted copy of your message keys. Enter the recovery key you had when it was made, and the messages it holds open here."
+        : "Enter a recovery key you used before a reset. The messages it locked open here, and then open with your current key too."}
     >
       <form
         id="old-key"
@@ -330,7 +343,7 @@
           event.preventDefault();
           if (view.kind !== "ready" || oldKeyBusy) return;
           oldKeyBusy = true;
-          oldKeyOutcome = await view.oldKey(oldKey);
+          oldKeyOutcome = await (fromSpace && view.fromSpace !== undefined ? view.fromSpace : view.oldKey)(oldKey);
           oldKeyBusy = false;
           if (oldKeyOutcome === "unlocked") oldKey = "";
         }}
@@ -339,8 +352,8 @@
           id="old-key-input"
           name="old-recovery-key"
           type="password"
-          aria-label="Old recovery key"
-          placeholder="Old recovery key"
+          aria-label={fromSpace ? "Recovery key" : "Old recovery key"}
+          placeholder={fromSpace ? "Recovery key" : "Old recovery key"}
           class="font-mono"
           autocomplete="off"
           spellcheck="false"
@@ -354,9 +367,13 @@
             <Feedback
               live
               title={oldKeyOutcome === "unlocked"
-                ? "Older messages unlocked"
+                ? fromSpace
+                  ? "Messages restored"
+                  : "Older messages unlocked"
                 : oldKeyOutcome === "wrong_key"
-                  ? "That key didn't open any older messages"
+                  ? fromSpace
+                    ? "That key doesn't open the copy in your space"
+                    : "That key didn't open any older messages"
                   : "Your older messages are still locked"}
               text={oldKeyOutcome === "unlocked"
                 ? "They now open with your current key too. Have another old key? Enter it as well."
@@ -369,7 +386,7 @@
       </form>
       {#snippet actions()}
         <Button size="lg" type="submit" form="old-key" disabled={oldKeyBusy}>
-          {oldKeyBusy ? "Unlocking…" : "Unlock older messages"}
+          {oldKeyBusy ? "Unlocking…" : fromSpace ? "Restore messages" : "Unlock older messages"}
         </Button>
         <Button
           size="lg"
@@ -377,6 +394,7 @@
           href={back ?? undefined}
           onclick={() => {
             askingOldKey = false;
+            fromSpace = false;
             oldKeyOutcome = null;
           }}>Done</Button
         >

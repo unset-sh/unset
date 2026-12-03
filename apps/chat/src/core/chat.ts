@@ -40,7 +40,8 @@ export type UnlockOutcome = "unlocked" | "wrong_key" | "unfinished" | "failed";
  * - ready: `conversations` is what the screens use; `names` looks up a partner's public name (old ADR 0107);
  *   `openWith` is the chat id a Message link asked for, "not_found" when the door had none,
  *   "rate_limited" when the door refused to look it up for now, or null; `newKey` replaces the recovery key; `oldKey`
- *   reads the history an earlier reset kept with the recovery key of that time.
+ *   reads the history an earlier reset kept with the recovery key of that time; `fromSpace` reads the encrypted copy
+ *   of the keys the member's own atproto space keeps.
  * - open_elsewhere: another tab of this browser holds chat; `useHere` takes it over.
  * - error: a fixed code, never a message from elsewhere.
  */
@@ -72,6 +73,8 @@ export type ChatState =
       readonly openWith: string | null;
       readonly newKey: () => void;
       readonly oldKey: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
+      /** Present once the member's own space holds a copy of their keys: it reads that copy with a recovery key. */
+      readonly fromSpace?: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
     }
   | { readonly kind: "open_elsewhere"; readonly useHere: () => void }
   | { readonly kind: "error"; readonly code: ErrorCode };

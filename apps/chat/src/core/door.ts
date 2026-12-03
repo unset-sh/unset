@@ -4,7 +4,7 @@
 // at redeem, and stay in this page's memory.
 import type { ChatSession, ErrorCode } from "./chat.ts";
 import type { ChatReport, ReportOutcome } from "./conversations.ts";
-import { fromBase64url, type PasskeyAnswer } from "./passkey-unlock.ts";
+import { fromBase64url, type PasskeyAnswer, toBase64url } from "./passkey-unlock.ts";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Answer = { readonly status: number; readonly body: Record<string, unknown> } | null;
@@ -12,7 +12,13 @@ type Answer = { readonly status: number; readonly body: Record<string, unknown> 
 /** How long any door call may take. */
 export const DOOR_DEADLINE_MS = 10_000;
 
-async function post(fetchFn: Fetch, path: string, body: unknown, keepalive = false): Promise<Answer> {
+async function post(
+  fetchFn: Fetch,
+  path: string,
+  body: unknown,
+  keepalive = false,
+  deadline = DOOR_DEADLINE_MS,
+): Promise<Answer> {
   try {
     const response = await fetchFn(path, {
       method: "POST",
@@ -23,7 +29,7 @@ async function post(fetchFn: Fetch, path: string, body: unknown, keepalive = fal
       cache: "no-store",
       redirect: "error",
       referrerPolicy: "no-referrer",
-      signal: AbortSignal.timeout(DOOR_DEADLINE_MS),
+      signal: AbortSignal.timeout(deadline),
     });
     const json: unknown = await response.json();
     return { status: response.status, body: typeof json === "object" && json !== null ? { ...json } : {} };
@@ -245,6 +251,41 @@ export async function reportPartner(
   const answer = await post(fetchFn, "/report", { deviceId, chatId, ...report });
   if (answer?.status === 429) return "rate_limited";
   return answer?.body.done === true ? "reported" : "failed";
+}
+
+/** How long a copy may take to reach or come back from the member's own PDS, through the door and the API. */
+const SPACE_COPY_DEADLINE_MS = 60_000;
+
+/**
+ * POST /space-copy/status: whether the member's PDS keeps their encrypted key copy (it has spaces and the grant
+ * reaches them), and when the last one was made; null when it does not, or nobody answered.
+ */
+export async function spaceCopyStatus(
+  fetchFn: Fetch,
+  deviceId: string,
+): Promise<{ readonly savedAt: number | null } | null> {
+  const body = (await post(fetchFn, "/space-copy/status", { deviceId }))?.body;
+  if (body?.available !== true) return null;
+  const savedAt = typeof body.savedAt === "string" ? Date.parse(body.savedAt) : Number.NaN;
+  return { savedAt: Number.isNaN(savedAt) ? null : savedAt };
+}
+
+/** POST /space-copy: the encrypted copy into the member's space, replacing the last; true once written. */
+export async function saveSpaceCopy(fetchFn: Fetch, deviceId: string, file: Uint8Array): Promise<boolean> {
+  const answer = await post(
+    fetchFn,
+    "/space-copy",
+    { deviceId, file: toBase64url(file) },
+    false,
+    SPACE_COPY_DEADLINE_MS,
+  );
+  return answer?.body.saved === true;
+}
+
+/** POST /space-copy/read: the copy the member's space holds, or null with none or no answer. */
+export async function readSpaceCopy(fetchFn: Fetch, deviceId: string): Promise<Uint8Array | null> {
+  const file = (await post(fetchFn, "/space-copy/read", { deviceId }, false, SPACE_COPY_DEADLINE_MS))?.body.file;
+  return typeof file === "string" ? fromBase64url(file) : null;
 }
 
 /** sh.unset.profile `displayName` maxGraphemes. */

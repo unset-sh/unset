@@ -28,8 +28,9 @@ export type Authenticator = {
 const text = new TextEncoder();
 const sha256 = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", text.encode(value)));
 
+// A spread of a megabyte-long array overflows the call stack, so the string is built byte by byte.
 export const toBase64url = (bytes: Uint8Array): string =>
-  btoa(String.fromCharCode(...bytes))
+  btoa(bytes.reduce((binary, byte) => binary + String.fromCharCode(byte), ""))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");

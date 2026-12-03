@@ -36,7 +36,9 @@ import {
   readFacts,
   resetIdentity,
   resetLost,
+  restoreSpaceCopy,
   sameVault,
+  spaceCopy,
   storeKey,
   unlock,
   unlockArchived,
@@ -61,6 +63,8 @@ const RETRY_MS = 30_000;
 const REQUEST_DEADLINE_MS = 30_000;
 /** How often a setup renews its claim, which the door holds two minutes (apps/chat-door domain/setup.ts). */
 const CLAIM_RENEW_MS = 30_000;
+/** The least time between two copies of the keys into the member's space, apart from those a new key makes. */
+const SPACE_COPY_MS = 3_600_000;
 
 export type ChatOptions = {
   /** The page's own origin: the edge sends /_matrix/client/* to the homeserver. */
@@ -86,6 +90,12 @@ export type ChatOptions = {
     readonly pushKey: () => Promise<PushTarget | null>;
     readonly logOut: () => Promise<boolean>;
     readonly names: (chatId: string) => Promise<string | null>;
+    /** The encrypted key copy in the member's own space; `status` is null where their PDS keeps none. */
+    readonly spaceCopy?: {
+      readonly status: () => Promise<{ readonly savedAt: number | null } | null>;
+      readonly save: (file: Uint8Array) => Promise<boolean>;
+      readonly read: () => Promise<Uint8Array | null>;
+    };
   } & SafetyDoor;
   /** A Message link's chat id, "not_found", "rate_limited", or null; handed to the ready state. */
   readonly openWith: string | null;
@@ -140,11 +150,13 @@ export async function openChat(
   const backupPending = followBackup(client);
   let retrying: ReturnType<typeof setInterval> | undefined;
   let renewing: ReturnType<typeof setInterval> | undefined;
+  let copying: ReturnType<typeof setInterval> | undefined;
   const chat: Chat = {
     stop: () => {
       stopped = true;
       clearInterval(retrying);
       clearInterval(renewing);
+      clearInterval(copying);
       client.stopClient();
     },
     logOut: async () => {
@@ -218,6 +230,32 @@ export async function openChat(
   };
   const unclaimed = (claimed: ClaimOutcome) => (claimed === "elsewhere" ? tell(elsewhere) : fail("unavailable"));
   const conversations = createConversations(client, crypto, session.userId, options.seen, options.door);
+  // The last copy in the member's space as the door last said, null where their PDS keeps none. Copies run one at a
+  // time, so one asked for while another runs sees the time that one saved.
+  let spaceSaved: number | null = null;
+  let copies = Promise.resolve();
+  const copyToSpace = (force: boolean) => {
+    const door = options.door.spaceCopy;
+    if (door === undefined) return copies;
+    copies = copies
+      .then(async () => {
+        const offered = spaceSaved !== null;
+        const status = await door.status();
+        spaceSaved = status?.savedAt ?? null;
+        const due = force || spaceSaved === null || Date.now() - spaceSaved >= SPACE_COPY_MS;
+        if (status !== null && due && !stopped) {
+          const file = await spaceCopy(keys, session.userId).catch(() => null);
+          if (file !== null && (await door.save(file))) spaceSaved = Date.now();
+        }
+        if ((spaceSaved !== null) !== offered) await report();
+      })
+      .catch(() => undefined);
+    return copies;
+  };
+  const fromSpace = async (typed: string) => {
+    const file = await options.door.spaceCopy?.read();
+    return file == null ? "failed" : restoreSpaceCopy(keys, file, typed);
+  };
   let pusher: Promise<unknown> | undefined;
   // Each report makes earlier ones stale, so trust events arriving together start one setup, never a second key.
   let latest = 0;
@@ -244,6 +282,10 @@ export async function openChat(
       return tell({ kind: "locked", unlock: tryKey, ...(options.box ? {} : { lost: options.door.lost }) });
     pusher ??= options.door.pushKey().then((target) => target && registerPusher(client, target));
     retrying ??= setInterval(() => retryFailed(client, crypto), RETRY_MS);
+    if (copying === undefined) {
+      copying = setInterval(() => void copyToSpace(false), SPACE_COPY_MS);
+      void copyToSpace(false);
+    }
     tell({
       kind: "ready",
       conversations,
@@ -251,6 +293,7 @@ export async function openChat(
       openWith: options.openWith,
       newKey: () => void setUp(facts, true),
       oldKey: (typed) => unlockArchived(keys, session.userId, typed),
+      ...(spaceSaved === null ? {} : { fromSpace }),
     });
   };
   const tryKey = async (typed: string): Promise<UnlockOutcome> => {
@@ -353,6 +396,8 @@ export async function openChat(
     if (replacing && !(await options.door.archive().catch(() => false))) return fail("setup_failed");
     if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return fail("setup_failed");
     await release(true);
+    // A new key makes a new backup key, which the last copy in the space does not open.
+    void copyToSpace(true);
     if (key.encodedPrivateKey !== undefined) await withKey(key.encodedPrivateKey, true);
     busy = false;
     await report();

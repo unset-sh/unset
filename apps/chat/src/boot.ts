@@ -19,13 +19,16 @@ import {
   logOutDevice,
   publicNames,
   pushKey,
+  readSpaceCopy,
   redeem,
   type Redeemed,
   releaseOnHide,
   releaseSetup,
   reportPartner,
+  saveSpaceCopy,
   setupInterrupted,
   signInPasskeys,
+  spaceCopyStatus,
 } from "./core/door.ts";
 import {
   addPasskey,
@@ -193,6 +196,11 @@ async function run(
       names: publicNames(door, session.deviceId),
       block: (chatId) => blockPartner(door, session.deviceId, chatId),
       report: (chatId, report) => reportPartner(door, session.deviceId, chatId, report),
+      spaceCopy: {
+        status: () => spaceCopyStatus(door, session.deviceId),
+        save: (file) => saveSpaceCopy(door, session.deviceId, file),
+        read: () => readSpaceCopy(door, session.deviceId),
+      },
     },
     openWith,
     resetEnvelope: redeemed.resetEnvelope,

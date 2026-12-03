@@ -13,6 +13,7 @@ import type {
 import { type MatrixClient, MatrixError, Method } from "matrix-js-sdk/lib/matrix.js";
 import type { SecretStorageKeyDescriptionAesV1 } from "matrix-js-sdk/lib/secret-storage.js";
 import decryptAESSecretStorageItem from "matrix-js-sdk/lib/utils/decryptAESSecretStorageItem.js";
+import encryptAESSecretStorageItem from "matrix-js-sdk/lib/utils/encryptAESSecretStorageItem.js";
 import type { UnlockOutcome } from "../core/chat.ts";
 
 export type KeyFacts = {
@@ -415,4 +416,77 @@ export async function unlock(keys: Keys, userId: string, typed: string): Promise
     return "failed";
   }
   return "unlocked";
+}
+
+/** The copy's name: the HKDF info its room keys are encrypted under, as a vault secret's name is. */
+const SPACE_COPY = "sh.unset.chat.keyBackup";
+/** A stock PDS's blob upload limit (@atproto/pds 0.6.0 config `blobUploadLimit`); the lexicon's maxSize. */
+export const SPACE_COPY_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The member's copy of their room keys for their own space (lexicons/sh/unset/chat/keyBackup.json), all in the SDK's
+ * own secret storage format (m.secret_storage.v1.aes-hmac-sha2): the room keys (`exportRoomKeysAsJson`) under the
+ * backup key this browser holds since its unlock, then beside them the vault's own copy of that backup key, which only
+ * the recovery key opens, and that key's description to check a typed key against. So the file alone, with the
+ * recovery key, reads the history even when the chat server lost the vault and the backup. Null when this browser
+ * holds no backup key, or one the current backup does not take (another browser made a new key), or the file would
+ * pass the limit. shortcut: a history past 5 MiB of keys is not copied; split it over records when one shows.
+ */
+export async function spaceCopy({ client, crypto }: Keys, userId: string): Promise<Uint8Array | null> {
+  const [backupKey, info, stored] = await Promise.all([
+    crypto.getSessionBackupPrivateKey(),
+    crypto.getKeyBackupInfo(),
+    accountData(client, userId, "m.secret_storage.default_key"),
+  ]);
+  const keyId = typeof stored?.key === "string" ? stored.key : null;
+  if (backupKey === null || info === null || keyId === null) return null;
+  // getBackupDecryptor refuses a key that is not the backup's (rust-crypto.ts, "does not match").
+  const decryptor = await (crypto as CryptoBackend).getBackupDecryptor(info, backupKey).catch(() => null);
+  if (decryptor === null) return null;
+  decryptor.free();
+  const [key, vaulted] = await Promise.all([
+    accountData(client, userId, `m.secret_storage.key.${keyId}`),
+    accountData(client, userId, "m.megolm_backup.v1"),
+  ]);
+  const wrapped = (vaulted?.encrypted as Record<string, unknown> | undefined)?.[keyId];
+  if (key == null || wrapped === undefined) return null;
+  const roomKeys = await encryptAESSecretStorageItem(
+    await crypto.exportRoomKeysAsJson(),
+    new Uint8Array(backupKey),
+    SPACE_COPY,
+  );
+  const file = new TextEncoder().encode(JSON.stringify({ v: 1, keyId, key, backupKey: wrapped, roomKeys }));
+  return file.byteLength <= SPACE_COPY_MAX_BYTES ? file : null;
+}
+
+/**
+ * "Restore from my space": the copy opened with the typed recovery key (checked against the key it names, so a wrong
+ * one reads nothing), and its room keys imported as unlockArchived does, so the SDK also backs them up again.
+ */
+export async function restoreSpaceCopy(
+  { client, crypto }: Keys,
+  file: Uint8Array,
+  typed: string,
+): Promise<"unlocked" | "wrong_key" | "failed"> {
+  let key: Uint8Array<ArrayBuffer>;
+  try {
+    key = decodeRecoveryKey(typed.replace(/\s+/g, ""));
+  } catch {
+    return "wrong_key";
+  }
+  try {
+    const copy = JSON.parse(new TextDecoder().decode(file)) as {
+      v?: unknown;
+      key: never;
+      backupKey: never;
+      roomKeys: never;
+    };
+    if (copy.v !== 1) return "failed";
+    if (!(await client.secretStorage.checkKey(key, copy.key))) return "wrong_key";
+    const backupKey = decodeBase64(await decryptAESSecretStorageItem(copy.backupKey, key, "m.megolm_backup.v1"));
+    await crypto.importRoomKeysAsJson(await decryptAESSecretStorageItem(copy.roomKeys, backupKey, SPACE_COPY));
+    return "unlocked";
+  } catch {
+    return "failed";
+  }
 }
