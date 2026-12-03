@@ -146,6 +146,18 @@ export const chatSessionEnd = app.table("chat_session_end", {
 });
 
 /**
+ * An account whose unset.sh account was deleted, so people search stops listing it although its public profile record
+ * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (domains/account
+ * erasure.ts), and only until the account signs in again.
+ */
+export const erasedMember = app.table("erased_member", {
+  did: did().primaryKey(),
+  erasedAt: timestamp("erased_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});
+
+/**
  * A member's "Search and AI" choices (Settings › Privacy): may search engines list their public page, may the named AI
  * search crawlers show it, and an optional title and description for search results. How unset.sh serves the page to
  * crawlers, not who may read it, and the override must not be public before the member opts in, so it is app data

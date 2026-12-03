@@ -56,6 +56,7 @@ describe("member rows", () => {
     await rows.forget(gone);
     expect(await countsOf(gone)).toBe("0|0|0|0|0");
     expect(await countsOf(kept)).toBe("1|1|2|1|1");
+    expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
   test("a member with no session left still loses the rest", async () => {
@@ -68,6 +69,7 @@ describe("member rows", () => {
     // A DID column, or a Better Auth user or session id, in a table that is not erasure's own list. oauth_session is
     // the AT Protocol token set, which the grant's end deletes (domains/account/erasure.ts). chat_session_end holds the
     // ended sessions the door has yet to end, keyed by a session that no longer exists; the door's answer deletes each.
+    // erased_member is what erasure keeps: the DID, so people search stops listing it.
     const found = await admin(`
       SELECT c.table_name || '.' || c.column_name
         FROM information_schema.columns c
@@ -78,6 +80,7 @@ describe("member rows", () => {
       "chat_account.did",
       "chat_session_end.session_id",
       "discoverability.did",
+      "erased_member.did",
       "notification.user_id",
       "notification_account_seen.user_id",
       "notification_session_seen.session_id",

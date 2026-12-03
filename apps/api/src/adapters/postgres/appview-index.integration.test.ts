@@ -62,5 +62,8 @@ describe("the AppView index", () => {
     // A LIKE wildcard in the words is a plain character.
     expect(await handles("a_")).toEqual(["grace.test"]);
     expect(await handles(null)).toHaveLength(3);
+    // Someone who deleted their unset.sh account is no longer listed, though the index still holds their profile.
+    await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')`);
+    expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);
   });
 });

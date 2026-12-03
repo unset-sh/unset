@@ -1,5 +1,5 @@
-// Deleting a member's unset.sh account: everything unset.sh keeps about them goes, and its access to their AT Protocol
-// account ends. Their AT Protocol account and its records, the private space on their PDS included, stay on their
+// Deleting a member's unset.sh account: everything unset.sh keeps about them goes, but for their DID in a list people
+// search leaves out until they sign in again, and its access to their AT Protocol account ends. Their AT Protocol account and its records, the private space on their PDS included, stay on their
 // sign-in server; unset.sh never deletes them.
 //
 // No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
