@@ -76,4 +76,32 @@ describe("graph routes", () => {
     const old = await app(async () => ({ ok: false, failure: "scope_missing" })).handle(post(OTHER));
     expect(old.status).toBe(403);
   });
+
+  test("block and mute reach their own routes, not the follow and friend one", async () => {
+    const asked: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          block: async (_me: Did, other: Did) => (asked.push(`block ${other}`), { ok: true, value: undefined }),
+          unblock: async (_me: Did, other: Did) => (asked.push(`unblock ${other}`), { ok: true, value: undefined }),
+          mute: async (_me: Did, other: Did, on: boolean) => (
+            asked.push(`mute ${on} ${other}`),
+            { ok: true, value: undefined }
+          ),
+        } as never,
+      }),
+    );
+    for (const [method, path, on] of [
+      ["PUT", "block", true],
+      ["DELETE", "block", false],
+      ["PUT", "mute", true],
+      ["DELETE", "mute", false],
+    ] as const) {
+      const response = await app.handle(send(method, `/users/${OTHER}/${path}`));
+      expect(await response.json()).toEqual({ on });
+    }
+    expect(asked).toEqual([`block ${OTHER}`, `unblock ${OTHER}`, `mute true ${OTHER}`, `mute false ${OTHER}`]);
+  });
 });
