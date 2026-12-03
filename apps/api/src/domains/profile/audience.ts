@@ -2,8 +2,9 @@
 // audience's member space (sh.unset.space.followers, .friends, .chosen) holds a copy of the page listing the cards
 // that audience sees, whether the whole page is for it or only some cards are, and the space host checks its member
 // list on every read. The member edits in their private space as for any card that is not public; this copies the
-// result. shortcut: a card's pictures stay in the private space, so viewers see the card without them;
-// copy the image records with it when pictures in audience pages are wanted.
+// result. A card's pictures stay in the private space: unset shows them to whoever the audience space shows the card
+// (GET /users/:actor/images). shortcut: another app reading the audience space gets the card without its pictures;
+// copy the image records into the audience space when another app shows these pages.
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import type { DocumentWrite } from "./page-commit.ts";

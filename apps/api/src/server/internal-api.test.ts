@@ -1971,10 +1971,25 @@ describe("a library image", () => {
     }
   });
 
-  test("a_private_cards_picture_is_read_from_the_space_for_a_caller_who_may_see_it_and_nobody_else", async () => {
+  test("a_picture_outside_the_repo_is_shown_only_through_a_card_the_caller_is_shown_that_names_it", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const card = (cid: string) =>
+      ({ type: "image", image: { image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid }, alt: "" } }) as never;
     const asked: string[] = [];
     const base = testDeps();
-    const app = (viewer: string | null, decision: "allow" | "deny", blocked: boolean | null = false) =>
+    const app = ({
+      viewer,
+      decision = "allow",
+      blocked = false,
+      privateCards = [card(VERSION)],
+      followerCards = null,
+    }: {
+      viewer: string | null;
+      decision?: "allow" | "deny";
+      blocked?: boolean | null;
+      privateCards?: never[];
+      followerCards?: never[] | null;
+    }) =>
       internalApi(
         testDeps({
           graph: {
@@ -1983,6 +1998,10 @@ describe("a library image", () => {
               blocked === null
                 ? { ok: false, failure: "pds_unreachable" }
                 : { ok: true, value: { blocked, muted: false } },
+            side: async (_viewer, _owner, kind) => ({
+              ok: true,
+              value: kind === "follow" && followerCards !== null ? "accepted" : "none",
+            }),
           },
           libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
           privateImages: {
@@ -1991,21 +2010,36 @@ describe("a library image", () => {
               return { ok: true, bytes: FILE };
             },
           },
+          publicProfiles: {
+            read: async () => ({
+              ok: true,
+              profile: { did: DID, handle: "owner.test" },
+              cards: [],
+              visibility: "public",
+            }),
+          },
+          privatePages: { read: async () => ({ ok: true, cards: privateCards }) },
+          audiencePages: {
+            read: async (_viewer, _owner, audience) =>
+              audience === "followers" && followerCards !== null
+                ? { ok: true, cards: followerCards }
+                : { ok: false, reason: "forbidden" },
+          },
           sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
           authorizer: { may: async () => decision },
         }),
       );
-    expect((await read(app(null, "allow"))).status).toBe(404);
-    expect((await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "deny"))).status).toBe(404);
+    expect((await read(app({ viewer: null }))).status).toBe(404);
+    expect((await read(app({ viewer: OTHER, decision: "deny" }))).status).toBe(404);
+    expect((await read(app({ viewer: OTHER, privateCards: [card("bafyother")] }))).status).toBe(404);
+    expect((await read(app({ viewer: OTHER, blocked: true }))).status).toBe(404);
+    expect((await read(app({ viewer: OTHER, blocked: null }))).status).toBe(404);
     expect(asked).toEqual([]);
-    const member = await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "allow"));
+    const member = await read(app({ viewer: OTHER }));
     expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
-    expect((await read(app(DID, "deny"))).status).toBe(200);
-    expect(asked).toEqual([DID, DID]);
-    // Someone the owner blocked, or a block that cannot be read: refused before the space is read.
-    expect((await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "allow", true))).status).toBe(404);
-    expect((await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "allow", null))).status).toBe(404);
-    expect(asked).toEqual([DID, DID]);
+    expect((await read(app({ viewer: OTHER, decision: "deny", followerCards: [card(VERSION)] }))).status).toBe(200);
+    expect((await read(app({ viewer: DID, decision: "deny", privateCards: [] }))).status).toBe(200);
+    expect(asked).toEqual([DID, DID, DID]);
   });
 
   test("an_avatar_is_read_by_owner_did_and_blob_cid", async () => {

@@ -4,13 +4,15 @@
 // answers anyone the file of a library image, read from its owner's PDS, for web to show on a page.
 import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Pixels } from "../../domains/image/image.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { GraphPort } from "../graph/service.ts";
+import type { AudiencePagesPort, PrivatePagesPort, PublicProfilesPort } from "../profile/service.ts";
+import { createVisibleCards, showsImage } from "../profile/visible-cards.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   AvatarParams,
@@ -56,10 +58,32 @@ export type ImageDeps = {
   readonly libraryImages: LibraryImagesPort;
   readonly privateImages: PrivateImagesPort;
   readonly authorizer: Authorizer;
-  readonly graph: Pick<GraphPort, "safety">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
+  readonly publicProfiles: PublicProfilesPort;
+  readonly privatePages: PrivatePagesPort;
+  readonly audiencePages: AudiencePagesPort;
 };
 
-export function imageRoutes({ sessions, images, libraryImages, privateImages, authorizer, graph }: ImageDeps) {
+export function imageRoutes({
+  sessions,
+  images,
+  libraryImages,
+  privateImages,
+  authorizer,
+  graph,
+  publicProfiles,
+  privatePages,
+  audiencePages,
+}: ImageDeps) {
+  const visible = createVisibleCards({ privatePages, authorizer, audiencePages, graph });
+  /** Whether `viewer` is shown a card of `owner`'s that names this version of the picture. */
+  const embedSeen = async (viewer: Did, owner: Did, rkey: string, cid: string) => {
+    if (viewer === owner) return true;
+    const page = await publicProfiles.read(owner);
+    if (!page.ok) return false;
+    const seen = await visible.seen(viewer, owner, page);
+    return seen.ok && showsImage(seen.cards, owner, rkey, cid);
+  };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. Web's receive.ts claims the member
   // before reading a byte, which is what keeps one account from holding several 30 MB bodies.
@@ -85,7 +109,7 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken. `not_found`: no such DID, record, version or file, or the picture check refused it. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken. A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
             "be read, or no picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
@@ -93,25 +117,14 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
       },
       async ({ params, request, set, status }) => {
         let result = await libraryImages.read(params.actor, params.rkey, params.cid);
-        // Not in the repo: a private card's picture, for a signed-in caller who may see the owner's private cards and
-        // whom the owner did not block (a block that cannot be read counts as one, as on the profile).
-        // shortcut: the picture is shown to anyone who may see any of them, since its card's own level is not looked up;
-        // its address (the record's CID) appears only in the cards that caller is shown. Check the card once the
-        // image names it.
+        // Not in the repo: a picture in the owner's personal space, private wherever it is not embedded. It is shown
+        // to the owner, and to a signed-in viewer only through a card of the owner's that viewer is shown and that
+        // names this very version, so the card's audience decides (profile/visible-cards.ts).
         if (!result.ok && result.reason === "not_found") {
           const viewer = await sessions.current(request.headers);
           const owner = parseDid(params.actor);
-          if (viewer !== null && owner !== null) {
-            const unblocked = async () => {
-              const read = await graph.safety(owner, viewer.did as Did).catch(() => null);
-              return read?.ok === true && !read.value.blocked;
-            };
-            const allowed =
-              viewer.did === owner ||
-              ((await authorizer.may(principalOf(viewer), "read_signed_in", ownProfile(owner))) === "allow" &&
-                (await unblocked()));
-            if (allowed) result = await privateImages.read(owner, params.rkey, params.cid);
-          }
+          if (viewer !== null && owner !== null && (await embedSeen(viewer.did as Did, owner, params.rkey, params.cid)))
+            result = await privateImages.read(owner, params.rkey, params.cid);
         }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
