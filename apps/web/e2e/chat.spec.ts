@@ -110,6 +110,10 @@ async function openBox(page: Page) {
   await expect(page.locator(IFRAME)).toBeVisible();
 }
 
+/** Waits until the shell has sized the frame `width` wide: it follows the box's layout message a moment later. */
+const framed = (page: Page, width: number) =>
+  expect.poll(async () => (await page.locator(IFRAME).boundingBox())?.width).toBe(width);
+
 /** Its menu's rows, or that it has none: what the box shows once it is unlocked. */
 const rowsOf = (frame: FrameLocator) =>
   frame
@@ -403,20 +407,24 @@ test("10. The window: Figma's menu, minimised tab, drafts and delivery", async (
   if (!(await frame.getByRole("heading", { name: "Messages", level: 2, exact: true }).isVisible())) await icon.click();
   const row = frame.getByRole("listitem").getByRole("button").first();
   await expect(row).toContainText("Are you still there?");
+  await framed(page, 1280);
   await page.screenshot({ path: `${FIGMA}desktop_recent.png` });
   await row.click();
   await expect(composer).toBeFocused();
+  await framed(page, 360);
   await page.screenshot({ path: `${FIGMA}desktop_window.png` });
   // A draft outlasts minimising (desktop_minimized_draft) and the menu over the window (desktop_menu_with_draft).
   await composer.fill("I'll send it later today.");
   await frame.getByRole("button", { name: "Minimise conversation" }).click();
   await expect(frame.getByRole("button", { name: /Draft saved/ })).toBeFocused();
+  await framed(page, 228);
   await page.screenshot({ path: `${FIGMA}desktop_minimized_draft.png` });
   await frame.getByRole("button", { name: /Draft saved/ }).click();
   await expect(composer).toHaveValue("I'll send it later today.");
   await icon.click();
   await expect(frame.getByRole("button", { name: "Close Messages menu" })).toBeVisible();
   await expect(composer).toHaveValue("I'll send it later today.");
+  await framed(page, 1280);
   await page.screenshot({ path: `${FIGMA}desktop_menu_with_draft.png` });
   await noViolations(page, "unset.sh with the menu over a window");
   // Escape closes the menu and leaves the window and its draft.
@@ -428,10 +436,12 @@ test("10. The window: Figma's menu, minimised tab, drafts and delivery", async (
   await expect(composer).toHaveValue("");
   await expect(frame.getByRole("list", { name: "Messages" })).toContainText("I'll send it later today.");
   await expect(frame.getByRole("list", { name: "Messages" }).getByText("Sent", { exact: true })).toBeVisible();
+  await framed(page, 360);
   await page.screenshot({ path: `${FIGMA}desktop_sent.png` });
   // Minimised without a draft (desktop_minimized), then closed: focus goes back to the Messages icon.
   await frame.getByRole("button", { name: "Minimise conversation" }).click();
   await expect(frame.getByRole("button", { name: /Open conversation/ })).toBeVisible();
+  await framed(page, 228);
   await page.screenshot({ path: `${FIGMA}desktop_minimized.png` });
   await frame.getByRole("button", { name: /Open conversation/ }).click();
   await frame.getByRole("button", { name: "Close conversation" }).click();
