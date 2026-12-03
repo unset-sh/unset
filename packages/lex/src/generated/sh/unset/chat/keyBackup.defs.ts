@@ -25,6 +25,11 @@ type Main = {
   version: 1
 
   /**
+   * How many message keys the file holds, so a browser holding fewer does not replace it.
+   */
+  keyCount?: number
+
+  /**
    * When the copy was made.
    */
   createdAt: l.DatetimeString
@@ -42,6 +47,7 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
       maxSize: 5242880,
     }),
     version: /*#__PURE__*/ l.literal(1),
+    keyCount: /*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({ minimum: 0 })),
     createdAt: /*#__PURE__*/ l.string({ format: 'datetime' }),
   }),
 )

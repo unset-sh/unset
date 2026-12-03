@@ -21,6 +21,11 @@
             "const": 1,
             "description": "The file's format, so a later one can be told apart."
           },
+          "keyCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many message keys the file holds, so a browser holding fewer does not replace it."
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime",

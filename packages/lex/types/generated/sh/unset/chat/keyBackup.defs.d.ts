@@ -14,6 +14,10 @@ type Main = {
      */
     version: 1;
     /**
+     * How many message keys the file holds, so a browser holding fewer does not replace it.
+     */
+    keyCount?: number;
+    /**
      * When the copy was made.
      */
     createdAt: l.DatetimeString;
@@ -33,12 +37,22 @@ export declare const $build: {
         createdAt: l.DatetimeString;
         backup: l.BlobRef;
         version: 1;
+        keyCount?: number
+        /**
+         * When the copy was made.
+         */
+         | undefined;
         $type: "sh.unset.chat.keyBackup";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt: l.DatetimeString;
         backup: l.BlobRef;
         version: 1;
+        keyCount?: number
+        /**
+         * When the copy was made.
+         */
+         | undefined;
         $type: "sh.unset.chat.keyBackup";
     };
 };
@@ -46,6 +60,11 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
@@ -53,41 +72,76 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     createdAt: l.DatetimeString;
     backup: l.BlobRef;
     version: 1;
+    keyCount?: number
+    /**
+     * When the copy was made.
+     */
+     | undefined;
     $type: "sh.unset.chat.keyBackup";
 }>;
