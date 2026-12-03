@@ -10,6 +10,7 @@ import type { Pixels } from "../../domains/image/image.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
+import type { GraphPort } from "../graph/service.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   AvatarParams,
@@ -55,9 +56,10 @@ export type ImageDeps = {
   readonly libraryImages: LibraryImagesPort;
   readonly privateImages: PrivateImagesPort;
   readonly authorizer: Authorizer;
+  readonly graph: Pick<GraphPort, "safety">;
 };
 
-export function imageRoutes({ sessions, images, libraryImages, privateImages, authorizer }: ImageDeps) {
+export function imageRoutes({ sessions, images, libraryImages, privateImages, authorizer, graph }: ImageDeps) {
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. Web's receive.ts claims the member
   // before reading a byte, which is what keeps one account from holding several 30 MB bodies.
@@ -91,7 +93,8 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
       },
       async ({ params, request, set, status }) => {
         let result = await libraryImages.read(params.actor, params.rkey, params.cid);
-        // Not in the repo: a private card's picture, for a signed-in caller who may see the owner's private cards.
+        // Not in the repo: a private card's picture, for a signed-in caller who may see the owner's private cards and
+        // whom the owner did not block (a block that cannot be read counts as one, as on the profile).
         // shortcut: the picture is shown to anyone who may see any of them, since its card's own level is not looked up;
         // its address (the record's CID) appears only in the cards that caller is shown. Check the card once the
         // image names it.
@@ -99,9 +102,14 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
           const viewer = await sessions.current(request.headers);
           const owner = parseDid(params.actor);
           if (viewer !== null && owner !== null) {
+            const unblocked = async () => {
+              const read = await graph.safety(owner, viewer.did as Did).catch(() => null);
+              return read?.ok === true && !read.value.blocked;
+            };
             const allowed =
               viewer.did === owner ||
-              (await authorizer.may(principalOf(viewer), "read_signed_in", ownProfile(owner))) === "allow";
+              ((await authorizer.may(principalOf(viewer), "read_signed_in", ownProfile(owner))) === "allow" &&
+                (await unblocked()));
             if (allowed) result = await privateImages.read(owner, params.rkey, params.cid);
           }
         }

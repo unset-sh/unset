@@ -1970,9 +1970,17 @@ describe("a library image", () => {
 
   test("a_private_cards_picture_is_read_from_the_space_for_a_caller_who_may_see_it_and_nobody_else", async () => {
     const asked: string[] = [];
-    const app = (viewer: string | null, decision: "allow" | "deny") =>
+    const base = testDeps();
+    const app = (viewer: string | null, decision: "allow" | "deny", blocked: boolean | null = false) =>
       internalApi(
         testDeps({
+          graph: {
+            ...base.graph,
+            safety: async () =>
+              blocked === null
+                ? { ok: false, failure: "pds_unreachable" }
+                : { ok: true, value: { blocked, muted: false } },
+          },
           libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
           privateImages: {
             read: async (did) => {
@@ -1990,6 +1998,10 @@ describe("a library image", () => {
     const member = await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "allow"));
     expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
     expect((await read(app(DID, "deny"))).status).toBe(200);
+    expect(asked).toEqual([DID, DID]);
+    // Someone the owner blocked, or a block that cannot be read: refused before the space is read.
+    expect((await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "allow", true))).status).toBe(404);
+    expect((await read(app("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "allow", null))).status).toBe(404);
     expect(asked).toEqual([DID, DID]);
   });
 
