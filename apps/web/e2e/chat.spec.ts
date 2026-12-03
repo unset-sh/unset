@@ -633,6 +633,10 @@ test("12. Settings › Security: Remove closes its dialog and removes only the p
   await expect(removeButtons).toHaveCount(1);
 
   const chat = page.getByRole("region", { name: "Chat passkeys" });
+  // Rows tell passkeys added the same day apart by the time.
+  await expect(chat.getByRole("listitem").first()).toContainText(
+    /Added \w{3} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M UTC/,
+  );
   await chat
     .getByRole("button", { name: /^Remove the chat passkey/ })
     .first()

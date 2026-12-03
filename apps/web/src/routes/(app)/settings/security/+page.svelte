@@ -152,6 +152,9 @@
   const site = $derived(page.url.host);
   const chatSite = $derived(data.shell.chat === null ? null : new URL(data.shell.chat).host);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
+  // Chat passkeys carry no name, and several are often added the same day: the time tells them apart.
+  const moment = (iso: string) =>
+    `${new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
   const deviceRow = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between";
   const devicesError = $derived(form?.devicesError ?? data.devicesError);
@@ -284,11 +287,11 @@
                   <span class="font-medium">Chat passkey</span>
                   <span class="text-sm text-muted-foreground">
                     {#if chatSite !== null}For {chatSite} ·{/if} Added
-                    <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time>
+                    <time datetime={passkey.createdAt}>{moment(passkey.createdAt)}</time>
                   </span>
                   <span class="text-sm text-muted-foreground">
                     {#if passkey.lastUsedAt === null}Never used{:else}Last used <time datetime={passkey.lastUsedAt}
-                        >{day(passkey.lastUsedAt)}</time
+                        >{moment(passkey.lastUsedAt)}</time
                       >{/if}
                   </span>
                   {#if !passkey.unlocks}
@@ -304,13 +307,13 @@
                     variant="outline"
                     size="icon"
                     icon="delete"
-                    label="Remove the chat passkey added {day(passkey.createdAt)}"
+                    label="Remove the chat passkey added {moment(passkey.createdAt)}"
                     disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removing = {
                         id: passkey.id,
-                        name: `the chat passkey added ${day(passkey.createdAt)}`,
+                        name: `the chat passkey added ${moment(passkey.createdAt)}`,
                         chat: true,
                       };
                     }}
