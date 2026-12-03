@@ -39,10 +39,14 @@
     />
   {/if}
   {#if data.restricted}
-    <p>
-      {data.name} keeps this page for some people only. {data.signedIn
-        ? "Ask to follow to see it once they approve."
-        : "Signing in may show more."}
+    <p role="status">
+      {#if data.relations?.follow === "pending" || data.relations?.friend === "pending"}
+        Your request is waiting for {data.name} to approve it. Their page shows here once they do.
+      {:else if data.signedIn}
+        {data.name} keeps this page for some people only. Ask to follow to see it once they approve.
+      {:else}
+        {data.name} keeps this page for some people only. Signing in may show more.
+      {/if}
     </p>
   {/if}
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
