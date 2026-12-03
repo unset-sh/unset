@@ -230,7 +230,7 @@ describe("the welcome page", () => {
     expect(answer.body).toContain("Your corner");
     expect(answer.body).not.toContain('<nav aria-label="Main"');
     const links = [...answer.body.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
-    const visitor = links.find((link) => link[2]?.includes("Continue as a visitor"));
+    const visitor = links.find((link) => link[2]?.includes("Preview the early app"));
     expect(visitor).toBeDefined();
     expect(new URL(visitor?.[1] ?? "", ORIGIN).pathname).toBe("/home");
     expect((await call("/home")).status).toBe(200);

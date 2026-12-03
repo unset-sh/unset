@@ -59,17 +59,28 @@
         />
       {/if}
       <div class="grid min-w-0 gap-1">
-        <Card.Title
-          ><h1 class="truncate">
-            {data.profile?.displayName ??
-              (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
-          </h1></Card.Title
-        >
-        <Card.Description class="truncate">
-          {data.profile?.handle === undefined ? "Your page on the AT Protocol network." : `@${data.profile.handle}`}
-        </Card.Description>
+        {#if data.shell.signedIn}
+          <Card.Title
+            ><h1 class="truncate">
+              {data.profile?.displayName ??
+                (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
+            </h1></Card.Title
+          >
+          <Card.Description class="truncate">
+            {data.profile?.handle === undefined ? "Your page on the AT Protocol network." : `@${data.profile.handle}`}
+          </Card.Description>
+        {:else}
+          <Card.Title><h1>Early app preview</h1></Card.Title>
+          <Card.Description>A first look at Unset. No account needed.</Card.Description>
+        {/if}
       </div>
     </Card.Header>
+    {#if !data.shell.signedIn}
+      <Card.Content class="flex flex-col gap-4 text-sm text-muted-foreground">
+        <p>Sign in with your AT Protocol handle to set up your page.</p>
+        <p>Parts marked Soon aren’t ready yet.</p>
+      </Card.Content>
+    {/if}
     <Card.Footer class="gap-2">
       {#if data.shell.signedIn}
         {#if actor === null}
@@ -80,6 +91,7 @@
         {/if}
       {:else}
         <Button href={resolve("/login")}>Sign in</Button>
+        <Button href={resolve("/")} variant="outline" data-sveltekit-reload>Back to welcome</Button>
       {/if}
     </Card.Footer>
   </Card.Root>
