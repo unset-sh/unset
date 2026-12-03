@@ -218,17 +218,44 @@ describe("createChatServer", () => {
         return signsIn((p) => {
           if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
           if (p.endsWith("/m.ignored_user_list") && init?.method !== "PUT")
-            return Response.json({ ignored_users: { "@someone:unset.test": {} } });
+            return Response.json(written.at(-1) ?? { ignored_users: { "@someone:unset.test": {} } });
           return Response.json({});
         })(path);
       },
     });
-    expect(await chat.ignore(LOCAL, OTHER_LOCAL, true)).toBe(true);
-    expect(await chat.ignore(LOCAL, OTHER_LOCAL, false)).toBe(true);
+    expect(await chat.ignore(LOCAL, [OTHER_LOCAL], true)).toBe(true);
+    expect(await chat.ignore(LOCAL, [OTHER_LOCAL], false)).toBe(true);
     expect(written).toEqual([
       { ignored_users: { "@someone:unset.test": {}, [`@${OTHER_LOCAL}:unset.test`]: {} } },
       { ignored_users: { "@someone:unset.test": {} } },
     ]);
+    // Already listed: nothing is written, so a sync at every ticket costs no write.
+    expect(await chat.ignore(LOCAL, ["someone" as Localpart], true)).toBe(true);
+    expect(written).toHaveLength(2);
+  });
+
+  test("the sign-in is logged out when a call throws or Synapse errs mid-job", async () => {
+    for (const fail of [
+      () => Promise.reject(new Error("reset")),
+      () => Promise.resolve(Response.json({}, { status: 500 })),
+    ]) {
+      const paths: string[] = [];
+      const chat = createChatServer({
+        origin: "http://synapse:8008",
+        sign: createTicketSigner((await pair()).privateKey),
+        now: () => NOW,
+        fetch: async (url) => {
+          const path = new URL(String(url)).pathname;
+          paths.push(path);
+          if (path.endsWith("/m.ignored_user_list")) return fail();
+          return signsIn((p) =>
+            p.endsWith("/whoami") ? Response.json({ user_id: `@${LOCAL}:unset.test` }) : Response.json({}),
+          )(path);
+        },
+      });
+      expect(await chat.ignore(LOCAL, ["f".repeat(24) as Localpart], true)).toBe(false);
+      expect(paths.at(-1)).toBe("/_matrix/client/v3/logout");
+    }
   });
 
   test("deleting history stops at a version it could not delete, and keeps the archive for the retry", async () => {

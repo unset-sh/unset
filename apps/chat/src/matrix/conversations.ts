@@ -379,7 +379,6 @@ export function createConversations(
       const found = await facts(id);
       if (found === null || !(await safety.block(found.conversation.with))) return false;
       try {
-        await client.setIgnoredUsers([...new Set([...client.getIgnoredUsers(), found.conversation.with])]);
         await client.leave(id);
         return true;
       } catch {

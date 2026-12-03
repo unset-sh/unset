@@ -101,28 +101,41 @@ export type ChatServer = {
    * one, then the archive itself. True once done, or when there was none.
    */
   deleteHistory(localpart: Localpart): Promise<boolean>;
-  /** Adds `other` to the member's ignored users (`on`) or takes them off; true once the homeserver kept it. */
-  ignore(localpart: Localpart, other: Localpart, on: boolean): Promise<boolean>;
+  /** Adds `others` to the member's ignored users (`on`) or takes them off; true once the homeserver kept it. */
+  ignore(localpart: Localpart, others: readonly Localpart[], on: boolean): Promise<boolean>;
 };
 
-/** Matrix's ignored users (spec v1.18 "Ignoring Users"): the Synapse module refuses an invite from anyone listed. */
+/** Matrix's ignored users (spec v1.18 "Ignoring Users"): Synapse hides the invites and events of anyone listed. */
 export const IGNORED_TYPE = "m.ignored_user_list";
 
 /**
- * Keeps a block on the chat side: `me` ignores `other` there while the block stands. Nothing to do where chat is not
+ * Keeps blocks on the chat side: `me` ignores `other` there while the block stands. Nothing to do where chat is not
  * configured or either member has no chat account; false when the homeserver did not keep it.
  */
 export function createChatBlocks(
   store: Pick<ChatAccountStore, "find">,
   server: Pick<ChatServer, "ignore"> | undefined,
 ) {
-  return async (me: Did, other: Did, on: boolean): Promise<boolean> => {
-    if (server === undefined) return true;
-    const [mine, theirs] = await Promise.all([store.find(me), store.find(other)]);
-    // shortcut: someone with no chat row yet has no localpart to ignore; replay blocks against a row when it is drawn
-    // once a member from before chat turns up.
-    if (mine === null || theirs === null || mine.state === "deleted" || theirs.state === "deleted") return true;
-    return server.ignore(mine.localpart, theirs.localpart, on);
+  const open = async (did: Did) => {
+    const row = await store.find(did);
+    return row === null || row.state === "deleted" ? null : row.localpart;
+  };
+  return {
+    async keep(me: Did, other: Did, on: boolean): Promise<boolean> {
+      if (server === undefined) return true;
+      const [mine, theirs] = await Promise.all([open(me), open(other)]);
+      return mine === null || theirs === null || server.ignore(mine, [theirs], on);
+    },
+    /**
+     * Adds every member `me` blocked to their ignored users, again: a block whose chat step failed, or made before
+     * either side had chat, reaches chat at the blocker's next ticket.
+     */
+    async sync(me: Did, blocked: Iterable<string>): Promise<boolean> {
+      const mine = server === undefined ? null : await open(me);
+      if (server === undefined || mine === null) return true;
+      const theirs = (await Promise.all([...blocked].map((did) => open(did as Did)))).filter((l) => l !== null);
+      return theirs.length === 0 || server.ignore(mine, theirs, true);
+    },
   };
 }
 

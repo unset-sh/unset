@@ -432,7 +432,7 @@ const graph = createGraph({
       { reason, topic },
     );
   },
-  chat: (me, other, on) => chatBlocks(me, other, on),
+  chat: (me, other, on) => chatBlocks.keep(me, other, on),
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
@@ -511,6 +511,10 @@ const chat = createChat({
     if (sent !== "sent") log.warn("chat.notice_mail_failed", { reason });
   },
   ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
+  syncBlocks: async (did) => {
+    const hidden = await graph.hidden(did);
+    if (hidden.ok) await chatBlocks.sync(did, hidden.value.blocked);
+  },
   ...(doorKey
     ? {
         doorAsk: {

@@ -368,4 +368,12 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
     const six = Array.from({ length: 6 }, () => ({ mine: true, at: 0, text: "x" }));
     expect((await post("reports", { envelope: await sign(), reason: "spam", earlier: six })).status).toBe(422);
   });
+
+  test("earlier messages without the reported one are refused, so none goes out unframed", async () => {
+    const { reports, envelope, post } = await setup();
+    const token = await envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    const earlier = [{ mine: false, at: 0, text: "anything" }];
+    expect(await post("reports", { envelope: token, reason: "spam", earlier })).toMatchObject({ status: 400 });
+    expect(reports).toEqual([]);
+  });
 });

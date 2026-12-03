@@ -58,6 +58,7 @@ export const createTicketSigner =
     signEnvelope(key, kid, body);
 
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const done = async () => true;
 /** A device id of the door's form (16 of A-Z0-9) for the API's own short sign-in. */
 const serverDevice = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => DEVICE_ALPHABET[byte % 36]).join("");
@@ -103,24 +104,31 @@ export function createChatServer(options: {
     if (answer.status === 403 && answer.body.errcode === "M_USER_DEACTIVATED") return "deactivated";
     return answer.status === 200 && typeof answer.body.access_token === "string" ? answer.body.access_token : null;
   }
-  /** Runs `job` signed in on `deviceId`; an account Synapse deactivated has nothing left to end. */
-  async function signedIn(localpart: Localpart, deviceId: string, job: (token: string) => Promise<boolean>) {
+  /**
+   * Runs `job` signed in on `deviceId`, then logs that sign-in out whatever `job` did, so no token outlives it; an account
+   * Synapse deactivated has nothing left to end.
+   */
+  async function signedIn(localpart: Localpart, deviceId: string, job: (token: string) => Promise<boolean> = done) {
+    let token: string | null = null;
+    let kept = false;
     try {
-      const token = await signIn(localpart, deviceId);
-      if (token === "deactivated") return true;
-      return token !== null && (await job(token));
+      const signed = await signIn(localpart, deviceId);
+      if (signed === "deactivated") return true;
+      token = signed;
+      kept = token !== null && (await job(token));
     } catch {
-      return false;
+      // A throw is a no; the sign-in is still logged out below.
     }
+    return token !== null && (await logOut(token).catch(() => false)) && kept;
   }
-  // `/logout` deletes the device it is called with, every token on it included.
-  const logOut = async (token: string) => (await call("/logout", {}, token)).status === 200;
+  // `/logout` deletes the device it is called with, every token on it included; 401 means the token is already gone.
+  const logOut = async (token: string) => [200, 401].includes((await call("/logout", {}, token)).status);
 
   return {
     // The first sign-in makes the user (ticket_login.py); logging it out deletes its device, so none is left behind.
-    create: (localpart) => signedIn(localpart, serverDevice(), logOut),
+    create: (localpart) => signedIn(localpart, serverDevice()),
     // A sign-in on the device itself (Synapse keeps an existing device), then its own /logout.
-    endDevice: (localpart, deviceId) => signedIn(localpart, deviceId, logOut),
+    endDevice: (localpart, deviceId) => signedIn(localpart, deviceId),
     // The list from a sign-in of its own, then each device ended as endDevice ends one: no user-interactive auth.
     endDevices: (localpart) => {
       const own = serverDevice();
@@ -130,8 +138,8 @@ export function createChatServer(options: {
         const others =
           devices?.map((d) => d.device_id).filter((id): id is string => typeof id === "string" && id !== own) ?? null;
         const ended = [];
-        for (const id of others ?? []) ended.push(await signedIn(localpart, id, logOut));
-        return (await logOut(token)) && others !== null && ended.every(Boolean);
+        for (const id of others ?? []) ended.push(await signedIn(localpart, id));
+        return others !== null && ended.every(Boolean);
       });
     },
     // erase: true also forgets what the member sent, for anyone who joins later (Matrix spec, account deactivation).
@@ -153,45 +161,43 @@ export function createChatServer(options: {
       }),
     forceResetTicket: async (localpart) =>
       options.signErase === undefined ? null : ticket(options.signErase, localpart, { cmd: "force_reset" }),
-    // Read, changed and written back with the member's own sign-in: the module refuses invites from whoever is listed.
-    ignore: (localpart, other, on) =>
+    // Read, changed and written back with the member's own sign-in: Synapse hides whoever is listed from them.
+    // Written only when it changes, so the same list can be applied again at every ticket.
+    ignore: (localpart, others, on) =>
       signedIn(localpart, serverDevice(), async (token) => {
-        const changed = await (async () => {
-          const userId = (await call("/account/whoami", undefined, token)).body.user_id;
-          if (typeof userId !== "string") return false;
-          const path = `/user/${encodeURIComponent(userId)}/account_data/${IGNORED_TYPE}`;
-          const read = await call(path, undefined, token);
-          if (read.status !== 200 && read.status !== 404) return false;
-          const listed = read.body.ignored_users;
-          const users: Record<string, unknown> = {
-            ...(typeof listed === "object" && listed !== null && !Array.isArray(listed) ? listed : {}),
-          };
-          const otherId = `@${other}${userId.slice(userId.indexOf(":"))}`;
-          if (on) users[otherId] = {};
-          else delete users[otherId];
-          return (await call(path, { ignored_users: users }, token, "PUT")).status === 200;
-        })();
-        return (await logOut(token)) && changed;
+        const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+        if (typeof userId !== "string") return false;
+        const path = `/user/${encodeURIComponent(userId)}/account_data/${IGNORED_TYPE}`;
+        const read = await call(path, undefined, token);
+        if (read.status !== 200 && read.status !== 404) return false;
+        const listed = read.body.ignored_users;
+        const users: Record<string, unknown> = {
+          ...(typeof listed === "object" && listed !== null && !Array.isArray(listed) ? listed : {}),
+        };
+        const ids = others.map((other) => `@${other}${userId.slice(userId.indexOf(":"))}`);
+        if (ids.every((id) => Object.hasOwn(users, id) === on)) return true;
+        for (const id of ids) {
+          if (on) users[id] = {};
+          else delete users[id];
+        }
+        return (await call(path, { ignored_users: users }, token, "PUT")).status === 200;
       }),
     // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
     // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
     deleteHistory: (localpart) =>
       signedIn(localpart, serverDevice(), async (token) => {
-        const deleted = await (async () => {
-          const userId = (await call("/account/whoami", undefined, token)).body.user_id;
-          if (typeof userId !== "string") return false;
-          const current = await call("/room_keys/version", undefined, token);
-          if (current.status !== 200 && current.status !== 404) return false;
-          const below = current.status === 200 ? Number(current.body.version) : 0;
-          if (!Number.isSafeInteger(below)) return false;
-          for (let version = 1; version < below; version++) {
-            const gone = await call(`/room_keys/version/${version}`, undefined, token, "DELETE");
-            if (gone.status !== 200 && gone.status !== 404) return false;
-          }
-          const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
-          return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
-        })();
-        return (await logOut(token)) && deleted;
+        const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+        if (typeof userId !== "string") return false;
+        const current = await call("/room_keys/version", undefined, token);
+        if (current.status !== 200 && current.status !== 404) return false;
+        const below = current.status === 200 ? Number(current.body.version) : 0;
+        if (!Number.isSafeInteger(below)) return false;
+        for (let version = 1; version < below; version++) {
+          const gone = await call(`/room_keys/version/${version}`, undefined, token, "DELETE");
+          if (gone.status !== 200 && gone.status !== 404) return false;
+        }
+        const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
+        return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
       }),
   };
 }

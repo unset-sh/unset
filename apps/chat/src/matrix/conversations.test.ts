@@ -81,8 +81,6 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     setAccountData: () => Promise.resolve({}),
     sendTextMessage: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
     isUserIgnored: (id: string) => ignored.includes(id),
-    getIgnoredUsers: () => [...ignored],
-    setIgnoredUsers: (ids: string[]) => (ignored.splice(0, ignored.length, ...ids), Promise.resolve({})),
     leave: (id: string) => (left.push(id), Promise.resolve({})),
   }) as unknown as MatrixClient;
   const pinned: string[] = [];
@@ -101,7 +99,8 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     withdrawVerificationRequirement: (userId: string) => (withdrawn.push(userId), (now = "tofu"), Promise.resolve()),
   } as unknown as CryptoApi;
   const safety = {
-    block: (chatId: string) => (door.push(`block ${chatId}`), Promise.resolve(blocks)),
+    // As apps/api does: the block lands in the member's ignored users, which sync brings.
+    block: (chatId: string) => (door.push(`block ${chatId}`), blocks && ignored.push(chatId), Promise.resolve(blocks)),
     report: (chatId: string, report: unknown) => (door.push({ chatId, report }), Promise.resolve("reported" as const)),
   };
   const conversations = createConversations(client, crypto, ME, () => true, safety);
@@ -231,7 +230,7 @@ test("m.direct records a room for one person only", () => {
   });
 });
 
-test("block makes the app's block first, then ignores the other person and leaves; their request is not listed", async () => {
+test("block asks the app for the block, which ignores the other person, then leaves; their request is not listed", async () => {
   const { conversations, ignored, left, door } = standIn("invite", "join");
   expect(await conversations.block(ROOM as ConversationId)).toBe(true);
   expect(door).toEqual([`block ${THEM}`]);

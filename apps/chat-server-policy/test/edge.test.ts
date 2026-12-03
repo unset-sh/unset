@@ -134,6 +134,8 @@ const REFUSED: readonly [string, string][] = [
   ["PUT", `${C}/user/@u:unset.test/account_data/any.other.type`],
   // The archive is the only copy of an old key's vault: only the door appends to it (archive-vault), only the API empties it.
   ["PUT", `${C}/user/@u:unset.test/account_data/sh.unset.chat.archived_vaults`],
+  // Only the API writes it, beside the block record, so a chat token cannot undo a block.
+  ["PUT", `${C}/user/@u:unset.test/account_data/m.ignored_user_list`],
   ["POST", "/_synapse/client/unset/archive-vault"],
   ["PUT", `${C}/sendToDevice/m.secret.send/m1`],
   ["GET", "/_matrix/client/r0/sync"],

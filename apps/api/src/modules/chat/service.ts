@@ -131,6 +131,8 @@ export function createChat(deps: {
   readonly sign?: TicketSigner;
   /** The homeserver's client API; absent where chat is not configured. */
   readonly server?: Pick<ChatServer, "endDevice" | "forceResetTicket" | "deleteHistory">;
+  /** Adds the member's blocks to their ignored users on the homeserver again; absent, nothing is synced. */
+  readonly syncBlocks?: (did: Did) => Promise<unknown>;
   /** Writes a notice to the member's inbox, which `requesterSessionId`'s session cannot hide; absent, none is written. */
   readonly tell?: (did: Did, notice: ChatNotice, topic: string, requesterSessionId?: string) => Promise<void>;
   readonly count: ChatCountPort;
@@ -189,6 +191,8 @@ export function createChat(deps: {
         { did: viewer.did, localpart: account.localpart, sessionRef: await sessionRef(viewer.sessionId), state, gate },
         now(),
       );
+      // Not awaited: a slow homeserver or PDS never delays the sign-in, and the next ticket tries again.
+      void deps.syncBlocks?.(viewer.did).catch(() => undefined);
       return { ok: true, ticket: await deps.sign(body) };
     },
     contact: (did) => deps.accounts.readyLocalpart(did),

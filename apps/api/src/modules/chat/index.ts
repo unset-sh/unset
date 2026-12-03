@@ -354,7 +354,7 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
           description:
             "The envelope's fields are exactly `cmd: report`, `viewer`, `sessionRef` (as for blocks) and `localpart`. " +
             "Beside it, the reason and what the reporter's browser decrypted: the reported message and up to 5 " +
-            "before it. The report is the one `POST /reports` files, with the messages in its comment labelled as " +
+            "before it; earlier messages without the reported one are `invalid_request`. The report is the one `POST /reports` files, with the messages in its comment labelled as " +
             "the reporter's, cut to createReport's 2000 graphemes.",
           tags: ["chat"],
         },
@@ -366,6 +366,7 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, 
         if (found.partner === null) return status(404, problem(404, "not_found"));
         if (found.partner === found.viewer) return status(400, problem(400, "self"));
         if (report === undefined) return status(503, problem(503, "reports_unavailable"));
+        if (body.message === undefined && body.earlier.length > 0) return status(400, problem(400, "invalid_request"));
         const comment = chatReportComment(body.reason, body.message, body.earlier);
         const sent = await report(found.viewer, found.partner, body.reason, comment);
         return sent.ok ? status(201, { reported: true as const }) : refusal(status, sent.failure);

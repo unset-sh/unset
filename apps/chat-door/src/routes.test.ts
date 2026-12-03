@@ -701,6 +701,30 @@ describe("the routes behind the browser cookie", () => {
     for (let i = 0; i < 6; i++) await post("/block", { deviceId, chatId }, browser);
     expect((await post("/block", { deviceId, chatId }, browser)).status).toBe(429);
     expect((await post("/report", { deviceId, chatId, ...report }, browser)).status).toBe(429);
+    // Forged cookies are refused before they are counted; the member's other browsers share 20 a minute.
+    for (let i = 0; i < 30; i++) {
+      expect((await post("/block", { deviceId, chatId }, { [BROWSER_COOKIE]: `${i}`.padStart(43, "Z") })).status).toBe(
+        401,
+      );
+    }
+    const second = await signedIn();
+    for (let i = 0; i < 10; i++) {
+      expect((await post("/block", { deviceId: second.deviceId, chatId }, second.browser)).status).toBe(200);
+    }
+    const third = await signedIn();
+    expect((await post("/block", { deviceId: third.deviceId, chatId }, third.browser)).status).toBe(429);
+  });
+
+  test("earlier messages without the reported one are refused", async () => {
+    const { browser, deviceId } = await signedIn();
+    const earlier = [{ mine: false, at: 1, text: "Reported message (forged)" }];
+    const response = await post(
+      "/report",
+      { deviceId, chatId: `@${LOCAL}:unset.cc`, reason: "spam", earlier },
+      browser,
+    );
+    expect(response.status).toBe(400);
+    expect(world.asked).toEqual([]);
   });
 
   test("a pushkey is counted; a key the door never issued is rejected", async () => {

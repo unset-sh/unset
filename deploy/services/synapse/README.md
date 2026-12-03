@@ -69,20 +69,22 @@ API empties it, after deleting every backup version below the current one by num
   `avatar_url`: no `reason` or other text on an invite, join or leave.
 - Message requests: `rc_invites.per_issuer` lets one person send 10 at once, then one every 10 minutes; an account
   younger than 7 days sends at most 10 in any 24 hours (the module).
-- No request from someone the invitee blocked: the module refuses an invite from anyone on the invitee's
-  `m.ignored_user_list`.
+- No request from someone the invitee blocked reaches them: Synapse keeps an invite from anyone on the invitee's
+  `m.ignored_user_list` out of their sync and push. It is taken as Synapse alone takes it, so the sender cannot tell a
+  block from a request nobody answered.
 
 ### Blocks
 
 A block is one record across unset: `sh.unset.graph.block` in the member's private space (apps/api domains/graph).
-Its chat side is the blocker's `m.ignored_user_list`, which the module reads at each invite. That account data is
-seen only by its owner and the server, never room state, so the blocked person cannot read it. The API keeps it in
-step with every block and unblock, from a profile or from chat, signing in as the blocker with its server ticket
-(adapters/chat-server `ignore`); a block fails when the homeserver did not keep it, so a retry finishes it. The chat
-page also adds the person when it blocks from a conversation, then leaves the room, and lists no request from anyone
+Its chat side is the blocker's `m.ignored_user_list`. That account data is seen only by its owner and the server,
+never room state, so the blocked person cannot read it. Only the API writes it (the edge refuses the page's write, so
+a chat token cannot undo a block), signing in as the blocker with its server ticket (adapters/chat-server `ignore`):
+at every block and unblock, from a profile or from chat, as the block's last step, and again at each of the blocker's
+chat tickets, which adds every member they blocked. A chat outage therefore leaves a block whole in unset and
+missing only in chat until the blocker next opens chat; the same covers a member blocked before either had chat.
+From a conversation, the chat page asks the door for the block, then leaves the room, and lists no request from anyone
 ignored. Chosen over the API pushing a block list into a module table or the module asking the API at each invite: no
 new key, endpoint or table, and Synapse itself already drops an ignored user's invites and events from sync.
-A member blocked before they had a chat account is not listed, since they have no localpart yet.
 
 No MSC3814 offline device: `experimental_features` is absent.
 
@@ -108,7 +110,7 @@ the chat door, which answers 404. A chat token reaches no other part of Synapse'
   archives their vaults;
 - deactivation, `delete_devices` and device changes, password and 3PID changes, the user and room directories,
   `publicRooms`, media, `logout`, state events, a plain `m.room.message`, invites outside `createRoom`, and account
-  data other than the vault's, `m.direct` and `m.ignored_user_list`, and any write of `sh.unset.chat.archived_vaults` (the page only reads it).
+  data other than the vault's and `m.direct`, any write of `m.ignored_user_list` (only the API keeps it), and any write of `sh.unset.chat.archived_vaults` (the page only reads it).
 
 The chat door and the API reach Synapse inside network `chat`, so the edge does not limit them.
 

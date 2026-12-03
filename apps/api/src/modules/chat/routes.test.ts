@@ -75,6 +75,25 @@ describe("POST /me/chat/tickets", () => {
     expect(String(body.sessionRef)).not.toContain(SESSION_ID);
   });
 
+  test("each ticket syncs the member's blocks to chat, and a sync that fails never fails the ticket", async () => {
+    const synced: Did[] = [];
+    const chat = createChat({
+      viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+      stepUp: async () => "fresh",
+      accounts: memoryStore(new Map()),
+      sign: async () => "ticket",
+      count: async () => null,
+      syncBlocks: async (did) => {
+        synced.push(did);
+        throw new Error("homeserver down");
+      },
+    });
+    const app = internalApi(testDeps({ sessions: signedIn, chat }));
+    expect((await app.handle(ticketRequest())).status).toBe(201);
+    expect((await app.handle(ticketRequest())).status).toBe(201);
+    expect(synced).toEqual([ME, ME]);
+  });
+
   test("no session is 401, before anything else", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     const response = await app.handle(ticketRequest());

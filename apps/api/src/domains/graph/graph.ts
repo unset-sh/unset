@@ -319,7 +319,6 @@ export function createGraph(ports: GraphPorts) {
       if (me === other) return fail("self");
       const kept = await own.put(me, BLOCK, other, { $type: BLOCK, subject: other, createdAt: now() });
       if (!kept.ok) return fail(kept.failure);
-      if ((await ports.chat?.(me, other, true)) === false) return fail("failed");
       const barred = await members.bar(me, [other]);
       if (!barred.ok) return fail(barred.failure);
       for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
@@ -336,7 +335,8 @@ export function createGraph(ports: GraphPorts) {
         const removed = await own.remove(me, SIDE[kind], other);
         if (!removed.ok) return fail(removed.failure);
       }
-      return OK;
+      // Last, so a chat outage leaves only the chat side missing, which the blocker's next chat ticket adds.
+      return (await ports.chat?.(me, other, true)) === false ? fail("failed") : OK;
     },
 
     /**

@@ -100,8 +100,9 @@ const MAX_DID = 2048;
 /** Per browser and minute: contact and name lookups (a list of chats asks a name each), and sign-in redeems. */
 const LOOKUPS_PER_MINUTE = 120;
 const REDEEMS_PER_MINUTE = 10;
-/** Per browser and minute: blocks and reports, each a write on the member's PDS or to the moderators. */
+/** Per browser and minute, and per member across their browsers: blocks and reports, each a PDS or moderator write. */
 const SAFETY_PER_MINUTE = 10;
+const SAFETY_PER_MEMBER = 20;
 
 const Device = t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }, { additionalProperties: false });
 const SetupClaim = t.Object(
@@ -185,7 +186,11 @@ export function createDoor(deps: DoorDeps) {
   const lookupLimit = createLimit(LOOKUPS_PER_MINUTE, () => deps.now().getTime());
   const redeemLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
   const passkeyLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
-  const safetyLimit = createLimit(SAFETY_PER_MINUTE, () => deps.now().getTime());
+  const browserSafety = createLimit(SAFETY_PER_MINUTE, () => deps.now().getTime());
+  const memberSafety = createLimit(SAFETY_PER_MEMBER, () => deps.now().getTime());
+  // Counted only for a real device row, so forged cookies never fill the buckets real browsers share.
+  const safetyLimit = (browserHash: Uint8Array, row: { readonly did: string }) =>
+    browserSafety(hex(browserHash)) && memberSafety(row.did);
   /** A chat id on this server as its localpart, or null. */
   const localOf = (chatId: string) => {
     const suffix = `:${serverName}`;
@@ -488,9 +493,9 @@ export function createDoor(deps: DoorDeps) {
         },
         async ({ body, browserHash, status }) => {
           if (browserHash === null) return status(401, { code: "no_session" });
-          if (!safetyLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
+          if (!safetyLimit(browserHash, row)) return status(429, limited);
           const local = localOf(body.chatId);
           if (local === null) return status(404, { code: "not_found" });
           return safetyAnswer(await deps.lookups.block(row, local), status);
@@ -503,12 +508,13 @@ export function createDoor(deps: DoorDeps) {
         },
         async ({ body, browserHash, status }) => {
           if (browserHash === null) return status(401, { code: "no_session" });
-          if (!safetyLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
+          if (!safetyLimit(browserHash, row)) return status(429, limited);
           const local = localOf(body.chatId);
           if (local === null) return status(404, { code: "not_found" });
           const { reason, message, earlier } = body;
+          if (message === undefined && earlier.length > 0) return status(400, { code: "malformed" });
           const report = { reason, earlier, ...(message === undefined ? {} : { message }) };
           return safetyAnswer(await deps.lookups.report(row, local, report), status);
         },

@@ -203,17 +203,18 @@ describe("a new account sends at most 10 message requests a day", () => {
   });
 });
 
-describe("a request from someone the invitee ignores is refused", () => {
-  test("refused while on the invitee's m.ignored_user_list, taken again once off it", async () => {
+describe("a request from someone the invitee ignores", () => {
+  test("is taken as Synapse's own ignore takes it, and never reaches the invitee's sync", async () => {
     const [blocker, blocked] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
-    const ignore = (users: string[]) =>
-      call(blocker, "PUT", `/user/${encodeURIComponent(blocker.userId)}/account_data/m.ignored_user_list`, {
-        ignored_users: Object.fromEntries(users.map((user) => [user, {}])),
-      });
-    expect((await ignore([blocked.userId])).status).toBe(200);
-    expect(outcome(await call(blocked, "POST", "/createRoom", dm(blocker)))).toEqual(refused);
-    expect((await call(carol, "POST", "/createRoom", dm(blocker))).status).toBe(200);
-    expect((await ignore([])).status).toBe(200);
-    expect((await call(blocked, "POST", "/createRoom", dm(blocker))).status).toBe(200);
+    const put = call(blocker, "PUT", `/user/${encodeURIComponent(blocker.userId)}/account_data/m.ignored_user_list`, {
+      ignored_users: { [blocked.userId]: {} },
+    });
+    expect((await put).status).toBe(200);
+    const hidden = await call(blocked, "POST", "/createRoom", dm(blocker));
+    expect(hidden.status).toBe(200);
+    const shown = await call(carol, "POST", "/createRoom", dm(blocker));
+    expect(shown.status).toBe(200);
+    const invites = Object.keys(((await call(blocker, "GET", "/sync")).body.rooms as { invite?: object }).invite ?? {});
+    expect(invites).toEqual([shown.body.room_id as string]);
   });
 });

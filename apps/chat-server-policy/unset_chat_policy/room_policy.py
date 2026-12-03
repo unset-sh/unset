@@ -9,9 +9,9 @@ An allowlist, failing closed: an exception in a callback rejects the request too
 - `user_may_create_room` refuses room upgrades, whose synthesised body carries other keys.
 - `user_may_invite` and `user_may_join_room` refuse a third person: anyone with no membership event in the room
   once two people have one. Leave and ban count, so a room one person left never takes a newcomer.
-- `user_may_invite` refuses an invite from someone the invitee ignores: their `m.ignored_user_list` account data, which
-  only they and the server read, never room state. The chat page adds a person it blocks, and apps/api keeps the list
-  in step with blocks made anywhere in unset (adapters/chat-server `ignore`).
+- An invite from someone the invitee ignores (`m.ignored_user_list`, which apps/api keeps in step with unset's blocks)
+  is taken like any other, as Synapse takes it alone: Synapse keeps it out of the invitee's sync (handlers/sync.py)
+  and push (visibility.py), so the inviter cannot tell a block from a request nobody answered.
 - `user_may_invite` also throttles message requests from new accounts: an account younger than YOUNG_ACCOUNT_SECONDS
   sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_invites` limits everyone else.
 - `check_event_allowed` sees every event built for a local client, membership included:
@@ -43,7 +43,6 @@ MEGOLM_REQUIRED = frozenset({"algorithm", "ciphertext", "session_id"})
 MEGOLM_OPTIONAL = frozenset({"sender_key", "device_id"})
 CREATE_ROOM_KEYS = frozenset({"preset", "is_direct", "invite"})
 MEMBER = "m.room.member"
-IGNORED = "m.ignored_user_list"
 # displayname and avatar_url are the global profile: with allow_per_room_profiles off Synapse drops a client's own and
 # adds the profile's (synapse/handlers/room_member.py:806-812, 850-865). is_direct comes from /createRoom (room.py:1345).
 MEMBER_KEYS = frozenset({"membership", "is_direct", "displayname", "avatar_url"})
@@ -185,14 +184,9 @@ class RoomPolicy:
         return NOT_SPAM if frozenset(room_config) <= CREATE_ROOM_KEYS else Codes.FORBIDDEN
 
     async def user_may_invite(self, inviter: str, invitee: str, room_id: str) -> Verdict:
-        if await self.within_two(room_id, invitee) != NOT_SPAM or await self.ignores(invitee, inviter):
+        if await self.within_two(room_id, invitee) != NOT_SPAM:
             return Codes.FORBIDDEN
         return await self.young_quota(inviter)
-
-    async def ignores(self, user: str, other: str) -> bool:
-        ignored = await self.api.account_data_manager.get_global(user, IGNORED)
-        users = None if ignored is None else ignored.get("ignored_users")
-        return isinstance(users, Mapping) and other in users
 
     async def young_quota(self, inviter: str) -> Verdict:
         """A young account's invites in the last day, this one excluded, stay under YOUNG_INVITES_PER_DAY."""

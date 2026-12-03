@@ -8,7 +8,16 @@
 // The one change to the page's code: the Rust crypto store is in memory, since Bun has no IndexedDB
 // (initRustCrypto's own `useIndexedDB: false`). Every other call is the code the page ships.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { doorArchive, newLocalpart, resetAuth, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
+import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
+import type { Localpart } from "../../api/src/domains/chat/account.ts";
+import {
+  API_KEY,
+  doorArchive,
+  matrix,
+  newLocalpart,
+  resetAuth,
+  signIn as ticketSignIn,
+} from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
 import type { ChatReport, ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
 import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
@@ -82,6 +91,9 @@ globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) 
 
 const devices: Device[] = [];
 const blocked: string[] = [];
+/** apps/api's homeserver client, which alone keeps a block on the chat side. */
+const api = createChatServer({ origin: SYNAPSE, fetch: realFetch, sign: createTicketSigner(API_KEY) });
+const localOf = (userId: string) => userId.slice(1, userId.indexOf(":")) as Localpart;
 const reports: { by: string; chatId: string; report: ChatReport }[] = [];
 
 /** A member; their account is made by their first sign-in. */
@@ -125,8 +137,11 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
-        // The door's block and report stand in for apps/api's: the block is made, the report kept here.
-        block: (chatId) => (blocked.push(`${member.userId} ${chatId}`), Promise.resolve(true)),
+        // The door's block and report stand in for apps/api's: the block is made as the API makes it, the report kept here.
+        block: (chatId) => {
+          blocked.push(`${member.userId} ${chatId}`);
+          return api.ignore(member.localpart as Localpart, [localOf(chatId)], true);
+        },
         report: (chatId, report) => (reports.push({ by: member.userId, chatId, report }), Promise.resolve("reported")),
       },
       openWith: null,
@@ -544,7 +559,7 @@ describe("two members chat end to end", () => {
 });
 
 describe("block and report from chat", () => {
-  test("10. B blocks A: A's new request is refused; once unblocked, a request goes again", async () => {
+  test("10. B blocks A: A's new request never reaches B, who sees a later one; once unblocked, a request goes again", async () => {
     const [ann, ben] = [newMember(), newMember()];
     const [annDevice, benDevice] = await Promise.all([signIn(ann), signIn(ben)]);
     const [{ conversations: annChat }, { conversations: benChat }] = await Promise.all([
@@ -556,16 +571,26 @@ describe("block and report from chat", () => {
     expect(blocked).toEqual([`${ben.userId} ${ann.userId}`]);
     await until("B left", () => benDevice.client.getRoom(asked)?.getMyMembership() === "leave" || undefined);
     await until("B ignores A", () => benDevice.client.isUserIgnored(ann.userId) || undefined);
-    expect(await annChat.start(ben.userId)).toBeNull();
+    // Taken as Synapse's own ignore takes it, so A cannot tell; C's request, made after it, reaches B and A's does not.
+    const hidden = await annChat.start(ben.userId);
+    expect(hidden).not.toBeNull();
+    const cat = await ticketSignIn(SYNAPSE);
+    const later = await matrix(
+      SYNAPSE,
+      "POST",
+      "/createRoom",
+      { preset: "trusted_private_chat", is_direct: true, invite: [ben.userId] },
+      cat.token,
+    );
+    const laterId = String(later.body.room_id);
+    await until(
+      "C's request reaches B",
+      () => benDevice.client.getRoom(laterId)?.getMyMembership() === "invite" || undefined,
+    );
+    expect(benDevice.client.getRoom(hidden ?? "")).toBeNull();
 
-    // The unblock, as apps/api makes it with B's own sign-in (adapters/chat-server `ignore`).
-    const path = `/_matrix/client/v3/user/${encodeURIComponent(ben.userId)}/account_data/m.ignored_user_list`;
-    const cleared = await realFetch(`${SYNAPSE}${path}`, {
-      method: "PUT",
-      headers: { authorization: `Bearer ${benDevice.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ ignored_users: {} }),
-    });
-    expect(cleared.status).toBe(200);
+    // The unblock, as apps/api makes it; B's own token cannot (the edge refuses it).
+    expect(await api.ignore(ben.localpart as Localpart, [ann.localpart as Localpart], false)).toBe(true);
     await until("B no longer ignores A", () => !benDevice.client.isUserIgnored(ann.userId) || undefined);
     expect(await conversationBetween(annChat, benChat, ben.userId)).toBeTruthy();
   }, 120_000);

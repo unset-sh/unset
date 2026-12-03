@@ -239,27 +239,49 @@ describe("the ticket body", () => {
 
 describe("createChatBlocks", () => {
   const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+  const GONE = "did:plc:dddddddddddddddddddddddd" as Did;
   const rows = new Map<string, ChatAccount>([
     [DID, { localpart: "a".repeat(24) as Localpart, state: "ready" }],
     [OTHER, { localpart: "b".repeat(24) as Localpart, state: "pending" }],
+    [GONE, { localpart: "g".repeat(24) as Localpart, state: "deleted" }],
   ]);
   const find = async (did: Did) => rows.get(did) ?? null;
+  const recording = () => {
+    const calls: string[] = [];
+    const server = {
+      ignore: async (me: Localpart, others: readonly Localpart[], on: boolean) => (
+        calls.push(`${me} ${others} ${on}`),
+        true
+      ),
+    };
+    return { calls, server };
+  };
 
   test("the blocker ignores the blocked member's chat account, and stops on unblock", async () => {
-    const calls: string[] = [];
-    const blocks = createChatBlocks(
-      { find },
-      { ignore: async (me, other, on) => (calls.push(`${me} ${other} ${on}`), true) },
-    );
-    expect(await blocks(DID, OTHER, true)).toBe(true);
-    expect(await blocks(DID, OTHER, false)).toBe(true);
+    const { calls, server } = recording();
+    const blocks = createChatBlocks({ find }, server);
+    expect(await blocks.keep(DID, OTHER, true)).toBe(true);
+    expect(await blocks.keep(DID, OTHER, false)).toBe(true);
     expect(calls).toEqual([`${"a".repeat(24)} ${"b".repeat(24)} true`, `${"a".repeat(24)} ${"b".repeat(24)} false`]);
   });
 
   test("nothing to do without chat or a chat account on either side; a homeserver that did not keep it is false", async () => {
     const never = { ignore: async () => expect.unreachable() };
-    expect(await createChatBlocks({ find }, undefined)(DID, OTHER, true)).toBe(true);
-    expect(await createChatBlocks({ find }, never)(DID, "did:plc:cccccccccccccccccccccccc" as Did, true)).toBe(true);
-    expect(await createChatBlocks({ find }, { ignore: async () => false })(DID, OTHER, true)).toBe(false);
+    expect(await createChatBlocks({ find }, undefined).keep(DID, OTHER, true)).toBe(true);
+    expect(await createChatBlocks({ find }, never).keep(DID, "did:plc:cccccccccccccccccccccccc" as Did, true)).toBe(
+      true,
+    );
+    expect(await createChatBlocks({ find }, { ignore: async () => false }).keep(DID, OTHER, true)).toBe(false);
+  });
+
+  test("a sync ignores every blocked member with chat at once, and signs in for none when there is nobody", async () => {
+    const { calls, server } = recording();
+    const blocks = createChatBlocks({ find }, server);
+    expect(await blocks.sync(DID, [OTHER, GONE, "did:plc:cccccccccccccccccccccccc"])).toBe(true);
+    expect(calls).toEqual([`${"a".repeat(24)} ${"b".repeat(24)} true`]);
+    expect(await blocks.sync(DID, [GONE])).toBe(true);
+    expect(await blocks.sync(OTHER as Did, [])).toBe(true);
+    expect(await blocks.sync("did:plc:cccccccccccccccccccccccc" as Did, [OTHER])).toBe(true);
+    expect(calls).toHaveLength(1);
   });
 });

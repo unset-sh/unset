@@ -170,9 +170,16 @@ describe("blocks and mutes", () => {
     expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
     expect(await graph.unblock(A, B)).toEqual({ ok: true, value: undefined });
     expect(chat).toEqual([`${A} ignores ${B}`, `${A} unignores ${B}`]);
+    // Chat down: everything but the chat side is still done.
     const down = world(false, false);
+    await down.graph.ask(A, B, "friend");
+    await down.graph.answer(B, A, "friend", true);
+    await down.graph.inbox(A);
     expect(await down.graph.block(A, B)).toEqual({ ok: false, failure: "failed" });
     expect(await down.graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
+    expect([...down.list(A, "barred")]).toEqual([B]);
+    expect([...down.list(A, "sh.unset.space.friends")]).toEqual([]);
+    expect(await down.graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
     expect(await down.graph.unblock(A, B)).toEqual({ ok: false, failure: "failed" });
   });
 
