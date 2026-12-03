@@ -202,3 +202,18 @@ describe("a new account sends at most 10 message requests a day", () => {
     expect(outcome(await call(dave, "POST", "/createRoom", dm(carol)))).toEqual(refused);
   });
 });
+
+describe("a request from someone the invitee ignores is refused", () => {
+  test("refused while on the invitee's m.ignored_user_list, taken again once off it", async () => {
+    const [blocker, blocked] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    const ignore = (users: string[]) =>
+      call(blocker, "PUT", `/user/${encodeURIComponent(blocker.userId)}/account_data/m.ignored_user_list`, {
+        ignored_users: Object.fromEntries(users.map((user) => [user, {}])),
+      });
+    expect((await ignore([blocked.userId])).status).toBe(200);
+    expect(outcome(await call(blocked, "POST", "/createRoom", dm(blocker)))).toEqual(refused);
+    expect((await call(carol, "POST", "/createRoom", dm(blocker))).status).toBe(200);
+    expect((await ignore([])).status).toBe(200);
+    expect((await call(blocked, "POST", "/createRoom", dm(blocker))).status).toBe(200);
+  });
+});
