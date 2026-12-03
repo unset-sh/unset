@@ -439,11 +439,12 @@ test("5. A fresh browser unlocks with the recovery key instead", async () => {
 /** WCAG 2.2 AA, every rule axe tags for it, on `page` and its frames (the box included) in light and in dark. */
 async function noViolations(page: Page, name: string) {
   for (const theme of ["light", "dark"]) {
-    // Colors ease between themes; axe reads contrast only once every transition has ended.
+    // Colors ease between themes; axe reads contrast only once every transition has ended. A transition cancelled
+    // midway (its element changed again) rejects `finished` with AbortError, and has ended too.
     for (const frame of page.frames())
       await frame.evaluate(async (t) => {
         document.documentElement.setAttribute("data-theme", t);
-        await Promise.all(document.getAnimations().map((a) => a.finished));
+        await Promise.allSettled(document.getAnimations().map((a) => a.finished));
       }, theme);
     const { violations } = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
