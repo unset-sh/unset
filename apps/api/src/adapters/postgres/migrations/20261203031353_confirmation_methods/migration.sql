@@ -19,7 +19,9 @@ ALTER TABLE "auth"."user" ADD COLUMN "twoFactorEnabled" boolean DEFAULT true NOT
 ALTER TABLE "auth"."user" ADD COLUMN "securityEmail" text;--> statement-breakpoint
 ALTER TABLE "auth"."user" ADD COLUMN "securityEmailVerifiedAt" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "auth"."twoFactor" ADD CONSTRAINT "twoFactor_userId_fkey" FOREIGN KEY ("userId") REFERENCES "auth"."user"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "auth"."user" ADD CONSTRAINT "user_twoFactorEnabled_check" CHECK ("twoFactorEnabled");--> statement-breakpoint
-ALTER TABLE "auth"."user" ADD CONSTRAINT "user_securityEmail_check" CHECK (char_length("securityEmail") BETWEEN 3 AND 254);
+ALTER TABLE "auth"."user" ADD CONSTRAINT "user_twoFactorEnabled_check" CHECK ("twoFactorEnabled") NOT VALID;--> statement-breakpoint
+ALTER TABLE "auth"."user" VALIDATE CONSTRAINT "user_twoFactorEnabled_check";--> statement-breakpoint
+ALTER TABLE "auth"."user" ADD CONSTRAINT "user_securityEmail_check" CHECK (char_length("securityEmail") BETWEEN 3 AND 254) NOT VALID;--> statement-breakpoint
+ALTER TABLE "auth"."user" VALIDATE CONSTRAINT "user_securityEmail_check";
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."twoFactor" TO backend_auth;
