@@ -17,12 +17,12 @@ import {
   createPrivateRecord,
   createPrivateRecords,
   createSpaceCardRepo,
+  newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph } from "./domains/graph/graph.ts";
 import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts";
-import { TID } from "@atproto/common-web";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
@@ -361,7 +361,7 @@ const graph = createGraph({
     const read = await memberPreferences.get(did);
     return read.ok && read.preferences.follows === "anyone";
   },
-  newKey: () => TID.nextStr(),
+  newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
 const searchPeople: PeopleSearchPort = async (words) => (await appview.people(words, MAX_PEOPLE)).map(personOf);

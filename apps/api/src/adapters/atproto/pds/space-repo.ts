@@ -51,6 +51,9 @@ async function xrpc(agent: Agent, nsid: string, input: { readonly query: Json } 
 }
 
 /** The member's spaces: the private one is personal; the others are member lists the member keeps. */
+/** A new record key (a TID), for writers outside this file that name their own records. */
+export const newRecordKey = (): string => TID.nextStr();
+
 export const SPACE_POLICIES = {
   [PRIVATE_SPACE]: { $type: "com.atproto.personalspace.policy" },
   // Anyone signed in may leave a request or a notice; only the member reads them.
@@ -186,7 +189,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
       );
       return result.kind === "ok" ? { ok: true, records: result.value } : { ok: false, failure: failureOf(result) };
     },
-    allocateRkey: () => TID.nextStr(),
+    allocateRkey: newRecordKey,
     // A space record's blobs are uploaded as a repo's are; the space record that names one keeps it.
     uploadPicture: createWebpUpload(pdsCall),
     recordCid,

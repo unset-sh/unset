@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { mergeProps } from "bits-ui";
+  import { mergeProps } from "@unset-sh/ui/merge-props.js";
   import { Icon, type IconName } from "@unset-sh/ui/components/icon/index.js";
   import { Button, type ButtonProps } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Tooltip from "@unset-sh/ui/components/ui/tooltip/index.js";

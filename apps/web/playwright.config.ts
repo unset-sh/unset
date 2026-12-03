@@ -1,15 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
 // The chat browser test runs against deploy/environments/chatbrowser (its up.sh), never a dev server. The browser maps
 // both sites and the PDS names to the edge's one port and trusts the edge's certificate (from the local CA) by its key,
 // nothing else: Chromium matches the pin against the chain the server sends, which is the edge's certificate alone.
-const edge = readFileSync(new URL("../../deploy/environments/chatbrowser/secrets/edge.crt", import.meta.url));
-const der = execFileSync("openssl", ["x509", "-noout", "-pubkey"], { input: edge });
-const spki = execFileSync("openssl", ["pkey", "-pubin", "-outform", "der"], { input: der });
-const edgePin = createHash("sha256").update(spki).digest("base64");
+// Without the stack's certificate (a checkout that never ran up.sh, or a tool reading this file) there is no pin, and
+// the run fails at the edge rather than here.
+const edgeCrt = new URL("../../deploy/environments/chatbrowser/secrets/edge.crt", import.meta.url);
+function pinOf(edge: Buffer): string {
+  const der = execFileSync("openssl", ["x509", "-noout", "-pubkey"], { input: edge });
+  const spki = execFileSync("openssl", ["pkey", "-pubin", "-outform", "der"], { input: der });
+  return createHash("sha256").update(spki).digest("base64");
+}
+const edgePin = existsSync(edgeCrt) ? pinOf(readFileSync(edgeCrt)) : null;
 
 export default defineConfig({
   testDir: "e2e",
@@ -25,7 +30,7 @@ export default defineConfig({
     launchOptions: {
       args: [
         "--host-resolver-rules=MAP local.unset.sh 127.0.0.1:8446, MAP local.unset.cc 127.0.0.1:8446, MAP *.local.unset.sh 127.0.0.1:8446",
-        `--ignore-certificate-errors-spki-list=${edgePin}`,
+        ...(edgePin === null ? [] : [`--ignore-certificate-errors-spki-list=${edgePin}`]),
       ],
     },
   },
