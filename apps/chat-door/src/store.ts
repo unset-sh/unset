@@ -168,12 +168,9 @@ export function createStore(pool: SQL, sealer: Sealer) {
          WHERE credential_id = ${credentialId} AND sign_count = ${from} RETURNING credential_id`;
       return moved.length === 1;
     },
-    // shortcut: no index on localpart, so a reset scans door.passkey (only a setup forgets); add one, with a `-- query:`
-    // the API's migration lint can reach, once the table holds many thousands of rows.
     async forget(localpart) {
       await pool`DELETE FROM door.passkey WHERE localpart = ${localpart}`;
     },
-    // shortcut: no index on localpart (see forget); the list and a delete scan door.passkey, add one with forget's.
     async list(localpart) {
       const rows = (await pool`
         SELECT credential_id, created_at, last_used_at, wrapped_key IS NOT NULL AS unlocks FROM door.passkey

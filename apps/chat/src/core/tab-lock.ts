@@ -4,7 +4,8 @@
 // a request with an abort signal waits a bounded time, `steal` takes the lock and rejects the holder's promise, and the
 // browser frees a lock when its page goes. The box is framed cross-site, so its storage and its locks are its own.
 // shortcut: two tabs reloaded together can both reach the hop and share its one state cookie, so one of them fails
-// to sign in and offers "Try again"; announce hops on a BroadcastChannel (old core/tab-lock.ts) if that bites.
+// to sign in and offers "Try again"; announce hops on a BroadcastChannel (old core/tab-lock.ts) once a tester run or a
+// member's report shows that "Try again".
 
 export const TAB_LOCK = "unset-chat";
 /** How long a page waits for the lock: a reload meets its previous page's lock, which goes a moment after unload. */

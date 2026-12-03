@@ -57,7 +57,8 @@ const FIRST_SYNC_MS = 30_000;
 /** How long Log out waits for the key backup to catch up (old ADR 0095 decision 5). */
 const BACKUP_WAIT_MS = 15_000;
 /** How often a message that did not decrypt is tried again, for a key another browser backs up later. */
-// shortcut: a key never backed up costs one backup request per 30 s while the page is open, back off if that shows.
+// shortcut: a key never backed up costs one backup request per 30 s while the page is open; back off (doubling to ten
+// minutes) once Synapse's request log shows one device retrying `room_keys` for more than an hour.
 const RETRY_MS = 30_000;
 /** Every request the SDK makes without its own timeout. */
 const REQUEST_DEADLINE_MS = 30_000;

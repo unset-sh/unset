@@ -2,8 +2,8 @@
 // bind every value. Tap delivers at least once and in order per repo, and several indexers may share one channel, so
 // each write is idempotent and a revision older than the stored one changes nothing (TIDs sort as strings).
 // shortcut: a delete leaves no tombstone, so an older create replayed after it would bring the record back; Tap sends a
-// repo's next event only after the last one is acked, so that needs a redelivery out of order. Keep the deleted rev if
-// that ever shows.
+// repo's next event only after the last one is acked, so that needs a redelivery out of order. Keep the deleted rev
+// before the indexer reads any feed that does not wait for acks (Jetstream, a firehose replay).
 import type { SQL } from "bun";
 import type { TapEvent } from "./event.ts";
 

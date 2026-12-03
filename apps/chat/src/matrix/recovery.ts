@@ -431,7 +431,8 @@ export const SPACE_COPY_MAX_BYTES = 5 * 1024 * 1024;
  * recovery key, reads the history even when the chat server lost the vault and the backup. `keyCount` is how many room
  * keys it holds. Null when this browser holds no backup key, or one the current backup does not take (another browser
  * made a new key), or the file would pass the limit.
- * shortcut: a history past 5 MiB of keys is not copied; split it over records when one shows.
+ * shortcut: a history past 5 MiB of keys is not copied; split it over records once a member's copy reports more than
+ * 15,000 keys (`keyCount`, about two thirds of that size).
  */
 export async function spaceCopy(
   { client, crypto }: Keys,
