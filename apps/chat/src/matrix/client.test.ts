@@ -235,7 +235,8 @@ describe("recovery-key setup", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(run.claims()).toBe(2);
       expect(run.states.at(-1)?.kind).toBe(done ? "ready" : "error");
-      expect(run.released()).toBe(done ? 1 : 0);
+      // Released either way: saved when done, given back when it failed, so no other browser waits on it.
+      expect(run.released()).toBe(1);
     }
   });
 });

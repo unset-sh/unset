@@ -228,6 +228,11 @@ export async function openChat(
       void report();
     },
   };
+  /** A failure while this browser holds the setup claim: the claim is given back, so another browser need not wait. */
+  const failHeld = async (code: ErrorCode) => {
+    await release(false).catch(() => undefined);
+    return fail(code);
+  };
   const unclaimed = (claimed: ClaimOutcome) => (claimed === "elsewhere" ? tell(elsewhere) : fail("unavailable"));
   const conversations = createConversations(client, crypto, session.userId, options.seen, options.door);
   // The last copy in the member's space as the door last said, null where their PDS keeps none. Copies run one at a
@@ -326,14 +331,14 @@ export async function openChat(
     if (claimed !== "claimed") return unclaimed(claimed);
     // Read again just before the reset: a vault or a backup that appeared meanwhile is never replaced (fail closed).
     const facts = await readFacts(client, crypto, session.userId).catch(() => null);
-    if (facts === null || phaseOf(facts) !== "interrupted" || !facts.restartable) return fail("setup_failed");
+    if (facts === null || phaseOf(facts) !== "interrupted" || !facts.restartable) return failHeld("setup_failed");
     if (
       !(await resetIdentity(keys, session.userId, envelope).then(
         () => true,
         () => false,
       ))
     )
-      return fail("setup_failed");
+      return failHeld("setup_failed");
     busy = false;
     await report();
   };
@@ -350,14 +355,14 @@ export async function openChat(
     const claimed = await claim();
     if (claimed !== "claimed") return unclaimed(claimed);
     const facts = await readFacts(client, crypto, session.userId).catch(() => null);
-    if (facts === null || !sameVault(before, facts)) return fail("setup_failed");
+    if (facts === null || !sameVault(before, facts)) return failHeld("setup_failed");
     if (
       !(await resetLost(keys, session.userId, envelope, options.door.archive).then(
         () => true,
         () => false,
       ))
     )
-      return fail("setup_failed");
+      return failHeld("setup_failed");
     busy = false;
     await report();
   };
@@ -372,7 +377,7 @@ export async function openChat(
     const claimed = await claim();
     if (claimed !== "claimed") return unclaimed(claimed);
     const key = await makeKey(keys).catch(() => null);
-    if (key?.encodedPrivateKey === undefined) return fail("setup_failed");
+    if (key?.encodedPrivateKey === undefined) return failHeld("setup_failed");
     const cancel = async () => {
       await release(false);
       busy = false;
@@ -401,9 +406,9 @@ export async function openChat(
     const hasIdentity = before.hasIdentity;
     // A new key replaces a working one: history the old backup alone holds comes here first, so the new backup has it,
     // and the old vault is archived for the old key. The old backup version stays on the server either way.
-    if (replacing && !(await keepHistory(keys))) return fail("setup_failed");
-    if (replacing && !(await options.door.archive().catch(() => false))) return fail("setup_failed");
-    if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return fail("setup_failed");
+    if (replacing && !(await keepHistory(keys))) return failHeld("setup_failed");
+    if (replacing && !(await options.door.archive().catch(() => false))) return failHeld("setup_failed");
+    if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return failHeld("setup_failed");
     await release(true);
     // A new key makes a new backup key, which the last copy in the space does not open.
     void copyToSpace(true);
