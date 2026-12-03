@@ -2,11 +2,12 @@
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { cardVisibility } from "../../domains/profile/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/service.ts";
+import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
@@ -25,9 +26,7 @@ import {
   WriteFailed,
 } from "./model.ts";
 import type { AudiencePagesPort, MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
-import { isAudience } from "../../domains/profile/audience.ts";
 import type { GraphPort } from "../graph/service.ts";
-import type { PublicCard } from "../../domains/profile/public-page.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -58,25 +57,7 @@ export function profileRoutes({
   audiencePages,
   graph,
 }: ProfileDeps) {
-  /**
-   * An audience page as `viewer` reads it. The space host decides first; for followers and friends the viewer's own
-   * record must also say accepted, so a request still waiting, or a friendship the viewer ended, shows nothing even
-   * before the owner's side has caught up.
-   */
-  const audienceRead = async (viewer: Did, owner: Did, audience: "followers" | "friends" | "chosen") => {
-    if (audience !== "chosen") {
-      const kind = audience === "followers" ? "follow" : "friend";
-      let side = await graph.side(viewer, owner, kind);
-      // Still waiting on the viewer's side: the owner's answer may be in the viewer's inbox already.
-      if (side.ok && side.value === "pending") {
-        await graph.sync(viewer, owner);
-        side = await graph.side(viewer, owner, kind);
-      }
-      if (!side.ok) return { ok: false as const, reason: "unavailable" as const };
-      if (side.value !== "accepted") return { ok: false as const, reason: "forbidden" as const };
-    }
-    return audiencePages.read(viewer, owner, audience);
-  };
+  const visible = createVisibleCards({ privatePages, authorizer, audiencePages, graph });
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -230,7 +211,6 @@ export function profileRoutes({
           };
           const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
-          const principal = principalOf(viewer === null ? null : { did: viewer.did });
           // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
           // the space hosts follow, so the preview cannot show more than they would.
           if (isOwner && query.as !== undefined && query.as !== "me") {
@@ -241,51 +221,9 @@ export function profileRoutes({
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
             return { ...shown, cards: [...(visibility === "public" ? result.cards : []), ...extra.cards] };
           }
-          // Someone the owner blocked sees what a visitor sees. Blocks that cannot be read count as a block.
-          if (viewer !== null && !isOwner) {
-            const read = await graph.safety(owner, viewer.did as Did).catch(() => null);
-            if (read?.ok !== true || read.value.blocked)
-              return visibility === "public"
-                ? { ...shown, cards: [...result.cards] }
-                : { ...shown, cards: [], restricted: true as const };
-          }
-          // A page for followers, friends or the people chosen is read from that audience's space as the viewer: the
-          // owner's space host admits them or not. The owner reads their own below.
-          if (isAudience(visibility) && !isOwner) {
-            if (viewer === null) return { ...shown, cards: [], restricted: true as const };
-            const page = await audienceRead(viewer.did as Did, owner, visibility);
-            if (page.ok) return { ...shown, cards: [...page.cards] };
-            if (page.reason === "unavailable") return status(503, problem(503, "pds_unreachable"));
-            return { ...shown, cards: [], restricted: true as const };
-          }
-          // Another page that is not public is the authorizer's to show; an unavailable decision shows nothing.
-          if (visibility !== "public" && !isOwner) {
-            const decision = await authorizer.may(principal, "read", ownProfile(owner));
-            if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-            if (decision === "deny") return { ...shown, cards: [], restricted: true as const };
-          }
-          // A visitor never sees a private card, so their read stays on the public records alone.
-          if (viewer === null) return { ...shown, cards: [...result.cards] };
-          const members = isOwner || (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";
-          // A public page's cards for followers, friends or the people chosen, read from those spaces as the viewer;
-          // a space that does not admit them adds nothing. shortcut: three reads, side by side, on every signed-in visit; skip the
-          // ones the owner holds no cards for once the page record says which audiences it uses.
-          const audienceCards: PublicCard[] = [];
-          if (visibility === "public" && !isOwner) {
-            const pages = await Promise.all(
-              (["followers", "friends", "chosen"] as const).map((audience) =>
-                audienceRead(viewer.did as Did, owner, audience),
-              ),
-            );
-            for (const page of pages) if (page.ok) audienceCards.push(...page.cards);
-          }
-          if (!members) return { ...shown, cards: [...result.cards, ...audienceCards] };
-          // The owner sees every private card; a member, those marked for signed-in members within the page's level.
-          const extra = await privatePages.read(
-            owner,
-            (ref) => isOwner || cardVisibility(visibility, ref.visibility) === "signed-in",
-          );
-          return { ...shown, cards: [...result.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])] };
+          const seen = await visible.seen(viewer === null ? null : (viewer.did as Did), owner, result);
+          if (!seen.ok) return status(503, problem(503, seen.reason));
+          return { ...shown, cards: [...seen.cards], ...(seen.restricted ? { restricted: true as const } : {}) };
         }
         // A member who has not saved a profile or a page yet still has one: their handle, nothing else, and public.
         if (result.reason === "no_records") {
