@@ -268,14 +268,16 @@ export function profileRoutes({
           if (viewer === null) return { ...shown, cards: [...result.cards] };
           const members = isOwner || (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";
           // A public page's cards for followers, friends or the people chosen, read from those spaces as the viewer;
-          // a space that does not admit them adds nothing. shortcut: three reads on every signed-in visit; skip the
+          // a space that does not admit them adds nothing. shortcut: three reads, side by side, on every signed-in visit; skip the
           // ones the owner holds no cards for once the page record says which audiences it uses.
           const audienceCards: PublicCard[] = [];
           if (visibility === "public" && !isOwner) {
-            for (const audience of ["followers", "friends", "chosen"] as const) {
-              const page = await audienceRead(viewer.did as Did, owner, audience);
-              if (page.ok) audienceCards.push(...page.cards);
-            }
+            const pages = await Promise.all(
+              (["followers", "friends", "chosen"] as const).map((audience) =>
+                audienceRead(viewer.did as Did, owner, audience),
+              ),
+            );
+            for (const page of pages) if (page.ok) audienceCards.push(...page.cards);
           }
           if (!members) return { ...shown, cards: [...result.cards, ...audienceCards] };
           // The owner sees every private card; a member, those marked for signed-in members within the page's level.
