@@ -32,6 +32,8 @@
       : resolve("/images/[did]/[rkey]/[cid]", { did: data.did, rkey: record.rkey, cid: record.cid });
   };
   /** Private while no record of it is in the public repo. */
+  const isAvatar = (picture: Picture) => data.avatar !== null && picture.file === data.avatar;
+  const unused = (picture: Picture) => picture.uses.length === 0 && !isAvatar(picture);
   const isPrivate = (picture: Picture) => picture.records.every((record) => record.store === "private");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const KINDS: Record<string, string> = {
@@ -41,6 +43,10 @@
     document: "Text card",
   };
   const cards = (count: number) => (count === 1 ? "1 card" : `${count} cards`);
+  const usage = (picture: Picture) =>
+    [isAvatar(picture) && "your avatar", picture.uses.length > 0 && `on ${cards(picture.uses.length)}`]
+      .filter(Boolean)
+      .join(", ") || "not used";
 
   const here = resolve("/(app)/me/pictures");
   // A delete asking first answers the picture it asks about: the post's own address has no `open`, so the picture
@@ -189,10 +195,11 @@
           </div>
           <div class="flex flex-col gap-1">
             <h3 class="text-sm font-medium">Where it's used</h3>
-            {#if selected.uses.length === 0}
+            {#if unused(selected)}
               <p class="text-sm text-muted-foreground">Not on any card.</p>
             {:else}
               <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+                {#if isAvatar(selected)}<li>Your avatar</li>{/if}
                 {#each selected.uses as use (`${use.store}:${use.card}`)}
                   <li class="flex items-center gap-2">
                     {KINDS[use.kind] ?? "Card"}
@@ -220,10 +227,12 @@
                 <Icon name="warning" size={16} />
                 <Alert.Title>Delete this picture?</Alert.Title>
                 <Alert.Description>
-                  {#if selected.uses.length === 0}
+                  {#if unused(selected)}
                     It is not on any card. It will be gone from your PDS for good.
                   {:else}
-                    It will also be taken off {cards(selected.uses.length)} that show it. This can't be undone.
+                    {#if isAvatar(selected)}It is your avatar, which goes back to your generated one.{/if}
+                    {#if selected.uses.length > 0}It will be taken off {cards(selected.uses.length)} that show it.{/if}
+                    This can't be undone.
                   {/if}
                 </Alert.Description>
               </Alert.Root>
@@ -308,13 +317,11 @@
                 class="size-full object-cover"
               />
               <span class="sr-only">
-                Picture added {day(picture.createdAt)}, {picture.uses.length === 0
-                  ? "not on any card"
-                  : `on ${cards(picture.uses.length)}`}{isPrivate(picture) ? ", private" : ""}
+                Picture added {day(picture.createdAt)}, {usage(picture)}{isPrivate(picture) ? ", private" : ""}
               </span>
               <span class="pointer-events-none absolute inset-x-1 bottom-1 flex gap-1" aria-hidden="true">
                 {#if isPrivate(picture)}<Badge variant="secondary"><Icon name="private" size={16} /></Badge>{/if}
-                {#if picture.uses.length === 0}<Badge variant="secondary">Not used</Badge>{/if}
+                {#if unused(picture)}<Badge variant="secondary">Not used</Badge>{/if}
               </span>
             </a>
           </li>
