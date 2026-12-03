@@ -9,7 +9,8 @@
 # With --migrate, the migrations run first as unset-local-migrate-<tag>, and nothing is swapped if they fail.
 # The API also reaches SearXNG (the `local` project's searxng on network local_search) for web search.
 # Chat (http://chat.localhost:3010) runs beside it from chat-up.sh, which must run first: it makes the chat keys and
-# network unset-local_chat, where the API reaches Synapse and the door's count port.
+# networks unset-local_chat, where the API reaches Synapse and the door's count port, and unset-local_media-delete, where it
+# deletes a member's files in Synapse's RustFS with its delete-only key.
 #
 # Secrets are only bind-mounted, read-only, from the paths below; this script never reads, prints or copies them. It
 # reads one public key, the chat door's, which the API takes as a plain setting.
@@ -41,11 +42,12 @@ pds_ca=${UNSET_PDS_CA:-$HOME/ponytail/work/pdstest/secrets/pds-ca.crt}
 for file in "$secrets"/{pg_migrator_password,pg_backend_password,pg_backend_auth_password,pg_door_password} \
   "$secrets"/{pg_indexer_password,better_auth_secret,seal_keyring,backend_client_ca.crt,web.crt,web.key} \
   "$secrets"/{chat_ticket_signing_key,chat_erase_signing_key,chat_door_public_key} \
+  "$secrets"/{synapse_media_deleter_access_key,synapse_media_deleter_secret_key} \
   "$worker"/{backend.crt,backend.key,worker-ca.crt,web-trust.crt} "$stack"/{openfga-key,valkey-password} "$pds_ca"; do
   [[ -r $file ]] || { echo "Missing secret file: $file" >&2 && exit 1; }
 done
 for network in unset-local_internal unset-local_data unset-local_egress unset-local_images unset-local_published \
-  pdstest_pds local_search unset-local_chat; do
+  pdstest_pds local_search unset-local_chat unset-local_media-delete; do
   docker network inspect "$network" > /dev/null 2>&1 || { echo "Missing network $network: is its stack up?" >&2 && exit 1; }
 done
 mount() { printf -- "--volume=%s:/run/secrets/%s:ro" "$1" "$2"; }
@@ -127,6 +129,11 @@ docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp
   --env=CHAT_TICKET_SIGNING_KEY_FILE=/run/secrets/chat_ticket_signing_key \
   --env=CHAT_ERASE_SIGNING_KEY_FILE=/run/secrets/chat_erase_signing_key \
   --env=CHAT_DOOR_PUBLIC_KEY="$(cat "$secrets/chat_door_public_key")" \
+  --env=CHAT_MEDIA_URL=http://rustfs:9000 \
+  --env=CHAT_MEDIA_ACCESS_KEY_FILE=/run/secrets/synapse_media_deleter_access_key \
+  --env=CHAT_MEDIA_SECRET_KEY_FILE=/run/secrets/synapse_media_deleter_secret_key \
+  "$(mount "$secrets/synapse_media_deleter_access_key" synapse_media_deleter_access_key)" \
+  "$(mount "$secrets/synapse_media_deleter_secret_key" synapse_media_deleter_secret_key)" \
   "$(mount "$secrets/pg_backend_password" pg_backend_password)" \
   "$(mount "$secrets/pg_backend_auth_password" pg_backend_auth_password)" \
   "$(mount "$secrets/better_auth_secret" better_auth_secret)" \
@@ -141,7 +148,8 @@ docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp
   "$(mount "$stack/valkey-password" valkey_password)" \
   "$(mount "$pds_ca" pds_ca_cert)" \
   "unset-api:$tag" > /dev/null
-for network in unset-local_data unset-local_egress unset-local_images pdstest_pds local_search unset-local_chat; do
+for network in unset-local_data unset-local_egress unset-local_images pdstest_pds local_search unset-local_chat \
+  unset-local_media-delete; do
   docker network connect "$network" unset-local-backend-1
 done
 [[ ${#mail[@]} -eq 0 ]] || docker network connect unset-local_mail unset-local-backend-1

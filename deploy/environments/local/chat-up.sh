@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs unset.cc chat beside unset-local (swap-app.sh) as http://chat.localhost:3010: Synapse and its database, the chat
-# door with the chat page, and an edge on 127.0.0.1:3010 (traefik/chat.yaml, and chat-matrix.yaml generated from
+# Runs unset.cc chat beside unset-local (swap-app.sh) as http://chat.localhost:3010: Synapse and its database, RustFS
+# holding Synapse's files, the chat door with the chat page, and an edge on 127.0.0.1:3010 (traefik/chat.yaml, and chat-matrix.yaml generated from
 # deploy/services/synapse/client-allowlist.json). chat.localhost is its own site, apart from localhost, and Chrome treats *.localhost as a secure context, so the door's __Host- cookies and WebAuthn work
 # over http. Web and the API get their chat settings from swap-app.sh, which needs this run first.
-# It touches no existing container: it replaces only the four below, built from this checkout's HEAD. Synapse's data
-# stays in the volume unset-local-synapse-data. The door's tables come from the API's migrations (swap-app.sh --migrate).
+# It touches no existing container: it replaces only the five below, built from this checkout's HEAD. Synapse's data
+# stays in the volumes unset-local-synapse-data and unset-local-synapse-media. The door's tables come from the API's migrations (swap-app.sh --migrate).
 #
 # Secrets: it writes only the missing files in $UNSET_SECRETS (default ~/.unset/local), never prints one, and mounts
 # them read-only. The door signs in to the API with a client certificate from its own CA, so the API's client CA file
@@ -53,6 +53,19 @@ synapse_database() {
     "$(cat "$secrets/synapse_db_password")"
 }
 create synapse_database.yaml synapse_database
+# RustFS's root key, Synapse's key to its bucket (also as boto3's credentials file) and the API's delete-only one, which
+# deploy/services/synapse/media-account.sh makes from the root key.
+create chat_rustfs_access_key random
+create chat_rustfs_secret_key random
+create synapse_media_access_key bash -c 'printf "synapse%s" "$(openssl rand -hex 8)"'
+create synapse_media_secret_key random
+synapse_media_credentials() {
+  printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+    "$(cat "$secrets/synapse_media_access_key")" "$(cat "$secrets/synapse_media_secret_key")"
+}
+create synapse_media_credentials synapse_media_credentials
+create synapse_media_deleter_access_key bash -c 'printf "deleter%s" "$(openssl rand -hex 8)"'
+create synapse_media_deleter_secret_key random
 create chat_door_ca.key p256
 door_ca() {
   openssl req -x509 -new -sha256 -key "$secrets/chat_door_ca.key" -days 825 -subj "/CN=unset local chat door CA" \
@@ -75,9 +88,13 @@ done
 # ones (ip_range) never take, as in deploy/services/synapse/compose.yaml.
 docker network inspect unset-local_chat > /dev/null 2>&1 ||
   docker network create --internal --subnet=10.250.39.16/28 --ip-range=10.250.39.24/29 unset-local_chat > /dev/null
-docker network inspect unset-local_synapse-db > /dev/null 2>&1 || docker network create --internal unset-local_synapse-db > /dev/null
+for network in unset-local_synapse-db unset-local_synapse-media unset-local_media-delete; do
+  docker network inspect "$network" > /dev/null 2>&1 || docker network create --internal "$network" > /dev/null
+done
 mount() { printf -- "--volume=%s:%s:ro" "$1" "$2"; }
 hardened=(--read-only --cap-drop=ALL --security-opt=no-new-privileges)
+# The RustFS 1.0.7 image deploy/services/rustfs/compose.yaml pins.
+rustfs_image=rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
 
 echo "Building unset-chat-door:$tag and unset-synapse:$tag"
 docker build --quiet -f apps/chat-door/Dockerfile -t "unset-chat-door:$tag" . > /dev/null
@@ -110,8 +127,47 @@ docker run --detach --name unset-local-synapse-db-1 --restart=unless-stopped \
   postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20 > /dev/null
 healthy unset-local-synapse-db-1
 
+# Synapse's media store only (deploy/services/rustfs/compose.yaml); the API reaches it on unset-local_media-delete.
+replace unset-local-chat-rustfs-1
+rustfs=deploy/services/rustfs
+docker create --name unset-local-chat-rustfs-1 --restart=unless-stopped --tmpfs=/tmp "${hardened[@]}" \
+  --network=unset-local_synapse-media --network-alias=rustfs \
+  --env=RUSTFS_ACCESS_KEY_FILE=/run/secrets/rustfs_access_key --env=RUSTFS_SECRET_KEY_FILE=/run/secrets/rustfs_secret_key \
+  --env=RUSTFS_ADDRESS=:9000 --env=RUSTFS_REGION=us-east-1 --env=RUSTFS_CONSOLE_ENABLE=false \
+  --env=RUSTFS_CHECK_UPDATE=false --env=RUSTFS_WEBDAV_ENABLE=false --env=RUSTFS_FTP_ENABLE=false \
+  --env=RUSTFS_FTPS_ENABLE=false --env=RUSTFS_SFTP_ENABLE=false --env=RUSTFS_KEYSTONE_ENABLE=false \
+  --env=RUSTFS_OBS_LOG_DIRECTORY= --env=RUSTFS_VOLUMES=/data --env=RUSTFS_BOOTSTRAP_ENDPOINT=http://127.0.0.1:9000 \
+  --env=RUSTFS_BUCKET=synapse-media --volume=unset-local-synapse-media:/data \
+  "$(mount "$secrets/chat_rustfs_access_key" /run/secrets/rustfs_access_key)" \
+  "$(mount "$secrets/chat_rustfs_secret_key" /run/secrets/rustfs_secret_key)" \
+  "$(mount "$PWD/$rustfs/bootstrap/buckets.json" /etc/rustfs/bootstrap/buckets.json)" \
+  "$(mount "$PWD/$rustfs/bootstrap/public-access-block.json" /etc/rustfs/bootstrap/public-access-block.json)" \
+  "$(mount "$PWD/$rustfs/healthcheck.sh" /usr/local/bin/rustfs-healthcheck)" \
+  --health-cmd=/usr/local/bin/rustfs-healthcheck --health-interval=5s --health-timeout=5s --health-retries=10 \
+  "$rustfs_image" > /dev/null
+docker network connect unset-local_media-delete unset-local-chat-rustfs-1
+docker start unset-local-chat-rustfs-1 > /dev/null
+healthy unset-local-chat-rustfs-1
+
+# Synapse's key to the bucket and the API's delete-only one (deploy/services/synapse media-account.sh), run once.
+synapse=deploy/services/synapse
+docker run --rm "${hardened[@]}" --tmpfs=/tmp --network=unset-local_synapse-media --entrypoint=/bin/sh \
+  "$(mount "$secrets/chat_rustfs_access_key" /run/secrets/rustfs_access_key)" \
+  "$(mount "$secrets/chat_rustfs_secret_key" /run/secrets/rustfs_secret_key)" \
+  "$(mount "$secrets/synapse_media_access_key" /run/secrets/synapse_media_access_key)" \
+  "$(mount "$secrets/synapse_media_secret_key" /run/secrets/synapse_media_secret_key)" \
+  "$(mount "$secrets/synapse_media_deleter_access_key" /run/secrets/synapse_media_deleter_access_key)" \
+  "$(mount "$secrets/synapse_media_deleter_secret_key" /run/secrets/synapse_media_deleter_secret_key)" \
+  "$(mount "$PWD/$synapse/media-account.sh" /etc/synapse/media-account.sh)" \
+  "$(mount "$PWD/$synapse/media-policy.json" /etc/synapse/media-policy.json)" \
+  "$(mount "$PWD/$synapse/media-deleter-policy.json" /etc/synapse/media-deleter-policy.json)" \
+  "$rustfs_image" /etc/synapse/media-account.sh
+
 replace unset-local-synapse-1
-docker create --name unset-local-synapse-1 --restart=unless-stopped --tmpfs=/tmp "${hardened[@]}" \
+docker create --name unset-local-synapse-1 --restart=unless-stopped "${hardened[@]}" \
+  --tmpfs=/tmp:size=256m --tmpfs=/data/media:size=1g,uid=991,gid=991,mode=0700 \
+  --env=AWS_SHARED_CREDENTIALS_FILE=/run/secrets/synapse_media_credentials --env=AWS_CONFIG_FILE=/dev/null \
+  --env=AWS_EC2_METADATA_DISABLED=true \
   --network=unset-local_chat --network-alias=synapse \
   "$(mount "$PWD/deploy/services/synapse/homeserver.yaml" /config/homeserver.yaml)" \
   "$(mount "$PWD/deploy/services/synapse/log.yaml" /config/log.yaml)" \
@@ -123,8 +179,10 @@ docker create --name unset-local-synapse-1 --restart=unless-stopped --tmpfs=/tmp
   "$(mount "$secrets/synapse_macaroon_secret_key" /run/secrets/synapse_macaroon_secret_key)" \
   "$(mount "$secrets/synapse_form_secret" /run/secrets/synapse_form_secret)" \
   "$(mount "$secrets/synapse_database.yaml" /run/secrets/synapse_database.yaml)" \
+  "$(mount "$secrets/synapse_media_credentials" /run/secrets/synapse_media_credentials)" \
   "unset-synapse:$tag" -c /config/homeserver.yaml -c /config/environment.yaml -c /run/secrets/synapse_database.yaml > /dev/null
 docker network connect unset-local_synapse-db unset-local-synapse-1
+docker network connect unset-local_synapse-media unset-local-synapse-1
 docker start unset-local-synapse-1 > /dev/null
 healthy unset-local-synapse-1
 
