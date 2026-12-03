@@ -139,7 +139,7 @@ describe("publicPage markdown cards", () => {
     expect(cardRefs(DID, page([NOTE, AGAIN, OTHER], "owner-only")).map((ref) => ref.uri)).toEqual([NOTE]);
   });
 
-  test("the visibility setting is advisory: every level shows the markdown cards", async () => {
+  test("reading the cards leaves the visibility setting to the route: every level reads them", async () => {
     for (const visibility of ["public", "signed-in", "owner-only", "friends"]) {
       const records = new Map<string, unknown>([
         ["page", page([NOTE], visibility)],

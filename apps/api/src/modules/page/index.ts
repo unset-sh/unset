@@ -316,8 +316,9 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
             "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
-            "means trying again. The record is public on the network and the level is advisory for " +
-            "now: Unset still shows the full public profile to signed-out visitors.",
+            "means trying again. Unset answers the profile's cards only to the callers the level allows " +
+            "(`GET /users/:actor/profile`); the page record itself stays public on the network, so the level is a " +
+            "request to other apps.",
           tags: ["page"],
         },
       },

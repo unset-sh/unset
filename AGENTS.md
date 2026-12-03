@@ -125,8 +125,8 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
 - Name each fact's source of truth, permitted writers and public/private classification. Distinguish
   authoritative application data, PDS records and derived AppView/OpenFGA projections. A database
   transaction does not make cross-system writes atomic; handle concurrency, partial failure and recovery.
-- AT Protocol uses Lexicon/XRPC. Messaging preserves separate origins, sessions and device-held keys;
-  Matrix remains a planned integration. No feature stores files yet; the
+- AT Protocol uses Lexicon/XRPC. Messaging runs on Matrix (Synapse, apps/chat-server-policy) behind the chat door
+  on its own origin, and preserves separate origins, sessions and device-held keys. No feature stores files yet; the
   [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision for when one does.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.

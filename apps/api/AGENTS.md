@@ -79,8 +79,9 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
 - AT Protocol OAuth/PDS access stays in its adapter. Respect DID/URI/CID and Lexicon semantics; separate public
   federated records from private app data. Projections are not authoritative backups. Lexicons belong in
   `packages/lex`.
-- Matrix is a capability integration to design, not an assumed installed service. Preserve device keys,
-  messaging origins and session isolation.
+- Chat runs on Matrix through the chat door (apps/chat-door) and Synapse (apps/chat-server-policy); the API signs
+  tickets and answers the door's envelopes (domains/chat). Preserve device keys, messaging origins and session
+  isolation.
 - No product feature stores files yet. The first one adds an object-store port and its S3 adapter, with tests
   against RustFS (deploy/services/rustfs) or the provider chosen by then.
 - Expired OAuth cleanup, the notification sweep and the expired-session sweep (server/cleanup.ts) at API

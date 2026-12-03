@@ -1,6 +1,7 @@
 // The cards an unsigned visitor sees on an account's main page, every kind this version knows (card-kinds.ts).
-// Name and description stay on the profile record and are not chosen here. The visibility setting does not hide them: it is advisory for now, and
-// a signed-out visitor may see the full public profile page. This may change when AT Protocol spaces arrive.
+// Name and description stay on the profile record and are not chosen here, and stay public whatever the page's
+// visibility. Reading the cards ignores that setting: GET /users/:actor/profile (modules/profile) decides per caller
+// whether they see them at all.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
