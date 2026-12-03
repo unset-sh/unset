@@ -26,7 +26,7 @@
     setupHref,
   } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
-  import { invalidate } from "$app/navigation";
+  import { invalidate, invalidateAll } from "$app/navigation";
   import { tick } from "svelte";
 
   let { origin, serverCount }: { origin: string; serverCount: number | null } = $props();
@@ -142,6 +142,9 @@
         return;
       case "setup":
         window.open(setupHref(origin, location.pathname + location.search), "_blank", "noopener");
+        return;
+      case "blocked":
+        void invalidateAll();
         return;
     }
   }

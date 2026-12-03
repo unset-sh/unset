@@ -23,7 +23,8 @@ export type BoxMessage =
   | { readonly kind: "count"; readonly unread: number | null }
   | { readonly kind: "close" }
   | { readonly kind: "logged_out"; readonly done: boolean }
-  | { readonly kind: "setup" };
+  | { readonly kind: "setup" }
+  | { readonly kind: "blocked" };
 
 /** What `event` says, or null when it is not from `frame` at `chatOrigin`, or not one of the box's shapes. */
 export function boxMessage(
@@ -51,6 +52,7 @@ export function boxMessage(
   if (type === `${DOCK}close`) return { kind: "close" };
   if (type === `${DOCK}logged_out` && typeof done === "boolean") return { kind: "logged_out", done };
   if (type === `${DOCK}setup`) return { kind: "setup" };
+  if (type === `${DOCK}blocked`) return { kind: "blocked" };
   return null;
 }
 

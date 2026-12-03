@@ -38,6 +38,7 @@ describe("boxMessage", () => {
       done: false,
     });
     expect(boxMessage(from({ type: "unset.dock.setup" }), frame, CHAT)).toEqual({ kind: "setup" });
+    expect(boxMessage(from({ type: "unset.dock.blocked" }), frame, CHAT)).toEqual({ kind: "blocked" });
   });
 
   test("ignores_another_origin_or_another_window", () => {

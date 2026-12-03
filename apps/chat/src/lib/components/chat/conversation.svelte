@@ -60,6 +60,7 @@
     id,
     drafts,
     onDeclined,
+    onBlocked,
     safety = $bindable(null),
   }: {
     conversations: Conversations;
@@ -68,6 +69,7 @@
     id: ConversationId;
     drafts: SvelteMap<ConversationId, string>;
     onDeclined: () => void;
+    onBlocked?: () => void;
     safety?: Safety | null;
   } = $props();
 
@@ -217,6 +219,7 @@
     if (!done) problem = "They weren't blocked. Try again in a moment.";
     else {
       safety = null;
+      onBlocked?.();
       onDeclined();
     }
   }

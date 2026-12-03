@@ -230,6 +230,7 @@ export type Box = {
   readonly count: (unread: number) => void;
   /** "Continue setup": the shell opens the setup tab, since the way back is its path, not the box's. */
   readonly setup: () => void;
+  readonly blocked: () => void;
 };
 
 /**
@@ -251,6 +252,7 @@ export function bootDock(
     close: () => tell({ type: "unset.dock.close" }),
     count: (unread) => tell({ type: "unset.dock.count", unread }),
     setup: () => tell({ type: "unset.dock.setup" }),
+    blocked: () => tell({ type: "unset.dock.blocked" }),
   };
   if (webOrigin === null || parent === window) {
     onState({ kind: "error", code: "no_shell" });

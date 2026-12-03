@@ -53,7 +53,7 @@
     openAt: number;
     dock: boolean;
     /** The box's line to the shell (boot.ts Box); null in a tab. */
-    box?: { readonly layout: (layout: DockLayout) => void } | null;
+    box?: { readonly layout: (layout: DockLayout) => void; readonly blocked: () => void } | null;
     /** unset.sh's Settings › Blocked and muted, where a block is lifted; null without unset.sh's origin. */
     blocks?: string | null;
     /** The recent-chat menu is open (box only): the shell's chat icon sets it, and choosing or dismissing clears it. */
@@ -331,7 +331,16 @@
 {#snippet windowBody()}
   {#if open !== null}
     {#key open}
-      <Conversation {conversations} {names} {blocks} id={open} {drafts} onDeclined={closeWindow} bind:safety />
+      <Conversation
+        {conversations}
+        {names}
+        {blocks}
+        id={open}
+        {drafts}
+        onDeclined={closeWindow}
+        onBlocked={() => box?.blocked()}
+        bind:safety
+      />
     {/key}
   {:else if asking !== null}
     <div class="flex flex-1 flex-col gap-4 p-4">
