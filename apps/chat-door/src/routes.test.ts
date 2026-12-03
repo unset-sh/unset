@@ -673,6 +673,16 @@ describe("the routes behind the browser cookie", () => {
     expect(world.rows).toHaveLength(1);
   });
 
+  test("past 30 device calls a minute one browser gets 429 before its device is looked up", async () => {
+    const forged = { [BROWSER_COOKIE]: "F".repeat(43) };
+    const calls = ["/log-out", "/vault/archive", "/setup/claim", "/setup/release", "/setup/interrupted", "/push/key"];
+    for (let i = 0; i < 30; i++)
+      expect((await post(calls[i % calls.length] ?? "", { deviceId: "D".repeat(16) }, forged)).status).not.toBe(429);
+    expect((await post("/push/key", { deviceId: "D".repeat(16) }, forged)).status).toBe(429);
+    const { browser, deviceId } = await signedIn();
+    expect((await post("/push/key", { deviceId }, browser)).status).toBe(200);
+  });
+
   test("past 120 lookups a minute one browser gets 429 and the API is not asked; another browser still is", async () => {
     const { browser, deviceId } = await signedIn();
     const statuses = new Set<number>();
@@ -726,7 +736,7 @@ describe("the routes behind the browser cookie", () => {
     for (let i = 0; i < 6; i++) await post("/block", { deviceId, chatId }, browser);
     expect((await post("/block", { deviceId, chatId }, browser)).status).toBe(429);
     expect((await post("/report", { deviceId, chatId, ...report }, browser)).status).toBe(429);
-    // Forged cookies are refused before they are counted; the member's other browsers share 20 a minute.
+    // Each forged cookie is a browser of its own, refused with no device; the member's other browsers share 20 a minute.
     for (let i = 0; i < 30; i++) {
       expect((await post("/block", { deviceId, chatId }, { [BROWSER_COOKIE]: `${i}`.padStart(43, "Z") })).status).toBe(
         401,

@@ -118,6 +118,11 @@ const REDEEMS_PER_MINUTE = 10;
 /** Per browser and minute, and per member across their browsers: blocks and reports, each a PDS or moderator write. */
 const SAFETY_PER_MINUTE = 10;
 const SAFETY_PER_MEMBER = 20;
+/**
+ * Per browser and minute: its device's own calls (log out, setup's claim, renewals and release, the vault archive, a
+ * pushkey, a key copy), each a database read and most an API or homeserver call. The open setup page renews every 30 s.
+ */
+const DEVICE_CALLS_PER_MINUTE = 30;
 /** Per member and minute: the page copies hourly, so this only stops a page or a forged one writing their PDS in a loop. */
 const SPACE_COPIES_PER_MEMBER = 3;
 /** Per member and hour, across their browsers: copies written, and copies read (a restore is a rare click). */
@@ -225,9 +230,7 @@ export function createDoor(deps: DoorDeps) {
   const passkeyLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
   const browserSafety = createLimit(SAFETY_PER_MINUTE, () => deps.now().getTime());
   const memberSafety = createLimit(SAFETY_PER_MEMBER, () => deps.now().getTime());
-  // Counted only for a real device row, so forged cookies never fill the buckets real browsers share.
-  const safetyLimit = (browserHash: Uint8Array, row: { readonly did: string }) =>
-    browserSafety(hex(browserHash)) && memberSafety(row.did);
+  const deviceLimit = createLimit(DEVICE_CALLS_PER_MINUTE, () => deps.now().getTime());
   /** A chat id on this server as its localpart, or null. */
   const localOf = (chatId: string) => {
     const suffix = `:${serverName}`;
@@ -263,10 +266,10 @@ export function createDoor(deps: DoorDeps) {
         if (request.headers.get("origin") !== origin) return status(403, { code: "origin" });
         const value = cookieValue(new Bun.CookieMap(request.headers.get("cookie") ?? "").get(BROWSER_COOKIE));
         const deviceId = url.searchParams.get("deviceId") ?? "";
-        const row =
-          value === null || !DEVICE_ID.test(deviceId)
-            ? null
-            : await browsers.findDevice(browserHashOf(value), deviceId);
+        if (value === null || !DEVICE_ID.test(deviceId)) return status(401, { code: "no_session" });
+        const hash = browserHashOf(value);
+        if (!deviceLimit(hex(hash))) return status(429, limited);
+        const row = await browsers.findDevice(hash, deviceId);
         if (row === null) return status(401, { code: "no_session" });
         if (!copyLimit(row.did) || !copyHourly(row.did)) return status(429, limited);
         copyRows.set(request, row);
@@ -444,6 +447,7 @@ export function createDoor(deps: DoorDeps) {
       })
       .post("/log-out", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
+        if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await logOut(deps, browserHash, body.deviceId);
         return outcome === "signed_out" ? { signedOut: true } : status(503, { code: "unavailable" });
       })
@@ -451,6 +455,7 @@ export function createDoor(deps: DoorDeps) {
       // Before a new recovery key overwrites the vault: the module appends it to the archive (ticket_login.py).
       .post("/vault/archive", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
+        if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await archiveVault(deps, browserHash, body.deviceId);
         if (outcome === "no_session") return status(401, { code: "no_session" });
         if (outcome === "conflict") return status(409, { code: "vault_incomplete" });
@@ -458,6 +463,7 @@ export function createDoor(deps: DoorDeps) {
       })
       .post("/setup/claim", { body: SetupClaim }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
+        if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await claimSetup(setupPorts, browserHash, body.deviceId, body.takeOver === true);
         if (outcome === "no_session") return status(401, { code: "no_session" });
         if (outcome === "elsewhere") return status(409, { code: "setup_elsewhere" });
@@ -467,11 +473,13 @@ export function createDoor(deps: DoorDeps) {
       // same-origin POST, so Origin and the strict browser cookie come with it).
       .post("/setup/release", { body: SetupRelease }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
+        if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await releaseSetup(setupPorts, browserHash, body.deviceId, body.saved === true);
         return outcome === "no_session" ? status(401, { code: "no_session" }) : { released: true };
       })
       .post("/setup/interrupted", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
+        if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await reportInterrupted(setupPorts, browserHash, body.deviceId);
         return outcome === "no_session" ? status(401, { code: "no_session" }) : { reported: true };
       })
@@ -509,6 +517,7 @@ export function createDoor(deps: DoorDeps) {
       })
       .post("/push/key", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
+        if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const keys = { browsers, keys: deps.pushKeys };
         const pushkey = await issuePushKey(keys, deps.random, browserHash, body.deviceId);
         return pushkey === null ? status(401, { code: "no_session" }) : { pushkey, url: deps.notifyUrl };
@@ -597,9 +606,10 @@ export function createDoor(deps: DoorDeps) {
         },
         async ({ body, browserHash, status }) => {
           if (browserHash === null) return status(401, { code: "no_session" });
+          if (!browserSafety(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
-          if (!safetyLimit(browserHash, row)) return status(429, limited);
+          if (!memberSafety(row.did)) return status(429, limited);
           const local = localOf(body.chatId);
           if (local === null) return status(404, { code: "not_found" });
           return safetyAnswer(await deps.lookups.block(row, local), status);
@@ -612,9 +622,10 @@ export function createDoor(deps: DoorDeps) {
         },
         async ({ body, browserHash, status }) => {
           if (browserHash === null) return status(401, { code: "no_session" });
+          if (!browserSafety(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
-          if (!safetyLimit(browserHash, row)) return status(429, limited);
+          if (!memberSafety(row.did)) return status(429, limited);
           const local = localOf(body.chatId);
           if (local === null) return status(404, { code: "not_found" });
           const { reason, message, earlier } = body;

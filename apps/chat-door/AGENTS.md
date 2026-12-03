@@ -50,10 +50,11 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   the query (`?deviceId=`), so its origin, cookie, device row, member limits and declared length are all checked in
   `onRequest`, before its body is read; a refused one is never read. Every other POST body is held to 8 KiB before it
   is read, and a chunked one is refused (411).
-- `/chat-id` and `/chat-name` (120 a minute together), `/block` and `/report` (10 together, and 20 per member across
-  their browsers, counted only for a device row) and `/sign-in/redeem` (10) are limited per browser in memory
-  (`src/domain/limit.ts`), `/space-copy` to 3 a minute and 10 an hour per member, `/space-copy/read` also to 10 an
-  hour per member; past the limit the answer is 429 `rate_limited`.
+- Every POST that acts for a browser is limited per browser in memory (`src/domain/limit.ts`), before its device is
+  looked up: `/chat-id` and `/chat-name` (120 a minute together), `/block` and `/report` (10 together, then 20 per
+  member across their browsers), `/sign-in/redeem` (10), and the device's own calls (log out, setup, the vault archive,
+  a pushkey, `/space-copy`: 30 together). `/space-copy` is also held to 3 a minute and 10 an hour per member, and
+  `/space-copy/read` to 10 an hour per member; past a limit the answer is 429 `rate_limited`.
 - Every POST must carry this origin. `/?dock` is the one answer unset.sh may frame; every other answer has
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
 - The count routes (`POST /_matrix/push/v1/notify`, and the API's `POST /count`) and the API's `POST /sessions/end` are
