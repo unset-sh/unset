@@ -105,7 +105,7 @@ export const INLINE_TYPES: readonly string[] = ["image/jpeg", "image/png", "imag
  * Why a file was not sent: past ATTACHMENT_MAX; a picture whose metadata cannot be stripped (a moving one, or one
  * whose structure does not parse), which is never sent with it; or the upload or the send itself failed.
  */
-export type SendFileOutcome = "started" | "too_large" | "picture_refused" | "failed";
+export type SendFileOutcome = "started" | "too_large" | "picture_refused" | "location_risk" | "failed";
 
 /** A file name as the conversation shows it: no format or control characters, at most 200 characters, never empty. */
 export const shownName = (name: string): string =>

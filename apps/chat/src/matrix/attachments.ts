@@ -53,18 +53,61 @@ export function inlineType(content: Record<string, unknown>): string | null {
     : null;
 }
 
+const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+/** ISO-BMFF brands (ISO/IEC 14496-12 `ftyp`), the major one first: HEIF (ISO/IEC 23008-12), AVIF, MP4, QuickTime. */
+const BRANDS: readonly [RegExp, string][] = [
+  [/^avi[fs]$/, "image/avif"],
+  [/^(he[ivx][cmsx]|hev[cmsx]|mif1|msf1)$/, "image/heic"],
+  [/^qt {2}$/, "video/quicktime"],
+  [/^(isom|iso[2-9]|mp4[12]|avc1|M4[AV] |dash|3g[p2].)$/, "video/mp4"],
+];
+
+/**
+ * A file's type from its first bytes: the four inline pictures, and the formats that carry camera metadata
+ * (HEIC/HEIF, TIFF, GIF, MP4, QuickTime); null for anything else.
+ */
+export function sniffType(bytes: Uint8Array): string | null {
+  const head = ascii(bytes, 0, 12);
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("RIFF") && head.slice(8) === "WEBP") return "image/webp";
+  if (head.startsWith("GIF8")) return "image/gif";
+  if (head.startsWith("II*\0") || head.startsWith("MM\0*")) return "image/tiff";
+  if (head.slice(4, 8) !== "ftyp") return null;
+  const size = Math.min(new DataView(bytes.buffer, bytes.byteOffset).getUint32(0), bytes.byteLength);
+  const brands = [ascii(bytes, 8, 12)];
+  for (let at = 16; at + 4 <= size; at += 4) brands.push(ascii(bytes, at, at + 4));
+  // An AVIF often names mif1 first or among its brands; one that names avif is a picture we strip.
+  if (brands.some((brand) => /^avi[fs]$/.test(brand))) return "image/avif";
+  for (const brand of brands) {
+    const found = BRANDS.find(([pattern]) => pattern.test(brand));
+    if (found !== undefined) return found[1];
+  }
+  return null;
+}
+
+/** Formats that carry where a photo or video was taken and that nothing here strips yet. */
+const LOCATION_TYPES = ["image/heic", "image/tiff", "image/gif", "video/mp4", "video/quicktime"];
+
 /**
  * The bytes to send: a JPEG, PNG, WebP or AVIF without its metadata as an m.image; any other file as it is, as an
- * m.file. A picture that cannot be stripped is refused, never sent with its GPS position.
+ * m.file. A picture that cannot be stripped is refused, never sent with its GPS position, and so is a HEIC, TIFF, GIF
+ * or video, which packages/picture-metadata does not strip.
  */
 export function prepare(
   bytes: Uint8Array,
 ):
   | { ok: true; bytes: Uint8Array; msgtype: MsgType.Image | MsgType.File; mimetype: string }
-  | { ok: false; reason: "too_large" | "picture_refused" } {
+  | { ok: false; reason: "too_large" | "picture_refused" | "location_risk" } {
   if (bytes.byteLength > ATTACHMENT_MAX) return { ok: false, reason: "too_large" };
-  const stripped = stripMetadata(bytes);
+  let stripped: ReturnType<typeof stripMetadata>;
+  try {
+    stripped = stripMetadata(bytes);
+  } catch {
+    return { ok: false, reason: "picture_refused" };
+  }
   if (stripped.ok) return { ok: true, bytes: stripped.bytes, msgtype: MsgType.Image, mimetype: stripped.type };
   if (stripped.reason !== "unsupported") return { ok: false, reason: "picture_refused" };
+  if (LOCATION_TYPES.includes(sniffType(bytes) ?? "")) return { ok: false, reason: "location_risk" };
   return { ok: true, bytes, msgtype: MsgType.File, mimetype: "application/octet-stream" };
 }

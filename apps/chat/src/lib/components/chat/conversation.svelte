@@ -177,6 +177,7 @@
     too_large: "That file is over 25 MB. Send one up to 25 MB.",
     picture_refused:
       "That picture can't be sent: its details, like where it was taken, couldn't be removed. Moving pictures can't be sent yet.",
+    location_risk: "This file type can carry your location. Convert it to JPEG or PNG first.",
     failed: "Your file was not sent. Try again.",
   };
   let picker: HTMLInputElement | undefined = $state();

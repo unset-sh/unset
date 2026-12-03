@@ -1,8 +1,8 @@
 // Photos and files, end to end, headless against Synapse and RustFS from the root compose.yaml's `chat` profile
 // (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and matrix-js-sdk's real Rust crypto,
 // its store in memory as in two-members.test.ts. A sends a photo and a PDF; B downloads, decrypts and checks both;
-// the bucket holds only ciphertext, read with Synapse's own key. Needs SYNAPSE_URL and RUSTFS_URL; it fails, not
-// skips, without them. Not part of `bun run check`.
+// the bucket holds only ciphertext, read with Synapse's own key, which reaches nothing else. Needs SYNAPSE_URL and
+// RUSTFS_URL; it fails, not skips, without them. Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import { S3Client } from "bun";
 import { stripMetadata } from "@unset-sh/picture-metadata";
@@ -231,6 +231,39 @@ test("A sends a photo and a PDF; B decrypts and checks both; the bucket holds on
   pdfFile.hashes = photoFile.hashes;
   expect(await bob.conversations.openFile(id, fileNamed("plan.pdf").id)).toBeNull();
 }, 180_000);
+
+test("Synapse's RustFS key writes and reads its bucket, and deletes nothing, reaches no other bucket and no admin", async () => {
+  const status = async (client: S3Client, key: string, method: "GET" | "PUT" | "DELETE") => {
+    const response = await fetch(client.presign(key, { method, expiresIn: 60 }), {
+      method,
+      ...(method === "PUT" ? { body: "probe" } : {}),
+    });
+    await response.body?.cancel();
+    return response.status;
+  };
+  const synapse = (name: string) =>
+    new S3Client({
+      endpoint: RUSTFS,
+      region: "us-east-1",
+      bucket: name,
+      accessKeyId: "local-only-synapse-media",
+      secretAccessKey: "local-only-synapse-media-secret",
+    });
+  const key = `local_content/zz/zz/${crypto.randomUUID().replaceAll("-", "")}`;
+  expect(await status(synapse("synapse-media"), key, "PUT")).toBe(200);
+  expect(await status(synapse("synapse-media"), key, "GET")).toBe(200);
+  expect(await status(synapse("synapse-media"), key, "DELETE")).toBe(403);
+  expect(await status(synapse("unset"), "probe", "GET")).toBe(403);
+  expect(await status(synapse("unset"), "probe", "PUT")).toBe(403);
+  const admin = Bun.spawnSync(
+    ["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--aws-sigv4", "aws:amz:us-east-1:s3"].concat([
+      "--user",
+      "local-only-synapse-media:local-only-synapse-media-secret",
+      `${RUSTFS}/rustfs/admin/v3/list-users`,
+    ]),
+  );
+  expect(admin.stdout.toString()).toBe("403");
+});
 
 // Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
 afterAll(() => expect(refusedCalls()).toEqual([]));

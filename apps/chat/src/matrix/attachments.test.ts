@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { MsgType } from "matrix-js-sdk/lib/matrix.js";
 import { ATTACHMENT_MAX } from "../core/conversations.ts";
-import { decryptFile, encryptFile, fileOf, inlineType, prepare } from "./attachments.ts";
+import { decryptFile, encryptFile, fileOf, inlineType, prepare, sniffType } from "./attachments.ts";
 
 const text = (value: string) => Uint8Array.from(value, (char) => char.charCodeAt(0));
 const chunk = (type: string, data: Uint8Array) => {
@@ -73,4 +73,41 @@ test("a picture goes without its metadata, anything else as it is, nothing past 
   // A PNG that does not parse is refused, never sent with what it holds.
   expect(prepare(located.slice(0, 30))).toEqual({ ok: false, reason: "picture_refused" });
   expect(prepare(new Uint8Array(ATTACHMENT_MAX + 1))).toEqual({ ok: false, reason: "too_large" });
+});
+
+/** An ISO-BMFF file's first box: `ftyp` with these brands, the major one first. */
+const ftyp = (major: string, ...compatible: string[]) => {
+  const brands = [major, "\0\0\0\0", ...compatible].join("");
+  const box = new Uint8Array(8 + brands.length);
+  new DataView(box.buffer).setUint32(0, box.byteLength);
+  box.set(text(`ftyp${brands}`), 4);
+  return new Uint8Array([...box, ...new Uint8Array(64)]);
+};
+
+test("a HEIC, TIFF, GIF or video is refused before it is sent: each can carry where it was taken", () => {
+  const carriers = {
+    "image/heic": ftyp("heic", "mif1", "heic"),
+    "image/tiff": new Uint8Array([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]),
+    "image/gif": text("GIF89a\x01\x00\x01\x00"),
+    "video/mp4": ftyp("isom", "iso2", "avc1", "mp41"),
+    "video/quicktime": ftyp("qt  ", "qt  "),
+  };
+  for (const [type, bytes] of Object.entries(carriers)) {
+    expect(sniffType(bytes)).toBe(type);
+    expect(prepare(bytes)).toEqual({ ok: false, reason: "location_risk" });
+  }
+  // TIFF big-endian, and a HEIF whose major brand is mif1.
+  expect(sniffType(new Uint8Array([0x4d, 0x4d, 0, 0x2a]))).toBe("image/tiff");
+  expect(sniffType(ftyp("mif1", "heic"))).toBe("image/heic");
+  expect(sniffType(ftyp("mif1", "avif"))).toBe("image/avif");
+  // A PDF is neither, and goes as a file.
+  expect(prepare(text("%PDF-1.7\n"))).toMatchObject({ ok: true, msgtype: MsgType.File });
+});
+
+test("the four inline pictures are known by their bytes, so a claimed type that does not match is no picture", () => {
+  expect(sniffType(located)).toBe("image/png");
+  expect(sniffType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+  expect(sniffType(text("RIFF\0\0\0\0WEBPVP8 "))).toBe("image/webp");
+  expect(sniffType(text('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull();
+  expect(sniffType(new Uint8Array(0))).toBeNull();
 });

@@ -2,11 +2,17 @@
   A file in a message. While this member's upload runs it shows the file and how much is sent. A picture
   (core INLINE_TYPES) is downloaded, decrypted and checked once it shows, then drawn from a blob: URL with its file
   name as alt text; any other file is a button that does the same on press and saves it under its name. The blob is
-  application/octet-stream unless it is an inline picture's type, so the browser renders nothing else. Every blob URL
-  is revoked when it is no longer shown.
+  application/octet-stream unless its bytes are the inline picture its message claims, and only then is it drawn.
+  Every blob URL is revoked when it is no longer shown, and one made after the message left the page at once.
 -->
 <script lang="ts">
-  import { type Attachment, type ConversationId, type Conversations, sizeLabel } from "../../../core/conversations.ts";
+  import {
+    type Attachment,
+    type ConversationId,
+    type Conversations,
+    INLINE_TYPES,
+    sizeLabel,
+  } from "../../../core/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 
@@ -31,9 +37,19 @@
     return blob;
   }
 
+  let shown = true;
+
   async function show() {
     const blob = await open();
-    if (blob !== null) picture = URL.createObjectURL(blob);
+    if (blob === null) return;
+    if (!INLINE_TYPES.includes(blob.type)) {
+      status = "failed";
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    if (!shown) return URL.revokeObjectURL(url);
+    if (picture !== null) URL.revokeObjectURL(picture);
+    picture = url;
   }
 
   async function save() {
@@ -47,9 +63,11 @@
 
   $effect(() => {
     if (inline) void show();
-    return () => {
-      if (picture !== null) URL.revokeObjectURL(picture);
-    };
+  });
+
+  $effect(() => () => {
+    shown = false;
+    if (picture !== null) URL.revokeObjectURL(picture);
   });
 </script>
 
@@ -67,7 +85,9 @@
 {:else if status === "failed"}
   <p class="flex flex-wrap items-center gap-2">
     <span>{file.name} can't be opened.</span>
-    <Button variant="link" size="sm" class="h-auto p-0 text-sm" onclick={file.image ? show : save}>Try again</Button>
+    <Button variant="link" size="sm" class="h-auto p-0 text-sm" onclick={file.image ? () => show() : save}
+      >Try again</Button
+    >
   </p>
 {:else}
   <Button

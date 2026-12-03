@@ -85,7 +85,7 @@ import {
   type SafetyDoor,
   shownIntro,
 } from "../core/conversations.ts";
-import { decryptFile, encryptFile, fileOf, inlineType, prepare } from "./attachments.ts";
+import { decryptFile, encryptFile, fileOf, inlineType, prepare, sniffType } from "./attachments.ts";
 import { createVerifications } from "./verification.ts";
 
 /** How long a new room may take to arrive from sync. */
@@ -638,7 +638,11 @@ export function createConversations(
         );
         if (data.size > ATTACHMENT_MAX) return null;
         const plain = await decryptFile(new Uint8Array(await data.arrayBuffer()), file);
-        return new Blob([plain], { type: inlineType(content) ?? "application/octet-stream" });
+        // Drawn inline only when its bytes are the picture the sender claimed; anything else is a download.
+        const claimed = inlineType(content);
+        return new Blob([plain], {
+          type: claimed !== null && sniffType(plain) === claimed ? claimed : "application/octet-stream",
+        });
       } catch {
         return null;
       }
