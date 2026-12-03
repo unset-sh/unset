@@ -387,6 +387,29 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await expect(boxA.getByRole("button", { name: "Send" })).toBeDisabled();
   await composerA.fill("");
 
+  // A attaches a photo and a PDF; B sees the photo inline from a decrypted blob: URL, with its name as alt text, and
+  // the PDF as a download. Both themes pass axe with them on screen; afterEach checks no Matrix call was refused.
+  const photo = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await boxA.getByRole("button", { name: "Attach a file" }).focus();
+  const [chooser] = await Promise.all([
+    a.page.waitForEvent("filechooser"),
+    boxA.getByRole("button", { name: "Attach a file" }).press("Enter"),
+  ]);
+  await chooser.setFiles([
+    { name: "beach.png", mimeType: "image/png", buffer: photo },
+    { name: "plan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") },
+  ]);
+  const inline = boxB.getByRole("img", { name: "beach.png" });
+  await expect(inline).toBeVisible({ timeout: 30_000 });
+  await expect(inline).toHaveAttribute("src", /^blob:https:\/\/local\.unset\.cc\//u);
+  await expect(boxB.getByRole("button", { name: /^plan\.pdf.*download$/u })).toBeVisible();
+  await expect(boxA.getByRole("img", { name: "beach.png" })).toBeVisible();
+  await shot(b.page, "3-b-photo-and-file");
+  await noViolations(b.page, "unset.sh with a photo and a file in the box");
+
   // B closes the box; A writes again; B's chat icon on unset.sh says a chat has news.
   await boxB.getByRole("button", { name: "Close conversation" }).click();
   await boxA.getByLabel("Message", { exact: true }).fill("Are you still there?");
