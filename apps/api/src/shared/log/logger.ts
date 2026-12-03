@@ -80,9 +80,12 @@ const EVENTS = [
   // Deleting an account could not delete the encrypted chat key copy in the member's own space (domains/chat/
   // lifecycle.ts); the erase goes on. No field.
   "chat.space_copy_delete_failed",
-  // Chat is configured without the media bucket's delete-only key (main.ts): deleting a message with a file, a history
-  // deletion and erasing a member with chat answer unavailable until it is. No field.
+  // Chat is configured without the media bucket's delete-only key (main.ts): deleting a message with a file answers
+  // unavailable until it is. No field.
   "chat.media_unconfigured",
+  // An erasure or history deletion went on without deleting files, no media bucket being configured (domains/chat/
+  // lifecycle.ts, modules/chat/service.ts). No field.
+  "chat.media_delete_skipped",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",

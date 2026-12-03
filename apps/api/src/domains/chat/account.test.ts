@@ -265,6 +265,16 @@ describe("the account lifecycle", () => {
     expect(rows.row()?.state).toBe("deleted");
   });
 
+  test("without a media bucket configured, no file was kept: erase goes on and says so", async () => {
+    const rows = store({ localpart: LOCAL, state: "ready" });
+    const { deleteMedia: _, ...synapse } = server().port;
+    let told = 0;
+    const life = createChatAccountLifecycle(rows.port, { ...synapse, mediaUnconfigured: () => told++ }, doorUp, noWait);
+    expect(await life.erase(DID)).toBe(true);
+    expect(rows.row()?.state).toBe("deleted");
+    expect(told).toBe(1);
+  });
+
   test("a member without a chat account has nothing to erase or lock", async () => {
     const rows = store(null);
     const life = createChatAccountLifecycle(rows.port, server().port, doorUp, noWait);

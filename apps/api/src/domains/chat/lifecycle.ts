@@ -31,12 +31,20 @@ const LAST_TICKET_MS = (TICKET_LIFETIME_S + 5) * 1000;
 
 export function createChatAccountLifecycle(
   store: ChatAccountStore,
-  server: Pick<ChatServer, "deactivate" | "endDevices"> & { readonly deleteMedia: DeleteChatMedia },
+  /** Without `deleteMedia` no media bucket is configured, so no file was kept: erase goes on and tells `mediaUnconfigured`. */
+  server: Pick<ChatServer, "deactivate" | "endDevices"> & {
+    readonly deleteMedia?: DeleteChatMedia;
+    readonly mediaUnconfigured?: () => void;
+  },
   eraseAtDoor: EraseAtDoor,
   sleep: (ms: number) => Promise<unknown> = Bun.sleep,
   /** Deletes the key copy in the member's own space (true once gone) and reports one left; absent, none is kept. */
   spaceCopy?: { readonly forget: (did: Did) => Promise<boolean>; readonly left: () => void },
 ): ChatAccountLifecycle {
+  const filesGone = async (localpart: Localpart) => {
+    if (server.deleteMedia === undefined) return (server.mediaUnconfigured?.(), true);
+    return (await server.deleteMedia(localpart, "all")) === "deleted";
+  };
   return {
     async erase(did) {
       const account = await store.find(did);
@@ -46,9 +54,7 @@ export function createChatAccountLifecycle(
       await store.close(did, "locked");
       // The files after the deactivation, which ends every token, so no upload can slip in after the list.
       const [deactivated, erased] = await Promise.all([
-        server
-          .deactivate(account.localpart)
-          .then(async (done) => done && (await server.deleteMedia(account.localpart, "all")) === "deleted"),
+        server.deactivate(account.localpart).then(async (done) => done && (await filesGone(account.localpart))),
         eraseAtDoor(account.localpart),
       ]);
       // After the door's rows, so no open tab copies the keys back. Tried, not required: a PDS that never answers must

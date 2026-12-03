@@ -154,8 +154,8 @@ const chatFields = {
   CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
    * RustFS holding Synapse's synapse-media bucket (http://rustfs:9000), and the API's `synapse-media-deleter` key to it,
-   * which only deletes (deploy/services/synapse/media-deleter-policy.json). Unset, a member's files cannot be deleted,
-   * so deleting a message with a file, "Delete my message history" and erasing a member with chat answer unavailable.
+   * which only deletes (deploy/services/synapse/media-deleter-policy.json). Unset, no bucket keeps files: deleting a
+   * message with a file answers unavailable, and "Delete my message history" and erasure go on without them.
    */
   CHAT_MEDIA_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatMediaHolds),
   CHAT_MEDIA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), chatMediaHolds),
