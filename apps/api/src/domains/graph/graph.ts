@@ -127,6 +127,16 @@ export function createGraph(ports: GraphPorts) {
   const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
   const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
 
+  /**
+   * A pointer in `to`'s notification list, unless `to` blocked or muted `about`: what the inbox hides is never
+   * announced. A block or mute that cannot be read sends nothing either, and never fails the step that sent it.
+   */
+  const tell = async (to: Did, reason: TellReason, about: Did) => {
+    const [blocked, muted] = await Promise.all([own.get(to, BLOCK, about), own.get(to, MUTE, about)]);
+    if (!blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null) return;
+    await ports.tell(to, reason, about).catch(() => undefined);
+  };
+
   const notify = async (from: Did, to: Did, kind: NoticeKind) => {
     const left = await foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
       $type: NOTICE,
@@ -134,7 +144,7 @@ export function createGraph(ports: GraphPorts) {
       kind,
       createdAt: now(),
     });
-    if (left.ok) await ports.tell(to, kind.replaceAll("-", "_") as TellReason, from).catch(() => undefined);
+    if (left.ok) await tell(to, kind.replaceAll("-", "_") as TellReason, from);
     return left;
   };
 
@@ -180,7 +190,7 @@ export function createGraph(ports: GraphPorts) {
         createdAt,
       });
       if (!kept.ok) return fail(kept.failure);
-      await ports.tell(other, kind === "follow" ? "follow_request" : "friend_request", me).catch(() => undefined);
+      await tell(other, kind === "follow" ? "follow_request" : "friend_request", me);
       return { ok: true, value: "pending" };
     },
 

@@ -5,6 +5,7 @@ import { createGraph, type GraphPorts } from "./graph.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const C = "did:plc:cccccccccccccccccccccccc" as Did;
 
 function world(open = false) {
   const own = new Map<string, unknown>(); // did collection rkey
@@ -190,6 +191,15 @@ describe("telling the other member", () => {
     await graph.inbox(A);
     await graph.end(A, B, "follow");
     expect(told).toEqual([`follow_request ${A} -> ${B}`, `follow_accepted ${B} -> ${A}`, `follow_ended ${A} -> ${B}`]);
+  });
+
+  test("a request from someone the member blocked or muted is never announced", async () => {
+    const { graph, told } = world();
+    await graph.block(B, A);
+    await graph.ask(A, B, "follow");
+    await graph.mute(B, C, true);
+    await graph.ask(C, B, "friend");
+    expect(told.filter((line) => line.endsWith(`-> ${B}`))).toEqual([]);
   });
 
   test("a member's follow shows accepted from the other's notice alone, without reading the whole inbox", async () => {
