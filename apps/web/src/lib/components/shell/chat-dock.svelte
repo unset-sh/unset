@@ -7,7 +7,7 @@
   draws the menu, the window and the minimised tab; the shell only sizes the frame to what the box reports (Figma
   18:6267–18:10579): the menu takes the viewport below the top bar, transparent, so the box draws its scrim, the menu
   and any window behind it; a window alone is 360×560 at the bottom right (the whole screen on a phone), a minimised
-  one 228×64. Log out with the box running tells the box first (it ends its chat device and wipes its stores),
+  one 288×64 (wider than Figma's 228, so it fits "Name · Draft"). Log out with the box running tells the box first (it ends its chat device and wipes its stores),
   then signs out of unset.sh.
 
   The sandbox leaves out top navigation. It keeps same-origin and scripts, which the chat page needs for its storage,
@@ -35,7 +35,7 @@
   const NONE: DockLayout = { menu: false, window: "none" };
   const place = (layout: DockLayout): string => {
     if (layout.menu) return "inset-x-0 top-(--shell-header-height) bottom-0";
-    if (layout.window === "minimised") return "right-5.5 bottom-4 h-16 w-57";
+    if (layout.window === "minimised") return "right-5.5 bottom-4 h-16 w-72";
     return "right-5.5 bottom-4 h-[min(35rem,calc(100dvh-6rem))] w-90 max-sm:inset-0 max-sm:h-auto max-sm:w-auto";
   };
 

@@ -416,10 +416,10 @@ test("10. The window: Figma's menu, minimised tab, drafts and delivery", async (
   // A draft outlasts minimising (desktop_minimized_draft) and the menu over the window (desktop_menu_with_draft).
   await composer.fill("I'll send it later today.");
   await frame.getByRole("button", { name: "Minimise conversation" }).click();
-  await expect(frame.getByRole("button", { name: /Draft saved/ })).toBeFocused();
-  await framed(page, 228);
+  await expect(frame.getByRole("button", { name: /· Draft/ })).toBeFocused();
+  await framed(page, 288);
   await page.screenshot({ path: `${FIGMA}desktop_minimized_draft.png` });
-  await frame.getByRole("button", { name: /Draft saved/ }).click();
+  await frame.getByRole("button", { name: /· Draft/ }).click();
   await expect(composer).toHaveValue("I'll send it later today.");
   await icon.click();
   await expect(frame.getByRole("button", { name: "Close Messages menu" })).toBeVisible();
@@ -441,7 +441,7 @@ test("10. The window: Figma's menu, minimised tab, drafts and delivery", async (
   // Minimised without a draft (desktop_minimized), then closed: focus goes back to the Messages icon.
   await frame.getByRole("button", { name: "Minimise conversation" }).click();
   await expect(frame.getByRole("button", { name: /Open conversation/ })).toBeVisible();
-  await framed(page, 228);
+  await framed(page, 288);
   await page.screenshot({ path: `${FIGMA}desktop_minimized.png` });
   await frame.getByRole("button", { name: /Open conversation/ }).click();
   await frame.getByRole("button", { name: "Close conversation" }).click();

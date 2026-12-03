@@ -5,7 +5,7 @@
   the page never says whether someone has chat.
   In the box (`dock`, Figma 18:6267–18:10579) the rows are the menu (dock-menu.svelte), which the shell's chat icon
   opens and closes through `menu`, and the conversation is one window (dock-window.svelte) that the menu opens over,
-  that minimises to a 228×64 tab, and that keeps each conversation's unsent text while the member switches. This
+  that minimises to a 288×64 tab (wider than Figma's 228, Alex: it names the draft or the new messages), and that keeps each conversation's unsent text while the member switches. This
   component reports what it shows to the shell (`box.layout`); nothing of a conversation crosses. In a tab, the rows
   and the conversation sit side by side, one at a time on a narrow screen.
 -->
@@ -153,6 +153,14 @@
   }
 
   const other = $derived(openItem?.with ?? asking);
+  /** The minimised tab's note (Alex): "N new" first, then "Draft", else none ("Open conversation" below the name). */
+  const tabNote = $derived(
+    (openItem?.unread ?? 0) > 0
+      ? `${openItem?.unread} new`
+      : open !== null && (drafts.get(open) ?? "") !== ""
+        ? "Draft"
+        : null,
+  );
 </script>
 
 {#snippet rowList()}
@@ -255,16 +263,18 @@
           data-dock-chrome
           class={[
             "flex items-center gap-3 overflow-hidden rounded-xl border bg-card px-3 text-left text-card-foreground shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            menu ? "absolute right-5.5 bottom-4 h-16 w-57" : "size-full",
+            menu ? "absolute right-5.5 bottom-4 h-16 w-72" : "size-full",
           ]}
           onclick={restore}
         >
           <Avatar {names} chatId={other} />
           <span class="flex min-w-0 flex-col">
-            <span class="truncate text-sm font-medium"><PersonName {names} chatId={other} /></span>
-            <span class="text-xs text-muted-foreground">
-              {open !== null && (drafts.get(open) ?? "") !== "" ? "Draft saved" : "Open conversation"}
-            </span>
+            <span class="truncate text-sm font-medium"
+              ><PersonName {names} chatId={other} />{#if tabNote !== null}<span
+                  class="font-normal text-muted-foreground">&nbsp;· {tabNote}</span
+                >{/if}</span
+            >
+            {#if tabNote === null}<span class="text-xs text-muted-foreground">Open conversation</span>{/if}
           </span>
         </button>
       {/if}
