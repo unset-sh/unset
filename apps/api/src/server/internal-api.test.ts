@@ -2124,3 +2124,25 @@ describe("web search", () => {
     expect(((await problemOf(response)) as { code: string }).code).toBe("search_unavailable");
   });
 });
+
+describe("sending an email code", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+
+  test("a sent code answers 204 with no body, for a new address and for the proven one", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        confirmations: { startEmail: async () => "sent", sendCode: async () => "sent" },
+      }),
+    );
+    for (const [path, body] of [
+      ["/me/security-email-registrations", { email: "a@example.com" }],
+      ["/me/confirmation-codes", undefined],
+    ] as const) {
+      const response = await app.handle(new Request(`http://backend${path}`, { method: "POST", ...requestBody(body) }));
+      expect([path, response.status, await response.text()]).toEqual([path, 204, ""]);
+    }
+  });
+});

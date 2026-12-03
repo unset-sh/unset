@@ -226,7 +226,7 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
         authz: MANAGE,
         parse: "json",
         body: EmailBody,
-        response: { 202: t.Undefined(), 401: ChangeRefused[401], 403: ChangeRefused[403], ...ALWAYS, 503: MailRefused },
+        response: { 204: t.Undefined(), 401: ChangeRefused[401], 403: ChangeRefused[403], ...ALWAYS, 503: MailRefused },
         detail: {
           summary: "Send a code to a new address for confirmation codes",
           description:
@@ -238,7 +238,7 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       },
       async ({ request, body, status }) => {
         const result = await confirmations.startEmail(request.headers, body.email.trim());
-        if (result === "sent") return status(202, undefined);
+        if (result === "sent") return status(204, undefined);
         switch (result) {
           case "no_session":
             return status(401, problem(401, result));
@@ -328,7 +328,7 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       "/me/confirmation-codes",
       {
         authz: MANAGE,
-        response: { 202: t.Undefined(), 401: ReadRefused[401], 403: MethodMissing, ...ALWAYS, 503: MailRefused },
+        response: { 204: t.Undefined(), 401: ReadRefused[401], 403: MethodMissing, ...ALWAYS, 503: MailRefused },
         detail: {
           summary: "Email a confirmation code to the caller's proven address",
           description:
@@ -339,7 +339,7 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       },
       async ({ request, status }) => {
         const result = await confirmations.sendCode(request.headers);
-        if (result === "sent") return status(202, undefined);
+        if (result === "sent") return status(204, undefined);
         switch (result) {
           case "no_session":
             return status(401, problem(401, result));

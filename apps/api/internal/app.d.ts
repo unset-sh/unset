@@ -4594,7 +4594,7 @@ declare function routes(): {
                 query: {};
                 headers: {};
                 response: {
-                    202: undefined;
+                    204: undefined;
                     400: {
                         type: "about:blank";
                         title: "Bad Request";
@@ -4938,7 +4938,7 @@ declare function routes(): {
                 query: {};
                 headers: {};
                 response: {
-                    202: undefined;
+                    204: undefined;
                     400: {
                         type: "about:blank";
                         title: "Bad Request";
