@@ -12,7 +12,7 @@ import { TICKET_LIFETIME_S } from "./ticket.ts";
 export type ChatAccountLifecycle = {
   /**
    * Deleted for good: tickets refused, the Matrix user deactivated and erased (Synapse then refuses its sign-in), and
-   * every row the door keeps for them deleted.
+   * every row the door keeps for them deleted. Until both confirm, the account is only locked.
    */
   erase(did: Did): Promise<boolean>;
   /** Tickets refused and every device ended; the account, its rooms and its keys stay for unlock. */
@@ -39,7 +39,9 @@ export function createChatAccountLifecycle(
     async erase(did) {
       const account = await store.find(did);
       if (account === null) return true;
-      await store.close(did, "deleted");
+      // Locked while the homeserver and the door work: no ticket is signed, and a deletion that stops here leaves an
+      // account the member can still unlock. Deleted only once both confirmed.
+      await store.close(did, "locked");
       const [deactivated, erased] = await Promise.all([
         server.deactivate(account.localpart),
         eraseAtDoor(account.localpart),
@@ -47,7 +49,9 @@ export function createChatAccountLifecycle(
       // After the door's rows, so no open tab copies the keys back. Tried, not required: a PDS that never answers must
       // not keep the member from deleting their unset.sh account.
       if (spaceCopy !== undefined && !(await spaceCopy.forget(did).catch(() => false))) spaceCopy.left();
-      return deactivated && erased;
+      if (!(deactivated && erased)) return false;
+      await store.close(did, "deleted");
+      return true;
     },
     async lock(did) {
       const account = await store.find(did);

@@ -242,6 +242,9 @@ describe("the account lifecycle", () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
     const life = createChatAccountLifecycle(rows.port, server(false).port, doorUp, noWait);
     expect(await life.erase(DID)).toBe(false);
+    // Locked, not deleted: a deletion that stops here leaves a chat account the member can unlock.
+    expect(rows.row()?.state).toBe("locked");
+    expect(await createChatAccountLifecycle(rows.port, server().port, doorUp, noWait).erase(DID)).toBe(true);
     expect(rows.row()?.state).toBe("deleted");
     const locked = store({ localpart: LOCAL, state: "ready" });
     expect(await createChatAccountLifecycle(locked.port, server(false).port, doorUp, noWait).lock(DID)).toBe(false);
