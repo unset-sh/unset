@@ -13,6 +13,7 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { RequestCard } from "@unset-sh/ui/components/request-card/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
+  import { holdFocus } from "#lib/components/keep-focus.ts";
   import { timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
@@ -61,10 +62,13 @@
                 method="POST"
                 action="?/answer"
                 class="flex gap-2"
-                use:enhance={() =>
-                  async ({ update }) => {
+                use:enhance={({ formElement }) => {
+                  const restore = holdFocus(formElement);
+                  return async ({ update }) => {
                     await update({ invalidateAll: false, reset: false });
-                  }}
+                    await restore();
+                  };
+                }}
               >
                 <input type="hidden" name="did" value={request.did} />
                 <input type="hidden" name="kind" value={request.kind} />

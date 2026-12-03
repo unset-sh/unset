@@ -6,6 +6,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
+  import { keepFocus } from "#lib/components/keep-focus.ts";
   import { profileName, profilePath } from "#lib/profile/path.ts";
   import type { PageProps } from "./$types";
 
@@ -44,7 +45,7 @@
                   {name}{#if person.handle && person.displayName}
                     <span class="text-muted-foreground text-sm"> @{person.handle}</span>{/if}
                 </a>
-                <form method="POST" action="?/lift" use:enhance>
+                <form method="POST" action="?/lift" use:enhance={keepFocus}>
                   <input type="hidden" name="did" value={person.did} />
                   <input type="hidden" name="which" value={section.which} />
                   <input type="hidden" name="name" value={name} />

@@ -7,6 +7,7 @@
 <script lang="ts">
   import { enhance } from "$app/forms";
   import IconButton from "#lib/components/icon-button.svelte";
+  import { keepFocus } from "#lib/components/keep-focus.ts";
 
   type Relation = "none" | "pending" | "accepted";
   let {
@@ -18,7 +19,7 @@
   }: { did: string; name: string; follow: Relation; friend: Relation; error?: string | undefined } = $props();
 </script>
 
-<form method="POST" action="?/follow" use:enhance class="contents">
+<form method="POST" action="?/follow" use:enhance={keepFocus} class="contents">
   <input type="hidden" name="did" value={did} />
   {#if follow === "none"}
     <input type="hidden" name="ask" value="1" />
@@ -28,7 +29,7 @@
     <IconButton type="submit" icon="tabler:user-check" label="Following {name}. Unfollow" variant="secondary" />
   {/if}
 </form>
-<form method="POST" action="?/friend" use:enhance class="contents">
+<form method="POST" action="?/friend" use:enhance={keepFocus} class="contents">
   <input type="hidden" name="did" value={did} />
   {#if friend === "none"}
     <input type="hidden" name="ask" value="1" />

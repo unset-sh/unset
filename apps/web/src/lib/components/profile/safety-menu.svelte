@@ -14,6 +14,7 @@
   import * as RadioGroup from "@unset-sh/ui/components/ui/radio-group/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
+  import { keepFocus } from "#lib/components/keep-focus.ts";
   import { REPORT_REASONS } from "#lib/profile/report.ts";
 
   let {
@@ -31,11 +32,11 @@
   let sending = $state(false);
 </script>
 
-<form method="POST" action="?/mute" hidden bind:this={muteForm} use:enhance>
+<form method="POST" action="?/mute" hidden bind:this={muteForm} use:enhance={keepFocus}>
   <input type="hidden" name="did" value={did} />
   <input type="hidden" name="on" value={muted ? "0" : "1"} />
 </form>
-<form method="POST" action="?/block" hidden bind:this={unblockForm} use:enhance>
+<form method="POST" action="?/block" hidden bind:this={unblockForm} use:enhance={keepFocus}>
   <input type="hidden" name="did" value={did} />
   <input type="hidden" name="on" value="0" />
 </form>
@@ -94,7 +95,8 @@
       method="POST"
       action="?/report"
       class="flex flex-col gap-4"
-      use:enhance={() => {
+      use:enhance={({ cancel }) => {
+        if (sending) return cancel();
         sending = true;
         return async ({ result, update }) => {
           sending = false;
@@ -138,7 +140,7 @@
               label="Cancel"
             />{/snippet}
         </Dialog.Close>
-        <Button type="submit" disabled={sending}>Send report</Button>
+        <Button type="submit" aria-disabled={sending}>Send report</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
