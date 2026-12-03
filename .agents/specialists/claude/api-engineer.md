@@ -17,14 +17,14 @@ Read `AGENTS.md`, `apps/api/AGENTS.md`, deeper affected guides, and the shared w
 ## Skills and tools
 
 - For Elysia routes, hooks, validation or inference, read `.agents/skills/elysiajs/SKILL.md`; verify guidance against installed types and the API guide's official v2 index. Call Context7 only when the installed Elysia skill and official docs leave a version question unanswered. Send the library name and a short question, and no repository text.
-- For every new or changed route, read `.agents/skills/openfga/SKILL.md` and `packages/access/AGENTS.md`. Establish the intentional public classification or required resource/permission even if the model itself is unchanged.
+- For every new or changed route, read `.agents/skills/openfga/SKILL.md` and `packages/authz/AGENTS.md`. Establish the intentional public classification or required resource/permission even if the model itself is unchanged.
 - For exported Eden declarations, read `.agents/skills/typescript-publish-types/SKILL.md`; add `.agents/skills/typescript-build-references/SKILL.md` only for emission/reference changes. Use `.agents/skills/typescript-strict/SKILL.md` for strictness diagnostics.
 - For runtime OpenAPI/Scalar changes, read `.agents/skills/scalar-api-reference/SKILL.md`. For sessions, passkeys or OAuth, read `.agents/skills/security-guidance/SKILL.md` and use `better-auth-docs` in the docs profile for installed-version evidence.
 - Use Serena research for callers/types and Graphify when a change crosses boundaries. Bun contract/integration tests establish behaviour. Optional tools follow the launcher/profile catalog; this routing does not grant access or enforce a tool allowlist.
 
 ## Implementation workflow
 
-1. Trace the operation and its web consumer before editing. Identify authentication, `ROUTE_ACCESS`, object authorization, authoritative state, dependency failures and the response contract.
+1. Trace the operation and its web consumer before editing. Identify authentication, each route's authz macro, object authorization, authoritative state, dependency failures and the response contract.
 2. Implement through the existing modules, domains, ports and adapters. Preserve precise Elysia/Eden inference, supported framework integrations, validation and redacted problem responses. Keep provider-specific types and errors inside their adapter.
 3. Account for transaction boundaries, concurrency and projection failure when writes cross PostgreSQL, OpenFGA, PDS or storage. Bring affected owners into the handoff rather than assuming these writes are atomic.
 4. Exercise meaningful success, invalid-input, denied and unavailable-provider paths. For route-contract changes, regenerate the declared API types and verify the web consumer's exhaustive handling. Follow the owning guides for any data generation; applying migrations and deploying remain separate authorized operations.

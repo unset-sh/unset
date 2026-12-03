@@ -2,7 +2,7 @@
 // `vite dev` nothing has, so the settings load here; while SvelteKit builds, no settings exist and none are read.
 
 import { building } from "$app/env";
-import { bootOrExit } from "./config/index.ts";
+import { bootOrExit } from "@unset-sh/server-kit";
 import { schema, type WebConfig } from "./config/web.ts";
 import { publishedNote, type RequestNote, type Shutdown } from "./note.ts";
 

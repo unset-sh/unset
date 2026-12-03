@@ -1,0 +1,38 @@
+# Ozone
+
+Bluesky's moderation service, next to the local PDS: reports, labels and takedowns for all of unset. Development
+only. Community moderators work in unset itself; Ozone is for unset's own moderators.
+
+## Start it
+
+1. Run `deploy/environments/local/new-secrets.sh` for the signing key, admin password and database password.
+2. Create the moderation account on the local PDS (`moderation.pds.local.unset.sh`, with an invite code from the
+   PDS admin password) and put its DID in the environment's `.env` as `OZONE_SERVER_DID`. That account is also
+   Ozone's only admin for now.
+3. Publish Ozone as a labeler in that account's DID document: add `#atproto_label` (the public key of
+   `secrets/ozone-signing-key`) and an `#atproto_labeler` service, in a PLC operation signed with the PDS's rotation
+   key. The PDS checks Ozone's requests against that key.
+4. `docker compose --profile ozone up -d ozone` from the environment folder, then restart `pds` so it picks up
+   `PDS_MOD_SERVICE_DID` and `PDS_MOD_SERVICE_URL` (set from `OZONE_SERVER_DID` in `compose.yaml`).
+
+Clients call it directly at `http://ozone:3000` on the `pds` network, with service auth from their PDS
+(`com.atproto.server.getServiceAuth`, `aud` the moderation DID). Members' reports (`POST /reports` in the API) go
+through their PDS, which forwards them to the labeler address in the DID document, `https://ozone.local.unset.sh`:
+`pds-tls` routes that name to Ozone, with a certificate that names it. A `secrets/pds-tls.crt` made before that name
+was added lacks it; delete the file, run `new-secrets.sh` again and restart `pds-tls`, or the PDS answers reports
+with an upstream failure.
+
+The API checks every picture against it (apps/api adapters/ozone): set `OZONE_URL=http://ozone:3000` and
+`OZONE_DID` to `OZONE_SERVER_DID`. It reads labels with the public `com.atproto.label.queryLabels`, so it needs no
+login; a takedown, hide or adult label on a picture's record or its account hides the picture within five minutes.
+Without Ozone, pictures are unchecked only on loopback and `.test` origins, or where `PICTURE_CHECK=skip` says every
+account is a test account (staging); anywhere else uploads stay off.
+
+## What works (checked 2 December 2026, Ozone 0.10.9 on PDS 0.6.0)
+
+- Reports about an account, the moderator's queue, labels on an account.
+- Not space records: Ozone's lexicons predate spaces and refuse an `at:space/...` URI as a subject ("Invalid
+  at-uri"). Report a community post's author or community account instead, until Ozone supports spaces.
+- Account takedowns and their reversal reach the PDS: a taken-down account cannot sign in and its repo answers
+  `RepoTakendown`. The first request after the labeler key is added can fail with "missing or bad key in did doc"
+  while the PDS's DID cache still holds the old document; it refreshes on that failure.

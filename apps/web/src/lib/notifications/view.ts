@@ -3,7 +3,7 @@ import type { NotificationEntry } from "#lib/server/accounts/index.ts";
 import { reasonScreen } from "./reasons.ts";
 import type { ReasonScreen } from "./reasons.ts";
 
-export type NotificationView = ReasonScreen & {
+export type NotificationView = Omit<ReasonScreen, "topicTitle"> & {
   readonly id: string;
   readonly sentAt: string;
   readonly seen: boolean;
@@ -21,5 +21,9 @@ export const badgeText = (count: number): string => (count >= 10 ? "9+" : String
 export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const screen = reasonScreen(entry.reason);
   if (screen === undefined) return undefined;
-  return { ...screen, id: entry.id, sentAt: entry.sentAt, seen: entry.seen };
+  const { topicTitle, ...shown } = screen;
+  // A topic is the API's own words (a sign-in's "Firefox on macOS"), never text a person typed.
+  const title =
+    topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : shown.title;
+  return { ...shown, title, id: entry.id, sentAt: entry.sentAt, seen: entry.seen };
 }

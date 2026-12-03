@@ -1,0 +1,57 @@
+# A second test Synapse whose sessions end after 90 seconds, for the session-expiry tests (expiry.test.ts here and
+# apps/chat/test/session-expiry.test.ts); the root compose.yaml's `chat` profile keeps the real 24 hours for the rest.
+# Same image, homeserver.yaml and keys as that profile, an SQLite database in memory. Build the image there first:
+#   docker compose --profile chat up -d --build synapse
+#   docker compose -f apps/chat-server-policy/test/compose.yaml up -d
+# For the tests: SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009
+name: unset-fulltest
+services:
+  synapse-expiry:
+    image: unset-local-synapse:1.165.0
+    command: [-c, /config/homeserver.yaml, -c, /config/environment.yaml, -c, /run/secrets/synapse_database.yaml]
+    configs:
+      - { source: environment, target: /config/environment.yaml }
+      - { source: api_key, target: /config/chat_ticket_public_key }
+      - { source: door_key, target: /config/chat_door_public_key }
+      - { source: erase_key, target: /config/chat_erase_public_key }
+      - { source: signing_key, target: /run/secrets/synapse_signing_key }
+      - { source: local_only, target: /run/secrets/synapse_macaroon_secret_key }
+      - { source: local_only, target: /run/secrets/synapse_form_secret }
+      - { source: database, target: /run/secrets/synapse_database.yaml }
+    volumes:
+      - ../../../deploy/services/synapse/homeserver.yaml:/config/homeserver.yaml:ro
+      - ../../../deploy/services/synapse/log.yaml:/config/log.yaml:ro
+    tmpfs: ["/tmp:uid=991,gid=991"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:8009:8008"]
+
+configs:
+  environment:
+    content: |
+      server_name: unset.test
+      public_baseurl: http://synapse:8008/
+      session_lifetime: 90s
+      refreshable_access_token_lifetime: 30s
+      rc_room_creation: { per_second: 100, burst_count: 100 }
+      rc_invites:
+        per_room: { per_second: 100, burst_count: 100 }
+        per_user: { per_second: 100, burst_count: 100 }
+        per_issuer: { per_second: 100, burst_count: 100 }
+      rc_joins: { local: { per_second: 100, burst_count: 100 } }
+      rc_message: { per_second: 100, burst_count: 100 }
+  api_key:
+    content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
+  door_key:
+    content: gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q
+  erase_key:
+    content: 7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E
+  signing_key:
+    content: "ed25519 test AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
+  local_only:
+    content: local-only
+  database:
+    content: |
+      database:
+        name: sqlite3
+        args: { database: /tmp/homeserver.db }

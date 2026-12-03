@@ -40,9 +40,17 @@ export const user = authSchema.table(
       .default(now)
       .$onUpdate(() => new Date())
       .notNull(),
+    emailCheckedAt: tz("emailCheckedAt"),
+    legalTerms: text("legalTerms"),
+    legalPrivacy: text("legalPrivacy"),
+    legalAcceptedAt: tz("legalAcceptedAt"),
+    twoFactorEnabled: boolean("twoFactorEnabled").default(true).notNull(),
+    securityEmail: text("securityEmail"),
+    securityEmailVerifiedAt: tz("securityEmailVerifiedAt"),
   },
   (table) => [
     unique("user_email_key").on(table.email),
+    check("user_securityEmail_check", sql`char_length(${table.securityEmail}) BETWEEN 3 AND 254`),
     check("user_email_check", sql`${table.email} ~ '^[0-9a-f]{64}@did\\.invalid$'`),
   ],
 );
@@ -127,6 +135,27 @@ export const verification = authSchema.table(
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
+export const twoFactor = authSchema.table(
+  "twoFactor",
+  {
+    id: uuid("id")
+      .default(sql`pg_catalog.gen_random_uuid()`)
+      .primaryKey(),
+    secret: text("secret").notNull(),
+    backupCodes: text("backupCodes").notNull(),
+    userId: uuid("userId").notNull(),
+    verified: boolean("verified").default(true).notNull(),
+    failedVerificationCount: integer("failedVerificationCount").default(0).notNull(),
+    lockedUntil: tz("lockedUntil"),
+  },
+  (table) => [
+    unique("twoFactor_userId_key").on(table.userId),
+    foreignKey({ name: "twoFactor_userId_fkey", columns: [table.userId], foreignColumns: [user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
 export const passkey = authSchema.table(
   "passkey",
   {
@@ -154,7 +183,7 @@ export const passkey = authSchema.table(
 );
 
 export const authRelations = defineRelationsPart(
-  { user, session, account, verification, passkey },
+  { user, session, account, verification, twoFactor, passkey },
   (r) => ({
     user: {
       sessions: r.many.session({
@@ -164,6 +193,10 @@ export const authRelations = defineRelationsPart(
       accounts: r.many.account({
         from: r.user.id,
         to: r.account.userId,
+      }),
+      twoFactors: r.many.twoFactor({
+        from: r.user.id,
+        to: r.twoFactor.userId,
       }),
       passkeys: r.many.passkey({
         from: r.user.id,
@@ -179,6 +212,12 @@ export const authRelations = defineRelationsPart(
     account: {
       user: r.one.user({
         from: r.account.userId,
+        to: r.user.id,
+      }),
+    },
+    twoFactor: {
+      user: r.one.user({
+        from: r.twoFactor.userId,
         to: r.user.id,
       }),
     },

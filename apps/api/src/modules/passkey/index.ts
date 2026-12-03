@@ -1,8 +1,10 @@
-// The caller's own passkeys and security keys: list, add, rename and remove them (Alex, 2026-11-26). Each route asks
-// the authorizer before it acts (agent-kit org-0018, org-0022); Better Auth's passkey plugin then does the WebAuthn and
+// The caller's own passkeys and security keys: list, add, rename and remove them, and assert one to step up the
+// session before a chat ticket or a passkey change. Each route asks
+// the authorizer before it acts; Better Auth's passkey plugin then does the WebAuthn and
 // keeps the rows (src/adapters/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { ProfilesPort } from "../profile/service.ts";
@@ -10,6 +12,9 @@ import type { SessionsPort } from "../session/service.ts";
 import {
   AddRefused,
   AnswerRefused,
+  AssertionAnswer,
+  AssertRefused,
+  ChangeRefused,
   NotFound,
   PasskeyBody,
   PasskeyId,
@@ -29,25 +34,17 @@ export type PasskeyDeps = {
   readonly authorizer: Authorizer;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const PASSKEY_ACCESS = {
-  "GET /me/passkeys": { resource: "account", action: "manage_security" },
-  "POST /me/passkey-registrations": { resource: "account", action: "manage_security" },
-  "POST /me/passkeys": { resource: "account", action: "manage_security" },
-  "PATCH /me/passkeys/:id": { resource: "account", action: "manage_security" },
-  "DELETE /me/passkeys/:id": { resource: "account", action: "manage_security" },
-} as const;
-
 const body = (p: PasskeySummary) => ({ ...p, createdAt: p.createdAt.toISOString() });
 
 export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: PasskeyDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
-  const allowed = (headers: Headers) => ownAccountSession(sessions, authorizer, headers, "manage_security");
 
   return new Elysia({ name: "passkey" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/me/passkeys",
       {
+        authz: { resource: "account", action: "manage_security" },
         response: {
           200: PasskeyList,
           401: PasskeyRefused[401],
@@ -64,10 +61,6 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         },
       },
       async ({ request, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.list(request.headers);
         if (!result.ok) return status(401, problem(401, result.reason));
         return { data: result.passkeys.map(body) };
@@ -76,11 +69,12 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .post(
       "/me/passkey-registrations",
       {
+        authz: { resource: "account", action: "manage_security" },
         response: {
           201: RegistrationStarted,
-          401: AddRefused[401],
-          403: AddRefused[403],
-          503: AddRefused[503],
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
           ...ALWAYS,
         },
         detail: {
@@ -88,20 +82,18 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
           description:
             "Wraps the passkey plugin's `auth.api.generatePasskeyRegistrationOptions`. `options` go to the browser's " +
             "`navigator.credentials.create` as they are; `ceremony` binds its answer to this start, once, for five " +
-            "minutes. Every passkey must verify its user. `sign_in_again`: the session started more than a day ago " +
-            "(Better Auth's `freshAge`), so the member signs in again first.",
+            "minutes. Every passkey must verify its user. A member who has a passkey asserts one first " +
+            "(`POST /me/passkey-assertions`, within five minutes), else `passkey_required`. The first passkey needs " +
+            "a session signed in within ten minutes, else `sign_in_again`, as does any after a day (Better Auth's " +
+            "`freshAge`).",
           tags: ["passkey"],
         },
       },
-      async ({ request, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
+      async ({ session, request, status }) => {
         // The member's authenticator shows this name for the account: their handle when it verifies, else their DID.
         // Never the placeholder email or the member's id, which the plugin would use without it.
-        const profile = await profiles.get(caller.did);
-        const userName = profile.ok ? (profile.profile.handle ?? caller.did) : caller.did;
+        const profile = await profiles.get(session.did);
+        const userName = profile.ok ? (profile.profile.handle ?? session.did) : session.did;
         const result = await passkeys.startRegistration(request.headers, userName);
         if (result.ok) return status(201, result.registration);
         const { reason } = result;
@@ -109,6 +101,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
           case "no_session":
             return status(401, problem(401, reason));
           case "sign_in_again":
+          case "passkey_required":
             return status(403, problem(403, reason));
           default:
             return unreachable(reason);
@@ -118,13 +111,14 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .post(
       "/me/passkeys",
       {
+        authz: { resource: "account", action: "manage_security" },
         parse: "json",
         body: RegistrationAnswer,
         response: {
           201: PasskeyBody,
-          401: AddRefused[401],
-          403: AddRefused[403],
-          503: AddRefused[503],
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
           ...ALWAYS,
           // After ALWAYS, so ceremony refusals stay with the shared `invalid_request`.
           400: AnswerRefused,
@@ -134,15 +128,12 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
           description:
             "Wraps the passkey plugin's `auth.api.verifyPasskeyRegistration`, which checks the authenticator's answer " +
             "against the started registration, web's origin and its host, and that it verified its user. " +
-            "`passkey_refused`: it did not.",
+            "`passkey_refused`: it did not. `sign_in_again` and `passkey_required` are checked again here, as on the " +
+            "start.",
           tags: ["passkey"],
         },
       },
       async ({ request, body: answer, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.finishRegistration(request.headers, answer);
         if (result.ok) return status(201, body(result.passkey));
         const { reason } = result;
@@ -150,6 +141,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
           case "no_session":
             return status(401, problem(401, reason));
           case "sign_in_again":
+          case "passkey_required":
             return status(403, problem(403, reason));
           case "ceremony_expired":
             return status(400, problem(400, reason));
@@ -163,6 +155,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .patch(
       "/me/passkeys/:id",
       {
+        authz: { resource: "account", action: "manage_security" },
         parse: "json",
         params: PasskeyId,
         body: PasskeyRename,
@@ -184,10 +177,6 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         },
       },
       async ({ request, params, body: { name }, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.rename(request.headers, params.id, name);
         if (result.ok) return body(result.passkey);
         const { reason } = result;
@@ -204,38 +193,116 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
     .delete(
       "/me/passkeys/:id",
       {
+        authz: { resource: "account", action: "manage_security" },
         params: PasskeyId,
         response: {
           204: t.Undefined(),
           404: NotFound,
-          401: AddRefused[401],
-          403: AddRefused[403],
-          503: AddRefused[503],
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
           ...ALWAYS,
         },
         detail: {
           summary: "Remove one of the caller's passkeys",
           description:
             "Wraps the passkey plugin's `auth.api.deletePasskey`. `sign_in_again`: the session started more than a " +
-            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. Removing the last one is " +
+            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. `passkey_required`: no passkey " +
+            "assertion in the last five minutes (`POST /me/passkey-assertions`). Removing the last one is " +
             "allowed: the member then confirms a sensitive action by signing in again. Another member's passkey is " +
             "`not_found`.",
           tags: ["passkey"],
         },
       },
       async ({ request, params, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await passkeys.remove(request.headers, params.id);
         switch (result) {
           case "ok":
             return status(204, undefined);
           case "sign_in_again":
+          case "passkey_required":
             return status(403, problem(403, result));
           case "not_found":
             return status(404, problem(404, result));
+          default:
+            return unreachable(result);
+        }
+      },
+    )
+    .post(
+      "/me/passkey-assertions/options",
+      {
+        authz: { resource: "account", action: "manage_security" },
+        response: {
+          201: RegistrationStarted,
+          401: AssertRefused[401],
+          403: AssertRefused[403],
+          503: AssertRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Start asserting one of the caller's passkeys, to step up this session",
+          description:
+            "Wraps the passkey plugin's `auth.api.generatePasskeyAuthenticationOptions`. `options` go to the " +
+            "browser's `navigator.credentials.get` as they are: they allow only the caller's own passkeys and " +
+            "require user verification. `ceremony` binds the answer to this start, once, for five minutes. " +
+            "`passkey_missing`: the member has no passkey.",
+          tags: ["passkey"],
+        },
+      },
+      async ({ request, status }) => {
+        const result = await passkeys.startAssertion(request.headers);
+        if (result.ok) return status(201, result.assertion);
+        const { reason } = result;
+        switch (reason) {
+          case "no_session":
+            return status(401, problem(401, reason));
+          case "passkey_missing":
+            return status(403, problem(403, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .post(
+      "/me/passkey-assertions",
+      {
+        authz: { resource: "account", action: "manage_security" },
+        parse: "json",
+        body: AssertionAnswer,
+        response: {
+          204: t.Undefined(),
+          401: PasskeyRefused[401],
+          403: PasskeyRefused[403],
+          503: PasskeyRefused[503],
+          ...ALWAYS,
+          // After ALWAYS, so ceremony refusals stay with the shared `invalid_request`.
+          400: AnswerRefused,
+        },
+        detail: {
+          summary: "Finish asserting a passkey: this session may open chat or change passkeys for five minutes",
+          description:
+            "Wraps the passkey plugin's `auth.api.verifyPasskeyAuthentication`, which checks the answer against " +
+            "the started assertion, web's origin and host, user verification and the signature counter. It makes no " +
+            "session: the assertion is kept against the caller's own session, server-side, and counts for no other " +
+            "browser. `passkey_refused`: it did not verify, or the passkey is not the caller's. `ceremony_expired`: " +
+            "the start was used already, ran out or never happened. `chatReset`, the chat door's one-time value " +
+            'of a "Start setup again" hop: the assertion also counts, once and for a minute, for that hop\'s ' +
+            "`reset` ticket (`POST /me/chat/tickets`), and for no other.",
+          tags: ["passkey"],
+        },
+      },
+      async ({ request, body: answer, status }) => {
+        const result = await passkeys.finishAssertion(request.headers, answer);
+        switch (result) {
+          case "ok":
+            return status(204, undefined);
+          case "no_session":
+            return status(401, problem(401, result));
+          case "ceremony_expired":
+            return status(400, problem(400, result));
+          case "refused":
+            return status(400, problem(400, "passkey_refused"));
           default:
             return unreachable(result);
         }

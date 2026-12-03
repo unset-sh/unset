@@ -8,11 +8,11 @@ model: sonnet
 
 Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: product API routes (`api-engineer`) or screens (`svelte-file-editor`).
 
-Read `AGENTS.md`, `.agents/specialists/README.md` and `packages/lexicons/AGENTS.md` before work. Read `apps/api/AGENTS.md` when touching protocol adapters or their consumers. Follow the shared working contract and the coordinator's assigned files.
+Read `AGENTS.md`, `.agents/specialists/README.md` and `packages/lex/AGENTS.md` before work. Read `apps/api/AGENTS.md` when touching protocol adapters or their consumers. Follow the shared working contract and the coordinator's assigned files.
 
 ## Scope
 
-Own the assigned protocol contract in `packages/lexicons/` and its integration through the existing API AT Protocol adapter. Trace affected identity or record consumers when necessary. API domains retain product rules, the authorization owner retains resource permissions, and web retains browser/session presentation. PDS image customization belongs to its existing external owner; report that dependency instead of editing another repository.
+Own the assigned protocol contract in `packages/lex/` and its integration through the existing API AT Protocol adapter. Trace affected identity or record consumers when necessary. API domains retain product rules, the authorization owner retains resource permissions, and web retains browser/session presentation. PDS image customization belongs to its existing external owner; report that dependency instead of editing another repository.
 
 ## Skills and tools
 

@@ -6,7 +6,7 @@
 // not know, or a string longer than its schema allows, by refusing the whole save (422, apps/api
 // src/modules/page/model.ts and src/modules/profile/model.ts `linksFields`, `contactFields`, `skillsFields`,
 // `projectsFields`, `picturesFields`, `codeFields`, `articleFields`), so the editor offers only known values and holds
-// each field within the lexicon's limits (packages/lexicons/lexicons/sh/unset/card/*.json): graphemes, which a member
+// each field within the lexicon's limits (lexicons/sh/unset/card/*.json): graphemes, which a member
 // counts, and UTF-8 bytes, which the lexicon's maxLength counts and which are never fewer than the UTF-16 code units
 // the API's schema counts.
 
@@ -509,6 +509,14 @@ export const withAlt = <U extends ImageWrite>(use: U, alt: string): U =>
     ...(use.crop === undefined ? {} : { crop: use.crop }),
   }) as U;
 
+/** The picture shown through `crop`, or whole for none, in the read's key order (image or draft, alt, crop). */
+export const withCrop = <U extends ImageWrite>(use: U, crop: Crop | undefined): U =>
+  ({
+    ...(isDraftImage(use) ? { draft: use.draft } : { image: use.image }),
+    alt: use.alt,
+    ...(crop === undefined ? {} : { crop }),
+  }) as U;
+
 /** A new picture's use: its draft, with no description yet. */
 export const draftUse = (draft: string): DraftImage => ({ draft, alt: "" });
 
@@ -629,7 +637,7 @@ function contactOfJson(value: Json): ContactContent | null {
   return buttons.every((button) => buttonOfJson(button) !== null) ? (value as ContactContent) : null;
 }
 
-const CROP_ASPECTS = ["1:1", "9:16", "16:9"] as const;
+const CROP_ASPECTS = ["1:1", "2:1", "1:2"] as const;
 
 /** Whether `value` is an integer from `least` to `most`. */
 const integer = (value: unknown, least: number, most: number): boolean =>

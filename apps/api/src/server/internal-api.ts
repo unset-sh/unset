@@ -1,51 +1,52 @@
-// The internal API: the operations only web's server calls, over the private network (agent-kit org-0015, proposed).
+// The internal API: the operations only web's server calls, over the private network.
 // Each feature's routes and schemas live in src/modules/<feature>/ (Elysia's feature layout,
 // https://elysiajs.com/essential/best-practice.html); this file adds what every route shares, the problem documents
 // and the origin gate, and mounts them. Its route schemas are the contract; serve.ts adds the official OpenAPI
 // documentation routes. A public API, when there is one, is a separate group with its own contract, never
 // added here.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
-import type { Authorizer } from "../domains/access/index.ts";
-import { IMAGE_ACCESS, type ImageDeps, imageRoutes } from "../modules/images/index.ts";
-import { HEALTH_ACCESS, type HealthDeps, healthRoutes } from "../modules/health/index.ts";
-import { NOTIFICATION_ACCESS, type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
-import { PAGE_ACCESS, type PageDeps, pageRoutes } from "../modules/page/index.ts";
-import { PASSKEY_ACCESS, type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
-import { PROFILE_ACCESS, type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
-import { SESSION_ACCESS, type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
+import type { Authorizer } from "../domains/authz/index.ts";
+import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
+import { type ChatDeps, chatRoutes } from "../modules/chat/index.ts";
+import { type ConfirmationDeps, confirmationRoutes } from "../modules/confirmation/index.ts";
+import { type DiscoverabilityDeps, discoverabilityRoutes } from "../modules/discoverability/index.ts";
+import { type GraphDeps, graphRoutes } from "../modules/graph/index.ts";
+import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
+import { type HealthDeps, healthRoutes } from "../modules/health/index.ts";
+import { type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
+import { type PageDeps, pageRoutes } from "../modules/page/index.ts";
+import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
+import { type PreferencesDeps, preferencesRoutes } from "../modules/preferences/index.ts";
+import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
+import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
+import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
+import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
 /** What the internal API needs from the rest of the process: what each module needs, and web's origin. */
 export type InternalApiDeps = HealthDeps &
   SessionDeps &
+  AccountDeps &
   ProfileDeps &
   PageDeps &
+  PreferencesDeps &
+  GraphDeps &
+  DiscoverabilityDeps &
   ImageDeps &
   PasskeyDeps &
-  NotificationDeps & {
-    /** Web's origin: a request that carries a cookie must come from it (org-0015). */
+  ConfirmationDeps &
+  NotificationDeps &
+  SearchDeps &
+  ReportDeps &
+  ChatDeps & {
+    /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
 
 /**
- * What each route needs before it runs (agent-kit org-0018): `public`, no session; `caller`, a session and nothing
- * more, for a route that only says who the caller is; or the resource and action the authorizer is asked about.
- * Each module lists its own; internal-api.test.ts fails a route missing here, so no route can skip the question.
- */
-export const ROUTE_ACCESS = {
-  ...HEALTH_ACCESS,
-  ...SESSION_ACCESS,
-  ...PROFILE_ACCESS,
-  ...PAGE_ACCESS,
-  ...IMAGE_ACCESS,
-  ...PASSKEY_ACCESS,
-  ...NOTIFICATION_ACCESS,
-} as const;
-
-/**
  * A throwing `may` is no decision: the same `unavailable` a route already refuses with 503, before it calls the PDS,
- * the store, or anything else. The authorizer in packages/access already answers `unavailable` instead of throwing;
+ * the store, or anything else. The authorizer in packages/authz already answers `unavailable` instead of throwing;
  * this covers a check that throws anyway.
  */
 function withDecision(authorizer: Authorizer): Authorizer {
@@ -104,7 +105,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
       if (typeof answered === "number" && answered >= 400) set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
     })
     // A cookie is a credential a browser attaches by itself, so a request carrying one must come from web's origin;
-    // a bearer token is not, and web's server sends it with no Origin (org-0015; spike (c)). Better Auth makes the
+    // a bearer token is not, and web's server sends it with no Origin (spike (c)). Better Auth makes the
     // same check on its own routes; this one covers every route mounted below it (internal-api.test.ts asks each).
     .onBeforeHandle(({ request, status }) => {
       if (request.headers.has("cookie") && request.headers.get("origin") !== given.webOrigin) {
@@ -113,11 +114,19 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     })
     .use(healthRoutes(given))
     .use(sessionRoutes(given))
+    .use(accountRoutes(given))
     .use(profileRoutes(given))
     .use(pageRoutes(given))
+    .use(preferencesRoutes(given))
+    .use(graphRoutes(given))
+    .use(discoverabilityRoutes(given))
     .use(imageRoutes(given))
     .use(passkeyRoutes(given))
-    .use(notificationRoutes(given));
+    .use(confirmationRoutes(given))
+    .use(notificationRoutes(given))
+    .use(searchRoutes(given))
+    .use(reportRoutes(given))
+    .use(chatRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;
 }

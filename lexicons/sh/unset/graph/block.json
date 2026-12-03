@@ -1,0 +1,27 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.block",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The writer blocks another account. Private, unlike app.bsky.graph.block: kept in the writer's private space. Apps acting for the writer remove the account from the writer's followers and friends lists, list it in the inbox with neither read nor write so the space host refuses its writes, and hide it from the writer. Public records stay public. The record key is the subject's DID, so there is at most one per account.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The account blocked."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was written."
+          }
+        }
+      }
+    }
+  }
+}

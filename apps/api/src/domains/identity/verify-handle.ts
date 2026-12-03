@@ -1,11 +1,11 @@
-// DID → display handle (P2.02; plan §2 rule 1, §5.2 "handles in events are hints only"). A DID document's handle is
+// DID → display handle. A DID document's handle is
 // self-asserted, so it is shown only when the handle resolves back to the same DID: https://atproto.com/specs/did
 // ("DID Documents") and https://atproto.com/specs/handle, read from github.com/bluesky-social/atproto-website at
 // 7937e9c. The claimed handle is the first syntactically valid `at://` handle in alsoKnownAs; later ones are ignored.
 // An outage is `unavailable` and never cached, so it neither blocks a login nor sticks. When the DID document was read
 // but the handle it claims could not be resolved, `unavailable` names that claim, so a caller holding an older verified
-// handle can tell an outage from a changed claim (P3.08s). Callers asking about the same
-// DID at once share one check (P1.32b, in-flight.ts).
+// handle can tell an outage from a changed claim. Callers asking about the same
+// DID at once share one check (in-flight.ts).
 import type { IdentityNetwork } from "./contract.ts";
 import type { ResolvedDid } from "./did-doc.ts";
 import { awaitFlight, createInFlight, type MayWrite } from "./in-flight.ts";
@@ -104,7 +104,7 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
     return { verdict: { status: "verified", handle, checkedAt: now() }, ttlS: options.verifyTtlS };
   }
 
-  /** A reporter that throws must not turn the verdict into a throw (architecture ruling 2026-10-06, SE-7). */
+  /** A reporter that throws must not turn the verdict into a throw (SE-7). */
   const report = (error: unknown): void => {
     try {
       options.onUnexpected?.(error);
@@ -151,8 +151,8 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
       return hit?.status === "verified" ? hit.handle : null;
     },
     /**
-     * Drops the cached verdict and any check in flight, so the next call resolves again (identity events, P3.05; after
-     * login, P2.06).
+     * Drops the cached verdict and any check in flight, so the next call resolves again (identity events; after
+     * login).
      */
     invalidateHandle(did: Did): void {
       cache.delete(did);

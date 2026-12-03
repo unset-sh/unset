@@ -14,6 +14,10 @@ import { closed, Layout } from "../../server/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
 export const ActorParam = closed({ actor: t.String({ minLength: 1, maxLength: 2048 }) });
+/** The owner's "Preview as": the page as that audience reads it. Ignored for anyone but the owner. */
+export const PreviewQuery = t.Object({
+  as: t.Optional(t.UnionEnum(["public", "followers", "friends", "chosen", "me"])),
+});
 
 /** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
 export const ProfileBody = closed({
@@ -21,14 +25,16 @@ export const ProfileBody = closed({
   handle: t.Optional(t.String({ minLength: 1 })),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
+  /** The CID of the picture the member chose; absent shows their generated avatar. */
+  avatar: t.Optional(t.String({ minLength: 1 })),
 });
 /**
- * Lexicon limits for the card bodies (packages/lexicons/lexicons/sh/unset/card/*.json, embed/defs.json). A lexicon
+ * Lexicon limits for the card bodies (lexicons/sh/unset/card/*.json, embed/defs.json). A lexicon
  * maxLength counts UTF-8 bytes, never fewer than UTF-16 code units, so it bounds a string's length here too.
  */
 const Uri = t.String({ minLength: 1, maxLength: 2000 });
 const Crop = closed({
-  aspect: t.UnionEnum(["1:1", "9:16", "16:9"]),
+  aspect: t.UnionEnum(["1:1", "2:1", "1:2"]),
   x: t.Integer({ minimum: 0, maximum: 9999 }),
   y: t.Integer({ minimum: 0, maximum: 9999 }),
   width: t.Integer({ minimum: 1, maximum: 10000 }),
@@ -176,7 +182,21 @@ export const PublicProfileBody = closed({
   handle: t.String({ minLength: 1 }),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
-  cards: t.Array(PublicCard, { maxItems: 100 }),
+  avatar: t.Optional(t.String({ minLength: 1 })),
+  /** Private cards come after the public ones, so a full page of each can be shown. */
+  cards: t.Array(PublicCard, { maxItems: 200 }),
+  /** The member keeps their page from this caller: the name, avatar and description show, and no cards. */
+  restricted: t.Optional(t.Literal(true)),
+  /**
+   * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
+   * whose member let search engines list it, and the member's search title and description once they opted into
+   * search engines or AI search. A read of the choices that fails answers not indexable and no override.
+   */
+  search: closed({
+    indexable: t.Boolean(),
+    title: t.Optional(t.String({ minLength: 1, maxLength: 280 })),
+    description: t.Optional(t.String({ minLength: 1, maxLength: 800 })),
+  }),
 });
 /**
  * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too
@@ -186,6 +206,8 @@ export const ProfileEditBody = closed(
   {
     displayName: t.Optional(t.String({ maxLength: 640 })),
     description: t.Optional(t.String({ maxLength: 2560 })),
+    /** A picture draft from `POST /me/images` to show as the avatar, or null to go back to the generated one. */
+    avatar: t.Optional(t.Nullable(t.String({ format: "uuid" }))),
   },
   { minProperties: 1 },
 );
@@ -194,15 +216,16 @@ export const ProfileEditBody = closed(
 export const ProfileRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "drafts_unavailable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
 /** A public profile was not found, or the lookup could not be completed. */
 export const PublicMissing = Problem(404, ["not_found"]);
-export const PublicUnavailable = Problem(503, ["pds_unreachable"]);
+export const PublicUnavailable = Problem(503, ["pds_unreachable", "authorization_unavailable"]);
 /** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
 export const EditRefused = t.Union([
   FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),
+  FieldProblem(400, ["image_draft_missing", "image_too_large"], ["avatar"]),
   Problem(400, ["invalid_request"]),
 ]);
 export const WriteConflict = Problem(409, ["conflict"]);

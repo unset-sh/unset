@@ -1,11 +1,13 @@
 // A member's new picture becomes a draft: the image worker turns it into the WebP a library image holds
 // (apps/image-worker), and the draft keeps that file for a day, owned by the member, until a save publishes it to
 // their PDS (sh.unset.embed.image) or it expires. Nothing reaches the PDS here: a blob no record uses is never removed
-// by the PDS (old ADR 0070, "Upload to the PDS at upload time"), so an abandoned upload must stay on our side.
+// by the PDS, so an abandoned upload must stay on our side.
 //
-// Uploads run with no inspection (moderation, fingerprints) mounted, which Alex allows only where every account is a
-// test account (old ADR 0070 point 7): the closed list of web origins below. Any other origin refuses before the
-// picture is read, fails closed when unsure, and the list never grows by configuration.
+// Every picture passes a check (`PictureCheck`: our Ozone's labels, adapters/ozone) before the worker sees it. The check
+// fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
+// configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
+// accounts are all test accounts; that list never grows by configuration.
+import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../identity/index.ts";
 
 /** sh.unset.embed.image `image.maxSize`: no draft is ever larger. */
@@ -20,11 +22,12 @@ export type ConvertedImage = { readonly webp: Uint8Array; readonly width: number
 /** Why the worker refused a picture: the worker's own codes (apps/image-worker/src/convert.ts `ConvertCode`). */
 export type PictureCode = "unsupported" | "animated" | "too_large" | "unreadable" | "too_detailed";
 /**
- * Why an upload did not become a draft: the picture's own refusal, or `uploads_off` (this origin may not upload),
+ * Why an upload did not become a draft: the picture's own refusal, `refused` (the check matched it), `uploads_off`
+ * (no check is mounted here),
  * `too_many` (the member's daily drafts are used up), `busy` (the worker is full; try again) or `unavailable` (the
  * worker or the draft store did not answer).
  */
-export type UploadCode = PictureCode | "uploads_off" | "too_many" | "busy" | "unavailable";
+export type UploadCode = PictureCode | "refused" | "uploads_off" | "too_many" | "busy" | "unavailable";
 
 export type ImageConverter = (
   bytes: Uint8Array,
@@ -40,23 +43,65 @@ export type DraftStore = {
   take(did: Did, id: DraftId): Promise<ConvertedImage | undefined>;
 };
 
-/** Origins whose accounts are all test accounts: the local machine, `.test` hosts, and staging. */
-export function uploadsAllowed(webOrigin: string): boolean {
+/**
+ * The moderation port: whether this account's picture may be added or served. `record` is the AT URI of the record
+ * that holds a served picture (none for a new upload). `unavailable` and a throw both refuse.
+ */
+export type PictureCheck = (
+  did: Did,
+  bytes: Uint8Array,
+  record?: string,
+) => Promise<"clear" | "refused" | "unavailable">;
+
+/**
+ * Whether every account here is a test account: the local machine, `.test` hosts, or a stack whose config says so
+ * (`PICTURE_CHECK=skip`, staging).
+ */
+export function uploadsAllowed(webOrigin: string, testStack = false): boolean {
   if (!URL.canParse(webOrigin)) return false;
   const { protocol, hostname, origin } = new URL(webOrigin);
   if (origin !== webOrigin) return false;
-  if (origin === "https://staging.unset.sh") return true;
+  if (testStack) return true;
   if (hostname === "localhost" || hostname === "127.0.0.1") return protocol === "http:" || protocol === "https:";
   return hostname.endsWith(".test") && (protocol === "http:" || protocol === "https:");
 }
 
+// shortcut: inspects nothing, so it is mounted only on test origins; replace with the chosen provider before real members upload.
+export const skipCheckForTestAccounts: PictureCheck = () => Promise.resolve("clear");
+
+function bare(file: Uint8Array): boolean {
+  const stripped = stripMetadata(file);
+  return stripped.ok && stripped.type === "image/webp" && Buffer.from(stripped.bytes).equals(file);
+}
+
 export function createImageUploads(deps: {
-  readonly webOrigin: string;
+  readonly check: PictureCheck | undefined;
   readonly convert: ImageConverter | undefined;
   readonly drafts: DraftStore | undefined;
 }) {
-  const { convert, drafts } = deps;
-  const open = uploadsAllowed(deps.webOrigin) && convert !== undefined && drafts !== undefined;
+  const { check, convert, drafts } = deps;
+  const open = check !== undefined && convert !== undefined && drafts !== undefined;
+  async function upload(
+    did: Did,
+    bytes: Uint8Array,
+  ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
+    if (!open || check === undefined || convert === undefined || drafts === undefined) {
+      return { ok: false, code: "uploads_off" };
+    }
+    const checked = await check(did, bytes).catch(() => "unavailable" as const);
+    if (checked !== "clear") return { ok: false, code: checked };
+    const converted = await convert(bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
+    if (!converted.ok) return converted;
+    try {
+      const kept = await drafts.put(did, converted.image);
+      if (!kept.ok) return { ok: false, code: "too_many" };
+      const { width, height } = converted.image;
+      return { ok: true, draft: { id: kept.id, width, height } };
+    } catch {
+      return { ok: false, code: "unavailable" };
+    }
+  }
+
   return {
     /** Whether this process takes uploads at all: checked before the body is read. */
     open,
@@ -72,22 +117,28 @@ export function createImageUploads(deps: {
         return "unavailable";
       }
     },
-    async upload(
+    /**
+     * A draft of a picture already in the member's library: the stored WebP, checked again, and kept as it is when it
+     * carries no metadata, so a save that publishes it stores the very same file (and the PDS the same blob). A file
+     * another app wrote, with metadata or in another format, is converted as an upload is.
+     */
+    async reuse(
       did: Did,
-      bytes: Uint8Array,
+      image: ConvertedImage,
     ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
-      if (!open || convert === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
-      const converted = await convert(bytes);
-      if (!converted.ok) return converted;
+      if (!open || check === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
+      if (!bare(image.webp)) return upload(did, image.webp);
+      const checked = await check(did, image.webp).catch(() => "unavailable" as const);
+      if (checked !== "clear") return { ok: false, code: checked };
       try {
-        const kept = await drafts.put(did, converted.image);
+        const kept = await drafts.put(did, image);
         if (!kept.ok) return { ok: false, code: "too_many" };
-        const { width, height } = converted.image;
-        return { ok: true, draft: { id: kept.id, width, height } };
+        return { ok: true, draft: { id: kept.id, width: image.width, height: image.height } };
       } catch {
         return { ok: false, code: "unavailable" };
       }
     },
+    upload,
   };
 }
 export type ImageUploads = ReturnType<typeof createImageUploads>;

@@ -17,7 +17,17 @@
     {
       "path": "../../src/adapters/typeset.css",
       "upstreamPath": "docs/src/lib/styles/typeset.css",
-      "sha256": "ca05b044b077484f4e3839777b40cd79e52c4306b0213456180002e0a9b74fb6"
+      "sha256": "ca05b044b077484f4e3839777b40cd79e52c4306b0213456180002e0a9b74fb6",
+      "adaptations": [
+        {
+          "from": "font-weight: 500;",
+          "to": "font-weight: var(--font-weight-medium);"
+        },
+        {
+          "from": "font-weight: 600;",
+          "to": "font-weight: var(--font-weight-semibold);"
+        }
+      ]
     },
     {
       "path": "src/lib/registry/examples/accordion-demo.svelte",
@@ -803,9 +813,14 @@
       "sha256": "7e935f521f321b94e83c4a30e3ab7ab67f22e59bd8494be9e05bac618000c7b5",
       "adaptations": [
         {
+          "from": "import { cn, type WithElementRef } from \"$lib/utils.js\";",
+          "to": "import { cn, inlineStyle, type WithElementRef } from \"$lib/utils.js\";",
+          "reason": "Import the CSSOM style attachment."
+        },
+        {
           "from": "style=\"counter-reset: line {startLine - 1};{style ?? ''}\"",
-          "to": "style={startLine === 1 ? style : `counter-reset: line ${startLine - 1};${style ?? \"\"}`}",
-          "reason": "Write no inline style for the default first line, so a style-src-attr Content Security Policy does not refuse it."
+          "to": "{@attach inlineStyle(startLine === 1 ? style : `counter-reset: line ${startLine - 1};${style ?? \"\"}`)}",
+          "reason": "Write no inline style for the default first line, so a style-src-attr Content Security Policy does not refuse it. Set it through the CSSOM, which that policy allows."
         },
         {
           "from": "\"cn-code-block-content min-h-0",
@@ -832,7 +847,19 @@
     {
       "path": "src/lib/registry/ui/code-block/code-block-line.svelte",
       "upstreamPath": "docs/src/lib/registry/ui/code-block/code-block-line.svelte",
-      "sha256": "5b4aea8825511850c6308ca23a7444892c545da57bb3c3c0ab2e7b5d4142a230"
+      "sha256": "5b4aea8825511850c6308ca23a7444892c545da57bb3c3c0ab2e7b5d4142a230",
+      "adaptations": [
+        {
+          "from": "import { cn, type WithElementRef } from \"$lib/utils.js\";",
+          "to": "import { cn, inlineStyle, type WithElementRef } from \"$lib/utils.js\";",
+          "reason": "Import the CSSOM style attachment."
+        },
+        {
+          "from": "<span style={token.style}",
+          "to": "<span {@attach inlineStyle(token.style)}",
+          "reason": "Set the inline style through the CSSOM, which a style-src-attr Content Security Policy allows."
+        }
+      ]
     },
     {
       "path": "src/lib/registry/ui/code-block/code-block-title.svelte",
@@ -2514,7 +2541,19 @@
     {
       "path": "src/lib/registry/ui/toggle-group/toggle-group.svelte",
       "upstreamPath": "docs/src/lib/registry/ui/toggle-group/toggle-group.svelte",
-      "sha256": "ffb7c3dd00d87ba82e1331428b2371573e99f691c2f463610299170be7466867"
+      "sha256": "ffb7c3dd00d87ba82e1331428b2371573e99f691c2f463610299170be7466867",
+      "adaptations": [
+        {
+          "from": "import { cn } from \"$lib/utils.js\";",
+          "to": "import { cn, inlineStyle } from \"$lib/utils.js\";",
+          "reason": "Import the CSSOM style attachment."
+        },
+        {
+          "from": "style={`--gap: ${spacing}`}",
+          "to": "{@attach inlineStyle(`--gap: ${spacing}`)}",
+          "reason": "Set the inline style through the CSSOM, which a style-src-attr Content Security Policy allows."
+        }
+      ]
     },
     {
       "path": "src/lib/registry/ui/toggle/index.ts",

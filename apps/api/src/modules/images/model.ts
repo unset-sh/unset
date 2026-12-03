@@ -17,7 +17,7 @@ export const UploadRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "uploads_off"]),
   413: Problem(413, ["payload_too_large", "too_large"]),
-  422: Problem(422, ["invalid_request", "unsupported", "animated", "unreadable", "too_detailed"]),
+  422: Problem(422, ["invalid_request", "refused", "unsupported", "animated", "unreadable", "too_detailed"]),
   429: Problem(429, ["too_many"]),
   503: Problem(503, ["authorization_unavailable", "busy", "unavailable"]),
 } as const;
@@ -32,8 +32,17 @@ export const LibraryImageParams = closed({
   cid: t.String({ minLength: 8, maxLength: 256, pattern: "^b[a-z2-7]+$" }),
 });
 
+export const AvatarParams = closed({ actor: LibraryImageParams.properties.actor });
+export const AvatarQuery = closed({ cid: t.Optional(LibraryImageParams.properties.cid) });
+
 export const LibraryImageRefused = {
   404: Problem(404, ["not_found"]),
   502: Problem(502, ["failed"]),
   503: Problem(503, ["pds_unreachable"]),
 } as const;
+
+/** One of the caller's own library images, by record key and version, to draft again for a card. */
+export const LibraryDraftBody = closed({
+  rkey: LibraryImageParams.properties.rkey,
+  cid: LibraryImageParams.properties.cid,
+});

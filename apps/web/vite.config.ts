@@ -1,5 +1,5 @@
 // SvelteKit 3 takes its options through the sveltekit() plugin; svelte.config.js is refused (@sveltejs/kit 3.2.0
-// src/exports/vite/index.js, config_file_unsupported). From Undefined6799/unset@60228f5 interfaces/web/vite.config.ts. The CSP: mode
+// src/exports/vite/index.js, config_file_unsupported). The CSP: mode
 // "hash" adds the sha256 of the startup script SvelteKit writes; hooks.server.ts narrows 'self' in the file directives
 // to our paths at runtime. Trusted Types names the policies Svelte 5.57.3 and SvelteKit create (svelte
 // src/internal/client/dom/reconciler.js, kit src/runtime/server/page/render.js). No prerendering: every response
@@ -15,7 +15,7 @@ export default defineConfig({
   // allows data:. Every file is emitted under /_app/ instead.
   build: { assetsInlineLimit: 0 },
   // tw-animate-css 1.4.0 exports only a "style" condition; externalised in the SSR build, Vite resolves it with Node's
-  // conditions and fails, so the SSR build bundles it (agent-kit notes/web-ui-spike/README.md, step 2).
+  // conditions and fails, so the SSR build bundles it.
   ssr: { noExternal: ["tw-animate-css"] },
   plugins: [
     tailwindcss(),

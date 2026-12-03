@@ -1,12 +1,11 @@
 // What the card bodies decide before they draw: which display a card's size and `show` give, the icon and label of a
-// link, a mailto address the reader trusts, how many skills fit, and an article's date. The displays follow the design
-// review's interactive mockup (`body`, Alex 2026-12-01); the defaults are the lexicon's (`show` absent or unknown is
-// carousel, list or full, packages/lexicons/lexicons/sh/unset/card/*.json).
+// link, a mailto address the reader trusts, how many skills fit, and an article's date. The defaults are the lexicon's (`show` absent or unknown is
+// carousel, list or full, lexicons/sh/unset/card/*.json).
 
 import type { CardSize } from "@unset-sh/card-grid";
 import type { CardOf, ContactButton, LinkIconName, LinkItem } from "#lib/card-board/cards.ts";
 import { isPlainAddress, type PicturesContent } from "#lib/card-board/content.ts";
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 
 /** How a pictures card shows its pictures at `size`: one cell shows the first picture alone. */
 export function picturesShow(
@@ -37,7 +36,7 @@ const LINK_ICONS: Record<LinkIconName, IconName> = {
   matrix: "tabler:brand-matrix",
 };
 
-/** The sites an automatic icon recognises by host name, as the mockup's `autoIcon` does. */
+/** The sites an automatic icon recognises by host name. */
 const SITES: readonly (readonly [string, LinkIconName])[] = [
   ["bsky.app", "bluesky"],
   ["github.com", "github"],
@@ -88,7 +87,7 @@ export function contactButton(button: ContactButton): { label: string; icon: Ico
   };
 }
 
-/** The skills shown at `size` before the rest fold into "+N", as the mockup counts them. */
+/** The skills shown at `size` before the rest fold into "+N". */
 export function skillsShown(count: number, size: CardSize): number {
   const room = size.w === 1 && size.h === 1 ? 2 : size.w === 2 || size.h === 2 ? 4 : 6;
   return count > room ? room : count;

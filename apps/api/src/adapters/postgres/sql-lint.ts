@@ -1,7 +1,7 @@
-// The migration lint (P1.11; plan §5.2 expand-then-contract, §6.1 index rule PF-1). It reads SQL as text, so a
+// The migration lint: expand-then-contract, and every index names the query it serves. It reads SQL as text, so a
 // keyword inside a string or a function body also counts: the lint fails closed rather than parse SQL.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 
 export type Phase = "expand" | "contract";
 
@@ -10,7 +10,7 @@ export type LintProblem = { readonly line: number; readonly rule: string };
 
 /**
  * Where an index's `-- query:` file is looked up. Repository callers check it against the checkout; the migrate
- * image's CLI passes `checkQueryFiles: false`, since the image holds only infrastructure/postgres (P1.36h).
+ * image's CLI passes `checkQueryFiles: false`, since the image holds only infrastructure/postgres.
  */
 export type QueryFiles = { readonly root: string; readonly checkQueryFiles: boolean };
 
@@ -71,8 +71,8 @@ const EVENT = "(?:INSERT|UPDATE|DELETE|TRUNCATE)";
 /**
  * A `CREATE TRIGGER` clause from `CREATE` through `ON`, events joined by `OR` with no `UPDATE OF` column list
  * (PostgreSQL 18 CREATE TRIGGER, https://www.postgresql.org/docs/18/sql-createtrigger.html). TRUNCATE here names a
- * trigger event, which guards a table rather than emptying it, so the expand rule skips it there and nowhere else
- * (architecture ruling 2026-10-06 23:10Z, P1.15x). A clause that does not match keeps its TRUNCATE reported.
+ * trigger event, which guards a table rather than emptying it, so the expand rule skips it there and nowhere else.
+ * A clause that does not match keeps its TRUNCATE reported.
  */
 const TRIGGER_EVENTS = new RegExp(
   `\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:CONSTRAINT\\s+)?TRIGGER\\s+(?:\\w+|"[^"]+")\\s+` +
@@ -92,7 +92,8 @@ const lineAt = (sql: string, offset: number): number => sql.slice(0, offset).spl
 /**
  * Refused constructs, in line order. Expand files may only add, and no file may use `CONCURRENTLY`; every file's `CREATE INDEX` carries `-- query:` and
  * `-- why:` on the two lines just above it, and, when `checkQueryFiles` is set, `query:` names a file under `root`
- * (`path` or `path:symbol`).
+ * (`path` or `path:symbol`), or from `../` one in another app of the workspace (the chat door's store, whose `door`
+ * schema the API migrates).
  */
 export function lintMigration(sql: string, phase: Phase, queryFiles: QueryFiles): LintProblem[] {
   const code = withoutComments(sql);
@@ -156,7 +157,9 @@ function indexProblems(sql: string, code: string, { root, checkQueryFiles }: Que
     if (!query || !WHY_LINE.test(lines[line - 2] ?? "")) return [{ line, rule: "index_comment" }];
     if (!checkQueryFiles) return [];
     const file = (query[1] ?? "").split(":")[0] ?? "";
-    const inside = file !== "" && !file.startsWith("/") && !file.split("/").includes("..");
-    return inside && existsSync(join(root, file)) ? [] : [{ line, rule: "index_query_file" }];
+    const target = resolve(root, file);
+    const fromWorkspace = relative(resolve(root, "..", ".."), target);
+    const inside = file !== "" && !isAbsolute(file) && !fromWorkspace.startsWith("..") && !isAbsolute(fromWorkspace);
+    return inside && existsSync(target) ? [] : [{ line, rule: "index_query_file" }];
   });
 }

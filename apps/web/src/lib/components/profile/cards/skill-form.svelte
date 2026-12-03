@@ -5,12 +5,12 @@
   holds the value that was refused, unless the member's own check says something else.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import { tick, untrack } from "svelte";
   import { SKILLS_LIMITS, skillError } from "#lib/card-board/content.ts";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import * as Popover from "#lib/components/ui/popover/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
 
   let {
     skill,
@@ -56,8 +56,8 @@
   </Field.Field>
   <div class="flex justify-end gap-2">
     <Popover.Close>
-      {#snippet child({ props })}<Button {...props} variant="outline" size="sm">Cancel</Button>{/snippet}
+      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
     </Popover.Close>
-    <Button type="submit" size="sm">Done</Button>
+    <IconButton type="submit" icon="done" label="Done" />
   </div>
 </form>

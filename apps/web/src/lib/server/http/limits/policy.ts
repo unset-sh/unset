@@ -1,5 +1,5 @@
-// Rate-limit policies (P1.06; plan §5.2): the shape and its startup check only. The values live with the app that
-// owns the routes (policies.ts beside this file, P1.06p), so no policy value lives in the kit.
+// Rate-limit policies: the shape and its startup check only. The values live with the app that
+// owns the routes (policies.ts beside this file), so no policy value lives in the kit.
 
 export type PolicyScope = "ip" | "did" | "client" | "global";
 /**

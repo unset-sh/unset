@@ -1,12 +1,19 @@
-// The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts
-// (agent-kit org-0018, org-0022). Anyone's public profile record, which needs no session and no decision.
+// The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
+// Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import { cardVisibility } from "../../domains/profile/visibility.ts";
+import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
+import type { DiscoverabilityPort } from "../discoverability/service.ts";
+import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   ActorParam,
+  PreviewQuery,
   EditRefused,
   ProfileBody,
   PublicProfileBody,
@@ -18,29 +25,45 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { ProfilesPort, PublicProfilesPort } from "./service.ts";
+import type { AudiencePagesPort, MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
+import type { GraphPort } from "../graph/service.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly profiles: ProfilesPort;
   readonly publicProfiles: PublicProfilesPort;
+  /** The private cards in a member's personal space, read with their own grant. */
+  readonly privatePages: PrivatePagesPort;
+  /** The member's Search and AI choices, for whether the public page may be indexed. */
+  readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
+  readonly members: MembersPort;
+  readonly audiencePages: AudiencePagesPort;
+  /**
+   * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
+   * own side of a follow or friendship, which a follower or friend page also asks for.
+   */
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const PROFILE_ACCESS = {
-  "GET /me/profile": { resource: "profile", action: "read" },
-  "PATCH /me/profile": { resource: "profile", action: "update" },
-  // The record is public on the network. Unsigned callers read it. The visibility setting is advisory for now
-  // (Alex, 2026-11-30), so this route intentionally does not check it.
-  "GET /users/:actor/profile": "public",
-} as const;
-
-export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }: ProfileDeps) {
+export function profileRoutes({
+  sessions,
+  profiles,
+  publicProfiles,
+  privatePages,
+  discoverability,
+  authorizer,
+  members,
+  audiencePages,
+  graph,
+}: ProfileDeps) {
+  const visible = createVisibleCards({ privatePages, authorizer, audiencePages, graph });
   return new Elysia({ name: "profile" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/me/profile",
       {
+        authz: { resource: "profile", action: "read" },
         response: {
           200: ProfileBody,
           401: ProfileRefused[401],
@@ -59,12 +82,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           tags: ["profile"],
         },
       },
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, status }) => {
         const result = await profiles.get(session.did);
         if (result.ok) return result.profile;
         const { reason } = result;
@@ -86,6 +104,7 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .patch(
       "/me/profile",
       {
+        authz: { resource: "profile", action: "update" },
         parse: "json",
         body: ProfileEditBody,
         response: {
@@ -100,25 +119,26 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           400: EditRefused,
         },
         detail: {
-          summary: "Edit the caller's display name and description; an empty one removes it",
+          summary: "Edit the caller's display name, description and avatar; an empty name or description removes it",
           description:
             "Reads the caller's `sh.unset.actor.profile/self`, changes only the fields the body names and writes it " +
             "back with a " +
             "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
-            "Every other field is kept. `record_invalid`: the stored record breaks the lexicon, so it is not " +
+            "Every other field is kept. `avatar` names a picture draft (`POST /me/images`) to show as the avatar in " +
+            "every frame, sent to the caller's PDS first, or null to go back to the generated avatar. `record_invalid`: the stored record breaks the lexicon, so it is not " +
             "written back under the caller's name.",
           tags: ["profile"],
         },
       },
-      async ({ request, body, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, body, status }) => {
         const result = await profiles.edit(session.did, body);
         if (result.ok) return result.profile;
         if (result.reason === "field_refused") return status(400, fieldProblem(400, result.code, result.field));
+        if (result.reason === "avatar_refused") {
+          return result.code === "drafts_unavailable"
+            ? status(503, problem(503, result.code))
+            : status(400, fieldProblem(400, result.code, "avatar"));
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":
@@ -140,7 +160,11 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
     .get(
       "/users/:actor/profile",
       {
+        // The profile record and public cards are public on the network; anyone may call. Who sees the page and its
+        // private cards is decided in the handler, per caller, by the authorizer.
+        public: true,
         params: ActorParam,
+        query: PreviewQuery,
         response: {
           200: PublicProfileBody,
           403: UNTRUSTED_ORIGIN,
@@ -154,24 +178,65 @@ export function profileRoutes({ sessions, profiles, publicProfiles, authorizer }
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
             "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
-            "`cards` are the cards on sh.unset.actor.page/self, whatever the page's saved visibility, in page order and " +
+            "`cards` are the cards on sh.unset.actor.page/self in page order, then, for a signed-in caller, the private " +
+            "cards in the member's personal space the authorizer lets them see. A page whose visibility keeps it from " +
+            "the caller answers its profile with no cards and `restricted`. Cards come " +
             "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
             "Each carries its grid `layout` when the page gives one; the reader places a " +
-            "card without one, or one that overlaps another, in the next free full-width row. An unknown actor and a missing profile record are " +
-            "both not_found. A lookup that could not finish is pds_unreachable.",
+            "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
+            "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable. " +
+            "`search` says whether the page may be indexed and carries the member's search title and description " +
+            "(app data, `GET /me/discoverability`); only a public page whose member opted in has either.",
           tags: ["profile"],
         },
       },
-      async ({ params, status }) => {
+      async ({ params, query, request, status }) => {
         const result = await publicProfiles.read(params.actor);
         if (result.ok) {
-          return {
-            did: result.profile.did,
-            handle: result.profile.handle,
-            ...(result.profile.displayName === undefined ? {} : { displayName: result.profile.displayName }),
-            ...(result.profile.description === undefined ? {} : { description: result.profile.description }),
-            cards: [...result.cards],
+          const { profile, visibility } = result;
+          const owner = profile.did as Did;
+          // A choice that cannot be read is no choice: the page stays out of search, and still shows.
+          const choices =
+            visibility === "public"
+              ? await discoverability.get(owner).catch(() => DISCOVERABILITY_OFF)
+              : DISCOVERABILITY_OFF;
+          const search = searchPresence(visibility, choices);
+          const shown = {
+            did: profile.did,
+            handle: profile.handle,
+            ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
+            ...(profile.description === undefined ? {} : { description: profile.description }),
+            ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
+            search: { ...search },
           };
+          const viewer = await sessions.current(request.headers);
+          const isOwner = viewer?.did === owner;
+          // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
+          // the space hosts follow, so the preview cannot show more than they would.
+          if (isOwner && query.as !== undefined && query.as !== "me") {
+            const as = query.as;
+            if (visibility !== "public" && visibility !== as) return { ...shown, cards: [], restricted: true as const };
+            if (as === "public") return { ...shown, cards: [...result.cards] };
+            const extra = await privatePages.read(owner, (ref) => cardVisibility(visibility, ref.visibility) === as);
+            if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
+            return { ...shown, cards: [...(visibility === "public" ? result.cards : []), ...extra.cards] };
+          }
+          const seen = await visible.seen(viewer === null ? null : (viewer.did as Did), owner, result);
+          if (!seen.ok) return status(503, problem(503, seen.reason));
+          return { ...shown, cards: [...seen.cards], ...(seen.restricted ? { restricted: true as const } : {}) };
+        }
+        // A member who has not saved a profile or a page yet still has one: their handle, nothing else, and public.
+        if (result.reason === "no_records") {
+          if (await members.has(result.did)) {
+            const choices = await discoverability.get(result.did).catch(() => DISCOVERABILITY_OFF);
+            return {
+              did: result.did,
+              handle: result.handle,
+              cards: [],
+              search: { ...searchPresence("public", choices) },
+            };
+          }
+          return status(404, problem(404, "not_found"));
         }
         const { reason } = result;
         switch (reason) {

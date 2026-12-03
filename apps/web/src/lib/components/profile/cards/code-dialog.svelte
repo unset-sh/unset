@@ -24,12 +24,12 @@
   } from "#lib/card-board/content.ts";
   import { LANGUAGES, type Language, languageOfFile } from "#lib/highlight/highlighter.js";
   import { graphemeCount } from "#lib/profile-limits.ts";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import * as NativeSelect from "#lib/components/ui/native-select/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
 
   let {
     open = $bindable(false),

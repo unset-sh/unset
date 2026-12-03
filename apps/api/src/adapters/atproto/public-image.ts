@@ -6,12 +6,16 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { DidError, extractPdsUrl } from "@atproto/did";
 import { blobCid } from "@unset-sh/lexicons";
 import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
-import { isRecordFile, parseImageRecord } from "../../domains/image/image.ts";
+import { isRecordFile, isWebpFile, parseImageRecord } from "../../domains/image/image.ts";
+import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
+import { MAIN_PAGE } from "../../domains/profile/visibility.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { type PublicReadFailure, publicAgent, publicReadFailure, readPublicRecord } from "./pds/public-record.ts";
 
-export type PublicImageResult = { readonly ok: true; readonly bytes: Uint8Array } | PublicReadFailure;
+export type PublicImageResult =
+  | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: { width: number; height: number } }
+  | PublicReadFailure;
 
 export type PublicImageOptions = {
   /** The guarded fetch for the DID document and the record (bounded to 1 MiB here, as every atproto response). */
@@ -50,7 +54,35 @@ export function createPublicImages(options: PublicImageOptions) {
       } catch (error) {
         return publicReadFailure(error, "BlobNotFound");
       }
-      return (await isRecordFile(parsed.record, bytes)) ? { ok: true, bytes } : { ok: false, reason: "failed" };
+      return (await isRecordFile(parsed.record, bytes))
+        ? { ok: true, bytes, pixels: parsed.record.aspectRatio }
+        : { ok: false, reason: "failed" };
+    },
+
+    /**
+     * The picture `did` chose as their avatar (profile.ts `chosenAvatar`), only when its blob CID is `expected` if
+     * given: a WebP within the lexicon's `avatar.maxSize`, the very file its CID names. A generated avatar, or another
+     * picture than `expected`, is not_found.
+     */
+    async readAvatar(did: string, expected: string | undefined): Promise<PublicImageResult> {
+      let service: URL;
+      try {
+        service = extractPdsUrl(await dids.resolve(did as Parameters<typeof dids.resolve>[0]));
+      } catch (error) {
+        if (error instanceof DidError && error.status >= 500) return { ok: false, reason: "unavailable" };
+        return { ok: false, reason: "not_found" };
+      }
+      const stored = await readPublicRecord(fetch, service, did, PROFILE_COLLECTION, MAIN_PAGE);
+      if (!stored.ok) return stored;
+      const cid = chosenAvatar(stored.value);
+      if (cid === undefined || (expected !== undefined && cid !== expected)) return { ok: false, reason: "not_found" };
+      let bytes: Uint8Array;
+      try {
+        bytes = (await publicAgent(options.fileFetch, service).com.atproto.sync.getBlob({ did, cid })).data;
+      } catch (error) {
+        return publicReadFailure(error, "BlobNotFound");
+      }
+      return (await isWebpFile(cid, bytes, MAX_AVATAR_BYTES)) ? { ok: true, bytes } : { ok: false, reason: "failed" };
     },
   };
 }

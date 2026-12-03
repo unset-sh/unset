@@ -9,7 +9,7 @@ const change = fn => { const copy = structuredClone(contract); fn(copy); return 
 
 test('the schema validates the complete authored contract', () => {
   const resolve = createResolver(contract, schema);
-  assert.equal(resolve('component.button.primary.background', 'light'), '#171717');
+  assert.equal(resolve('component.button.primary.background', 'light'), '#555c5e');
   assert.equal(resolve('component.button.primary.background', 'dark', true), 'var(--primary)');
 });
 

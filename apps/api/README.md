@@ -20,7 +20,7 @@ ports. `src/main.ts` is the composition root: it builds each dependency once and
 | Process entry, database migrations and the server image         | Explicit composition, separate roles and credentials     |
 
 Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg` pool through Drizzle, as the role
-`backend_auth`. Who may do what goes through `@unset-sh/access` (`may()`). Protocol records are validated with
+`backend_auth`. Who may do what goes through `@unset-sh/authz` (`may()`). Protocol records are validated with
 `@unset-sh/lexicons`.
 
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,

@@ -1,0 +1,154 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ec7a2e31-3530-4132-8d86-1687ead7c186",
+  "prevIds": [
+    "9853f133-9928-4ee2-b24e-272efff6708c",
+    "41a26a03-62b6-4661-b3ab-b53234532c12"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "chat_account"
+      ],
+      "writes": [
+        "s|tbl|app.chat_account",
+        "n|tbl|app.chat_account",
+        "e|tbl|app.chat_account",
+        "n|rel|app.chat_account",
+        "n|type|app.chat_account",
+        "n|rel|app.chat_account_pkey",
+        "n|rel|app.chat_account_localpart"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "chat_account",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "localpart",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "state",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'pending'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "chat_account_pkey",
+        "columns": [
+          "did"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "chat_account_localpart",
+        "nameExplicit": true,
+        "columns": [
+          "localpart"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "chat_account_localpart_form",
+        "value": "\"localpart\" ~ '^[a-z0-9]{24}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "chat_account_state",
+        "value": "\"state\" IN ('pending', 'ready', 'locked', 'deleted')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

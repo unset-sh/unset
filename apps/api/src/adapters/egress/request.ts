@@ -1,9 +1,8 @@
-// Guarded outbound requests (P1.18a). Every caller-influenced HTTP request names a policy, connects only to
+// Guarded outbound requests. Every caller-influenced HTTP request names a policy, connects only to
 // addresses vetted by resolveVetted, never follows a redirect, and is capped in time, bytes and decompressed bytes.
 // On Bun the connection is Bun's fetch to the vetted address itself, with the name kept for Host, SNI and the
-// certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). The old app's
-// undici Agent and pinned lookup are not used: Bun replaces undici with a shim whose connect hooks did nothing before
-// oven-sh/bun PR 38855, so a guard built on them would silently stop guarding (org-0015).
+// certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). An undici Agent with a pinned lookup is not used: Bun replaces undici with a shim whose connect hooks did nothing before
+// oven-sh/bun PR 38855, so a guard built on them would silently stop guarding.
 import { isIP } from "node:net";
 import { pipeline, Readable, Transform } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
@@ -38,8 +37,8 @@ export type EgressEvent = {
 
 export type GuardedRequest = {
   url: string;
-  /** PUT only on an `internal` policy (the object store's objects and tags, P2.18k); GET and POST on any. */
-  method?: "GET" | "POST" | "PUT";
+  /** PUT only on an `internal` policy, DELETE only on one that `deletes`; GET and POST on any. */
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   /** Sent with keys lowercased. A `host` header is refused; `user-agent` and `accept-encoding` are always ours. */
   headers?: Record<string, string>;
   /** At most the policy's `requestBytes` (1 MiB unless it names more); a stream is read into memory first. */
@@ -76,7 +75,8 @@ type Target = { host: string; allow: "public" | "private"; loopbackOnly: boolean
 /** Method and limits: a bad value is the caller's programming error, not an egress failure. */
 function checkRequest(policy: Policy, req: GuardedRequest): Limits {
   const method: string = req.method ?? "GET";
-  const allowed = policy.kind === "internal" ? ["GET", "POST", "PUT"] : ["GET", "POST"];
+  const allowed =
+    policy.kind === "internal" ? ["GET", "POST", "PUT", ...(policy.deletes ? ["DELETE"] : [])] : ["GET", "POST"];
   if (!allowed.includes(method)) throw new TypeError(`net-guard does not send ${method} on ${policy.kind} policies`);
   const timeoutMs = req.timeoutMs ?? 10_000;
   const maxBytes = req.maxBytes ?? 1024 * 1024;
@@ -333,7 +333,7 @@ async function exchange(
   // failure does not prove a request was never applied: only idempotent methods may try another address
   // (RFC 9110 9.2.2). POST keeps its full deadline on one address, even if no response headers have arrived.
   const method = req.method ?? "GET";
-  const idempotent = method === "GET" || method === "PUT";
+  const idempotent = method === "GET" || method === "PUT" || method === "DELETE";
   let response: Response | undefined;
   let lastError: unknown;
   for (const [index, address] of addresses.entries()) {

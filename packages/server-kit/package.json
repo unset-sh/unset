@@ -1,0 +1,18 @@
+{
+  "name": "@unset-sh/server-kit",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./test-pki": "./src/test-pki.ts"
+  },
+  "scripts": {
+    "check": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "fast-check": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-only"
+}

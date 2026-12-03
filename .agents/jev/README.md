@@ -1,8 +1,9 @@
 # Jev router spike
 
-A small, offline experiment. It asks whether TypeSafe's Jev decision model can pick a specialist and a model tier
-from a task's text as well as, or better than, a plain keyword table and a Sonnet judgment. Nothing here runs as a
-hook, and nothing in this folder changes how any agent works. The plan is the
+An experiment that asks whether TypeSafe's Jev decision model can pick a specialist and a model tier from a task's
+text as well as, or better than, a plain keyword table and a Sonnet judgment. The evaluation is offline, but the
+router in `router/` runs as a UserPromptSubmit hook and sends each prompt's task text to OpenRouter (see
+[Prompt router](#prompt-router-advisory-hook)). The plan is the
 [Jev decision plan](https://claude.ai/artifact/YaRnAbuuo1zb9tcZgRM6UB); this folder is its phase 1.
 
 ## What is here
@@ -146,7 +147,9 @@ the specialist guide). It never blocks or changes the prompt.
   table stay out of its context; a helper outside the router's roles is dropped. If that fails the head's own pick is
   used and marked low-confidence.
 - **Data flow.** The prompt text (first 4000 characters) goes to TypeSafe's Jev through OpenRouter, and to Sonnet below
-  the gate. Prompts that look like they hold a secret, commands, notifications and very short prompts are skipped. Alex
+  the gate. Prompts that look like they hold a secret (a private key, a known token prefix, a `password:` or `*_PASSWORD=`,
+  `*_SECRET`, `*_TOKEN` or `*_KEY` assignment, a URL with `user:pass@`), commands, notifications and very short prompts
+  are skipped. The filter is a pattern list (`SECRET` in `router/core.ts`), not a guarantee. Alex
   approved sending code snippets to TypeSafe on 2026-11-30; whether whole prompts may go is for him to confirm.
 - **Off without a key, and says so.** It needs `OPENROUTER_API_KEY` in the environment and Node 22.18 or newer. With no
   key it shows one system message per session; a missing SDK or any other error shows a system message too. It always

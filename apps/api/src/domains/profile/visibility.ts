@@ -1,12 +1,12 @@
 // Who sees a member's profile: the `visibility` of their main page, the sh.unset.actor.page record under the key
 // `self`. The lexicon makes the main page's choice the account's ("readers apply it to the profile's details shown
 // with the page and wherever they show the account"), so it belongs to the profile here. Absent, or no page at all,
-// means public; a value this version does not know means owner-only (packages/lexicons/lexicons/sh/unset/actor/page.json).
-// ADVISORY for now (Alex, 2026-11-30): the choice is saved and mirrored to the authorizer (packages/access
-// `profile-visibility`) but the public profile route does not enforce it. Everything on the profile is public until
-// AT Protocol private spaces arrive. The tuples are therefore not reconciled with the PDS records (#92).
+// means public; a value this version does not know means owner-only (lexicons/sh/unset/actor/page.json).
+// The choice is mirrored to the authorizer (packages/authz `profile-visibility`), which the profile route asks.
+// shortcut: the tuples are not reconciled with the PDS records, so a page changed outside this app, or a failed tuple
+// write, leaves the old tuple; reconcile them (#92) once another app writes sh.unset.actor.page.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { ProfileVisibility } from "../access/index.ts";
+import type { ProfileVisibility } from "../authz/index.ts";
 
 const page = sh.unset.actor.page;
 
@@ -14,8 +14,20 @@ export const PAGE_COLLECTION = page.$nsid;
 /** The main page's record key, the lexicon's "self". */
 export const MAIN_PAGE = "self";
 
-export type Visibility = ProfileVisibility;
-export const VISIBILITIES = ["public", "signed-in", "owner-only"] as const satisfies readonly Visibility[];
+/**
+ * Who a page is for: everyone, its followers, its friends, the people the member picked by hand ("People I choose",
+ * from anyone on the network), or only the member. `signed-in` and `owner-only` are the earlier levels: still read,
+ * `owner-only` the same as `only-me`.
+ */
+export const VISIBILITIES = ["public", "followers", "friends", "chosen", "only-me", "signed-in", "owner-only"] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
+
+/**
+ * The level the authorizer records. It knows public, signed-in and owner-only; a page for followers, friends or the
+ * people chosen is the member's alone there until those audiences are read from their spaces, so it fails closed.
+ */
+export const authzLevel = (visibility: Visibility): ProfileVisibility =>
+  visibility === "public" || visibility === "signed-in" ? visibility : "owner-only";
 
 /** The stored page breaks the lexicon, so it is not written back under the member's name. */
 export type PageError = "record_invalid";
@@ -66,8 +78,31 @@ export function withVisibility(
   return { ok: true, record: { ...kept, visibility, $type: PAGE_COLLECTION, createdAt } };
 }
 
-/** How open a level is, so a change can be told apart as a narrowing or a widening. */
-const OPENNESS: Readonly<Record<Visibility, number>> = { "owner-only": 0, "signed-in": 1, public: 2 };
+/** How open a level is. Followers, friends and the people chosen are different groups, so they share one rank. */
+const OPENNESS: Readonly<Record<Visibility, number>> = {
+  "owner-only": 0,
+  "only-me": 0,
+  chosen: 1,
+  friends: 1,
+  followers: 1,
+  "signed-in": 2,
+  public: 3,
+};
 
-/** Whether going from `from` to `to` lets fewer people see the profile. */
-export const narrows = (from: Visibility, to: Visibility): boolean => OPENNESS[to] < OPENNESS[from];
+/**
+ * Whether going from `from` to `to` may let fewer people see the profile. A move between two groups of one rank
+ * (followers to friends) may drop some, so it counts as narrowing.
+ */
+export const narrows = (from: Visibility, to: Visibility): boolean =>
+  to !== from && OPENNESS[to] <= OPENNESS[from] && !(OPENNESS[to] === 0 && OPENNESS[from] === 0);
+
+/**
+ * Who sees a card: the stricter of the page's level and the card's own (sh.unset.actor.page#cardRef `visibility`).
+ * Absent on the card means the same as the page; a value this version does not know means owner-only.
+ */
+export function cardVisibility(page: Visibility, card: unknown): Visibility {
+  if (card === undefined) return page;
+  const own = isVisibility(card) ? card : "owner-only";
+  if (OPENNESS[own] === OPENNESS[page] && own !== page) return OPENNESS[own] === 0 ? page : "only-me";
+  return OPENNESS[own] < OPENNESS[page] ? own : page;
+}

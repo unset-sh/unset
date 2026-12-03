@@ -1,5 +1,5 @@
-// P2.07 (pds-call.ts): restore, classify, retry. The OAuth client and the session end are fakes; the XRPC client is
-// the real @atproto/api 0.24.2 Agent over a fake fetchHandler, except where the test throws before any XRPC.
+// Restore, classify, retry. The OAuth client and the session end are fakes; the XRPC client is
+// the real @atproto/api 0.32.7 Agent over a fake fetchHandler, except where the test throws before any XRPC.
 
 import { describe, expect, test } from "bun:test";
 import { TokenRefreshError } from "@atproto/oauth-client";
@@ -73,7 +73,7 @@ describe("pdsCall", () => {
   });
 
   test("pdsCall.retries_inside_the_request_deadline", async () => {
-    // P2.07a: a 30 s request (REQUEST_DEADLINE_MS's default) leaves room for the wait and one more 10 s call.
+    // A 30 s request (REQUEST_DEADLINE_MS's default) leaves room for the wait and one more 10 s call.
     let calls = 0;
     const { pdsCall, ctx } = harness();
     const result = await pdsCall(
@@ -274,9 +274,9 @@ describe("pdsCall", () => {
   });
 
   test("pdsCall.scope_missing_from_the_pds_answer", async () => {
-    // What a PDS sends for a write its grant does not cover: @atproto/oauth-scopes 0.5.14 ScopeMissingError (status
+    // What a PDS sends for a write its grant does not cover: @atproto/oauth-scopes 0.5.16 ScopeMissingError (status
     // 403, name "ScopeMissingError"), which @atproto/xrpc-server 0.13.10 errors.js fromError writes as
-    // {error: name, message}. The real Agent then throws @atproto/xrpc 0.8.18's XRPCError: `error` is that name, while
+    // {error: name, message}. The real Agent then throws @atproto/xrpc 0.8.21's XRPCError: `error` is that name, while
     // `name` stays "Error" (types.js sets none). Staging, 2026-11-21: this read as an outage.
     const scope = "repo:sh.unset.card?action=create";
     const { pdsCall, lines } = harness({

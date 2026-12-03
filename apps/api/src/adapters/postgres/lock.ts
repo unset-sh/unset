@@ -1,4 +1,4 @@
-// The per-key advisory lock (P1.17; plan §5.2; review 02 SERIOUS-5): work keyed on one DID, above all an OAuth token
+// The per-key advisory lock: work keyed on one DID, above all an OAuth token
 // refresh, runs in at most one place at a time across every backend replica, so two replicas never spend the same
 // refresh token. A transaction-level lock in the two-int4 key space (namespace, hashtext(key)), which never overlaps
 // the migration runner's bigint lock, and which Postgres releases when the transaction ends, however it ends
@@ -10,6 +10,8 @@ import { type Pool, sqlstateOf } from "./pool.ts";
 /** What each lock serialises: the first int4 of the lock key. Closed; a new use adds a line, never reuses a number. */
 export const LockNamespace = {
   oauth: 1,
+  codeAttempts: 2,
+  chatIgnore: 3,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -79,7 +81,7 @@ export async function withAdvisoryLock<T>(
   return settle(await (running as Promise<Outcome<T>>));
 }
 
-/** The OAuth client's `requestLock` (@atproto/oauth-client 0.9.3 `RuntimeLock`, dist/runtime-implementation.d.ts). */
+/** The OAuth client's `requestLock` (@atproto/oauth-client 0.9.8 `RuntimeLock`, dist/runtime-implementation.d.ts). */
 export function createRequestLock(lock: LockPool) {
   return <T>(name: string, fn: () => T | PromiseLike<T>): Promise<T> =>
     withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn());

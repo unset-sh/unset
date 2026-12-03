@@ -1,0 +1,65 @@
+import { describe, expect, test } from "vitest";
+import { after, nextStep, position, reminder, requiredLeft, steps } from "./steps.ts";
+
+const states = (saved: Parameters<typeof steps>[0]) => steps(saved).map((step) => `${step.id}:${step.state}`);
+
+describe("setup steps", () => {
+  test("a_new_member_starts_at_the_account_and_messages_stay_optional", () => {
+    expect(states({ legal: false, profile: false, passkey: false, chat: true })).toEqual([
+      "account:next",
+      "profile:to-do",
+      "confirmations:to-do",
+      "messages:optional",
+    ]);
+    expect(states({ legal: true, profile: false, passkey: false, chat: true })).toEqual([
+      "account:done",
+      "profile:next",
+      "confirmations:to-do",
+      "messages:optional",
+    ]);
+  });
+
+  test("resuming_goes_to_the_first_required_step_left_whatever_order_it_was_saved_in", () => {
+    const list = steps({ legal: true, profile: false, passkey: true, chat: true });
+    expect(nextStep(list)?.href).toBe("/setup/profile");
+    expect(after({ legal: true, profile: true, passkey: false, chat: false })).toBe("/setup/passkey");
+  });
+
+  test("a_name_saved_without_a_privacy_choice_resumes_at_the_privacy_page", () => {
+    const saved = { legal: true, profile: true, privacy: false, passkey: true, chat: false };
+    expect(nextStep(steps(saved))?.href).toBe("/setup/privacy");
+    expect(after(saved)).toBe("/setup/privacy");
+    expect(after({ ...saved, privacy: true })).toBe("/home");
+  });
+
+  test("with_the_required_steps_done_messages_comes_next_or_home_when_chat_is_off", () => {
+    expect(nextStep(steps({ legal: true, profile: true, passkey: true, chat: true }))).toBeNull();
+    expect(after({ legal: true, profile: true, passkey: true, chat: true })).toBe("/setup/messages");
+    expect(after({ legal: true, profile: true, passkey: true, chat: false })).toBe("/home");
+    expect(states({ legal: true, profile: true, passkey: true, chat: false })).toEqual([
+      "account:done",
+      "profile:done",
+      "confirmations:done",
+    ]);
+  });
+
+  test("messages_follow_chats_own_answer_and_home_reminds_what_is_left", () => {
+    const done = { legal: true, profile: true, passkey: true, chat: true } as const;
+    expect(states({ ...done, chatSetup: "ready" }).at(-1)).toBe("messages:done");
+    expect(states({ ...done, chatSetup: "needs_attention" }).at(-1)).toBe("messages:attention");
+    expect(after({ ...done, chatSetup: "ready" })).toBe("/home");
+    expect(reminder(steps({ ...done, chatSetup: "key_saved" }))).toBe("messages");
+    expect(reminder(steps({ ...done, chatSetup: "ready" }))).toBeNull();
+    expect(reminder(steps({ ...done, passkey: false }))).toBe("passkey");
+    expect(reminder(steps({ ...done, profile: false, passkey: false }))).toBe("setup");
+    // A skipped passkey never holds the member in setup; skipping it goes where saving it would.
+    expect(requiredLeft(steps({ ...done, passkey: false }))).toBe(false);
+    expect(after({ ...done, chatSetup: "not_started" })).toBe("/setup/messages");
+    expect(reminder(steps({ ...done, chat: false }))).toBeNull();
+  });
+
+  test("pages_count_the_numbered_steps_without_optional_messages", () => {
+    expect(position("account")).toEqual({ index: 1, of: 3 });
+    expect(position("confirmations")).toEqual({ index: 3, of: 3 });
+  });
+});

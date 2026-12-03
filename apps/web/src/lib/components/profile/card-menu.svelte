@@ -7,10 +7,10 @@
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import ActionRows from "#lib/components/shell/action-rows.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import type { ContextAction, ContextGroup } from "#lib/shell/context-menu.ts";
 
   let {

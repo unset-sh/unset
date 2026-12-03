@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sql";
 import type { SQL } from "bun";
 
-/** A Bun.sql client (org-0015); each app makes its own, with its own role and limits. */
+/** A Bun.sql client; each app makes its own, with its own role and limits. */
 export type Pool = SQL;
 
 export function createDb(pool: Pool) {

@@ -163,7 +163,7 @@ describe("draftsOfForm", () => {
     const use = {
       image: { uri: "at://did:plc:a/sh.unset.image/1", cid: "bafy" },
       alt: "A bridge",
-      crop: { aspect: "16:9", x: 0, y: 4, width: 160, height: 90 },
+      crop: { aspect: "2:1", x: 0, y: 4, width: 160, height: 90 },
     };
     const pictures = { kind: "pictures", images: [use, { image: use.image, alt: "" }], show: "mosaic" };
     const json = JSON.stringify(pictures);

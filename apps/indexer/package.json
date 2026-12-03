@@ -1,0 +1,21 @@
+{
+  "name": "@unset-sh/indexer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The AppView's indexer: keeps appview.record in step with members' public sh.unset records, as Tap delivers them.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test src",
+    "check": "bun run typecheck && bun run test"
+  },
+  "dependencies": {
+    "@unset-sh/server-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "7.0.2"
+  }
+}

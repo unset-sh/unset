@@ -15,6 +15,27 @@ describe("shouldRoute", () => {
     expect(shouldRoute("Use this token to call the API: ghp_abcdefghijklmnopqrstuvwxyz0123456789")).toBe(false);
     expect(shouldRoute("The login is broken, password: hunter2hunter2 fails on the sign in page")).toBe(false);
   });
+  test("skips passwords and keys inside longer names", () => {
+    expect(shouldRoute("Run the migration with PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only first")).toBe(
+      false,
+    );
+    expect(shouldRoute("The staging deploy fails, DB_PASSWORD=s3cretvalue is set in the compose file")).toBe(false);
+    expect(shouldRoute("Rotate nothing, but check why OPENROUTER_API_KEY=abc123 is not picked up by the hook")).toBe(
+      false,
+    );
+    expect(shouldRoute("The OAuth client fails with client_secret: abcdef on the token exchange step")).toBe(false);
+  });
+  test("skips URLs that carry a user and password", () => {
+    expect(shouldRoute("Connect the API to postgres://unset:hunter2@10.0.0.5:5432/unset and run the tests")).toBe(
+      false,
+    );
+    expect(shouldRoute("Mirror the registry from https://bot:ghtoken@example.com/repo.git nightly")).toBe(false);
+  });
+  test("still routes prose about passwords and URLs without credentials", () => {
+    expect(shouldRoute("Add a password field to the sign-in form and validate its length on the server")).toBe(true);
+    expect(shouldRoute("Point the API at postgres://10.0.0.5:5432/unset and read the password from a file")).toBe(true);
+    expect(shouldRoute("Explain how the session token is sealed at rest in the database")).toBe(true);
+  });
 });
 
 describe("parseFallback", () => {

@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d79a532c-f468-403c-9415-bc000a06b925",
+  "prevIds": [
+    "3850f51d-1eee-44c8-ae84-f75dca38f755"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "chat_account",
+        "history_deleted_at"
+      ],
+      "writes": [
+        "s|col|app.chat_account.history_deleted_at",
+        "n|col|app.chat_account.history_deleted_at",
+        "e|col|app.chat_account.history_deleted_at"
+      ],
+      "reads": [
+        "n|tbl|app.chat_account",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "history_deleted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

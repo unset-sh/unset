@@ -1,0 +1,27 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.friendRequest",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "A request to become friends with the owner of an inbox, written by the requester into their own part of that owner's inbox space. Only the inbox owner can read it. The requester also keeps an sh.unset.graph.friend record with `state` pending in their own private space, so an acceptance can be matched to a request they really made.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The account asked: the inbox's owner."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was written."
+          }
+        }
+      }
+    }
+  }
+}

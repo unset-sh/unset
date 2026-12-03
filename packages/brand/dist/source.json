@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "version": "0.1.1",
   "authority": "src/contract.json",
-  "contractSha256": "3e5b3db3b91a67ed0fa15ffddd9d06f20f9ac68689f217af2a680926aa2cdd5b",
+  "contractSha256": "040300caee6780a6458aff9ee4cb3e6ad18bf6e900048d745accdc580d68820d",
   "historical": "provenance/design-sheet-0.1.0.json",
   "files": [
     {
@@ -47,52 +47,32 @@
     },
     {
       "path": "icons/tabler/icons.json",
-      "sha256": "85245289213844593e332b9f1c6adf6f6c4cf9ec0c89d4f6ca6a64fe2cb26aaf",
+      "sha256": "7e60e31f3c38f247b350f458778cab96b5552c143fd15a287385a868bb28718e",
       "origin": "tabler-icons@3.52.0"
     },
     {
       "path": "icons/tabler/tabler-map.json",
-      "sha256": "35812fc9c3cecfee84dc11ece734c0bf5847ed6038ac1181a100dc4e632cee95",
+      "sha256": "70ed0118c28881bfe70c1241b559849ec5ca883895c074e27fd33f0645166f61",
       "origin": "tabler-icons@3.52.0"
     },
     {
       "path": "icons/unset-app-icon.svg",
-      "sha256": "4b8a65ed34df2a2aec8b86329fef458765370ea5ad7fbda27fea9ff4de84bc60",
-      "origin": "brand@0.1.0"
+      "sha256": "7870640d0ba3f5c58a7c8db9451a6c1036f9aac3fa30c9d3a847b247903df954",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "icons/unset-apple-touch-icon.png",
-      "sha256": "0f793a1edbf1780d5df0a6d5540056a2de58672d5a72cd07b5dd0c411ecbf860",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-favicon-16.png",
-      "sha256": "4f0d352ae3aaaff291c8dbe9b48f2986a9a22af8df326bc63dee87ee0ca22244",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-favicon-32.png",
-      "sha256": "044b95e98d0eed77832925af310fb5499c6ad041a5b584ef4081ba70bcc6cacd",
-      "origin": "brand@0.1.0"
+      "sha256": "82c3300bb9a55a8c21199ba68bb6eb4473898f23b69814fc24ec9763198786ec",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "icons/unset-favicon.svg",
-      "sha256": "ac615ddb2ca1ba9b973079e9d482aa32aad474231a25c09e97b036dc21a1d91a",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-icon-192.png",
-      "sha256": "69575d3595edafb59b8bc5213e489b42100e6e91f12506a8f1934d1b39a2abe7",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "icons/unset-icon-512.png",
-      "sha256": "4fa78ea62201ff61ae319b31da8671ef8e02ff30cd322f6b270e76c95b6a2300",
-      "origin": "brand@0.1.0"
+      "sha256": "1218f4186d44c65d098c20f856829d609ccc291afbc243cd084d7ebbd5c2b8a9",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "logo/unset-link-card.png",
-      "sha256": "b23c7ed96874d9b92238d79f45707c3dae2c684146fe26f094e595cb757bbdb9",
+      "sha256": "d61dbd620e0edd59a7ada3471b1f39c0137580676f87cb19deb405488fd0dd7b",
       "origin": "scripts/build-link-card.mjs"
     },
     {
@@ -101,24 +81,24 @@
       "origin": "brand@0.1.0"
     },
     {
-      "path": "logo/unset-mark-on-black.svg",
-      "sha256": "75440309513effd0675250acf2e0b48c4fe873f49e49da206035173ce75bd44d",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-white.svg",
+      "sha256": "63eb691905a1949b433d51dcb17ed6661bd00687d75baa4df5eadd177f63a75a",
+      "origin": "transparent-background (decision 0005)"
     },
     {
-      "path": "logo/unset-mark-on-onyx.svg",
-      "sha256": "cb029232aac4657f9f592d6bb6450a9b7519206e59b5aca076dbc42d0352ef50",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-platinum.svg",
+      "sha256": "93f8950a2c0db8bc53ef338bb6ca5f965a1fc3b462dd221ccbfa5833683b0e11",
+      "origin": "transparent-background (decision 0005)"
     },
     {
-      "path": "logo/unset-mark-on-platinum.svg",
-      "sha256": "69ef7c549b787a8fb958105b277137a90e09dbd35b1f1427d512e7c16ff2bae2",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-onyx.svg",
+      "sha256": "7edcc0494649bfa5f22599ab5102bbe345e78c39a95268ca25b4db71b8ae5b57",
+      "origin": "transparent-background (decision 0005)"
     },
     {
-      "path": "logo/unset-mark-on-white.svg",
-      "sha256": "fa72d7ffff0c952532010ad9e5e5f0e047381502559cba16f75d946e6dd3099e",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-mark-square-black.svg",
+      "sha256": "931f9bdcb0be8207787e5102259d9a0a468c79a4dc6bfdc09c868d7cc3e48a23",
+      "origin": "transparent-background (decision 0005)"
     },
     {
       "path": "logo/unset-mark-onyx.svg",
@@ -142,17 +122,17 @@
     },
     {
       "path": "dist/tokens.css",
-      "sha256": "f616dd313a8fece1acf8efdad30a61d1436b7674dd99896e839300643d73732b",
+      "sha256": "c18fac67110aede7d3ac58b781f6b76c365579e3bb9e9b34711fa091434df0c1",
       "origin": "repository-build"
     },
     {
       "path": "dist/tailwind.css",
-      "sha256": "eba146dda1cb80eee54bc07e5ee88521f47b36fe2045fd8d08f157ebcc822cb3",
+      "sha256": "c4d458a29759abdba76d9da74d886f0df538a01e0b2af325d08aa542e16ad63b",
       "origin": "repository-build"
     },
     {
       "path": "dist/contract.json",
-      "sha256": "a9271c6487fbee608c92c47d759a1e4a0e330806bb89d44535051570e6e79206",
+      "sha256": "5597d331de3378b30aaa6dea197597a39ceef46f0c2a38fb6a11a729ddc5d846",
       "origin": "repository-build"
     },
     {
@@ -162,12 +142,12 @@
     },
     {
       "path": "dist/recipes.css",
-      "sha256": "571ffbe5fe671729bbb1a6c7a78ba7c4629d02c84da1eb3863494b303616fa14",
+      "sha256": "bc5a17873455e980d4dcda55e684484cb35bc71a6d1c66cf572776600e6a459a",
       "origin": "repository-build"
     },
     {
       "path": "dist/shadcn.css",
-      "sha256": "d70efd6df8ea422975e7557738f6786e5af63127dcb929b91606811c44ca2643",
+      "sha256": "e19e94c63e23fa6508284f7661493769ba5bfd12378db2129c1afe4fdd43d0b2",
       "origin": "repository-build"
     },
     {
@@ -182,27 +162,27 @@
     },
     {
       "path": "dist/resolved.json",
-      "sha256": "8f915ff68503b6416373f615e577ce3247288a3e901f97b7e6b60182fe8c6308",
+      "sha256": "c72ece4b4fdb332f04ed5589f945b0af867102ec22e8c50308dcfaba7da1cf16",
       "origin": "repository-build"
     },
     {
       "path": "dist/contrast-checks.json",
-      "sha256": "d858c73dc344b445e8b1c241b61aa9f383227559e19d46686c44e287d61a5f51",
+      "sha256": "84695f15ec628a7f969f08fdc54fea58617cac9e31a18709547848112b58847b",
       "origin": "repository-build"
     },
     {
       "path": "dist/syntax/moss-clay-light.json",
-      "sha256": "f48a0c25e2c38adcdd35acb58d92d9483b4301ff8fc033fd1941ab1956dda5f8",
+      "sha256": "bc54906a28fee4bfc729fa829c6a99dbfe8e95753b1bc3ae4ef1cd8efa627470",
       "origin": "repository-build"
     },
     {
       "path": "dist/syntax/moss-clay-dark.json",
-      "sha256": "a7118e8b0a5049e87c2795851d243717df83d8e47232c57b81bbd4c04ad96d77",
+      "sha256": "75d286919490f358ad5bde82db4edf4faeaeb700658c6b04df797afb996c8de8",
       "origin": "repository-build"
     },
     {
       "path": "dist/syntax/moss-clay.json",
-      "sha256": "241ae14601203d878931c5f3ce9700fea5967521b28d6123efdf1dd1103cfd8e",
+      "sha256": "b210ace69f50ba3c79413fb80fc4d77419c0cbb0fabd53cbf1a63165b9919ea0",
       "origin": "repository-build"
     }
   ]

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, tick, untrack } from "svelte";
+  import { goPending, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { createAttachmentKey } from "svelte/attachments";
   import { prefersReducedMotion } from "svelte/motion";
   import { SvelteSet } from "svelte/reactivity";
@@ -8,6 +9,7 @@
   import { beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { isErrorCode, messageOf } from "#lib/errors/index.ts";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
   import {
@@ -24,10 +26,17 @@
     withShow,
   } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
-  import { type Uploaded, uploadPicture } from "#lib/card-board/upload.ts";
+  import {
+    LibraryFile,
+    reusePicture,
+    type Uploaded,
+    type UploadedFile,
+    uploadPicture,
+  } from "#lib/image-library/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
@@ -42,27 +51,31 @@
   import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
+    type CardPrivacy,
+    levelName,
     cardContribution,
     type ItemsActions,
     cardGroups,
     LINKS_SHOW_OPTIONS,
     PICTURES_SHOW_OPTIONS,
     PROJECTS_SHOW_OPTIONS,
+    PRIVACY_NAMES,
     showChoices,
     SURFACE_NAMES,
   } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
-  import * as Alert from "#lib/components/ui/alert/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Empty from "#lib/components/ui/empty/index.js";
-  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import { Kbd } from "#lib/components/ui/kbd/index.js";
-  import type { WordsActions } from "#lib/components/ui/markdown-body/index.ts";
-  import { TextCard } from "#lib/components/ui/text-card/index.ts";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
+  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
+  import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
+  import type { WordsActions } from "#lib/components/markdown-body/index.ts";
+  import { TextCard } from "#lib/components/text-card/index.ts";
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import type { PageProps, SubmitFunction } from "./$types";
@@ -116,6 +129,14 @@
   };
   /** A card's name, by its place in the page's reading order. */
   const nameAt = (index: number) => `Card ${index + 1}`;
+  /** The "Preview as" switch, in order. */
+  const PREVIEWS = [
+    ["public", "Public"],
+    ["followers", "Followers"],
+    ["friends", "Friends"],
+    ["chosen", "People I choose"],
+    ["me", "Me"],
+  ] as const;
   /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
   const placed = $derived(shown(documents));
   /**
@@ -407,18 +428,49 @@
   }
 
   /**
-   * N opens the add dialog while focus is on the board, outside a field or the words: a one-key shortcut that works
-   * only where it is focused (WCAG 2.2 SC 2.1.4). Ctrl+N and Command+N stay the browser's.
+   * N opens the add dialog while focus is on the page or the board, outside a field, the words or a dialog. Ctrl+N and
+   * Command+N stay the browser's.
    */
   function addShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.repeat) return;
     if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "n") return;
     const target = event.target;
-    if (data.asPublic || dragging !== null || !(target instanceof HTMLElement)) return;
-    if (target.closest("[data-card-board]") === null || target.isContentEditable) return;
-    if (target.matches("input, textarea, select")) return;
+    if (data.asPublic || dragging !== null || !(target instanceof HTMLElement) || !singleKeysOn()) return;
+    if (goPending()) return;
+    if (target !== document.body && target.closest("[data-card-board]") === null) return;
+    if (target.isContentEditable || target.matches("input, textarea, select")) return;
     event.preventDefault();
     adding = true;
+  }
+
+  /** Ctrl+Z or Command+Z undoes the last change to the board, outside a field or the words, where it undoes typing. */
+  function undoShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || data.asPublic || !canUndo) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select")))
+      return;
+    event.preventDefault();
+    void undo();
+  }
+
+  /**
+   * Delete or Backspace (the Mac's Delete key) deletes the selected card, wherever focus sits on the board or the page,
+   * unless it is in a field or the words' editor, where the key edits text. Undo in the save bar brings it back.
+   */
+  function deleteShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key !== "Delete" && event.key !== "Backspace") return;
+    const target = event.target;
+    if (data.asPublic || dragging !== null || selected === null || !(target instanceof HTMLElement)) return;
+    if (target !== document.body && target.closest("[data-card-board]") === null) return;
+    if (target.isContentEditable || target.matches("input, textarea, select")) return;
+    const draft = documents.find((each) => each.id === selected);
+    if (draft === undefined) return;
+    event.preventDefault();
+    const next = remove(draft);
+    void tick().then(() => document.getElementById(next)?.focus());
   }
 
   const cellId = (draft: Draft) => `card-${draft.id}`;
@@ -529,7 +581,7 @@
    * The files pictures were added from since the page opened, by draft id: what a draft picture shows in their place.
    * A draft lasts a day on backend, so a page reloaded after that shows the picture by its description only.
    */
-  const uploads = $state<Record<string, { name: string; size: number }>>({});
+  const uploads = $state<Record<string, UploadedFile>>({});
 
   /** The cards a picture is being added to: their menu's Add picture row waits, as their Add picture tile does. */
   const addingTo = new SvelteSet<string>();
@@ -541,8 +593,15 @@
   async function addPicture(id: string, file: File): Promise<Uploaded> {
     addingTo.add(id);
     try {
-      const answer = await uploadPicture(file, resolve("/(app)/me/images"));
-      if (answer.ok) uploads[answer.draft] = { name: answer.name, size: answer.size };
+      // A picture from the member's pictures is drafted from its own record, not uploaded again.
+      const answer =
+        file instanceof LibraryFile
+          ? await reusePicture(file, resolve("/(app)/me/pictures/library"))
+          : await uploadPicture(file, resolve("/(app)/me/images"));
+      if (answer.ok) {
+        const { file, name, size, width, height } = answer;
+        uploads[answer.draft] = { file, name, size, width, height };
+      }
       return answer;
     } finally {
       addingTo.delete(id);
@@ -579,6 +638,7 @@
   function move(draft: Draft, how: Move): Promise<void> | null {
     const next = draftsAfterMove(documents, draft.id, how);
     if (next === null) return null;
+    offerUndo("Card moved", next, draft);
     void announce(`Card ${MOVED[how]}, ${whereIs(draft.id, next)}. Not saved yet.`);
     return relayout(() => (documents = next));
   }
@@ -587,6 +647,7 @@
   function resizeRows(draft: Draft, taller: 1 | -1, name: string): Promise<void> | null {
     const next = draftsAfterResize(documents, draft.id, "se", 0, taller);
     if (next === null) return null;
+    offerUndo(`${name} resized`, next, draft);
     void announce(`${name} made ${taller > 0 ? "taller" : "shorter"}, ${whereIs(draft.id, next)}. Not saved yet.`);
     return relayout(() => (documents = next));
   }
@@ -595,8 +656,14 @@
   function resize(draft: Draft, size: CardSize, name: string): Promise<void> | null {
     const next = draftsAfterSize(documents, draft.id, size);
     if (next === null) return null;
+    offerUndo(`${name} resized`, next, draft);
     void announce(`${name} resized, ${whereIs(draft.id, next)}. Not saved yet.`);
     return relayout(() => (documents = next));
+  }
+
+  /** Offers Undo in the save bar for a board change that leaves `next`, back to the drafts as they stand now. */
+  function offerUndo(what: string, next: Draft[], draft: Draft, before: Draft[] = $state.snapshot(documents)) {
+    undoable = { what, before, after: JSON.stringify(next), focus: cellId(draft) };
   }
 
   /**
@@ -647,7 +714,8 @@
     ArrowDown: { across: 0, down: 1 },
   };
   const STEPS: Record<string, Move> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-  const SIZE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete Shift+F10";
+  const SIZE_KEYS =
+    "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete Backspace Shift+F10";
   /** The keys a card takes, as aria-keyshortcuts names them: on a tablet or a phone a card moves only up and down. */
   const keysOf = (columns: number) =>
     `Alt+ArrowUp Alt+ArrowDown${columns === COLUMNS ? " Alt+ArrowLeft Alt+ArrowRight" : ""} ${SIZE_KEYS}`;
@@ -699,7 +767,7 @@
           : resizeRows(draft, arrow.down > 0 ? 1 : -1, name);
       if (shownNow === null) void announce(`${cardName(draft.card.kind)}: that is as far as it goes.`);
       else reveal(draft, shownNow);
-    } else if (event.key === "Delete" && !event.altKey && !event.shiftKey) {
+    } else if ((event.key === "Delete" || event.key === "Backspace") && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       const next = remove(draft);
       void tick().then(() => document.getElementById(next)?.focus());
@@ -776,6 +844,8 @@
     } else {
       const was = before.drafts.find((each) => each.id === draft.id)?.layout ?? null;
       const now = result.find((each) => each.id === draft.id)?.layout ?? null;
+      if (!sameLayout(was, now))
+        offerUndo(before.kind === "move" ? "Card moved" : `${name} resized`, result, draft, before.drafts);
       void announce(
         sameLayout(was, now)
           ? `${name} stayed where it was.`
@@ -863,6 +933,45 @@
     return next;
   }
 
+  /**
+   * Who sees one saved card, at once rather than at the next save: the card may move between the member's repo and
+   * their personal space, and its CID changes with it. A refusal is said and the card stays as it was.
+   */
+  async function setPrivacy(draft: Draft, level: CardPrivacy | null, name: string) {
+    const body = new FormData();
+    body.append("cid", draft.cid);
+    body.append("visibility", level ?? "");
+    const response = await fetch(resolve("/(app)/me/cards/[rkey]/visibility", { rkey: draft.rkey }), {
+      method: "POST",
+      body,
+      redirect: "manual",
+    }).catch(() => null);
+    const label = PRIVACY_NAMES.find(([value]) => value === level)?.[1] ?? "";
+    const card = response?.ok
+      ? ((await response.json().catch(() => null)) as { cid: string; visibility?: CardPrivacy } | null)
+      : null;
+    if (card !== null) {
+      draft.cid = card.cid;
+      draft.visibility = card.visibility ?? null;
+      void announce(
+        level === null ? `${name} follows the page. Saved.` : `${name}: seen by ${label.toLowerCase()}. Saved.`,
+      );
+      return;
+    }
+    const code =
+      response === null || response.ok
+        ? ""
+        : response.type === "opaqueredirect"
+          ? "login.session_ended"
+          : (await response.text().catch(() => "")).trim();
+    // The sign-in predates the space permission (adapters/atproto/oauth/scopes.ts SPACE_SCOPE).
+    if (code === "profile.sign_in_again") {
+      void announce("Private cards need a fresh sign-in. Sign in again, then choose who sees it.");
+      return;
+    }
+    void announce(messageOf(isErrorCode(code) ? code : "profile.pds_unavailable"));
+  }
+
   /** A card as its menus see it: the cell's right-click menu and its More button show the same rows. */
   function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
     const name = nameAt(index);
@@ -888,6 +997,16 @@
         void announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
       },
       ondelete: () => (focusAfterMenu = remove(draft)),
+      ...(draft.rkey === ""
+        ? {}
+        : {
+            privacy: {
+              level: draft.visibility ?? null,
+              page: data.pageLevel,
+              disabled: changed.some((entry) => entry.id === draft.id),
+              onprivacy: (level: CardPrivacy | null) => void setPrivacy(draft, level, name),
+            },
+          }),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
       ...contentActions(draft),
@@ -980,11 +1099,22 @@
       handle={data.profile.handle}
       did={data.profile.did}
       description={data.profile.description}
+      avatar={data.profile.avatar}
       editHref={data.asPublic ? undefined : "/settings/profile"}
       previewing={data.asPublic}
-      ownPage={data.profile.did}
+      ownPage={page.params.actor}
+      origin={page.url.origin}
+      shared={data.pageLevel === "public"}
+      previewAs={PREVIEWS.map(([audience, label]) => ({
+        label,
+        audience,
+        current: data.previewAs === audience,
+      }))}
     />
     {#if data.asPublic}
+      {#if data.restricted}
+        <p role="status">Your page is for {levelName(data.pageLevel).toLowerCase()}, so this audience sees no cards.</p>
+      {/if}
       {#if data.publicCards.length > 0}
         <CardBoard placed={publicPlaced} rulesOf={publicRules} keyOf={(_: unknown, index: number) => index}>
           {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
@@ -993,7 +1123,7 @@
         </CardBoard>
         <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>
       {:else}
-        <p>Nothing on this page is public.</p>
+        <p>No cards saved yet. The cards you save show here, to everyone.</p>
       {/if}
     {:else}
       {#each changed as entry (entry.id)}
@@ -1012,7 +1142,7 @@
         {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card, Control or Command Z to undo, and question mark for every shortcut."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -1049,6 +1179,12 @@
               ondrag={(gesture: Gesture) => previewDrag(draft, gesture, columns)}
               onend={(kept: boolean) => void endDrag(draft, kept, name)}
             />
+          {/if}
+          {#if draft.visibility != null && draft.visibility !== data.pageLevel}
+            <!-- A card seen by other people than its page says so where the member sees it. -->
+            <Badge variant="secondary" class="absolute end-2 top-2 z-10" data-card-audience
+              >{levelName(draft.visibility)}</Badge
+            >
           {/if}
           <CardMenu label={name} groups={cardGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
             {#if card.kind === "text"}
@@ -1192,11 +1328,23 @@
             <Alert.Action>
               <!-- A card deleted after the failure can still come back. -->
               {#if canUndo}
-                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+                <IconButton
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  icon="tabler:arrow-back-up"
+                  label="Undo"
+                  onclick={undo}
+                />
               {/if}
-              <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
-                >Discard</Button
-              >
+              <IconButton
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                icon="delete"
+                label="Discard changes"
+                onclick={() => (confirmingDiscard = true)}
+              />
               {@render saveButton(changed.length === 0 || saving !== null)}
             </Alert.Action>
           </Alert.Root>
@@ -1217,12 +1365,24 @@
             </Alert.Description>
             <Alert.Action>
               {#if canUndo}
-                <Button type="button" variant="outline" size="xs" onclick={undo}>Undo</Button>
+                <IconButton
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  icon="tabler:arrow-back-up"
+                  label="Undo"
+                  onclick={undo}
+                />
               {/if}
               {#if unsaved}
-                <Button type="button" variant="outline" size="xs" onclick={() => (confirmingDiscard = true)}
-                  >Discard</Button
-                >
+                <IconButton
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  icon="delete"
+                  label="Discard changes"
+                  onclick={() => (confirmingDiscard = true)}
+                />
                 {@render saveButton(saving !== null)}
               {/if}
             </Alert.Action>
@@ -1232,13 +1392,24 @@
             <Alert.Title>Nothing to save</Alert.Title>
             <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
             <Alert.Action>
-              <Button type="button" variant="outline" size="xs" onclick={discard}>Discard</Button>
+              <IconButton
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                icon="delete"
+                label="Discard changes"
+                onclick={discard}
+              />
             </Alert.Action>
           </Alert.Root>
         {:else if saved}
           <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success" data-elevated>
             <Alert.Title>Saved</Alert.Title>
-            <Alert.Description>Your page is up to date.</Alert.Description>
+            <Alert.Description
+              >Your page is live at <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}
+                >{page.url.host}/@{page.params.actor}</a
+              >.</Alert.Description
+            >
           </Alert.Root>
         {/if}
       </div>
@@ -1270,6 +1441,8 @@
   onkeydown={(event) => {
     saveShortcut(event);
     addShortcut(event);
+    deleteShortcut(event);
+    undoShortcut(event);
   }}
 />
 

@@ -1,4 +1,4 @@
-// P1.36y (sign-in-lock.ts): a sign-in or a last-browser sign-out holds its account's OAuth lock from first use to its
+// A sign-in or a last-browser sign-out holds its account's OAuth lock from first use to its
 // end, the library's lock calls inside reuse it, and the library's delete of the old set never leaves a gap.
 // The lock and the store are doubles of Postgres here; src/server/sign-in.integration.test.ts covers the real ones.
 import { describe, expect, test } from "bun:test";
@@ -55,7 +55,7 @@ describe("signInLock", () => {
   });
 
   test("the_old_set_is_replaced_without_a_gap", async () => {
-    // @atproto/oauth-client 0.9.3 callback: revoke (getSession under requestLock, delStored) then setStored.
+    // @atproto/oauth-client 0.9.8 callback: revoke (getSession under requestLock, delStored) then setStored.
     const { log, rows, tokenSets, requestLock, during } = world();
     const seen: (string | undefined)[] = [];
     await during(async () => {
@@ -70,7 +70,7 @@ describe("signInLock", () => {
   });
 
   test("lock_calls_inside_a_scope_reuse_the_held_lock", async () => {
-    // Codex review on #1441: a second lock from the same bounded pool inside the scope could wait on itself.
+    // A second lock from the same bounded pool inside the scope could wait on itself.
     const { log, tokenSets, requestLock, during } = world();
     await during(async () => {
       await requestLock(NAME, () => tokenSets.get(DID));
@@ -94,7 +94,7 @@ describe("signInLock", () => {
   });
 
   test("a_failed_write_keeps_the_pending_delete", async () => {
-    // Codex review on #1441: the old, revoked set must not outlive a replacement that was never stored.
+    // The old, revoked set must not outlive a replacement that was never stored.
     const { log, rows, tokenSets, during } = world({ failSet: true });
     await expect(
       during(async () => {
@@ -138,7 +138,7 @@ describe("signInLock", () => {
   });
 
   test("a_store_call_that_outlives_its_scope_goes_straight_to_the_store", async () => {
-    // Codex review on #1441: a revoke the logout deadline gave up on can still finish after the scope has ended.
+    // A revoke the logout deadline gave up on can still finish after the scope has ended.
     const { log, rows, tokenSets, requestLock, exclusive } = world();
     let late: Promise<void> = Promise.resolve();
     await exclusive(DID, async () => {

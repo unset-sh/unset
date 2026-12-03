@@ -8,7 +8,7 @@ import type { Did } from "../../../domains/identity/index.ts";
 import type { AvatarSkip } from "../../../domains/profile/generated-avatar.ts";
 import { createProfiles } from "../../../domains/profile/operations.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import { createPictureUpload } from "./blob-upload.ts";
+import { createPictureUpload, createWebpUpload } from "./blob-upload.ts";
 import { createPdsCall } from "./pds-call.ts";
 import { createProfileStore } from "./profile-store.ts";
 
@@ -26,13 +26,15 @@ const CIDS = [
 
 type Repo = { value: Record<string, unknown> | null; cid: number };
 
-/** Valid raw-codec CIDs (sha256 of "p1".."p4"), the blob each drawn picture uploads as, in upload order. */
+/** Valid raw-codec CIDs (sha256 of "p1".."p5"): the four drawn pictures in upload order, then a chosen picture. */
 const BLOB_CIDS = [
   "bafkreihwivi7zvxqpar4xb4xdt5zcrdeexnbqkdlhky67e26bs6xu2pwri",
   "bafkreibzi3fgj73y3e6kmeequq34xnvt2lfa2sepl6om6mczmcbwrmtwsm",
   "bafkreicdxmanbttxscstxejfnm3qzcd3er4ruvjzu357w4gfq4hizenolu",
   "bafkreifloh6ezcq4jvrlsiblg3xhyb65hgfasb5doa333dbzlhlk6vzwba",
+  "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm",
 ];
+const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
 const PNGS = {
   circleDark: new Uint8Array([1]),
   circleLight: new Uint8Array([2]),
@@ -81,9 +83,10 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
             }
             if (parsed.pathname === "/xrpc/com.atproto.repo.uploadBlob") {
               const bytes = [...new Uint8Array(await new Response(init.body).arrayBuffer())];
-              uploads.push({ type: new Headers(init.headers).get("content-type"), bytes });
+              const type = new Headers(init.headers).get("content-type");
+              uploads.push({ type, bytes });
               const n = (bytes[0] ?? 1) - 1;
-              return Response.json({ blob: blobJson(n) });
+              return Response.json({ blob: { ...blobJson(n), mimeType: type } });
             }
             const body = JSON.parse(await new Response(init.body).text()) as Record<string, unknown>;
             puts.push(body);
@@ -109,9 +112,40 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
     handleOf: async () => options.handle,
     now: () => NOW,
     avatar: { draw: async () => PNGS, upload: createPictureUpload(pdsCall), skipped: (reason) => skipped.push(reason) },
+    // The one draft there is: a WebP whose only byte uploads as BLOB_CIDS[4].
+    pictures: {
+      draft: async (_did, id) => (id === DRAFT ? { webp: new Uint8Array([5]), width: 1, height: 1 } : undefined),
+      upload: createWebpUpload(pdsCall),
+    },
   });
   return { repo, puts, uploads, skipped, ended, profiles };
 }
+
+describe("choosing an avatar", () => {
+  test("a picture draft becomes the avatar in every frame, and null goes back to the generated one", async () => {
+    const w = world();
+    await w.profiles.edit(DID, { displayName: "Alice" });
+    const chosen = await w.profiles.edit(DID, { avatar: DRAFT });
+    expect(chosen).toEqual({ ok: true, profile: { did: DID, displayName: "Alice", avatar: BLOB_CIDS[4] as string } });
+    expect(w.uploads.at(-1)).toEqual({ type: "image/webp", bytes: [5] });
+    expect(w.repo.value).toMatchObject({ generatedAvatar: GENERATED, avatar: { ref: { $link: BLOB_CIDS[4] } } });
+    expect(await w.profiles.edit(DID, { avatar: null })).toEqual({
+      ok: true,
+      profile: { did: DID, displayName: "Alice" },
+    });
+    expect(w.repo.value).toMatchObject({ avatar: GENERATED.circleDark });
+  });
+
+  test("a draft that expired or is someone else's is refused and nothing is written", async () => {
+    const w = world();
+    expect(await w.profiles.edit(DID, { avatar: "00000000-0000-4000-8000-000000000000" })).toEqual({
+      ok: false,
+      reason: "avatar_refused",
+      code: "image_draft_missing",
+    });
+    expect(w.puts).toEqual([]);
+  });
+});
 
 describe("reading the profile", () => {
   test("a member with no record yet has a profile with no name", async () => {

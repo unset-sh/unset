@@ -6,6 +6,7 @@
   shows why under it while it holds the value that was refused, unless the member's own check says something else.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import { tick, untrack } from "svelte";
   import {
     ARTICLE_LIMITS,
@@ -18,12 +19,11 @@
     type ImageWrite,
     withAlt,
   } from "#lib/card-board/content.ts";
-  import type { Uploaded } from "#lib/card-board/upload.ts";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import * as Popover from "#lib/components/ui/popover/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import type { Uploaded, UploadedFile } from "#lib/image-library/upload.ts";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import PictureField from "./picture-field.svelte";
 
   let {
@@ -41,7 +41,7 @@
     /** The DID of the profile the card is on, whose library images alone the picture field draws. */
     owner: string;
     upload: (file: File) => Promise<Uploaded>;
-    uploaded: (draft: string) => { readonly name: string; readonly size: number } | undefined;
+    uploaded: (draft: string) => UploadedFile | undefined;
   } = $props();
 
   /** The fields in the order the form shows them, which is the order Done looks for the first wrong one. */
@@ -174,8 +174,8 @@
   </Field.Group>
   <div class="flex justify-end gap-2">
     <Popover.Close>
-      {#snippet child({ props })}<Button {...props} variant="outline" size="sm">Cancel</Button>{/snippet}
+      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
     </Popover.Close>
-    <Button type="submit" size="sm">Done</Button>
+    <IconButton type="submit" icon="done" label="Done" />
   </div>
 </form>

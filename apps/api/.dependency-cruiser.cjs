@@ -1,4 +1,4 @@
-// Module boundaries for backend (CLAUDE.md "Rules"; agent-kit rules/principles.md "Design").
+// Module boundaries for backend (CLAUDE.md "Rules").
 // Domains model product capabilities and import no framework, vendor SDK or I/O built-in: I/O reaches them as a
 // port another layer implements. Each vendor SDK is imported in exactly one place, so swapping it stays local.
 
@@ -6,16 +6,16 @@
 const SDK_HOMES = [
   // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
   // HTTP shell in src/server/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
-  // problem and schema pieces every model shares, and live documentation); and the published
-  // type (org-0017). A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
+  // problem and schema pieces every model shares, the authz macros and their test, and live documentation); and the published
+  // type with the script that declares it. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema|openapi)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|internal/app\\.d\\.ts$)",
+    home: "^(src/server/(internal-api|serve|problem|schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|internal/app\\.d\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
-  // The authorization engine's SDK belongs to packages/access/src/openfga/ (org-0022, root .dependency-cruiser.cjs);
-  // the server reaches it only through @unset-sh/access, so no file here may import it.
+  // The authorization engine's SDK belongs to packages/authz/src/openfga/ (root .dependency-cruiser.cjs);
+  // the server reaches it only through @unset-sh/authz, so no file here may import it.
   { sdk: "@openfga/[^/]+", home: "^$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
   { sdk: "@atproto(-labs)?/[^/]+", home: "^src/adapters/atproto/" },
@@ -24,6 +24,8 @@ const SDK_HOMES = [
   { sdk: "@better-auth/[^/]+", home: "^src/adapters/auth/" },
   { sdk: "pg", home: "^src/adapters/auth/database\\.ts$" },
   { sdk: "drizzle-orm", home: "^src/adapters/(auth|postgres)/" },
+  // Outbound mail over SMTP: the mail adapter.
+  { sdk: "nodemailer", home: "^src/adapters/mail/" },
 ];
 
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */
@@ -52,9 +54,9 @@ module.exports = {
       name: "access-home",
       severity: "error",
       comment:
-        "packages/access (the workspace link resolves to its folder) is reached only through the OpenFGA adapter (org-0022).",
+        "packages/authz (the workspace link resolves to its folder) is reached only through the OpenFGA adapter.",
       from: { path: "^(src|scripts)/", pathNot: "^src/adapters/openfga/" },
-      to: { path: "^\\.\\./\\.\\./packages/access/" },
+      to: { path: "^\\.\\./\\.\\./packages/authz/" },
     },
     {
       name: "db-home",
@@ -78,16 +80,16 @@ module.exports = {
       name: "bun-home",
       severity: "error",
       comment:
-        "The `bun` module (Bun.sql, Bun's S3 and Redis clients) is reached only through the Postgres, S3 and Valkey adapters and packages/db.",
-      from: { pathNot: "^(src/adapters/(postgres|s3|valkey)/|\\.\\./\\.\\./packages/db/)" },
+        "The `bun` module (Bun.sql, Bun's Redis client, Bun's S3 signing) is reached only through the Postgres, Valkey and " +
+        "media bucket adapters and packages/db.",
+      from: { pathNot: "^(src/adapters/(postgres|valkey|media-bucket)/|\\.\\./\\.\\./packages/db/)" },
       // dependency-cruiser resolves `bun` to its type package, @types/bun, or leaves it a bare core name without one.
       to: { path: "^bun$|(^|/)node_modules/@types/bun/" },
     },
     {
       name: "egress-home",
       severity: "error",
-      comment:
-        "Outbound network built-ins live in the egress guard, so every caller-influenced request is vetted (plan §2 rule 13).",
+      comment: "Outbound network built-ins live in the egress guard, so every caller-influenced request is vetted.",
       from: { pathNot: "^src/adapters/egress/" },
       to: { dependencyTypes: ["core"], path: "^(node:)?(dns|dns/promises|http|https|http2|tls|dgram)$" },
     },
@@ -136,14 +138,13 @@ module.exports = {
     },
   ],
   options: {
-    // dependency-cruiser 18.7.2 reads TypeScript only through typescript <7, so it parses with swc instead
-    // (the old app did the same: Undefined6799/unset@60228f5 scripts/lint/.dependency-cruiser.cjs).
+    // dependency-cruiser 18.7.2 reads TypeScript only through typescript <7, so it parses with swc instead.
     parser: "swc",
     doNotFollow: { path: "node_modules" },
     // Imports these rules must refuse; scripts/boundaries.test.ts cruises them on their own.
     exclude: { path: "^scripts/boundary-fixtures/" },
     // dependency-cruiser sets exportsFields to [] by default, so a package that publishes only an `exports` map
-    // would never resolve and would escape every path rule (same source, P1.31d).
+    // would never resolve and would escape every path rule.
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "bun", "default"] },
   },
 };

@@ -1,0 +1,79 @@
+name: unset model
+model_file: ./model/fga.mod
+tuples:
+  - { user: member:did%3Aplc%3Aalice, relation: owner, object: profile:did%3Aplc%3Aalice }
+  - { user: "member:*", relation: public_viewer, object: profile:did%3Aplc%3Aalice }
+  - { user: "visitor:*", relation: public_viewer, object: profile:did%3Aplc%3Aalice }
+  - { user: "member:*", relation: signed_in_viewer, object: profile:did%3Aplc%3Aalice }
+  - { user: member:did%3Aplc%3Abob, relation: owner, object: profile:did%3Aplc%3Abob }
+  - { user: member:did%3Aplc%3Acarol, relation: owner, object: profile:did%3Aplc%3Acarol }
+  - { user: "member:*", relation: signed_in_viewer, object: profile:did%3Aplc%3Acarol }
+  - { user: member:did%3Aplc%3Aalice, relation: owner, object: account:did%3Aplc%3Aalice }
+tests:
+  - name: an account's security is its owner's alone
+    check:
+      - { user: member:did%3Aplc%3Aalice, object: account:did%3Aplc%3Aalice, assertions: { can_manage_security: true } }
+      # Another member gets nothing on alice's account.
+      - {
+          user: member:did%3Aplc%3Acarol,
+          object: account:did%3Aplc%3Aalice,
+          assertions: { can_manage_security: false },
+        }
+      - { user: visitor:anonymous, object: account:did%3Aplc%3Aalice, assertions: { can_manage_security: false } }
+  - name: a member's notification inbox is theirs alone
+    check:
+      - {
+          user: member:did%3Aplc%3Aalice,
+          object: account:did%3Aplc%3Aalice,
+          assertions: { can_read_notifications: true, can_manage_notifications: true },
+        }
+      - {
+          user: member:did%3Aplc%3Acarol,
+          object: account:did%3Aplc%3Aalice,
+          assertions: { can_read_notifications: false, can_manage_notifications: false },
+        }
+      - {
+          user: visitor:anonymous,
+          object: account:did%3Aplc%3Aalice,
+          assertions: { can_read_notifications: false, can_manage_notifications: false },
+        }
+  - name: deleting an account is its owner's alone
+    check:
+      - { user: member:did%3Aplc%3Aalice, object: account:did%3Aplc%3Aalice, assertions: { can_delete: true } }
+      # Another member may not delete it, nor may a visitor.
+      - { user: member:did%3Aplc%3Acarol, object: account:did%3Aplc%3Aalice, assertions: { can_delete: false } }
+      - { user: visitor:anonymous, object: account:did%3Aplc%3Aalice, assertions: { can_delete: false } }
+  - name: profiles
+    check:
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Aalice, assertions: { can_update: true } }
+      - {
+          user: member:did%3Aplc%3Abob,
+          object: profile:did%3Aplc%3Aalice,
+          assertions: { can_update: false, can_read: true },
+        }
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Abob, assertions: { can_read: false } }
+  - name: who sees a profile
+    check:
+      # alice: public. Every member and every visitor.
+      - {
+          user: visitor:anonymous,
+          object: profile:did%3Aplc%3Aalice,
+          assertions: { can_read: true, can_update: false },
+        }
+      # carol: signed-in members only. The visitor is not member:*, so the grant stops at members.
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Acarol, assertions: { can_read: true } }
+      - { user: visitor:anonymous, object: profile:did%3Aplc%3Acarol, assertions: { can_read: false } }
+      - { user: member:did%3Aplc%3Acarol, object: profile:did%3Aplc%3Acarol, assertions: { can_read: true } }
+      # bob: only him (no viewer tuple).
+      - { user: visitor:anonymous, object: profile:did%3Aplc%3Abob, assertions: { can_read: false } }
+      - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Abob, assertions: { can_read: true } }
+  - name: who sees a card marked for signed-in members
+    check:
+      # alice's page is public: members see it, a visitor does not.
+      - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Aalice, assertions: { can_read_signed_in: true } }
+      - { user: visitor:anonymous, object: profile:did%3Aplc%3Aalice, assertions: { can_read_signed_in: false } }
+      # carol's page is for signed-in members: the same.
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Acarol, assertions: { can_read_signed_in: true } }
+      # bob's page is his alone: the page bounds the card, so only he sees it.
+      - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Abob, assertions: { can_read_signed_in: false } }
+      - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Abob, assertions: { can_read_signed_in: true } }

@@ -5,11 +5,11 @@
   ARIA (bits-ui 2.20.6 Dialog); the browser's file input picks the file. The page decides where focus goes after.
 -->
 <script lang="ts">
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import { graphemeCount } from "#lib/profile-limits.ts";
   import { readMarkdownFile } from "./markdown-file.ts";
 
@@ -103,10 +103,14 @@
   >
     <Dialog.Header class="flex-row flex-wrap items-center gap-2">
       <Dialog.Title id="{id}-title">Edit as Markdown</Dialog.Title>
-      <Button type="button" variant="outline" size="sm" class="ms-auto" onclick={() => input?.click()}>
-        <Icon name="upload" size={16} />
-        Import .md file
-      </Button>
+      <IconButton
+        type="button"
+        variant="outline"
+        class="ms-auto"
+        icon="upload"
+        label="Import a .md file"
+        onclick={() => input?.click()}
+      />
     </Dialog.Header>
     <Field.Field data-invalid={refused !== null || fileRefusal !== null ? true : undefined}>
       <Field.Description id="{id}-help">

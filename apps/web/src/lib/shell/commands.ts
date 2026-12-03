@@ -3,7 +3,7 @@
 // Hiding an action is presentation only: the destination route still checks its own policy.
 import { computeCommandScore } from "bits-ui";
 import { SvelteSet } from "svelte/reactivity";
-import type { IconName } from "#lib/components/icon/index.js";
+import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import { THEMES, type Theme } from "#lib/theme.ts";
 import { SETTINGS_PAGES } from "./settings.ts";
 import type { StaticRoute } from "#lib/static-route.ts";
@@ -72,8 +72,8 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
 
 /**
  * The palette's prefixes: the first character of a search narrows it to one group (">" the things to do, "/" the pages)
- * or asks for this list ("?"). Only prefixes that work today are offered; people, communities, tags and web search come
- * with the features behind them.
+ * or asks for this list ("?"). Only prefixes that work today are offered; people, communities and tags come with the
+ * features behind them. A search with no prefix also offers the web (search-palette.svelte).
  */
 export const PREFIXES = [
   { key: ">", group: "do", help: "actions" },
@@ -90,6 +90,21 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
   return prefix === undefined ? { group: undefined, words: search } : { group: prefix.group, words: rest };
 }
 
+/** The value prefix of the palette's web-search items, which match any search with no prefix (search-palette.svelte). */
+export const WEB_VALUE = "web:";
+/**
+ * Live people suggestions wait for this many characters, and for typing to pause (search-palette.svelte). They come
+ * from Unset's own index; the web is searched only when the member picks "Search the web for …".
+ */
+export const PEOPLE_MIN_CHARS = 3;
+export const PEOPLE_PAUSE_MS = 400;
+
+/** The words to search the web for, or "" when the search has a prefix or is empty. */
+export function webWords(search: string): string {
+  const { group, words } = parseSearch(search);
+  return group === undefined ? words.trim() : "";
+}
+
 /**
  * The filter Bits UI's Command takes (bits-ui 2.20.6, CommandRootProps.filter): its own scoring of the words after any
  * prefix, and no match outside the prefix's group. The help prefix matches nothing, so the palette shows its help text.
@@ -98,6 +113,7 @@ export function filterFor(commands: readonly Command[]) {
   const groupOf = new Map(commands.map((command) => [command.label, command.group]));
   return (value: string, search: string, keywords?: string[]): number => {
     const { group, words } = parseSearch(search);
+    if (value.startsWith(WEB_VALUE)) return webWords(search) === "" ? 0 : 1;
     if (group === "help") return 0;
     if (group !== undefined && groupOf.get(value) !== group) return 0;
     return words === "" ? 1 : computeCommandScore(value, words, keywords);

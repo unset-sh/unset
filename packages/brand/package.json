@@ -1,25 +1,15 @@
 {
   "name": "@unset-sh/brand",
+  "private": true,
   "version": "0.1.1",
   "description": "Unset brand contract, CSS tokens, style adapters, fonts, icons and usage guidelines.",
   "license": "(AGPL-3.0-only AND OFL-1.1 AND LicenseRef-unset-sh-brand-assets)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/unset-sh/brand.git"
+    "url": "git+https://github.com/unset-sh/unset.git",
+    "directory": "packages/brand"
   },
   "type": "module",
-  "files": [
-    "dist/",
-    "fonts/",
-    "logo/",
-    "icons/",
-    "guidelines/",
-    "provenance/",
-    "source.json",
-    "LICENSE-ASSETS.md",
-    "THIRD-PARTY-NOTICES.md",
-    "CHANGELOG.md"
-  ],
   "exports": {
     "./contract.json": "./dist/contract.json",
     "./contract.schema.json": "./dist/contract.schema.json",
@@ -37,18 +27,13 @@
     "./icons/*": "./icons/*",
     "./package.json": "./package.json"
   },
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
-  },
   "scripts": {
     "build": "bun scripts/build.mjs",
     "asset:link-card": "bun scripts/build-link-card.mjs",
     "check": "bun scripts/build.mjs --check && bun site/gallery/scripts/build-syntax.mjs --check && bun test checks/*.test.mjs site/gallery/checks/*.test.mjs",
     "query": "bun scripts/query.mjs",
     "site:build": "bun scripts/build-site.mjs",
-    "site:preview": "python3 -m http.server 49740 --bind 127.0.0.1 --directory site/public",
-    "changeset": "changeset",
-    "version-packages": "changeset version && bun scripts/changelog-heading.mjs && bun install --lockfile-only --ignore-scripts && bun run build"
+    "site:preview": "python3 -m http.server 49740 --bind 127.0.0.1 --directory site/public"
   },
   "devDependencies": {
     "svelte": "5.57.3",
@@ -75,7 +60,6 @@
     "@tanstack/virtual-core": "3.17.10",
     "esm-env": "1.2.2",
     "shiki": "3.20.0",
-    "@changesets/cli": "3.0.3",
     "ajv": "8.17.1",
     "ajv-formats": "3.0.1",
     "@takumi-rs/core": "2.21.0"

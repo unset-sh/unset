@@ -30,6 +30,7 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
     latestCommit: async () => ({ ok: true, cid: HEAD }),
     loadPage: async () => ({ ok: true, value: page }),
     loadCard: async () => ({ ok: true, value: card, cid: CID }),
+    listRecords: async () => ({ ok: true, records: [] }),
     allocateRkey: () => NEW,
     uploadPicture: () => {
       throw new Error("no picture is uploaded");
@@ -948,7 +949,7 @@ describe("saveOwnedDocuments", () => {
 
   test("a place-only entry lays out a links card at a links card's sizes, without writing it", async () => {
     const writes: DocumentWrite[][] = [];
-    // 1×4 is below a text card's 2×2 minimum and inside a links card's 1×1 to 2×4.
+    // 1×4 is below a text card's 2×1 minimum and inside a links card's 1×1 to 2×4.
     const result = await saveOwnedDocuments(
       repo({ ...pageOf([{ uri: NOTE }, PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
       DID,
@@ -1519,6 +1520,32 @@ describe("saveOwnedDocuments with draft pictures", () => {
     expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
   });
 
+  test("a_draft_of_a_file_the_store_already_holds_uses_that_record", async () => {
+    const writes: DocumentWrite[][] = [];
+    const { pictures } = drafts(file);
+    const held = {
+      $type: "sh.unset.embed.image",
+      image: FILE,
+      aspectRatio: { width: 640, height: 480 },
+      createdAt: NOW,
+    };
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes, {
+        listRecords: async () => ({ ok: true, records: [{ rkey: "3jzfcijpj2z2w", cid: IMAGE_CID, value: held }] }),
+      }),
+      DID,
+      save([kept, { draft: DRAFT, alt: "Harbour" }]),
+      NOW,
+      pictures,
+    );
+    expect(writes[0]?.map((write) => [write.op, write.collection])).toEqual([["update", "sh.unset.card"]]);
+    expect((writes[0]?.[0]?.record as { content: { images: unknown[] } }).content.images).toEqual([
+      kept,
+      { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2w`, cid: IMAGE_CID }, alt: "Harbour" },
+    ]);
+    expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
+  });
+
   test("a_new_pictures_card_publishes_its_drafts_in_the_same_commit", async () => {
     const writes: DocumentWrite[][] = [];
     const keys = [IMAGE_RKEY, NEW];
@@ -1559,6 +1586,20 @@ describe("saveOwnedDocuments with draft pictures", () => {
     );
     expect(writes).toEqual([]);
     expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "image_draft_missing", field: "images/1" }]);
+  });
+
+  test("a_draft_crop_that_does_not_keep_its_aspect_on_the_drafts_pixels_is_refused", async () => {
+    const writes: DocumentWrite[][] = [];
+    const result = await saveOwnedDocuments(
+      pictureRepo(writes),
+      DID,
+      // 640 by 480: a square window of the full width is 6400 by 4800 px parts, not square.
+      save([kept, { draft: DRAFT, alt: "", crop: { aspect: "1:1", x: 0, y: 0, width: 10000, height: 10000 } }]),
+      NOW,
+      drafts(file).pictures,
+    );
+    expect(writes).toEqual([]);
+    expect(result.refused).toEqual([{ rkey: RKEY, index: 0, code: "content_invalid", field: "images/1/crop" }]);
   });
 
   test("without_a_draft_store_a_draft_is_gone", async () => {

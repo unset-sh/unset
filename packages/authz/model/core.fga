@@ -1,0 +1,35 @@
+module core
+
+# A member is identified by their DID, with `%` and `:` percent-encoded (src/openfga/index.ts `encodeDid`), e.g.
+# member:did%3Aplc%3Aabc.
+type member
+
+# A caller with no session, always checked as visitor:anonymous. It is its own type so that member:* means "every
+# signed-in member" and nothing more: were visitors member:* too, a grant to signed-in members would reach them.
+type visitor
+
+# A profile belongs to one member, who chooses who sees it (sh.unset.actor.page `visibility` on their main page):
+# public gives public_viewer to member:* and visitor:*, and signed_in_viewer to member:*; signed-in gives only
+# signed_in_viewer to member:*; owner-only gives neither (src/openfga/index.ts `visibilityTuples`). can_read is the
+# page and its public cards; can_read_signed_in is a card a member marked for signed-in members, which the page's
+# level still bounds; a card marked owner-only is can_update's.
+type profile
+  relations
+    define owner: [member]
+    define public_viewer: [member:*, visitor:*]
+    define signed_in_viewer: [member:*]
+    define can_read: owner or public_viewer or signed_in_viewer
+    define can_read_signed_in: owner or signed_in_viewer
+    define can_update: owner
+
+# A member's unset.sh account: how they sign in (passkeys, later two-factor codes), their browsers, their data. It
+# belongs to the member alone; nobody else, not an organization admin, may change how they sign in.
+type account
+  relations
+    define owner: [member]
+    define can_manage_security: owner
+    # The member's notification inbox. Reading and changing it are the owner's alone, like the rest of the account.
+    define can_manage_notifications: owner
+    define can_read_notifications: can_manage_notifications
+    # Deleting the unset.sh account: the member's alone, like its security.
+    define can_delete: owner

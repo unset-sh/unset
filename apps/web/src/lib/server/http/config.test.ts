@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { defineConfig, loadConfig, oneOf } from "../config/index.ts";
-import { hostAllowed, httpKitConfig } from "./config.ts";
+import { defineConfig, loadConfig, oneOf } from "@unset-sh/server-kit";
+import { hostAllowed, httpKitConfig, loopbackAlias } from "./config.ts";
 
 const ENV = {
   UNSET_ENV: "prod",
@@ -12,7 +12,7 @@ const ENV = {
 };
 const load = (env: Record<string, string>) =>
   loadConfig(defineConfig({ ...httpKitConfig }), env, { onUnknownKeys: () => undefined });
-/** With UNSET_ENV in the schema, as an entrypoint's schema has it (P1.02 common keys). */
+/** With UNSET_ENV in the schema, as an entrypoint's schema has it. */
 const loadWithEnv = (env: Record<string, string>) =>
   loadConfig(defineConfig({ ...httpKitConfig, UNSET_ENV: oneOf(["dev", "test", "prod"]) }), env, {
     onUnknownKeys: () => undefined,
@@ -45,7 +45,7 @@ describe("httpKitConfig", () => {
   });
 
   test("request_deadline_floor", () => {
-    // P2.08j: at least 5 s, so a route's last step (logout's token drop) keeps its reserve inside the deadline.
+    // At least 5 s, so a route's last step (logout's token drop) keeps its reserve inside the deadline.
     expect(problems({ ...ENV, REQUEST_DEADLINE_MS: "4000" }, load)).toEqual([
       { key: "REQUEST_DEADLINE_MS", reason: "invalid" },
     ]);
@@ -122,5 +122,19 @@ describe("httpKitConfig", () => {
       ]);
     }
     expect(problems({ ...ENV, TRUSTED_PROXY_HOPS: "2" })).toEqual([]);
+  });
+});
+
+describe("loopbackAlias", () => {
+  test("127.0.0.1 forwards to the same path on a localhost site, and nothing else moves", () => {
+    const site = "http://localhost:3000";
+    expect(loopbackAlias("127.0.0.1", site, "/auth/callback?code=a&state=b")).toBe(
+      "http://localhost:3000/auth/callback?code=a&state=b",
+    );
+    expect(loopbackAlias("127.0.0.1", site, "//evil.example/x")).toBe("http://localhost:3000/");
+    expect(loopbackAlias("127.0.0.1", site, "http://evil.example/x")).toBe("http://localhost:3000/");
+    expect(loopbackAlias("localhost", site, "/")).toBeUndefined();
+    expect(loopbackAlias("127.0.0.1", "http://127.0.0.1:3000", "/")).toBeUndefined();
+    expect(loopbackAlias("127.0.0.1", "https://unset.sh", "/")).toBeUndefined();
   });
 });

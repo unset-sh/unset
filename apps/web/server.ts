@@ -1,4 +1,4 @@
-// The web process's entry point, from the old app's interfaces/web/server.ts (Undefined6799/unset@60228f5), run with `bun server.ts`:
+// The web process's entry point, run with `bun server.ts`:
 // adapter-node's documented custom server (https://svelte.dev/docs/kit/adapter-node, "Custom server"; adapter-node
 // 6.0.2) around the built `handler`, on Bun's node:http. adapter-node serves the build's files and SvelteKit
 // sends its own CSRF 403 before hooks.server.ts runs (adapter-node files/handler.js serve_static; kit 3.2.0
@@ -10,10 +10,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { bootOrExit, exitOnConfigError } from "./src/lib/server/config/index.ts";
+import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
-import { drain, exitOnSignals, hostAllowed, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
+import { drain, exitOnSignals, hostAllowed, loopbackAlias, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
 import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/note.ts";
 import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
@@ -213,6 +213,11 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
     if (host === undefined || !hostAllowed(host, config.HTTP_ALLOWED_HOSTS)) {
       res.writeHead(host === undefined ? 400 : 421, { "content-type": "text/plain; charset=utf-8" });
       res.end(host === undefined ? "http.bad_request\n" : "http.misdirected\n");
+      return;
+    }
+    const alias = loopbackAlias(host, config.PUBLIC_ORIGIN, req.url ?? "/");
+    if (alias !== undefined) {
+      res.writeHead(307, { location: alias }).end();
       return;
     }
   }

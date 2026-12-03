@@ -1,0 +1,89 @@
+// The index as role `indexer` against a migrated Postgres: replays and older revisions change nothing, a delete
+// removes, and `backend` may read the index but not write it.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { startIndexDatabase } from "../test/postgres.ts";
+import { handle } from "./consume.ts";
+import type { TapEvent } from "./event.ts";
+import { createStore } from "./store.ts";
+
+const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
+const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
+const card = (rev: string, text: string): TapEvent => ({
+  id: 1,
+  type: "record",
+  did: DID,
+  collection: "sh.unset.card",
+  rkey: "3n3nteahpxc2o",
+  rev,
+  write: { action: "update", cid: CID, value: { $type: "sh.unset.card", text } },
+});
+
+let db: Awaited<ReturnType<typeof startIndexDatabase>>;
+beforeAll(async () => {
+  db = await startIndexDatabase();
+});
+afterAll(() => db.stop());
+
+const stored = async () =>
+  (await db.backend`SELECT rev, value->>'text' AS text FROM appview.record WHERE did = ${DID}`) as {
+    rev: string;
+    text: string;
+  }[];
+
+describe("the index", () => {
+  test("keeps the newest revision, whatever order the writes arrive in", async () => {
+    const store = createStore(db.indexer);
+    await store.apply(card("3n3pfgfshrz2d", "second"));
+    await store.apply(card("3n3ntgxp46p2d", "first"));
+    await store.apply(card("3n3pfgfshrz2d", "second"));
+    expect(await stored()).toEqual([{ rev: "3n3pfgfshrz2d", text: "second" }]);
+  });
+
+  test("a delete at a newer revision removes the record; one at an older revision does not", async () => {
+    const store = createStore(db.indexer);
+    const del = (rev: string): TapEvent => ({ ...card(rev, ""), write: { action: "delete" } }) as TapEvent;
+    await store.apply(del("3n3ntgxp46p2d"));
+    expect(await stored()).toHaveLength(1);
+    await store.apply(del("3n3pfgfshrz2e"));
+    expect(await stored()).toEqual([]);
+  });
+
+  test("an identity is stored and replaced", async () => {
+    const store = createStore(db.indexer);
+    const identity = { id: 2, type: "identity" as const, did: DID, handle: "t.example", status: "active" };
+    await store.apply({ ...identity, active: true });
+    await store.apply({ ...identity, active: false, status: "deactivated" });
+    expect(await db.backend`SELECT active, status FROM appview.account`).toEqual([
+      { active: false, status: "deactivated" },
+    ]);
+  });
+
+  test("backend reads the index and cannot write it", async () => {
+    const denied = await db.backend`DELETE FROM appview.record`.then(
+      () => null,
+      (error: unknown) => (error as { errno?: string }).errno,
+    );
+    expect(denied).toBe("42501");
+  });
+
+  test("a stored event is acked; one the database refused is not, so Tap sends it again", async () => {
+    const logs: string[] = [];
+    const raw = JSON.stringify({
+      id: 9,
+      type: "record",
+      record: {
+        did: DID,
+        rev: "3n3pfgfshrz2f",
+        collection: "sh.unset.card",
+        rkey: "x",
+        action: "create",
+        cid: CID,
+        record: { $type: "sh.unset.card" },
+      },
+    });
+    expect(await handle(raw, createStore(db.indexer), (event) => logs.push(event))).toBe('{"type":"ack","id":9}');
+    const broken = createStore(db.backend);
+    expect(await handle(raw, broken, (event) => logs.push(event))).toBeNull();
+    expect(logs).toEqual(["store_failed"]);
+  });
+});

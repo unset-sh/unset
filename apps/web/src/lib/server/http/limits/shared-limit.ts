@@ -1,7 +1,7 @@
-// Rate limits that hold across every copy of web (Alex, 2026-11-26: "make sure that we can scale easily as it grows").
+// Rate limits that hold across every copy of web ("make sure that we can scale easily as it grows").
 // Per-address, per-client and per-member buckets live in a store every copy shares (Valkey, src/lib/server/valkey/);
 // the site-wide ceilings stay in each process, because each protects its own process. When the store cannot answer, the
-// process limits from its own memory and says so (Alex's choice, 2026-11-26: "Fall back to per-process limits"), so a
+// process limits from its own memory and says so, so a
 // request is always limited and an outage of the store never takes the site down.
 import { createHmac } from "node:crypto";
 import { definePolicies, type PolicyName, type PolicyTable } from "./policy.ts";

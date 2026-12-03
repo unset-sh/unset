@@ -424,7 +424,7 @@
   },
   "serena_live": {
     "symbol": "Authorizer",
-    "tested_file": "packages/access/src/index.ts",
+    "tested_file": "packages/authz/src/index.ts",
     "limitation": "TypeScript LSP does not expose the may member inside the Authorizer type alias as a standalone Authorizer/may symbol; that query returned no match.",
     "checked_at": "2026-11-28T01:38:16.804Z",
     "launcher": ".agents/tools/run.py serena-research",
@@ -460,7 +460,7 @@
         "top_level_counts": [1],
         "top_level_keys": [[]],
         "symbol_names": ["Authorizer"],
-        "relative_paths": ["packages/access/src/index.ts"],
+        "relative_paths": ["packages/authz/src/index.ts"],
         "objects": 2,
         "arrays": 1
       },
@@ -473,7 +473,7 @@
         "json_result": true,
         "top_level_types": ["object"],
         "top_level_counts": [2],
-        "top_level_keys": [["packages/access/src/openfga/index.ts", "packages/access/src/openfga/openfga.test.ts"]],
+        "top_level_keys": [["packages/authz/src/openfga/index.ts", "packages/authz/src/openfga/openfga.test.ts"]],
         "symbol_names": ["index", "openFgaAuthorizer", "openfga.test", "access"],
         "relative_paths": [],
         "objects": 11,
@@ -482,7 +482,7 @@
     ],
     "discovered_tools": 10,
     "status": "passed_with_type_alias_member_granularity_limit",
-    "reference_result_files": ["packages/access/src/openfga/index.ts", "packages/access/src/openfga/openfga.test.ts"],
+    "reference_result_files": ["packages/authz/src/openfga/index.ts", "packages/authz/src/openfga/openfga.test.ts"],
     "refactor_profile_used": false
   },
   "elysia_v2": {

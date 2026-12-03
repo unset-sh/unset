@@ -1,12 +1,26 @@
-// The notification inbox (Undefined6799/unset@8139537 domains/notifications/notifications.ts; P2.27, ADR 0079 and
-// 0081). A source sends with `notify`, and that is the only way in. The list, the badge and dismissing know nothing
-// about any source. This port keeps the sign-in alert. The privacy-notice source stays in the old app until this
-// app has that notice; devices and the sign-in history tab are not part of this inbox.
+// The notification inbox. A source sends with `notify`, and that is the only way in. The list, the badge and dismissing know nothing
+// about any source. Its sources are the sign-in alert and follows and friendships; devices and the sign-in history
+// tab are not part of this inbox.
 // The shape follows Bluesky's app.bsky.notification: a list per account, newest first, a reason per item, and no
 // PDS record. The rows are private server state.
 
 /** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
-export const REASONS = ["sign_in"] as const;
+export const REASONS = [
+  "sign_in",
+  // Follows and friendships (domains/graph): a pointer to the inbox, which holds the request or notice itself.
+  "follow_request",
+  "friend_request",
+  "follow_accepted",
+  "friend_accepted",
+  "follow_ended",
+  "friend_ended",
+  "follower_removed",
+  // Someone followed the member: follows need no answer (Alex, 2026-12-03). Listed last so the table's order stays.
+  "new_follower",
+  // Chat (modules/chat): the member's chat key was reset, or the history its resets kept was deleted; the time is the topic.
+  "chat_key_reset",
+  "chat_history_deleted",
+] as const;
 export type Reason = (typeof REASONS)[number];
 
 declare const notificationIdBrand: unique symbol;
@@ -37,7 +51,7 @@ export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
 /** What a source sends. No text a person wrote: the screens draw the words from the reason. */
 export type Notification = {
   readonly reason: Reason;
-  /** What the reason is about, in the reason's own terms. 1 to 64 printable ASCII. */
+  /** What the reason is about, in the reason's own terms: a sign-in's browser ("Firefox on macOS"). 1 to 64 printable ASCII, spaces inside. */
   readonly topic?: string;
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
@@ -46,7 +60,14 @@ export type Notification = {
    * that signed in cannot clear the alert from the member's other browsers.
    */
   readonly olderSessionsOnly?: boolean;
+  /**
+   * The session whose action this reports. For REQUESTER_HIDDEN_HOURS it neither sees nor dismisses the entry, so a
+   * stolen session cannot hide what it did from the member's other browsers.
+   */
+  readonly requesterSessionId?: string;
 };
+
+export const REQUESTER_HIDDEN_HOURS = 24;
 
 /** One entry as the store lists it: only those this browser may see. */
 export type Entry = {
@@ -67,8 +88,9 @@ export const COUNT_CAP = 10;
 export const KEEP_DAYS = 30;
 
 const KEY = /^[\x21-\x7e]+$/;
-const fits = (value: string | undefined, max: number): boolean =>
-  value === undefined || (value.length >= 1 && value.length <= max && KEY.test(value));
+const TOPIC = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
+const fits = (value: string | undefined, max: number, shape = KEY): boolean =>
+  value === undefined || (value.length >= 1 && value.length <= max && shape.test(value));
 
 export type NotifyResult = { readonly ok: true } | { readonly ok: false; readonly error: "notification_invalid" };
 
@@ -80,7 +102,10 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
   if (!(REASONS as readonly string[]).includes(notification.reason)) {
     return { ok: false, error: "notification_invalid" };
   }
-  if (!fits(notification.topic, 64) || !fits(notification.dedupeKey, 128)) {
+  if (!fits(notification.topic, 64, TOPIC) || !fits(notification.dedupeKey, 128)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (notification.requesterSessionId !== undefined && !UUID.test(notification.requesterSessionId)) {
     return { ok: false, error: "notification_invalid" };
   }
   await outbox.insert(notification);

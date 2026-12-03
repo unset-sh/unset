@@ -59,7 +59,7 @@ describe("a library image read", () => {
   test("answers_the_file_the_record_version_names", async () => {
     const { images, asked } = network();
     const result = await images.read(DID, RKEY, VERSION);
-    expect(result).toEqual({ ok: true, bytes: WEBP });
+    expect(result).toEqual({ ok: true, bytes: WEBP, pixels: { width: 1, height: 1 } });
     expect(asked).toEqual([
       `plc.test/${encodeURIComponent(DID)}`,
       "pds.test/xrpc/com.atproto.repo.getRecord",

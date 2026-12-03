@@ -1,0 +1,118 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2d77c40d-da98-4364-af75-d0cbe3008984",
+  "prevIds": [
+    "802367be-f2b1-4aa2-b48f-7defd815eef3",
+    "850e5226-69db-48e6-974a-6a88b8f7f948",
+    "6adb74d7-bed5-421c-8be7-d2b5a8179ca9",
+    "4eff00f2-7544-47b7-859b-d2d06f3b752e"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "user",
+        "legalTerms"
+      ],
+      "writes": [
+        "s|col|auth.user.legalTerms",
+        "n|col|auth.user.legalTerms",
+        "e|col|auth.user.legalTerms"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "user",
+        "legalPrivacy"
+      ],
+      "writes": [
+        "s|col|auth.user.legalPrivacy",
+        "n|col|auth.user.legalPrivacy",
+        "e|col|auth.user.legalPrivacy"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "user",
+        "legalAcceptedAt"
+      ],
+      "writes": [
+        "s|col|auth.user.legalAcceptedAt",
+        "n|col|auth.user.legalAcceptedAt",
+        "e|col|auth.user.legalAcceptedAt"
+      ],
+      "reads": [
+        "n|tbl|auth.user",
+        "n|sch|auth"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "user",
+        "name": "legalTerms",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "user",
+        "name": "legalPrivacy",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "user",
+        "name": "legalAcceptedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

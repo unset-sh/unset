@@ -1,0 +1,124 @@
+// The graph routes: the caller's own side, a request to an account with no inbox, and the inbox with names.
+import { describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
+import { internalApi } from "../../server/internal-api.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
+
+const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+const allowed = { may: async () => "allow" as const };
+const send = (method: string, path: string) =>
+  new Request(`http://backend${path}`, { method, headers: { cookie: "s=1", origin: WEB_ORIGIN } });
+
+describe("graph routes", () => {
+  test("asking an account that has no inbox yet is inbox_missing", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: { ask: async () => ({ ok: false, failure: "inbox_missing" }) } as never,
+      }),
+    );
+    const response = await app.handle(send("PUT", `/users/${OTHER}/follow`));
+    expect(response.status).toBe(409);
+  });
+
+  test("the inbox names each asker from their public profile", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          inbox: async () => ({
+            ok: true,
+            value: { requests: [{ did: OTHER, kind: "follow", createdAt: "2026-12-02T00:00:00Z" }], notices: [] },
+          }),
+        } as never,
+        publicProfiles: {
+          read: async () => ({
+            ok: true,
+            profile: { did: OTHER, handle: "b.test", displayName: "Bea" },
+            cards: [],
+            visibility: "public",
+          }),
+        },
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/me/inbox"));
+    expect(await response.json()).toEqual({
+      requests: [
+        { did: OTHER, handle: "b.test", displayName: "Bea", kind: "follow", createdAt: "2026-12-02T00:00:00Z" },
+      ],
+      notices: [],
+    });
+  });
+
+  test("a report goes out as the caller; to themself, or with no moderation service, it does not", async () => {
+    const sent: unknown[] = [];
+    const app = (report?: (...args: unknown[]) => Promise<unknown>) =>
+      internalApi(testDeps({ sessions: signedIn, authorizer: allowed, report: report as never }));
+    const post = (subject: string) =>
+      new Request("http://backend/reports", {
+        method: "POST",
+        headers: { cookie: "s=1", origin: WEB_ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({ subject, reason: "harassment", details: "  " }),
+      });
+    const reporting = app(async (...args) => {
+      sent.push(args);
+      return { ok: true };
+    });
+    expect((await reporting.handle(post(OTHER))).status).toBe(201);
+    expect(sent).toEqual([[ME, OTHER, "harassment", undefined]]);
+    expect((await reporting.handle(post(ME))).status).toBe(400);
+    const off = await app(undefined).handle(post(OTHER));
+    expect([off.status, ((await off.json()) as { code: string }).code]).toEqual([503, "reports_unavailable"]);
+    const old = await app(async () => ({ ok: false, failure: "scope_missing" })).handle(post(OTHER));
+    expect(old.status).toBe(403);
+  });
+
+  test("block and mute reach their own routes, not the follow and friend one", async () => {
+    const asked: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          block: async (_me: Did, other: Did) => (asked.push(`block ${other}`), { ok: true, value: undefined }),
+          unblock: async (_me: Did, other: Did) => (asked.push(`unblock ${other}`), { ok: true, value: undefined }),
+          mute: async (_me: Did, other: Did, on: boolean) => (
+            asked.push(`mute ${on} ${other}`),
+            { ok: true, value: undefined }
+          ),
+        } as never,
+      }),
+    );
+    for (const [method, path, on] of [
+      ["PUT", "block", true],
+      ["DELETE", "block", false],
+      ["PUT", "mute", true],
+      ["DELETE", "mute", false],
+    ] as const) {
+      const response = await app.handle(send(method, `/users/${OTHER}/${path}`));
+      expect(await response.json()).toEqual({ on });
+    }
+    expect(asked).toEqual([`block ${OTHER}`, `unblock ${OTHER}`, `mute true ${OTHER}`, `mute false ${OTHER}`]);
+  });
+
+  test("the accounts the caller blocked and muted come back named", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          hidden: async () => ({ ok: true, value: { blocked: new Set([OTHER]), muted: new Set<string>() } }),
+        } as never,
+        publicProfiles: {
+          read: async () => ({ ok: false, reason: "no_records", did: OTHER, handle: "b.test" }),
+        } as never,
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/me/hidden"));
+    expect(await response.json()).toEqual({ blocked: [{ did: OTHER, handle: "b.test" }], muted: [] });
+  });
+});

@@ -1,8 +1,8 @@
 // The image's Dockerfile and build context, checked without building, as backend's scripts/image.test.ts checks its
 // own: every base is pinned by digest at the Bun version web runs on, the runtime runs as a non-root user, no secret or
 // token reaches the build, and the build context holds only what the Dockerfile copies,
-// so no source server.ts imports at run time is left out, and none needs a package the runtime lacks.
-import { readdirSync, readFileSync } from "node:fs";
+// so no source server.ts imports at run time is left out.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 
@@ -73,7 +73,10 @@ describe("the build context", () => {
 
   test("copies every workspace's manifest into the build stage, so the frozen lockfile matches", () => {
     const manifests = ["apps", "packages"].flatMap((folder) =>
-      readdirSync(join(CONTEXT, folder)).map((name) => `${folder}/${name}/package.json`),
+      readdirSync(join(CONTEXT, folder))
+        .map((name) => `${folder}/${name}/package.json`)
+        // A workspace is a folder with a manifest; apps/chat-server-policy is a Python image, not one.
+        .filter((manifest) => existsSync(join(CONTEXT, manifest))),
     );
     for (const manifest of manifests) {
       expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
@@ -99,6 +102,10 @@ describe("the build context", () => {
       )
       .map((path) => path.replace(new RegExp(`^${APP}/`), ""));
     const inImage = (path: string) => copied.some((entry) => path === entry || path.startsWith(`${entry}/`));
+    // The runtime has no install: a package resolves only if the runtime stage copies it into /app/node_modules.
+    const packages = runtime
+      .map((line) => line.match(/\/app\/node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//)?.[1])
+      .filter((name): name is string => name !== undefined);
     const missing: string[] = [];
     const seen = new Set<string>();
     const visit = (file: string) => {
@@ -106,14 +113,17 @@ describe("the build context", () => {
       seen.add(file);
       if (!included(file) || !inImage(file)) missing.push(file);
       const text = readFileSync(join(ROOT, file), "utf8");
-      for (const match of text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
-        const specifier = String(match[1]);
+      for (const match of text.matchAll(
+        /^\s*(?:import|export)\s+(?:[^"';]*?\sfrom\s*)?["']([^"']+)["']|import\(\s*["']([^"']+)["']/gm,
+      )) {
+        if (/^\s*(?:import|export)\s+type\s/.test(match[0])) continue;
+        const specifier = String(match[1] ?? match[2]);
         if (specifier.startsWith(".")) visit(relative(ROOT, join(ROOT, dirname(file), specifier)));
-        // package.json "imports": #lib/* is ./src/lib/*; #kit/* is the build, which the runtime copies whole.
         else if (specifier.startsWith("#lib/")) visit(`src/lib/${specifier.slice("#lib/".length)}`);
-        // The runtime has no node_modules: only Node's and Bun's built-in modules resolve there.
-        else if (!specifier.startsWith("#kit/") && !/^(node:|bun:|bun$)/.test(specifier))
-          missing.push(`${file}: ${specifier}`);
+        else if (/^(node:|bun$|#kit\/)/.test(specifier)) continue;
+        else if (!packages.some((name) => specifier === name || specifier.startsWith(`${name}/`))) {
+          missing.push(`${file} imports ${specifier}`);
+        }
       }
     };
     visit("server.ts");

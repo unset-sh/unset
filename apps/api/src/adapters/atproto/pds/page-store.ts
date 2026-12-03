@@ -1,5 +1,5 @@
 // The profile domain's PageStore: the member's main page, their sh.unset.actor.page record under the key "self"
-// (packages/lexicons/lexicons/sh/unset/actor/page.json), through the record store every record in their repo uses.
+// (lexicons/sh/unset/actor/page.json), through the record store every record in their repo uses.
 import type { PageStore } from "../../../domains/profile/operations.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
 import { createRecordStore, RECORD_OPERATION_MS } from "./record-store.ts";

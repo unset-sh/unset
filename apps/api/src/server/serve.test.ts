@@ -59,7 +59,7 @@ describe("api listen", () => {
   });
 });
 
-test("only the upload route takes a body past 32 KiB, and it stops at MAX_UPLOAD_BYTES", async () => {
+test("only the upload and key copy routes take a body past 32 KiB, each to its own cap", async () => {
   const { log } = capture();
   const app = createServer(testDeps({ sessions: { current: () => Promise.resolve(null) } }), log);
   const declared = (path: string, method: string, bytes: number) =>
@@ -76,6 +76,10 @@ test("only the upload route takes a body past 32 KiB, and it stops at MAX_UPLOAD
   // The same size anywhere else, or another method on the upload path, is held to 32 KiB.
   expect((await declared("/me/page/documents", "PATCH", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
   expect((await declared("/me/images", "PUT", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
+  // The chat door's key copy: a 5 MiB file in base64url and its envelope pass; any other door route stays at 32 KiB.
+  expect((await declared("/chat-door/space-copies", "POST", 6_990_000)).status).not.toBe(413);
+  expect((await declared("/chat-door/space-copies", "POST", 7_000_000)).status).toBe(413);
+  expect((await declared("/chat-door/space-copies/read", "POST", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
   await settle();
 });
 

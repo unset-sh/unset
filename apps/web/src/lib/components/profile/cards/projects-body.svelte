@@ -25,12 +25,12 @@
     type ProjectWrite,
     withItem,
   } from "#lib/card-board/content.ts";
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Empty from "#lib/components/ui/empty/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
-  import { drawingOf } from "#lib/card-board/library-image.ts";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";
+  import { drawingOf } from "#lib/image-library/library-image.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { NEW_TAB_NOTE } from "./bodies.ts";
@@ -115,7 +115,7 @@
 {#snippet picture(item: ProjectWrite)}
   {#if item.image !== undefined}
     {@const src = drawingOf(item.image, owner)}
-    {#if src !== undefined}<PicturePlaceholder alt={item.image.alt} {src} />{/if}
+    {#if src !== undefined}<PicturePlaceholder alt={item.image.alt} {src} crop={item.image.crop} />{/if}
   {/if}
 {/snippet}
 
@@ -142,7 +142,8 @@
           {#if href === undefined}
             <strong>{item.title}</strong>
           {:else}
-            <a {href} rel="external noopener noreferrer" target="_blank" aria-describedby={NEW_TAB_NOTE}>{item.title}</a
+            <a {href} rel="external noopener noreferrer nofollow ugc" target="_blank" aria-describedby={NEW_TAB_NOTE}
+              >{item.title}</a
             >
           {/if}
           {#if card.show !== "titles" && item.description !== undefined}

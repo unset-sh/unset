@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.space.friends",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "title": "Pages for your friends",
+      "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+      "description": "A member space whose member list is the owner's friends, each with read only. Holds the owner's friends-only page."
+    }
+  }
+}

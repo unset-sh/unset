@@ -1,6 +1,6 @@
-// The atproto fields of a DID document (P2.01), per https://atproto.com/specs/did ("DID Documents", "Public Keys"),
+// The atproto fields of a DID document, per https://atproto.com/specs/did ("DID Documents", "Public Keys"),
 // read from github.com/bluesky-social/atproto-website at 7937e9c. `alsoKnownAs` is passed on raw and never
-// interpreted here: only verifyHandle (P2.02) may decide which handle a DID claims.
+// interpreted here: only verifyHandle may decide which handle a DID claims.
 import type { Did } from "./syntax.ts";
 
 export type ResolvedDid = {

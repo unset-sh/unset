@@ -1,0 +1,12 @@
+# chat-up.sh's edge on 127.0.0.1:3010 (http://chat.localhost:3010): the client-server calls the chat page makes to
+# Synapse are chat-matrix.yaml, generated from deploy/services/synapse/client-allowlist.json; everything else, /login,
+# /_synapse/* and every other /_matrix/ path included, goes to the chat door, which answers 404 for those (only the
+# door and the API reach Synapse itself, from unset-local_chat).
+http:
+  routers:
+    door:
+      rule: "PathPrefix(`/`)"
+      priority: 1
+      service: door
+  services:
+    door: { loadBalancer: { servers: [{ url: "http://chat-door:8080" }] } }

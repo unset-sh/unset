@@ -1,4 +1,4 @@
-// Shutdown against a real socket in a child process (P1.04k): a signal drains in-flight requests, refuses new
+// Shutdown against a real socket in a child process: a signal drains in-flight requests, refuses new
 // connections, and exits 0, or exits 1 when the grace period ends first.
 import { type ChildProcess, spawn } from "node:child_process";
 import { connect, createServer as createNetServer } from "node:net";
@@ -20,8 +20,7 @@ async function serve(
   graceMs: number,
 ): Promise<{ child: ChildProcess; port: Promise<number>; exit: Promise<number | null> }> {
   const free = await freePort();
-  // The child wires drain and exitOnSignals around a plain node:http server, as apps/web/server.ts does (the
-  // Hono server that used to stand here went with P1.20k).
+  // The child wires drain and exitOnSignals around a plain node:http server, as apps/web/server.ts does.
   const code = `
     import { createServer } from "node:http";
     import { drain, exitOnSignals } from ${JSON.stringify(SHUTDOWN)};

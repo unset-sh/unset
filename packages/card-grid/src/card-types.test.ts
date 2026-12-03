@@ -7,10 +7,10 @@ describe("card types", () => {
       expect(clampedSize(rules.initial, rules, 5), name).toEqual(rules.initial);
   });
 
-  test("a text card starts two by two, and is clamped to two by two up to five by four", () => {
+  test("a text card starts two by two, and is clamped to two by one up to five by four", () => {
     const text = CARD_TYPES.text;
     expect(text.initial).toEqual({ w: 2, h: 2 });
-    expect(clampedSize({ w: 1, h: 1 }, text, 5)).toEqual({ w: 2, h: 2 });
+    expect(clampedSize({ w: 1, h: 1 }, text, 5)).toEqual({ w: 2, h: 1 });
     expect(clampedSize({ w: 9, h: 12 }, text, 5)).toEqual({ w: 5, h: 4 });
   });
 

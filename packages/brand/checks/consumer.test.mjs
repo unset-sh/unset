@@ -13,10 +13,7 @@ test('the documented Tailwind consumer compiles public exports and local font UR
   const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
   const section = readme.split('For Tailwind v4 and shadcn-svelte:')[1];
   const css = section?.match(/```css\n([\s\S]*?)\n```/)?.[1];
-  // The dark variant is its own css block: dark, and the system theme on a device that prefers dark.
-  const darkVariant = section?.match(/```css\n(@custom-variant dark [\s\S]*?)\n```/)?.[1];
   assert(css, 'The README must provide the consumer CSS imports');
-  assert(darkVariant?.includes('[data-theme="system"]'), 'The README must define the data-theme dark variant, system included');
   const fixture = await mkdtemp(join(tmpdir(), 'unset-brand-consumer-'));
   try {
     // Resolve the package through its real exports, as a separate consumer would.
@@ -25,11 +22,11 @@ test('the documented Tailwind consumer compiles public exports and local font UR
     for (const dependency of ['tailwindcss', 'tw-animate-css']) {
       await symlink(join(root, 'node_modules', dependency), join(fixture, 'node_modules', dependency), 'dir');
     }
-    await writeFile(join(fixture, 'style.css'), `${css}\n${darkVariant}\n`);
+    await writeFile(join(fixture, 'style.css'), `${css}\n`);
     await writeFile(join(fixture, 'index.html'), `<!doctype html>
       <html lang="en" class="style-vega" data-recipes="true" data-theme="dark">
         <head><link rel="stylesheet" href="./style.css"><title>Brand consumer</title></head>
-        <body><button class="cn-button cn-button-size-default cn-button-variant-default font-sans">Save changes</button>
+        <body><p class="dark:text-muted-foreground">Dark</p><button class="cn-button cn-button-size-default cn-button-variant-default font-sans">Save changes</button>
         <a data-role="text-link" href="#details">Read details</a></body>
       </html>`);
     const result = await build({
@@ -45,6 +42,8 @@ test('the documented Tailwind consumer compiles public exports and local font UR
     assert(!/@(?:apply|theme|custom-variant)\b/.test(compiled), 'No uncompiled Tailwind directives may reach the browser');
     assert.match(compiled, /\.cn-button-variant-default/);
     assert.match(compiled, /data-theme=["']?dark/);
+    // shadcn.css's dark variant: dark, and the system theme on a device that prefers dark.
+    assert.match(compiled, /prefers-color-scheme: ?dark\)[\s\S]*?\.dark\\:text-muted-foreground:where\(\[data-theme=["']?system/);
     for (const font of fonts) assert(compiled.includes(font.fileName), `Missing emitted font URL: ${font.fileName}`);
   } finally {
     await rm(fixture, { recursive: true, force: true });

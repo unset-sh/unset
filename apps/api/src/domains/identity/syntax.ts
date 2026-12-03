@@ -1,4 +1,4 @@
-// DID and handle syntax (P2.01), as atproto defines them: https://atproto.com/specs/handle ("Handle Identifier
+// DID and handle syntax, as atproto defines them: https://atproto.com/specs/handle ("Handle Identifier
 // Syntax", "Additional Non-Syntax Restrictions") and https://atproto.com/specs/did ("Blessed DID Methods",
 // "did:web in AT Protocol"), read from github.com/bluesky-social/atproto-website at 7937e9c. Every identifier that
 // reaches the network is parsed here first, so a local or internal name never leaves as a lookup.

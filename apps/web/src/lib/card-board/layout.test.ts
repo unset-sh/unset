@@ -74,22 +74,36 @@ describe("arrange", () => {
 
   test("a stored size outside the card's type limits is clamped, never refused", () => {
     expect(placesOf([at(0, 0, 1, 1), at(4, 3, 5, 9)], TEXT)).toEqual([
-      [0, at(0, 0, 2, 2)],
-      [1, at(3, 2, 2, 4)],
+      [0, at(0, 0, 2, 1)],
+      [1, at(3, 0, 2, 4)],
     ]);
   });
 
-  test("a card with no layout takes a full-width row as tall as its type's least", () => {
+  test("a card with no layout takes a full-width row as tall as a new card of its type", () => {
     expect(placesOf([null, null], TEXT)).toEqual([
       [0, at(0, 0, 5, 2)],
       [1, at(0, 2, 5, 2)],
     ]);
   });
 
-  test("empty rows close up, and a tall card keeps its height", () => {
+  test("a card slides straight up into the free space above it, keeping its column and height", () => {
     expect(placesOf([at(0, 0, 2, 2), at(2, 40, 3)])).toEqual([
       [0, at(0, 0, 2, 2)],
-      [1, at(2, 2, 3)],
+      [1, at(2, 0, 3)],
+    ]);
+    // Two staggered cards end side by side.
+    expect(placesOf([at(2, 0, 2), at(0, 1, 2)])).toEqual([
+      [0, at(2, 0, 2)],
+      [1, at(0, 0, 2)],
+    ]);
+  });
+
+  test("beside a tall card, short cards stack and a card below fills only the space its width fits", () => {
+    expect(placesOf([at(0, 0, 2, 3), at(2, 0, 3), at(2, 2, 3), at(0, 5, 5)])).toEqual([
+      [0, at(0, 0, 2, 3)],
+      [1, at(2, 0, 3)],
+      [2, at(2, 1, 3)],
+      [3, at(0, 3, 5)],
     ]);
   });
 });
@@ -172,7 +186,7 @@ describe("grown", () => {
   });
 
   test("stays within the type's limits and the grid's edges", () => {
-    expect(grown(at(0, 0, 2, 2), "se", -1, -1, TEXT)).toEqual(at(0, 0, 2, 2));
+    expect(grown(at(0, 0, 2, 2), "se", -1, -1, TEXT)).toEqual(at(0, 0, 2, 1));
     expect(grown(at(0, 0, 2, 2), "se", 9, 9, TEXT)).toEqual(at(0, 0, 5, 4));
     expect(grown(at(2, 0, 2, 2), "se", 2, 0, TEXT)).toEqual(at(2, 0, 3, 2));
     expect(grown(at(1, 0, 2, 2), "nw", 3, 0, TEXT)).toEqual(at(0, 0, 3, 2));

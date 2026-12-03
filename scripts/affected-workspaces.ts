@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 export type Workspace = {
-  /** Folder name, which is also the CI job id: `api`, `access`. */
+  /** Folder name, which is also the CI job id: `api`, `authz`. */
   id: string;
   /** Path from the repository root, such as `apps/api`. */
   dir: string;
@@ -164,7 +164,9 @@ function dependentsById(workspaces: readonly Workspace[]): Map<string, string[]>
   return dependents;
 }
 
-function workspaceFor(path: string, workspaces: readonly Workspace[]): string | undefined {
+function workspaceFor(file: string, workspaces: readonly Workspace[]): string | undefined {
+  // The schemas sit at the root (lexicons/, lexicons.json), and packages/lex generates their code.
+  const path = file === "lexicons.json" || file.startsWith("lexicons/") ? "packages/lex" : file;
   let found: Workspace | undefined;
   for (const workspace of workspaces) {
     if (path === workspace.dir || path.startsWith(`${workspace.dir}/`)) {

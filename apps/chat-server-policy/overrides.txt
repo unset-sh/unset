@@ -1,0 +1,3 @@
+# synapse-s3-storage-provider 1.7.0 requires psycopg2, which has no Linux wheel; psycopg2-binary (requirements.in)
+# installs the same `psycopg2` module. Only its s3_media_upload script imports it, never the storage provider.
+psycopg2; sys_platform == "never"

@@ -67,15 +67,24 @@ describe("notifications", () => {
     const bad = [
       { reason: "chat" },
       { reason: "sign_in", topic: "" },
-      { reason: "sign_in", topic: "a b" },
+      { reason: "sign_in", topic: " a" },
+      { reason: "sign_in", topic: "a\nb" },
       { reason: "sign_in", topic: "x".repeat(65) },
       { reason: "sign_in", dedupeKey: "x".repeat(129) },
       { reason: "sign_in", dedupeKey: "é" },
+      { reason: "chat_key_reset", requesterSessionId: "not-a-session" },
     ] as Notification[];
     for (const notification of bad) {
       expect(await notify(outbox, notification)).toEqual({ ok: false, error: "notification_invalid" });
     }
     expect(sent).toEqual([]);
+  });
+
+  test("a topic may hold spaces inside, as a sign-in's browser name does", async () => {
+    const sent: Notification[] = [];
+    const outbox = { insert: async (n: Notification) => void sent.push(n) };
+    expect(await notify(outbox, { reason: "sign_in", topic: "Firefox on macOS" })).toEqual({ ok: true });
+    expect(sent.map((n) => n.topic)).toEqual(["Firefox on macOS"]);
   });
 
   test("a list reads one past the badge cap and caps the count", () => {

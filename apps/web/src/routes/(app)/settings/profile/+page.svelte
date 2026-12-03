@@ -1,12 +1,16 @@
 <script lang="ts">
   // The member's profile, with no script: who they are, and a form to change their display name and description.
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import { Separator } from "#lib/components/ui/separator/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import { Separator } from "@unset-sh/ui/components/ui/separator/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
+  import { beforeNavigate } from "$app/navigation";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
@@ -21,6 +25,15 @@
   // A save reloads the page, which leaves focus on the document. Put it on what the save produced: the field it refused,
   // or the notice (Svelte attachments, svelte.dev/docs/svelte/@attach).
   const focus: Attachment<HTMLElement> = (node) => node.focus();
+
+  // Leaving with typed but unsaved words asks first, as the page editor does; saving is a plain POST, so it is let go.
+  let edited = $state(false);
+  let saving = false;
+  beforeNavigate(({ cancel, willUnload }) => {
+    if (!edited || saving) return;
+    // On an unload the browser asks itself (SvelteKit beforeNavigate, `willUnload`).
+    if (willUnload || !confirm("Leave this page? Your unsaved profile changes will be lost.")) cancel();
+  });
 </script>
 
 <svelte:head><title>Your profile · Unset</title></svelte:head>
@@ -37,10 +50,16 @@
   <Card.Content>
     {#if showForm}
       {#if data.profile !== null}
+        <div class="mb-4 flex items-center gap-4">
+          <span class="relative flex shrink-0 rounded-xl">
+            <MemberAvatar did={data.profile.did} size={64} avatar={data.profile.avatar ?? null} />
+          </span>
+          <AvatarPicker chosen={data.profile.avatar !== undefined} />
+        </div>
         <p class="break-all text-sm">{data.profile.did}</p>
         <Separator class="my-6" />
       {/if}
-      <form method="POST" id="profile-form">
+      <form method="POST" id="profile-form" oninput={() => (edited = true)} onsubmit={() => (saving = true)}>
         <Field.Group>
           <Field.Field data-invalid={nameError !== null ? true : undefined}>
             <Field.Label for="displayName">Display name</Field.Label>
@@ -77,12 +96,14 @@
             >
             {#if descriptionError !== null}<Field.Error id="description-error">{descriptionError}</Field.Error>{/if}
           </Field.Field>
-          {#if formError !== null}<p role="alert" tabindex="-1" {@attach focus}>{formError}</p>{/if}
+          {#if formError !== null}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+              ><Alert.Description>{formError}</Alert.Description></Alert.Root
+            >{/if}
           {#if form?.saved}<p role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
         </Field.Group>
       </form>
     {:else if error !== null}
-      <p role="alert">{error}</p>
+      <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
     {/if}
   </Card.Content>
   <Card.Footer>

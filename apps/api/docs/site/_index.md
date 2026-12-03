@@ -32,7 +32,7 @@ HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, it
 that fails its schema and a path that matches nothing.
 
 Product queries use Bun's SQL client, with the connection given in code. Better Auth's tables use a separate
-Postgres role and a `pg` pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/access`,
+Postgres role and a `pg` pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/authz`,
 and a check that does not answer is refused.
 
 ## AT Protocol adapter
@@ -56,11 +56,40 @@ and `@atproto/lexicon` 0.7.22. Each of those releases, and the `next` and `alpha
 packages, depends on `zod` `^3.23.8`. None depends on Zod 4.6.6 or later. The advisory stays open until
 upstream ships a release line that does not pull vulnerable Zod 3. These package versions are unchanged.
 
+## Confirmed email
+
+Only members whose email is confirmed use unset.sh's member pages. Unset sends no mail and never stores the
+address: the member's own PDS already confirms it, so the API asks it. Sign-in requests the `account:email`
+permission as an optional scope (`src/adapters/atproto/oauth/scopes.ts`); a grant without it still starts a session.
+`com.atproto.server.getSession` includes `emailConfirmed` only for a grant that allows `account:email` read, so a
+missing field means the grant cannot say, not that the email is unconfirmed
+([PDS `getSession.ts`](https://github.com/bluesky-social/atproto/blob/main/packages/pds/src/api/com/atproto/server/getSession.ts)).
+
+The answer is cached on Better Auth's `user.emailVerified`, with `user.emailCheckedAt` recording when the PDS gave
+it; a null `emailCheckedAt` means no answer yet. Each sign-in asks afresh. `GET /me/session` serves the cache for
+15 minutes and then asks again, within a 3-second limit, and answers `email` as `confirmed`, `unconfirmed` or
+`unknown`. `POST /me/email/check` asks now; web's email page calls it when the member says they have confirmed.
+
+The versions of the terms and the privacy notice a member agreed to are kept beside it, on `user.legalTerms` and
+`user.legalPrivacy` with `user.legalAcceptedAt`, written by `PUT /me/legal` and answered as `legal` by
+`GET /me/session`; web asks again when either version changes. They go with the user when the account is deleted.
+
+| The PDS says                | Stored                                | `email`                       |
+| --------------------------- | ------------------------------------- | ----------------------------- |
+| confirmed or not confirmed  | the answer and the time               | `confirmed` or `unconfirmed`  |
+| nothing: no `account:email` | emptied; asked again after 15 minutes | `unknown`                     |
+| no answer in time           | unchanged; asked again after a minute | the last answer, or `unknown` |
+| the grant is revoked        | every session on it ends              | `401 no_session`              |
+
+Web lets `unknown` through: the gate is an anti-abuse and contact measure, not access control, which stays with
+`may()`. A write of the cache that fails logs `email.save_failed`; a check at sign-in that throws logs
+`email.check_failed`. Neither carries an identifier.
+
 ## Expired sign-in state
 
 The API deletes expired OAuth state at startup and hourly in UTC through
 [Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.4.5). The
-[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/oauth-state-cleanup.ts)
+[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/cleanup.ts)
 uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
 active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds
 for cleanup to settle. That drain limit does not guarantee the entire process has exited.
@@ -75,6 +104,16 @@ Look for `oauth.state_sweep_done` with `count`, `ms` and `phase` to confirm a ru
 require investigating database availability, locks and backlog. A `schedule` failure requires correcting startup
 scheduling and restarting; `drain_timeout` means cancellation did not settle within the shutdown wait. Measure
 query time and backlog before adding an index or batching; retries stay on the normal schedule.
+
+## Expired sessions
+
+The same schedule ends what a member who stopped visiting left behind. Better Auth deletes an expired session row
+only when its token comes back, and the member's AT Protocol grant (which can write to their repository) lives as
+long as any row rides on it. Each run ends the grant of up to 50 accounts whose sessions have all expired, through
+the same last-session path a sign-out takes, then deletes the expired rows of accounts that still have a live session.
+An account it has not reached yet keeps its rows, so the next run finds it. A run may take a minute, since
+each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
+`session.sweep_failed`, which carry the same aggregate fields as the state sweep.
 
 ## Contracts and consumers
 

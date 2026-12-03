@@ -25,7 +25,7 @@ Do not run `npx`, `pnpm dlx`, or `bunx` for repository agent tools. Use the pinn
 | UI primitives, styling, component composition or registry changes     | [shadcn-svelte](../../.agents/skills/shadcn-svelte/SKILL.md) and [brand instructions](../../packages/brand/AGENTS.md). For SvelteKit/Tailwind/Bits UI behaviour, use the installed skills and source. [The stack guide](../../docs/stack.md#documentation-indexes) records where the official indexes live. | Pinned `shadcn-svelte` CLI; Svelte analyser; one browser tool for changed interactions.                                                     |
 | UI SDK integration or agent-accessible UI                             | [ui-sdk](../../.agents/skills/ui-sdk/SKILL.md), including Svelte and keyboard/focus/ARIA references. The beta direction is approved; runtime/component migration remains separate work.                                                                                                                     | Svelte analyser plus Playwright or Chrome DevTools; no UI SDK MCP server is configured.                                                     |
 | Session caching, rate limits or other Valkey-backed behaviour         | [valkey](../../.agents/skills/valkey/SKILL.md); preserve the server-only credential and connection boundary.                                                                                                                                                                                                | Bun/Vitest and an authorized disposable Valkey fixture; no Valkey MCP is configured.                                                        |
-| Permission-dependent screens or requests                              | [openfga](../../.agents/skills/openfga/SKILL.md) and [access instructions](../../packages/access/AGENTS.md) to understand the permission contract. Enforce it through API; browser code never calls OpenFGA directly.                                                                                       | `openfga-docs` for permission semantics; API/access tests enforce the boundary, never browser-to-OpenFGA calls.                             |
+| Permission-dependent screens or requests                              | [openfga](../../.agents/skills/openfga/SKILL.md) and [access instructions](../../packages/authz/AGENTS.md) to understand the permission contract. Enforce it through API; browser code never calls OpenFGA directly.                                                                                        | `openfga-docs` for permission semantics; API/access tests enforce the boundary, never browser-to-OpenFGA calls.                             |
 | Strict TypeScript diagnostics or contract type resolution             | [typescript-strict](../../.agents/skills/typescript-strict/SKILL.md) for strictness errors; [typescript-publish-types](../../.agents/skills/typescript-publish-types/SKILL.md) for exported declaration resolution. Preserve the existing compiler/checker split.                                           | `svelte-check --tsgo` via the package check; Serena research for TypeScript symbols.                                                        |
 | Browser reproduction, interaction or accessibility verification       | [playwright-cli](../../.agents/skills/playwright-cli/SKILL.md) for browser automation; use the `web` profile for Playwright or `browser-debug` for Chrome DevTools. Tool availability does not install a Playwright app test suite.                                                                         | Playwright MCP/CLI (web profile) or Chrome DevTools (browser-debug profile), one controller per browser session.                            |
 | Security review of SSR, sessions, redirects, headers or browser input | [web-security-review](../../.agents/skills/web-security-review/SKILL.md), alongside the root security guidance.                                                                                                                                                                                             | Semgrep CE/ast-grep for targeted source checks; browser tools for the affected flow.                                                        |
@@ -44,11 +44,15 @@ web and API, follow both guides and verify the generated contract and its consum
 - Routes decode requests and present results. Browser-safe code stays in `src/lib/`; server-only work in
   `src/lib/server/`. Only the backend adapter calls API. Never ship private API adapters, database clients
   or server credentials to the browser.
+- Within `src/lib/`, a feature's framework-free logic and its tests live in `src/lib/<feature>/` (`card-board/`,
+  `image-library/`, `shell/`), and its Svelte components in `src/lib/components/<feature>/`, with helpers only those components use
+  beside them. The pinned shadcn-svelte copies and the icon live in [packages/ui](../../packages/ui/AGENTS.md)
+  (`@unset-sh/ui/components/...`); app components that compose them sit in `src/lib/components/`.
 - Consume `@unset-sh/api/app` as a type-only workspace contract. Map every declared problem code in the
   appropriate backend adapter and preserve exhaustive checks.
 - Preserve shadcn-svelte's documented keyboard, selection and filtering behaviour.
-  The current copies in `src/lib/components/ui/` are recorded in `source.json` with import rewrites from
-  `components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
+  The copies in `packages/ui/src/lib/components/ui/` are recorded in its `source.json` with import rewrites from
+  `packages/ui/components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
   sources, provenance and checks together as that migration reaches web. The existing copy pipeline is
   current implementation context, not a permanent block on the selected workflow.
 - Styles, colours, fonts, icons and the default sharing card come from `@unset-sh/brand`. Preserve the checked
@@ -70,7 +74,8 @@ web and API, follow both guides and verify the generated contract and its consum
 
 ## Testing and runtime
 
-From `apps/web`, with root dependencies installed:
+From `apps/web`, with root dependencies installed and `@unset-sh/ui` built
+(`bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
 
 ```sh
 bun run check   # Svelte/types, boundaries and production build

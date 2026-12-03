@@ -1,7 +1,24 @@
-// The `app` schema's tables, as migrations 0005 and later create them. Drizzle Kit reads this file through
+// The `app` schema's tables, as migrations 0005 and later create them, and the chat door's `door` schema. Drizzle Kit reads this file through
 // apps/api/drizzle.config.ts and writes each change's migration into apps/api, which still applies them.
 import { sql } from "drizzle-orm";
-import { boolean, check, customType, index, pgSchema, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  boolean,
+  bytea,
+  check,
+  customType,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgSchema,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 const app = pgSchema("app");
 
@@ -24,7 +41,7 @@ export const oauthSession = app.table("oauth_session", {
 });
 
 /**
- * One inbox row (Undefined6799/unset@8139537 domains/notifications, ADR 0079 and 0081). Keyed by Better Auth's user
+ * One inbox row. Keyed by Better Auth's user
  * id, which never leaves the API. There is no foreign key to `auth.user`: the `backend` role cannot see the `auth`
  * schema. A later member-erasure path has to delete these rows itself. No text a person typed is stored.
  */
@@ -43,11 +60,16 @@ export const notification = app.table(
       .notNull()
       .default(sql`now()`),
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
+    /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
+    requesterSessionId: uuid("requester_session_id"),
   },
   (table) => [
     uniqueIndex("notification_user_dedupe").on(table.userId, table.dedupeKey),
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
-    check("notification_reason", sql`${table.reason} IN ('sign_in')`),
+    check(
+      "notification_reason",
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower')`,
+    ),
     check("notification_topic", sql`${table.topic} IS NULL OR length(${table.topic}) BETWEEN 1 AND 64`),
     check("notification_dedupe_key", sql`${table.dedupeKey} IS NULL OR length(${table.dedupeKey}) BETWEEN 1 AND 128`),
   ],
@@ -63,4 +85,278 @@ export const notificationSessionSeen = app.table("notification_session_seen", {
 export const notificationAccountSeen = app.table("notification_account_seen", {
   userId: uuid("user_id").primaryKey(),
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
+});
+
+/**
+ * A member's chat account: the opaque Matrix localpart drawn for them, never derived from the DID or handle, so a
+ * Synapse key query cannot confirm who has chat. Keyed by DID, as `oauth_session` is: the contact lookup arrives by DID
+ * and the backend role cannot see `auth.user`. `pending` until the first chat ticket, then `ready` (the first
+ * sign-in with it makes the Matrix user); `locked` and `deleted` follow the unset.sh account. `door_passkey` is the
+ * door's word on whether the member has an unset.cc chat passkey, which lets their tickets skip the unset.sh step-up.
+ */
+export const chatAccount = app.table(
+  "chat_account",
+  {
+    did: did().primaryKey(),
+    localpart: text().notNull(),
+    state: text().notNull().default("pending"),
+    doorPasskey: boolean("door_passkey").notNull().default(false),
+    /** What the door last reported of the member's chat setup; ready is this plus a chat passkey (doorPasskey). */
+    chatSetup: text("chat_setup").notNull().default("not_started"),
+    /** The last "Delete chat history": a key copy from a session that started before it would bring old keys back. */
+    historyDeletedAt: timestamp("history_deleted_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    unique("chat_account_localpart").on(table.localpart),
+    check("chat_account_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("chat_account_state", sql`${table.state} IN ('pending', 'ready', 'locked', 'deleted')`),
+    check("chat_account_setup", sql`${table.chatSetup} IN ('not_started', 'key_saved', 'needs_attention')`),
+  ],
+);
+
+/**
+ * The jtis of the chat door's signed lookups (contact and name) the API has accepted, so each envelope is used once.
+ * A row is only kept until its envelope could no longer pass the time check; the burn deletes those as it goes.
+ */
+export const chatJti = app.table(
+  "chat_jti",
+  {
+    jti: text().primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    index("chat_jti_expires").on(table.expiresAt),
+    check("chat_jti_form", sql`${table.jti} ~ '^[A-Za-z0-9_-]{16,64}$'`),
+  ],
+);
+
+/**
+ * unset.sh sessions that ended, whose chat devices the door has not yet confirmed ending (`end_sessions`). A trigger on
+ * `auth.session` adds the row in the same transaction as any delete (sign-out, Devices, expiry, a cascade), so none is
+ * missed; the API sends each one at once and again from the hourly session sweep, and deletes it when the door answers.
+ */
+export const chatSessionEnd = app.table("chat_session_end", {
+  sessionId: uuid("session_id").primaryKey(),
+  queuedAt: timestamp("queued_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});
+
+/**
+ * An account whose unset.sh account was deleted, so people search stops listing it although its public profile record
+ * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (domains/account
+ * erasure.ts), and only until the account signs in again.
+ */
+export const erasedMember = app.table("erased_member", {
+  did: did().primaryKey(),
+  erasedAt: timestamp("erased_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});
+
+/**
+ * A member's "Search and AI" choices (Settings › Privacy): may search engines list their public page, may the named AI
+ * search crawlers show it, and an optional title and description for search results. How unset.sh serves the page to
+ * crawlers, not who may read it, and the override must not be public before the member opts in, so it is app data
+ * rather than a PDS record. No row is all off; saving all off deletes the row. The lengths are code points, as
+ * `char_length` counts them and as the API's domain (domains/profile/discoverability.ts) checks them.
+ */
+export const discoverability = app.table(
+  "discoverability",
+  {
+    did: did().primaryKey(),
+    searchEngines: boolean("search_engines").notNull(),
+    aiSearch: boolean("ai_search").notNull(),
+    searchTitle: text("search_title"),
+    searchDescription: text("search_description"),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    check(
+      "discoverability_title",
+      sql`${table.searchTitle} IS NULL OR (char_length(${table.searchTitle}) BETWEEN 1 AND 70 AND ${table.searchTitle} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "discoverability_description",
+      sql`${table.searchDescription} IS NULL OR (char_length(${table.searchDescription}) BETWEEN 1 AND 200 AND ${table.searchDescription} !~ '[[:cntrl:]]')`,
+    ),
+  ],
+);
+
+/** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
+const door = pgSchema("door");
+
+/**
+ * One member signed in on one browser (Undefined6799/unset ADRs 0093 and 0095): the browser as sha256 of the door
+ * cookie's random bytes, so a row is not a cookie; the chat device the door drew for it, never given to another row;
+ * the id of the sign-in it holds now (`session_id`, drawn by the door, which a renew compares); the unset.sh session
+ * reference that signed it in, so
+ * unset.sh's Log out can name it; and the storage lock key of the device's local key store, sealed to this row.
+ */
+export const doorBrowser = door.table(
+  "browser",
+  {
+    id: uuid()
+      .primaryKey()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    browserHash: bytea("browser_hash").notNull(),
+    did: did().notNull(),
+    localpart: text().notNull(),
+    deviceId: text("device_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    sessionRef: text("session_ref").notNull(),
+    lockKey: sealed("lock_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    // DID first, so the member's rows (the count, a later erasure) are found through this constraint's index.
+    unique("browser_member").on(table.did, table.browserHash),
+    unique("browser_device").on(table.deviceId),
+    // unset.sh's Log out names its session (`end_sessions`); erasing an account names its localpart.
+    index("browser_session_ref").on(table.sessionRef),
+    index("browser_localpart").on(table.localpart),
+    check("browser_hash_length", sql`octet_length(${table.browserHash}) = 32`),
+    check("browser_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("browser_device_form", sql`${table.deviceId} ~ '^[A-Z0-9]{16}$'`),
+    check("browser_session_form", sql`${table.sessionId} ~ '^[0-9A-HJKMNP-TV-Z]{26}$'`),
+    check("browser_session_ref_form", sql`${table.sessionRef} ~ '^[A-Za-z0-9_-]{43}$'`),
+  ],
+);
+
+/** Which browser runs an account's recovery-key setup, until when (ADR 0100): at most one at a time. */
+export const doorChatSetup = door.table(
+  "chat_setup",
+  {
+    localpart: text().primaryKey(),
+    browserId: uuid("browser_id").notNull(),
+    claimedUntil: timestamp("claimed_until", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    foreignKey({ name: "chat_setup_browser", columns: [table.browserId], foreignColumns: [doorBrowser.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * A browser's pushkey, kept as its sha256, and the last count of conversations with new messages Synapse pushed for
+ * it (ADRs 0094 and 0101). No message, sender or room: Synapse sends counts only (`include_content: false`).
+ */
+export const doorPush = door.table(
+  "push",
+  {
+    browserId: uuid("browser_id").primaryKey(),
+    keySha256: bytea("key_sha256").notNull(),
+    unread: integer(),
+    at: timestamp({ withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    foreignKey({ name: "push_browser", columns: [table.browserId], foreignColumns: [doorBrowser.id] }).onDelete(
+      "cascade",
+    ),
+    unique("push_key").on(table.keySha256),
+    check("push_key_length", sql`octet_length(${table.keySha256}) = 32`),
+    check("push_unread", sql`${table.unread} IS NULL OR ${table.unread} >= 0`),
+  ],
+);
+
+/** The jtis of the sign-in tickets the door redeemed, kept until the ticket could no longer pass anyway. */
+export const doorJti = door.table(
+  "jti",
+  {
+    jti: text().primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [check("jti_form", sql`${table.jti} ~ '^[A-Za-z0-9_-]{16,64}$'`)],
+);
+
+/**
+ * A member's unset.cc chat passkey (private chat passkey unlock, Alex 2026-12-02): its credential id, COSE public key
+ * and signature counter, which the door checks at sign-in, and the member's recovery key wrapped by the browser with a
+ * key only that passkey's PRF output gives (AES-GCM; null when the passkey has no PRF). The door never sees the PRF
+ * output, so it cannot open what it keeps.
+ */
+export const doorPasskey = door.table(
+  "passkey",
+  {
+    credentialId: text("credential_id").primaryKey(),
+    localpart: text().notNull(),
+    publicKey: bytea("public_key").notNull(),
+    signCount: bigint("sign_count", { mode: "number" }).notNull(),
+    wrappedKey: bytea("wrapped_key"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    /** The last sign-in it opened, for the member's Security settings. */
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    check(
+      "passkey_credential_form",
+      sql`${table.credentialId} ~ '^[A-Za-z0-9_-]+$' AND length(${table.credentialId}) BETWEEN 16 AND 1366`,
+    ),
+    // The member's passkeys: listed for Security settings, counted, and all removed on erasure.
+    index("passkey_localpart").on(table.localpart),
+    check("passkey_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("passkey_sign_count", sql`${table.signCount} >= 0`),
+    check("passkey_wrapped_length", sql`octet_length(${table.wrappedKey}) BETWEEN 29 AND 1024`),
+  ],
+);
+
+/** The one challenge a browser may register a chat passkey with, drawn at its sign-in and good until `expires_at`. */
+export const doorPasskeyChallenge = door.table(
+  "passkey_challenge",
+  {
+    browserId: uuid("browser_id").primaryKey(),
+    challenge: bytea().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "passkey_challenge_browser",
+      columns: [table.browserId],
+      foreignColumns: [doorBrowser.id],
+    }).onDelete("cascade"),
+    check("passkey_challenge_length", sql`octet_length(${table.challenge}) = 32`),
+  ],
+);
+
+/**
+ * The AppView's index (apps/indexer): a derived copy of members' public sh.unset records, as Tap delivered them from
+ * their repos, written only by role `indexer` and read by `backend`. Never authoritative: the PDS is, and the index can
+ * be dropped and filled again from Tap.
+ */
+const appview = pgSchema("appview");
+
+/** One public record, at the newest repo revision seen for it (a replayed older event changes nothing). */
+export const appviewRecord = appview.table(
+  "record",
+  {
+    did: did().notNull(),
+    collection: text().notNull(),
+    rkey: text().notNull(),
+    cid: text().notNull(),
+    rev: text().notNull(),
+    value: jsonb().notNull(),
+    indexedAt: timestamp("indexed_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [primaryKey({ name: "record_key", columns: [table.did, table.collection, table.rkey] })],
+);
+
+/** An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted). */
+export const appviewAccount = appview.table("account", {
+  did: did().primaryKey(),
+  handle: text(),
+  active: boolean().notNull(),
+  status: text().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
 });

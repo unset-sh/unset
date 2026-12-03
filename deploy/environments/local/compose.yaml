@@ -6,6 +6,11 @@ include:
   - path: ../../services/valkey/compose.yaml
   - path: ../../services/traefik/compose.yaml
   - path: ../../services/rustfs/compose.yaml
+  - path: ../../services/searxng/compose.yaml
+  - path: ../../services/mailpit/compose.yaml
+  - path: ../../services/pds/compose.yaml
+  - path: ../../services/ozone/compose.yaml
+  - path: ../../services/synapse/compose.yaml
 
 services:
   openfga:
@@ -23,8 +28,38 @@ services:
   # Its S3 port, published for the API on this machine. new-secrets.sh writes the key files; the service
   # reads them as secrets, so the values never sit in a committed file. The console port is not published.
   rustfs:
-    networks: [data, published]
+    networks: [data, published, synapse-media]
     ports: ["127.0.0.1:9000:9000"]
+  # Published for the API on this machine (SEARXNG_URL=http://127.0.0.1:8888).
+  searxng:
+    ports: ["127.0.0.1:8888:8080"]
+  # Mailpit's web inbox on this machine (http://127.0.0.1:8025), to read the codes the API mails; SMTP for an API
+  # run outside the stack (MAIL_SMTP_URL=smtp://127.0.0.1:1025).
+  mailpit:
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
+  # The PDS and PLC directory over HTTPS for the testers' browser, which maps their names to 127.0.0.1:8444.
+  # Ozone is the PDS's moderation service once OZONE_SERVER_DID is set (deploy/services/ozone/README.md); both stay
+  # empty until then, because the PDS refuses a moderation URL without its DID.
+  pds:
+    environment:
+      PDS_MOD_SERVICE_DID: ${OZONE_SERVER_DID:-}
+      PDS_MOD_SERVICE_URL: ${OZONE_SERVER_DID:+http://ozone:3000}
+  pds-tls:
+    ports: ["127.0.0.1:8444:443"]
+
+# unset.cc chat's server name here, and the public halves of the API's ticket and erase keys and the chat door's key, which
+# new-secrets.sh draws with their private halves; nothing publishes Synapse on this machine yet.
+configs:
+  synapse_environment:
+    content: |
+      server_name: local.unset.cc
+      public_baseurl: https://local.unset.cc/
+  chat_ticket_public_key:
+    file: ./secrets/chat-ticket-public-key
+  chat_door_public_key:
+    file: ./secrets/chat-door-public-key
+  chat_erase_public_key:
+    file: ./secrets/chat-erase-public-key
 
 secrets:
   postgres_password:
@@ -39,3 +74,43 @@ secrets:
     file: ./secrets/rustfs-access-key
   rustfs_secret_key:
     file: ./secrets/rustfs-secret-key
+  pds_jwt_secret:
+    file: ./secrets/pds-jwt-secret
+  pds_admin_password:
+    file: ./secrets/pds-admin-password
+  pds_plc_rotation_key:
+    file: ./secrets/pds-plc-rotation-key
+  plc_db_password:
+    file: ./secrets/plc-db-password
+  pds_tls_cert:
+    file: ./secrets/pds-tls.crt
+  pds_tls_key:
+    file: ./secrets/pds-tls.key
+  pds_ca_cert:
+    file: ./secrets/pds-ca.crt
+  ozone_signing_key:
+    file: ./secrets/ozone-signing-key
+  ozone_admin_password:
+    file: ./secrets/ozone-admin-password
+  ozone_db_password:
+    file: ./secrets/ozone-db-password
+  synapse_signing_key:
+    file: ./secrets/synapse-signing-key
+  synapse_macaroon_secret_key:
+    file: ./secrets/synapse-macaroon-secret-key
+  synapse_form_secret:
+    file: ./secrets/synapse-form-secret
+  synapse_db_password:
+    file: ./secrets/synapse-db-password
+  synapse_database.yaml:
+    file: ./secrets/synapse-database.yaml
+  synapse_media_access_key:
+    file: ./secrets/synapse-media-access-key
+  synapse_media_secret_key:
+    file: ./secrets/synapse-media-secret-key
+  synapse_media_credentials:
+    file: ./secrets/synapse-media-credentials
+  synapse_media_deleter_access_key:
+    file: ./secrets/synapse-media-deleter-access-key
+  synapse_media_deleter_secret_key:
+    file: ./secrets/synapse-media-deleter-secret-key

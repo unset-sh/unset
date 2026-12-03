@@ -1,4 +1,4 @@
-// The scope the OAuth client asks for and the grant a sign-in needs (P2.04; plan §3): `atproto`, and write access to
+// The scope the OAuth client asks for and the grant a sign-in needs: `atproto`, and write access to
 // the records a member's page is made of, each written out (`repo:sh.unset.actor.profile` and the rest): a permission
 // set (`include:` sh.unset.actor.authProfile) must resolve on the network, and our lexicons are not published yet.
 // Only collections the code writes today are asked for (least privilege): the profile, the page and the cards
@@ -28,12 +28,58 @@ export const AVATAR_BLOB_SCOPE = "blob:image/png";
  */
 export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
 
+/**
+ * The member's encrypted chat key copy (adapters/atproto/pds/space-repo.ts createChatKeyCopies): a JSON file of
+ * ciphertext, uploaded as a blob and named by a record in their private space. Asked for, not part of REQUIRED_GRANT: a
+ * member signed in before it was asked for keeps their session, and no copy is written until they sign in again.
+ */
+export const KEY_COPY_BLOB_SCOPE = "blob:application/json";
+
+/** Whether `granted` (a token's scope) lets the key copy's file be uploaded, so a grant without it uploads nothing. */
+export const allowsKeyCopy = (granted: string): boolean =>
+  new ScopePermissions(granted.split(" ").filter((token) => token !== "")).allowsBlob({ mime: "application/json" });
+
+/** The space type that holds a member's private cards and their private page (adapters/atproto/pds/space-repo.ts). */
+export const PRIVATE_SPACE = "sh.unset.space.private";
+
+/**
+ * Every unset.sh space, through the permission set the PDS resolves from the published lexicon
+ * (lexicons/sh/unset/authSpaces.json): the member's own private, inbox, followers and friends spaces, writing requests
+ * into others' inboxes, and reading the followers and friends spaces others admit them to. The PDS resolves the set
+ * at each token, so a space type added to it later reaches a member at their next refresh. Asked for, not part of
+ * REQUIRED_GRANT: without it, making a card private stops with `scope_missing`. A PDS refuses the whole sign-in while
+ * the set does not resolve, so the lexicons and their `_lexicon` DNS records are published before this ships.
+ */
+export const SPACES_SCOPE = "include:sh.unset.authSpaces";
+
+/**
+ * Whether the member's email is confirmed (domains/identity/email.ts, adapters/atproto/pds/email-check.ts): reading it
+ * from the PDS's com.atproto.server.getSession, which leaves `email` and `emailConfirmed` out of its answer unless the
+ * grant allows `account:email` read (bluesky-social/atproto packages/pds/src/api/com/atproto/server/getSession.ts
+ * `output()`, `allowsAccount({ attr: 'email', action: 'read' })`). @atproto/oauth-scopes 0.5.16 AccountPermission
+ * parses it, with `action` read by default. Asked for, not part of REQUIRED_GRANT: a member signed in before it was asked
+ * for keeps their session, and their email reads as unknown until they sign in again. The address itself is never
+ * kept or logged; only the confirmation is.
+ */
+export const ACCOUNT_EMAIL_SCOPE = "account:email";
+
+/**
+ * Reporting an account (adapters/atproto/pds/report.ts): the PDS forwards createReport to any moderation service the
+ * call names. Asked for, not part of REQUIRED_GRANT: a member signed in before it was asked for gets `scope_missing`
+ * when they report, until they sign in again.
+ */
+export const REPORT_SCOPE = "rpc:com.atproto.moderation.createReport?aud=*";
+
 /** What the client requests and declares in its metadata. */
 export const SCOPE = [
   "atproto",
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
   AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
+  KEY_COPY_BLOB_SCOPE,
+  SPACES_SCOPE,
+  ACCOUNT_EMAIL_SCOPE,
+  REPORT_SCOPE,
 ].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };

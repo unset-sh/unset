@@ -1,0 +1,313 @@
+// The private-space CardRepo over a fake PDS that answers com.atproto.space.* as @atproto/pds 0.6.0 does (checked
+// against the local PDS on 2026-12-02): the space is made on the first write, a stale rev is a conflict, and a card
+// that is not there is not_found.
+import { describe, expect, test } from "bun:test";
+import type { Agent } from "@atproto/api";
+import type { Did } from "../../../domains/identity/index.ts";
+import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
+import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
+import { createChatKeyCopies, createMemberRecordsCleanup, createSpaceCardRepo } from "./space-repo.ts";
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const SPACE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
+
+function pds() {
+  const state = { space: null as string | null, rev: 0, records: new Map<string, unknown>(), created: 0 };
+  const json = (body: unknown, status = 200) => Response.json(body, { status });
+  const fetchHandler = async (path: string, init: RequestInit) => {
+    const url = new URL(path, "https://pds.example");
+    const nsid = url.pathname.slice("/xrpc/".length);
+    const body = init.body === undefined ? {} : (JSON.parse(String(init.body)) as Record<string, unknown>);
+    switch (nsid) {
+      case "com.atproto.space.listSpaces":
+        // An OAuth grant for one space type lists only that type's spaces of its own authority.
+        if (url.searchParams.get("spaceType") !== "sh.unset.space.private" || url.searchParams.get("spaceDid") !== DID)
+          return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
+        return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+      case "com.atproto.space.createSpace":
+        state.created += 1;
+        state.space = SPACE;
+        return json({ space: SPACE });
+      case "com.atproto.space.getLatestCommit":
+        return state.rev === 0
+          ? json({ error: "RepoNotFound", message: "no repo" }, 400)
+          : json({ commit: { rev: `rev${state.rev}` } });
+      case "com.atproto.space.getRecord": {
+        const key = `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`;
+        const value = state.records.get(key);
+        return value === undefined
+          ? json({ error: "RecordNotFound", message: "no record" }, 400)
+          : json({ value, cid: "bafyreicid" });
+      }
+      case "com.atproto.space.applyWrites": {
+        state.rev += 1;
+        const writes = body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[];
+        return json({
+          results: writes.map((write) => {
+            const key = `${write.collection}/${write.rkey}`;
+            if (write.$type.endsWith("#delete")) {
+              state.records.delete(key);
+              return {};
+            }
+            state.records.set(key, write.value);
+            return { uri: `${SPACE}/${DID}/${key}`, cid: "bafyreicid" };
+          }),
+        });
+      }
+      default:
+        return json({ error: "MethodNotImplemented" }, 501);
+    }
+  };
+  const agent = { fetchHandler } as unknown as Agent;
+  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+    kind: "ok",
+    value: await op(agent),
+  })) as never;
+  return { state, repo: createSpaceCardRepo(pdsCall) };
+}
+
+const card = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Members only." } };
+
+describe("a member's private space", () => {
+  test("the first write makes the space, and the card reads back from it", async () => {
+    const { state, repo } = pds();
+    expect(await repo.latestCommit(DID)).toEqual({ ok: true, cid: "none" });
+    expect(await repo.loadCard(DID, "3jzfcijpj2z2a")).toEqual({ ok: false, failure: "not_found" });
+    const saved = await repo.applyWrites(
+      DID,
+      [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: card }],
+      "none",
+    );
+    expect(saved).toEqual({ ok: true, records: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreicid" }] });
+    expect(state.created).toBe(1);
+    expect(await repo.loadCard(DID, "3jzfcijpj2z2a")).toEqual({ ok: true, value: card, cid: "bafyreicid" });
+  });
+
+  test("a write built on an older rev is a conflict and writes nothing", async () => {
+    const { state, repo } = pds();
+    await repo.applyWrites(
+      DID,
+      [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: card }],
+      "none",
+    );
+    expect(
+      await repo.applyWrites(DID, [{ op: "delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" }], "none"),
+    ).toEqual({
+      ok: false,
+      failure: "conflict",
+    });
+    expect(state.records.size).toBe(1);
+    expect(state.created).toBe(1);
+  });
+});
+
+/** A raw-codec sha256 CIDv1 (https://atproto.com/specs/blob), as a PDS names an uploaded file. */
+async function cidOf(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+  const all = [0x01, 0x55, 0x12, 0x20, ...digest];
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+  let bits = 0;
+  let value = 0;
+  let out = "b";
+  for (const byte of all) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return bits > 0 ? out + alphabet[(value << (5 - bits)) & 31] : out;
+}
+
+describe("a member's chat key copy in their private space", () => {
+  /** uploadBlob, then the space's record and blob calls, as @atproto/pds 0.6.0 answers them. */
+  function keyPds(spaces = true, scope = SCOPE) {
+    const state = {
+      space: null as string | null,
+      record: null as Record<string, unknown> | null,
+      blobs: new Map<string, Uint8Array>(),
+      tamper: false,
+      uploadedAs: "",
+      uploads: 0,
+      refuseSpace: false,
+      refuseDelete: false,
+      keyCopyReads: 0,
+    };
+    const json = (body: unknown, status = 200) => Response.json(body, { status });
+    const fetchHandler = async (path: string, init: RequestInit) => {
+      const url = new URL(path, "https://pds.example");
+      const nsid = url.pathname.slice("/xrpc/".length);
+      if (!spaces && nsid.startsWith("com.atproto.space."))
+        return json({ error: "MethodNotImplemented", message: "Method Not Implemented" }, 501);
+      switch (nsid) {
+        case "com.atproto.repo.uploadBlob": {
+          const bytes = init.body as Uint8Array;
+          const cid = await cidOf(bytes);
+          state.blobs.set(cid, bytes);
+          state.uploads += 1;
+          state.uploadedAs = new Headers(init.headers).get("content-type") ?? "";
+          return json({ blob: { $type: "blob", ref: { $link: cid }, mimeType: state.uploadedAs, size: bytes.length } });
+        }
+        case "com.atproto.space.listSpaces":
+          return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+        case "com.atproto.space.createSpace":
+          if (state.refuseSpace) return json({ error: "InvalidRequest", message: "space-write-day" }, 400);
+          state.space = SPACE;
+          return json({ space: SPACE });
+        case "com.atproto.space.putRecord":
+          state.record = (JSON.parse(String(init.body)) as { record: Record<string, unknown> }).record;
+          return json({ uri: `${SPACE}/x`, cid: "bafyreicid" });
+        case "com.atproto.space.getRecord":
+          return state.record === null
+            ? json({ error: "RecordNotFound", message: "no record" }, 400)
+            : json({ value: state.record, cid: "bafyreicid" });
+        case "com.atproto.space.getBlob": {
+          if (new Headers(init.headers).has(KEY_COPY_READ)) state.keyCopyReads += 1;
+          const bytes = state.blobs.get(url.searchParams.get("cid") ?? "");
+          if (bytes === undefined) return json({ error: "BlobNotFound" }, 400);
+          return new Response(state.tamper ? new Uint8Array([...bytes, 0]) : bytes);
+        }
+        case "com.atproto.space.deleteRecord":
+          if (state.refuseDelete) return json({ error: "InvalidRequest", message: "refused" }, 400);
+          state.record = null;
+          return json({});
+        default:
+          return json({ error: "MethodNotImplemented" }, 501);
+      }
+    };
+    const agent = { fetchHandler, sessionManager: { getTokenInfo: async () => ({ scope }) } } as unknown as Agent;
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => {
+      try {
+        return { kind: "ok", value: await op(agent) };
+      } catch {
+        return { kind: "rejected" };
+      }
+    }) as never;
+    return { state, copies: createChatKeyCopies(pdsCall) };
+  }
+  const file = new TextEncoder().encode('{"v":1,"roomKeys":"ciphertext"}');
+  const NOW = new Date("2026-12-03T12:00:00.000Z");
+
+  test("a copy is a blob the record names, read back only when its bytes match; a new one replaces it", async () => {
+    const { state, copies } = keyPds();
+    expect(await copies.status(DID)).toEqual({ available: true, writable: true, savedAt: null, keyCount: null });
+    expect(await copies.read(DID)).toBeNull();
+    expect(await copies.save(DID, file, 12, NOW)).toBe(true);
+    expect(state.uploadedAs).toBe("application/json");
+    expect(state.record).toMatchObject({
+      $type: "sh.unset.chat.keyBackup",
+      version: 1,
+      keyCount: 12,
+      createdAt: NOW.toISOString(),
+    });
+    expect(await copies.status(DID)).toEqual({
+      available: true,
+      writable: true,
+      savedAt: NOW.toISOString(),
+      keyCount: 12,
+    });
+    expect(await copies.read(DID)).toEqual(file);
+    expect(state.keyCopyReads).toBe(1);
+    state.tamper = true;
+    expect(await copies.read(DID)).toBe("unavailable");
+    state.tamper = false;
+    const next = new TextEncoder().encode('{"v":1,"roomKeys":"newer"}');
+    expect(await copies.save(DID, next, 13, new Date(NOW.getTime() + 3_600_000))).toBe(true);
+    expect(await copies.read(DID)).toEqual(next);
+    expect(await copies.remove(DID)).toBe(true);
+    expect(state.record).toBeNull();
+    expect(await copies.read(DID)).toBeNull();
+  });
+
+  test("a PDS without spaces keeps no copy: not available, and nothing to delete", async () => {
+    const { copies } = keyPds(false);
+    expect(await copies.status(DID)).toEqual({ available: false, writable: false, savedAt: null, keyCount: null });
+    expect(await copies.save(DID, file, 1, NOW)).toBe(false);
+    expect(await copies.remove(DID)).toBe(true);
+  });
+
+  test("a grant without the JSON blob scope reaches the space but may not write a copy", async () => {
+    const { copies } = keyPds(true, `atproto ${SPACES_SCOPE}`);
+    expect(await copies.status(DID)).toEqual({ available: true, writable: false, savedAt: null, keyCount: null });
+  });
+
+  test("a space the PDS will not make stops the save before any file is uploaded", async () => {
+    const { state, copies } = keyPds();
+    state.refuseSpace = true;
+    expect(await copies.save(DID, file, 1, NOW)).toBe(false);
+    expect(state.uploads).toBe(0);
+  });
+
+  test("a delete the PDS refuses is not reported as gone", async () => {
+    const { state, copies } = keyPds();
+    expect(await copies.save(DID, file, 1, NOW)).toBe(true);
+    state.refuseDelete = true;
+    expect(await copies.remove(DID)).toBe(false);
+    expect(state.record).not.toBeNull();
+  });
+});
+
+describe("erasing a member's records", () => {
+  test("their requests and notices in the inboxes of the people they dealt with go first", async () => {
+    const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const CAT = "did:plc:cccccccccccccccccccccccc";
+    const GONE = "did:plc:dddddddddddddddddddddddd";
+    const inbox = (did: string) => `at:space/${did}/sh.unset.space.inbox/self`;
+    const own = (type: string) => `at:space/${DID}/${type}/self`;
+    // What the member wrote, by space and collection.
+    const written = new Map<string, string[]>([
+      [`${own("sh.unset.space.private")} sh.unset.graph.follow`, [BOB]],
+      [`${own("sh.unset.space.private")} sh.unset.graph.answer`, [`friend:${GONE}`]],
+      [`${inbox(BOB)} sh.unset.graph.followRequest`, ["self"]],
+      [`${inbox(BOB)} sh.unset.graph.notice`, ["3n1", "3n2"]],
+      [`${inbox(CAT)} sh.unset.graph.notice`, ["3n3"]],
+    ]);
+    const deleted: string[] = [];
+    const json = (body: unknown, status = 200) => Response.json(body, { status });
+    const fetchHandler = async (path: string, init: RequestInit) => {
+      const url = new URL(path, "https://pds.example");
+      const nsid = url.pathname.slice("/xrpc/".length);
+      const query = (name: string) => url.searchParams.get(name) ?? "";
+      switch (nsid) {
+        case "com.atproto.space.listSpaces":
+          return json({ spaces: [{ space: own(query("spaceType")) }] });
+        case "com.atproto.memberspace.listMembers":
+          return json({
+            members: query("space") === own("sh.unset.space.followers") ? [{ did: CAT, read: true }] : [],
+          });
+        case "com.atproto.space.listRecords": {
+          if (query("space") === inbox(GONE)) return json({ error: "RepoNotFound", message: "gone" }, 400);
+          const keys = written.get(`${query("space")} ${query("collection")}`) ?? [];
+          return json({ records: query("cursor") === "" ? keys.map((rkey) => ({ rkey })) : [], cursor: "end" });
+        }
+        case "com.atproto.space.deleteRecord": {
+          const body = JSON.parse(String(init.body)) as Record<string, string>;
+          deleted.push(`${body.space} ${body.collection}/${body.rkey}`);
+          return json({});
+        }
+        case "com.atproto.space.applyWrites":
+          return json({ results: [] });
+        default:
+          return json({ error: "MethodNotImplemented" }, 501);
+      }
+    };
+    const agent = {
+      fetchHandler,
+      com: { atproto: { repo: { describeRepo: async () => ({ data: { collections: [] } }) } } },
+    } as unknown as Agent;
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+      kind: "ok",
+      value: await op(agent),
+    })) as never;
+    expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
+    expect(deleted.sort()).toEqual(
+      [
+        `${inbox(BOB)} sh.unset.graph.followRequest/self`,
+        `${inbox(BOB)} sh.unset.graph.notice/3n1`,
+        `${inbox(BOB)} sh.unset.graph.notice/3n2`,
+        `${inbox(CAT)} sh.unset.graph.notice/3n3`,
+      ].sort(),
+    );
+  });
+});

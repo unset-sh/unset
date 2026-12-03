@@ -25,43 +25,117 @@ services:
     command:
       ["valkey-server", "--requirepass", "local-only-valkey-password-for-tests", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:6379:6379"]
-  # apps/api's object store (apps/api/src/adapters/s3/). RustFS 1.0.7 by digest (docker.io/rustfs/rustfs, index
-  # digest from `docker buildx imagetools inspect rustfs/rustfs:1.0.7` on 2026-11-26), the image CI is given, with
-  # deploy/'s settings; data in memory. The image entrypoint creates the bucket named in buckets-test.json.
-  # For the tests: S3_ENDPOINT=http://127.0.0.1:9000 S3_REGION=us-east-1 S3_BUCKET=check
-  # S3_ACCESS_KEY_ID=local-only-rustfs-access-key S3_SECRET_ACCESS_KEY=local-only-rustfs-secret-key-for-tests
+  # unset.cc chat's Synapse with its module, for apps/chat-server-policy/test and apps/chat/test. Only with
+  # `--profile chat`. Each extends its deploy/services definition: the same image and homeserver.yaml, on this file's
+  # one network, with local-only values below in place of secrets and keys and an in-memory database.
+  # For the tests: SYNAPSE_URL=http://127.0.0.1:8008
+  synapse:
+    extends: { file: deploy/services/synapse/compose.yaml, service: synapse }
+    profiles: [chat]
+    configs:
+      - { source: synapse_environment, target: /config/environment.yaml }
+      - { source: chat_ticket_public_key, target: /config/chat_ticket_public_key }
+      - { source: chat_door_public_key, target: /config/chat_door_public_key }
+      - { source: chat_erase_public_key, target: /config/chat_erase_public_key }
+      - { source: synapse_signing_key, target: /run/secrets/synapse_signing_key }
+      - { source: synapse_macaroon_secret_key, target: /run/secrets/synapse_macaroon_secret_key }
+      - { source: synapse_form_secret, target: /run/secrets/synapse_form_secret }
+      - { source: synapse_database, target: /run/secrets/synapse_database.yaml }
+      - { source: synapse_media_credentials, target: /run/secrets/synapse_media_credentials }
+    secrets: !reset []
+    # Compose copies inline configs into a container, which a read-only root refuses.
+    read_only: false
+    networks: !reset [default]
+    ports: ["127.0.0.1:8008:8008"]
+  synapse-media-account:
+    extends: { file: deploy/services/synapse/compose.yaml, service: synapse-media-account }
+    profiles: [chat]
+    configs:
+      - { source: rustfs_access_key, target: /run/secrets/rustfs_access_key }
+      - { source: rustfs_secret_key, target: /run/secrets/rustfs_secret_key }
+      - { source: synapse_media_access_key, target: /run/secrets/synapse_media_access_key }
+      - { source: synapse_media_secret_key, target: /run/secrets/synapse_media_secret_key }
+      - { source: synapse_media_deleter_access_key, target: /run/secrets/synapse_media_deleter_access_key }
+      - { source: synapse_media_deleter_secret_key, target: /run/secrets/synapse_media_deleter_secret_key }
+    secrets: !reset []
+    read_only: false
+    networks: !reset [default]
+  # Synapse's media store, its data in memory. Published for apps/chat/test, which reads the stored objects with
+  # Synapse's own key to check they are ciphertext, and deletes them with the API's: RUSTFS_URL=http://127.0.0.1:9100
   rustfs:
-    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    extends: { file: deploy/services/rustfs/compose.yaml, service: rustfs }
+    profiles: [chat]
     environment:
-      RUSTFS_ACCESS_KEY: local-only-rustfs-access-key
-      RUSTFS_SECRET_KEY: local-only-rustfs-secret-key-for-tests
-      RUSTFS_ADDRESS: ":9000"
-      RUSTFS_REGION: us-east-1
-      RUSTFS_CONSOLE_ENABLE: "false"
-      RUSTFS_CHECK_UPDATE: "false"
-      RUSTFS_WEBDAV_ENABLE: "false"
-      RUSTFS_FTP_ENABLE: "false"
-      RUSTFS_FTPS_ENABLE: "false"
-      RUSTFS_SFTP_ENABLE: "false"
-      RUSTFS_KEYSTONE_ENABLE: "false"
-      RUSTFS_OBS_LOG_DIRECTORY: ""
-      RUSTFS_VOLUMES: /data
-      RUSTFS_BOOTSTRAP_ENDPOINT: http://127.0.0.1:9000
-      RUSTFS_BUCKET: check
-    volumes:
-      - ./deploy/services/rustfs/bootstrap/buckets-test.json:/etc/rustfs/bootstrap/buckets.json:ro
+      RUSTFS_ACCESS_KEY_FILE: !reset null
+      RUSTFS_SECRET_KEY_FILE: !reset null
+      RUSTFS_ACCESS_KEY: local-only-rustfs-access
+      RUSTFS_SECRET_KEY: local-only-rustfs-secret
+    secrets: !reset []
+    volumes: !override
+      - ./deploy/services/rustfs/bootstrap/buckets.json:/etc/rustfs/bootstrap/buckets.json:ro
       - ./deploy/services/rustfs/bootstrap/public-access-block.json:/etc/rustfs/bootstrap/public-access-block.json:ro
       - ./deploy/services/rustfs/healthcheck.sh:/usr/local/bin/rustfs-healthcheck:ro
-    tmpfs:
-      - /tmp
-      - /data:uid=10001,gid=10001,mode=0700
-    ports: ["127.0.0.1:9000:9000"]
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/rustfs-healthcheck"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 5s
+    tmpfs: ["/tmp", "/data:uid=10001,gid=10001"]
+    networks: !reset [default]
+    ports: ["127.0.0.1:9100:9000"]
+  synapse-db:
+    extends: { file: deploy/services/synapse/compose.yaml, service: synapse-db }
+    profiles: [chat]
+    environment:
+      POSTGRES_PASSWORD_FILE: !reset null
+      POSTGRES_PASSWORD: local-only
+    secrets: !reset []
+    volumes: !reset []
+    tmpfs: [/var/lib/postgresql]
+    networks: !reset [default]
+
+# Local-only values for the chat profile; nothing here protects anything. The keys are deliberately worthless:
+# Synapse's ed25519 seed is 32 zero bytes, the API's ticket key seed 32 bytes of 0x01, the chat door's 32 of 0x02 and
+# the API's erase key 32 of 0x03 (apps/chat-server-policy/test/ticket.ts signs with them).
+configs:
+  synapse_environment:
+    content: |
+      server_name: unset.test
+      public_baseurl: http://synapse:8008/
+      # The tests make rooms faster than a person would.
+      rc_room_creation: { per_second: 100, burst_count: 100 }
+      rc_invites:
+        per_room: { per_second: 100, burst_count: 100 }
+        per_user: { per_second: 100, burst_count: 100 }
+        per_issuer: { per_second: 100, burst_count: 100 }
+      rc_joins: { local: { per_second: 100, burst_count: 100 } }
+      rc_message: { per_second: 100, burst_count: 100 }
+  chat_ticket_public_key:
+    content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
+  chat_door_public_key:
+    content: gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q
+  chat_erase_public_key:
+    content: 7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E
+  synapse_signing_key:
+    content: "ed25519 test AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
+  synapse_macaroon_secret_key:
+    content: local-only-macaroon
+  synapse_form_secret:
+    content: local-only-form
+  synapse_database:
+    content: |
+      database:
+        name: psycopg2
+        args: { host: synapse-db, dbname: synapse, user: synapse, password: local-only, sslmode: disable }
+  rustfs_access_key:
+    content: local-only-rustfs-access
+  rustfs_secret_key:
+    content: local-only-rustfs-secret
+  synapse_media_access_key:
+    content: local-only-synapse-media
+  synapse_media_secret_key:
+    content: local-only-synapse-media-secret
+  synapse_media_deleter_access_key:
+    content: local-only-synapse-media-deleter
+  synapse_media_deleter_secret_key:
+    content: local-only-synapse-media-deleter-secret
+  synapse_media_credentials:
+    content: |
+      [default]
+      aws_access_key_id = local-only-synapse-media
+      aws_secret_access_key = local-only-synapse-media-secret

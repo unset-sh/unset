@@ -14,8 +14,20 @@ export interface Suggestion {
   fallbackError?: string;
 }
 
-const SECRET =
-  /(-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{16,}|\bpassword\s*[:=]\s*\S+|\bBearer\s+[A-Za-z0-9._-]{20,})/i;
+// A prompt that matches any of these is never sent. A false match only skips one advisory note, so the patterns lean wide.
+const SECRET = new RegExp(
+  [
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "\\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{16,}",
+    // password: x, PGPASSWORD=x, DB_PASSWORD=x, client_secret=x, API_KEY=x, auth_token: x. No leading \b, so the word
+    // may sit at the end of a longer name.
+    "(?:passw(?:or)?d|pwd|secret|token|api[-_]?key|_key)\\s*[:=]\\s*\\S+",
+    // Credentials in a URL: postgres://user:pass@host, https://user:pass@host.
+    "\\b[a-z][a-z0-9+.-]*://[^\\s/@:]+:[^\\s/@]+@",
+    "\\bBearer\\s+[A-Za-z0-9._-]{20,}",
+  ].join("|"),
+  "i",
+);
 
 /** Whether a prompt is worth routing: a real task, not a command, a notification or something holding a secret. */
 export function shouldRoute(prompt: string): boolean {

@@ -48,18 +48,7 @@ separate semantic families. Inspect old generic cyan info/plum error usages.
 
 ## Release and rollout
 
-`bun run changeset` records intent. `bun run version-packages` applies reviewed
-changesets to version/changelog files. Rebuild before the release PR. Existing
-main/tag validation, release-environment approval and artifact attestation remain.
+The package is no longer released (decision 0004). Workspace consumers take a
+change on their next build.
 
-Configure dependency automation in each consumer repository to open update PRs.
-Consumer CI and deployment still run there: publishing does not change an
-already built application. Coordinated rollout means approving the same package
-version across app, chat, renderer and docs, then deploying those builds. No
-mutable runtime `latest` theme is fetched.
-
-The guide demonstrates repository source on `main`; a consumer may still use an
-older release. Compare the displayed contract/package version when reviewing it.
-The contract version identifies its contents, not registry availability. Check
-the package registry and release workflow when selecting an installable version;
-publication status is not stored as a fixed boolean in the contract.
+No mutable runtime `latest` theme is fetched.

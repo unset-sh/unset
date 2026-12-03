@@ -4,7 +4,7 @@
   (picture-placeholder.svelte), drawn from web's image route once it is a library image (library-image.ts drawingOf). Brand's pictures recipe (data-pictures, data-layout) lays
   the tiles out and floats the carousel's count and arrows over its picture.
 
-  In the editor (`editor`) the card draws the display readers see (Alex's mockup, 2026-12-01): the same layout, with each
+  In the editor (`editor`) the card draws the display readers see: the same layout, with each
   picture it shows a button (brand's button[data-picture]) that opens its form (picture-form.svelte) for its
   description from a click, Enter or Space, or its right-click menu, which also moves or removes it. Pictures the
   display leaves out stay in reach: a carousel, or one picture of several, keeps its count and arrows (brand's carousel
@@ -25,9 +25,10 @@
   the picture: nothing is written to a card that is no longer there.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import type { CardSize } from "@unset-sh/card-grid";
   import { SvelteSet } from "svelte/reactivity";
-  import type { CardOf } from "#lib/card-board/cards.ts";
+  import type { CardOf, Crop } from "#lib/card-board/cards.ts";
   import {
     draftUse,
     isDraftImage,
@@ -36,20 +37,23 @@
     PICTURES_LIMITS,
     type PicturesContent,
     withAlt,
+    withCrop,
   } from "#lib/card-board/content.ts";
-  import { drawingOf } from "#lib/card-board/library-image.ts";
-  import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/card-board/upload.ts";
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Empty from "#lib/components/ui/empty/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
+  import { aspectFor } from "#lib/image-library/crop.ts";
+  import { drawingOf } from "#lib/image-library/library-image.ts";
+  import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
+  import LibraryPicker from "../../image-library/library-picker.svelte";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { picturesShow } from "./bodies.ts";
   import { type ItemEditor, itemId, pictureFileId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
-  import { onBroken } from "./picture-drawing.ts";
+  import CroppedImage from "../../image-library/cropped-image.svelte";
   import PictureForm from "./picture-form.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
@@ -143,13 +147,13 @@
     edit.onopen(at);
   }
 
-  function describe(edit: ItemEditor<PicturesContent>, at: number, alt: string) {
+  function describe(edit: ItemEditor<PicturesContent>, at: number, alt: string, crop: Crop | undefined) {
     const use = edit.content.images[at];
     if (use === undefined) return;
     edit.onchange(
-      { ...edit.content, images: edit.content.images.with(at, withAlt(use, alt)) },
+      { ...edit.content, images: edit.content.images.with(at, withCrop(withAlt(use, alt), crop)) },
       {
-        message: "Picture description changed",
+        message: "Picture changed",
       },
     );
     edit.onopen(null);
@@ -191,19 +195,22 @@
 <!-- The carousel's arrows, for readers and in the editor, where they join the tab order only while the card is selected. -->
 {#snippet arrows(tabindex?: 0 | -1)}
   <span data-carousel-arrows>
-    <Button
+    <IconButton
       type="button"
       variant="outline"
-      size="icon-sm"
       {tabindex}
-      aria-label="Previous picture"
+      icon="tabler:chevron-left"
+      label="Previous picture"
       onclick={() => turn(-1)}
-    >
-      <Icon name="tabler:chevron-left" size={16} />
-    </Button>
-    <Button type="button" variant="outline" size="icon-sm" {tabindex} aria-label="Next picture" onclick={() => turn(1)}>
-      <Icon name="tabler:chevron-right" size={16} />
-    </Button>
+    />
+    <IconButton
+      type="button"
+      variant="outline"
+      {tabindex}
+      icon="tabler:chevron-right"
+      label="Next picture"
+      onclick={() => turn(1)}
+    />
   </span>
 {/snippet}
 
@@ -240,7 +247,7 @@
         id={itemId(edit, index)}
         open={edit.open === index}
         onopen={(open) => edit.onopen(open ? index : null)}
-        label="Edit picture description"
+        label="Edit picture"
         padding={edit.padding}
       >
         {#snippet trigger(props)}
@@ -250,6 +257,7 @@
             {...props}
             tabindex={edit.active ? 0 : -1}
             data-picture
+            class="@container-size"
             data-editable-item
             data-item
             aria-label={tileName(image.alt, index)}
@@ -257,12 +265,11 @@
           >
             <Icon name="tabler:photo" />
             {#if src !== undefined && !broken.has(src)}
-              <img
+              <CroppedImage
                 {src}
-                alt={image.alt.trim() === "" ? "Picture without a description" : image.alt}
-                loading="lazy"
-                decoding="async"
-                {@attach onBroken(() => broken.add(src))}
+                name={image.alt.trim() === "" ? "Picture without a description" : image.alt}
+                crop={image.crop}
+                onbroken={() => broken.add(src)}
               />
             {:else if isDraftImage(image)}
               {@const file = edit.uploaded(image.draft)}
@@ -273,16 +280,30 @@
             {#if image.alt.trim() === ""}<span data-role="missing-alt" aria-hidden="true">No description</span>{/if}
           </button>
         {/snippet}
+        {@const file = isDraftImage(image) ? edit.uploaded(image.draft) : undefined}
+        {@const src = drawingOf(image, owner)}
         <PictureForm
           alt={image.alt}
+          crop={image.crop}
+          aspect={aspectFor(size)}
+          source={file !== undefined
+            ? { file: file.file, pixels: { width: file.width, height: file.height } }
+            : src === undefined
+              ? undefined
+              : { src }}
           refused={refused?.index === index && edit.problem !== undefined
             ? { key: refused.key, reason: edit.problem.reason }
             : undefined}
-          onapply={(alt) => describe(edit, index, alt)}
+          onapply={(alt, crop) => describe(edit, index, alt, crop)}
         />
       </ItemPopover>
     {/if}
   {/snippet}
+  {#if adding}
+    <div class="mt-2">
+      <LibraryPicker disabled={sending !== null} onpick={(file) => sending === null && void add(file)} />
+    </div>
+  {/if}
   <Input
     type="file"
     id={pictureFileId(edit)}
@@ -351,7 +372,7 @@
   >
     {#if show === "mosaic"}
       {#each card.images.slice(0, 2) as image, index (index)}
-        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} />
+        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} crop={image.crop} />
       {/each}
       {#if count > 2}
         <p data-picture data-more>
@@ -360,13 +381,17 @@
       {/if}
     {:else if show === "carousel"}
       {@const image = card.images[at]}
-      {#if image !== undefined}<PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} />{/if}
+      {#if image !== undefined}<PicturePlaceholder
+          alt={image.alt}
+          src={drawingOf(image, owner)}
+          crop={image.crop}
+        />{/if}
       <div data-carousel-controls>
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
         {@render arrows()}
       </div>
     {:else if card.images[0] !== undefined}
-      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} />
+      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} crop={card.images[0].crop} />
     {/if}
   </div>
 {/if}

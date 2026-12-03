@@ -1,6 +1,5 @@
 // The request gate on the built server, started as production starts it (`bun server.ts` over adapter-node's build),
-// never under `vite dev`. Cases drawn from the old app's tests/integration/web/gate.test.ts for the parts this step
-// moves: the host check, the headers, the per-group CSP, the method and body checks, the address limit, the log line
+// never under `vite dev`. Cases cover the host check, the headers, the per-group CSP, the method and body checks, the address limit, the log line
 // and the drain. `bun run check` builds before it tests; with no build this file fails, it never skips.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
@@ -162,7 +161,10 @@ describe("csp", () => {
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("require-trusted-types-for 'script'");
+    // No CHAT_ORIGIN here: nothing may be framed, and the chat hop does not exist.
+    expect(csp).not.toContain("frame-src");
     expect(answer.body).toContain("<script");
+    expect((await call(`/chat/sign-in?state=${"a".repeat(43)}`)).status).toBe(404);
   });
 
   test("a_shell_page_allows_only_the_two_known_style_attributes", async () => {
@@ -228,7 +230,7 @@ describe("the welcome page", () => {
     expect(answer.body).toContain("Your corner");
     expect(answer.body).not.toContain('<nav aria-label="Main"');
     const links = [...answer.body.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
-    const visitor = links.find((link) => link[2]?.includes("Continue as a visitor"));
+    const visitor = links.find((link) => link[2]?.includes("Preview the early app"));
     expect(visitor).toBeDefined();
     expect(new URL(visitor?.[1] ?? "", ORIGIN).pathname).toBe("/home");
     expect((await call("/home")).status).toBe(200);
@@ -253,10 +255,11 @@ describe("the app shell", () => {
   });
 
   test("search_still_answers_without_script", async () => {
-    // With script the palette opens instead; without it, each search button opens a panel that says it is coming.
+    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel.
     const answer = await call("/home");
+    expect(answer.body).toMatch(/<form[^>]*method="GET"[^>]*action="[^"]*explore"[^>]*role="search"[\s\S]*?name="q"/);
     const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
-    expect(buttons.length).toBe(2);
+    expect(buttons.length).toBe(1);
     expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
   });
 
@@ -299,7 +302,7 @@ describe("requests", () => {
   });
 
   test("a_route_that_takes_no_body_refuses_a_post", async () => {
-    const answer = await call("/", {
+    const answer = await call("/signed-out", {
       method: "POST",
       headers: { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded", "content-length": "0" },
     });
@@ -340,6 +343,13 @@ describe("picture uploads", () => {
     expect((await call("/me/images", { method: "POST", headers: form(30_000_000 + 65_536 + 1) })).status).toBe(413);
     // The owner page's Save keeps its own small limit.
     expect((await call("/me/@alice.example.com", { method: "POST", headers: form(1_000_000) })).status).toBe(413);
+  });
+
+  test("a_visitor_at_the_verify_email_page_goes_to_sign_in", async () => {
+    // `onboarding` needs a member like `required`; only the email gate is left out (sign-in/email-gate.ts).
+    const answer = await call("/setup/email");
+    expect(answer.status).toBe(303);
+    expect(answer.headers.location).toBe("/login");
   });
 
   test("a_visitor's_upload_goes_to_sign_in", async () => {

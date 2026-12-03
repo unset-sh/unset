@@ -1,4 +1,4 @@
-// The first slice's step 7 (sign-in and session) end to end through the internal API, against real Postgres: Better
+// Sign-in and session end to end through the internal API, against real Postgres: Better
 // Auth on its pg pool as `backend_auth`, the sealed OAuth stores as `backend`, migration 0006's links between them;
 // and the passkeys a signed-in member adds, through Better Auth's passkey plugin, answered by a software authenticator.
 // Only the authorization server is a stand-in: `grant` plays the OAuth client's part, replacing the token set in the
@@ -11,20 +11,41 @@ import { grantCovers } from "../adapters/atproto/oauth/scopes.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
-import { createAuth, createAuthDatabase, createPasskeys, createSessions } from "../adapters/auth/index.ts";
+import {
+  createAccounts,
+  createAuth,
+  createAuthDatabase,
+  createPasskeys,
+  createSessions,
+} from "../adapters/auth/index.ts";
+import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
+import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end-store.ts";
+import { createMemberRows } from "../adapters/postgres/member-rows.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
-import { createSealer, parseKeyring } from "../adapters/seal/index.ts";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { eraseMember } from "../domains/account/erasure.ts";
+import type { Localpart } from "../domains/chat/account.ts";
+import type { EmailAnswer } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
-import { Secret } from "../shared/config/index.ts";
+import { Secret } from "@unset-sh/server-kit";
+import { createChat } from "../modules/chat/service.ts";
+import { createChatAccountMaker, LOCALPART } from "../domains/chat/account.ts";
+import { createChatAccountLifecycle } from "../domains/chat/lifecycle.ts";
+import { createSessionEnds, endingChatDevices } from "../domains/chat/session-end.ts";
+import { sessionRef } from "../domains/chat/ticket.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+/** The member who deletes their account; no other test signs them in. */
+const DID_C = "did:plc:cccccccccccccccccccccccc" as Did;
+/** The member whose email confirmation the PDS answers for. */
+const DID_D = "did:plc:dddddddddddddddddddddddd" as Did;
 const HANDLE_A = "alice.example.com";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
@@ -54,6 +75,13 @@ let grantDown = false;
 const owners: Did[] = [];
 const accountOwners: Did[] = [];
 let engineDown = false;
+/** The session references the stand-in door was asked to end, and whether it answers. */
+const doorEnded: string[] = [];
+let doorDown = false;
+let sessionEnds: ReturnType<typeof createSessionEnds>;
+/** What the stand-in PDS answers about the member's email (adapters/atproto/pds/email-check.ts), and how often asked. */
+let pdsEmail: EmailAnswer = "unknown_scope";
+let emailAsks = 0;
 const facts = {
   async recordProfileOwner(did: Did) {
     if (engineDown) throw new Error("openfga down");
@@ -63,11 +91,21 @@ const facts = {
     if (engineDown) throw new Error("openfga down");
     accountOwners.push(did);
   },
+  async forgetMember(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    forgotten.push(did);
+  },
 };
+/** The members whose facts were retracted, and the chat accounts the stand-in homeserver deactivated. */
+const forgotten: Did[] = [];
+const deactivated: Localpart[] = [];
+let chatDown = false;
+/** Whether this stack has chat: only then does a sign-up draw a chat row (main.ts `drawChatAccount`). */
+let chatConfigured = true;
 
 /**
  * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
- * it, then does what @atproto/oauth-client 0.9.3 `callback` does with the store: deletes the account's old token set,
+ * it, then does what @atproto/oauth-client 0.9.8 `callback` does with the store: deletes the account's old token set,
  * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
  */
 function standInGrant(store: ReturnType<typeof createOAuthSessionStore>, lockPool: Pool): Grant {
@@ -123,24 +161,80 @@ beforeAll(async () => {
   });
   closeAuth = authDatabase.close;
   const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
+  const grant = standInGrant(store, await postgres.connectAs(database, "backend"));
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(AUTH_SECRET),
     webOrigin: WEB_ORIGIN,
-    grant: standInGrant(store, await postgres.connectAs(database, "backend")),
+    grant,
     facts,
+    // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
+    // authorization engine stand in.
+    erase: (member, deadline) =>
+      eraseMember(
+        {
+          chatAccounts: createChatAccountStore(backend),
+          eraseChat: createChatAccountLifecycle(
+            createChatAccountStore(backend),
+            {
+              endDevices: async () => true,
+              deactivate: async (localpart) => {
+                if (chatDown) return false;
+                deactivated.push(localpart);
+                return true;
+              },
+              deleteMedia: async () => (chatDown ? "unavailable" : "deleted"),
+            },
+            async () => !chatDown,
+          ).erase,
+          rows: createMemberRows(backend),
+          endGrant: (did, signal) => grant.end(did, signal),
+          facts,
+        },
+        member,
+        deadline,
+      ),
+    drawChatAccount: async (did) => {
+      if (chatConfigured)
+        await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
+    },
     log,
+  });
+  const sessions = createSessions(auth, {
+    askEmail: async (did) => {
+      emailAsks += 1;
+      // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
+      if (pdsEmail === "ended") await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${did}'`);
+      return pdsEmail;
+    },
+    log,
+  });
+  const passkeys = createPasskeys(auth);
+  // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
+  sessionEnds = createSessionEnds(createChatSessionEndStore(backend), async (ref) => {
+    if (doorDown) return false;
+    doorEnded.push(ref);
+    return true;
   });
   app = createServer(
     {
       ...testDeps({
-        // Who may manage an account is OpenFGA's to decide (packages/access tests it); here every member may.
+        // Who may manage an account is OpenFGA's to decide (packages/authz tests it); here every member may.
         authorizer: { may: async () => "allow" },
         // No PDS to read the handle from: the passkey is labelled with the DID.
         profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
       }),
-      sessions: createSessions(auth),
-      passkeys: createPasskeys(auth),
+      sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
+      passkeys,
+      accounts: createAccounts(auth, log),
+      // The real step-up in front of a stand-in signer: only the passkey gate is under test here.
+      chat: createChat({
+        viewerOf: (headers) => sessions.viewer(headers),
+        stepUp: (headers) => passkeys.stepUp(headers),
+        accounts: createChatAccountStore(backend),
+        sign: async () => "ticket",
+        count: async () => null,
+      }),
     },
     log,
   );
@@ -228,6 +322,7 @@ async function authenticatorAnswer(
     ]),
   );
   const credentialId = crypto.getRandomValues(new Uint8Array(32));
+  credentials.set(b64url(credentialId), keys.privateKey);
   const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rp.id)));
   // User present, user verified when `verified`, backup eligible and backed up (a synced passkey), attested data.
   const flags = 0x01 | (verified ? 0x04 : 0) | 0x08 | 0x10 | 0x40;
@@ -266,6 +361,57 @@ async function authenticatorAnswer(
   };
 }
 
+/** Each software credential's private key, by its id, for the assertions it later makes. */
+const credentials = new Map<string, CryptoKey>();
+
+/** An ECDSA signature as WebAuthn carries it: ASN.1 DER (RFC 3279), from WebCrypto's raw r and s. */
+function der(raw: Uint8Array): Uint8Array {
+  const integer = (half: Uint8Array) => {
+    let start = 0;
+    while (start < half.length - 1 && half[start] === 0) start += 1;
+    const bytes = half.slice(start);
+    const value = (bytes[0] ?? 0) & 0x80 ? Uint8Array.from([0, ...bytes]) : bytes;
+    return [0x02, value.length, ...value];
+  };
+  const body = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
+  return Uint8Array.from([0x30, body.length, ...body]);
+}
+
+/**
+ * The same authenticator's answer to `navigator.credentials.get` (WebAuthn Level 3 §6.3.3, §7.2): user present and
+ * verified, counter 0, signed over authenticator data and the client data hash with credential `id`'s key, or with
+ * `signer`'s key when given.
+ */
+async function assertionAnswer(
+  options: { challenge: string; rpId: string },
+  id: string,
+  { origin = WEB_ORIGIN, signer = id }: { origin?: string; signer?: string } = {},
+) {
+  const key = credentials.get(signer);
+  if (key === undefined) throw new Error("unknown test credential");
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rpId)));
+  const authData = Uint8Array.from([...rpIdHash, 0x01 | 0x04 | 0x08 | 0x10, 0, 0, 0, 0]);
+  const clientData = new TextEncoder().encode(
+    JSON.stringify({ type: "webauthn.get", challenge: options.challenge, origin, crossOrigin: false }),
+  );
+  const clientHash = new Uint8Array(await crypto.subtle.digest("SHA-256", clientData));
+  const signature = new Uint8Array(
+    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, Uint8Array.from([...authData, ...clientHash])),
+  );
+  return {
+    id,
+    rawId: id,
+    type: "public-key",
+    response: {
+      clientDataJSON: b64url(clientData),
+      authenticatorData: b64url(authData),
+      signature: b64url(der(signature)),
+    },
+    clientExtensionResults: {},
+    authenticatorAttachment: "platform",
+  };
+}
+
 type Started = {
   options: { challenge: string; rp: { id: string; name: string }; user: Record<string, string> } & Record<
     string,
@@ -282,6 +428,30 @@ const addPasskey = async (token: string, started: Started, answer: unknown, name
     headers: bearer(token),
     body: { ceremony: started.ceremony, response: answer, ...(name === undefined ? {} : { name }) },
   });
+type AssertionStarted = {
+  options: { challenge: string; rpId: string; userVerification: string; allowCredentials: { id: string }[] };
+  ceremony: string;
+  code?: string;
+};
+const startAssertion = async (token: string) => {
+  const response = await call("POST", "/me/passkey-assertions/options", { headers: bearer(token) });
+  return { status: response.status, body: (await response.json()) as AssertionStarted };
+};
+const finishAssertion = async (token: string, started: AssertionStarted, answer: unknown) =>
+  call("POST", "/me/passkey-assertions", {
+    headers: bearer(token),
+    body: { ceremony: started.ceremony, response: answer },
+  });
+/** A full step-up with the member's first passkey: the session may then add, remove or open chat for five minutes. */
+async function stepUp(token: string): Promise<void> {
+  const { status, body } = await startAssertion(token);
+  expect(status).toBe(201);
+  const id = String(body.options.allowCredentials[0]?.id);
+  expect((await finishAssertion(token, body, await assertionAnswer(body.options, id))).status).toBe(204);
+}
+const code = async (response: Response) => [response.status, ((await response.json()) as { code: string }).code];
+const ticket = (token: string) =>
+  call("POST", "/me/chat/tickets", { headers: bearer(token), body: { state: "S".repeat(43) } });
 const passkeysOf = async (token: string) =>
   (
     (await (await call("GET", "/me/passkeys", { headers: bearer(token) })).json()) as {
@@ -310,7 +480,8 @@ describe("passkeys", () => {
     expect(passkey).toEqual({ id: expect.any(String), name: "Laptop", synced: true, createdAt: expect.any(String) });
     expect(await passkeysOf(token)).toEqual([passkey]);
 
-    // The ceremony is used once.
+    // The ceremony is used once (with the passkey gone, so the step-up does not answer first).
+    await admin(`DELETE FROM auth.passkey`);
     const again = await addPasskey(token, started, await authenticatorAnswer(started.options));
     expect([again.status, ((await again.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
     await admin(`DELETE FROM auth.passkey`);
@@ -347,6 +518,7 @@ describe("passkeys", () => {
 
     const stored = String(token.split(".")[0]);
     await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
+    await stepUp(token);
     const late = await startRegistration(token);
     expect([late.status, late.body.code]).toEqual([403, "sign_in_again"]);
     const staleRename = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
@@ -359,6 +531,7 @@ describe("passkeys", () => {
     expect(await passkeysOf(token)).toEqual([{ ...passkey, name: "Phone" }]);
 
     await admin(`UPDATE auth.session SET "createdAt" = now() WHERE token = '${stored}'`);
+    await stepUp(token);
     expect((await call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) })).status).toBe(204);
     expect(await passkeysOf(token)).toEqual([]);
     await signOutEverywhere(DID_A);
@@ -386,7 +559,128 @@ describe("passkeys", () => {
   });
 });
 
-type Device = { id: string; current: boolean; userAgent?: string; createdAt: string; lastActiveAt: string };
+describe("passkey step-up", () => {
+  /** A member signed in with one passkey added; their session and that passkey's credential id. */
+  async function withPasskey(did: Did) {
+    const token = await signIn(did);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
+    const { body } = await startAssertion(token);
+    return { token, credential: String(body.options.allowCredentials[0]?.id) };
+  }
+  const sessionsOf = async (did: Did) => admin(`SELECT count(*) FROM auth.session WHERE did = '${did}'`);
+  const tidy = async () => {
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  };
+
+  test("a chat ticket needs a passkey, then an assertion from the last five minutes", async () => {
+    const token = await signIn(DID_A);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_missing"]);
+    expect(await code(await call("POST", "/me/passkey-assertions/options", { headers: bearer(token) }))).toEqual([
+      403,
+      "passkey_missing",
+    ]);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_required"]);
+    await stepUp(token);
+    expect((await ticket(token)).status).toBe(201);
+    // Five minutes on, it no longer counts.
+    await admin(`UPDATE auth.verification SET "expiresAt" = now() - interval '1 second'
+      WHERE identifier LIKE 'passkey-step-up:%'`);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("an assertion asks only for the caller's own passkeys, with user verification, and makes no session", async () => {
+    const { token, credential } = await withPasskey(DID_A);
+    const { body } = await startAssertion(token);
+    expect(body.options.userVerification).toBe("required");
+    expect(body.options.allowCredentials.map((c) => c.id)).toEqual([credential]);
+    const before = await sessionsOf(DID_A);
+    expect((await finishAssertion(token, body, await assertionAnswer(body.options, credential))).status).toBe(204);
+    expect(await sessionsOf(DID_A)).toBe(before);
+    expect(await whoami(token)).toBe(DID_A);
+    await tidy();
+  });
+
+  test("a challenge is used once, and not after it expires", async () => {
+    const { token, credential } = await withPasskey(DID_A);
+    const { body } = await startAssertion(token);
+    expect((await finishAssertion(token, body, await assertionAnswer(body.options, credential))).status).toBe(204);
+    const replay = await finishAssertion(token, body, await assertionAnswer(body.options, credential));
+    expect(await code(replay)).toEqual([400, "ceremony_expired"]);
+
+    const { body: late } = await startAssertion(token);
+    await admin(`UPDATE auth.verification SET "expiresAt" = now() - interval '1 second'
+      WHERE identifier NOT LIKE 'passkey-step-up:%'`);
+    const expired = await finishAssertion(token, late, await assertionAnswer(late.options, credential));
+    expect(await code(expired)).toEqual([400, "ceremony_expired"]);
+    await tidy();
+  });
+
+  test("an answer from another origin, or with another member's passkey, is refused and counts for nothing", async () => {
+    const alice = await withPasskey(DID_A);
+    const bob = await withPasskey(DID_B);
+    const { body: elsewhere } = await startAssertion(alice.token);
+    const wrongOrigin = await assertionAnswer(elsewhere.options, alice.credential, { origin: "https://evil.example" });
+    expect(await code(await finishAssertion(alice.token, elsewhere, wrongOrigin))).toEqual([400, "passkey_refused"]);
+    // Bob answers his own challenge with Alice's passkey, which verifies, but is not his.
+    const { body } = await startAssertion(bob.token);
+    const stolen = await assertionAnswer(body.options, alice.credential);
+    expect(await code(await finishAssertion(bob.token, body, stolen))).toEqual([400, "passkey_refused"]);
+    expect(await code(await ticket(bob.token))).toEqual([403, "passkey_required"]);
+    expect(await code(await ticket(alice.token))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("an assertion counts only for the session that made it", async () => {
+    const { token: first } = await withPasskey(DID_A);
+    const second = await signIn(DID_A);
+    await stepUp(first);
+    expect((await ticket(first)).status).toBe(201);
+    expect(await code(await ticket(second))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("removing a passkey, or adding another, needs a fresh assertion", async () => {
+    const { token } = await withPasskey(DID_A);
+    const [passkey] = await passkeysOf(token);
+    const remove = () => call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) });
+    expect(await code(await remove())).toEqual([403, "passkey_required"]);
+    const { status, body } = await startRegistration(token);
+    expect([status, body.code]).toEqual([403, "passkey_required"]);
+
+    await stepUp(token);
+    const { body: started } = await startRegistration(token);
+    // Lapsed between start and finish: the finish checks again.
+    await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
+    const late = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect(await code(late)).toEqual([403, "passkey_required"]);
+    await stepUp(token);
+    const { body: again } = await startRegistration(token);
+    expect((await addPasskey(token, again, await authenticatorAnswer(again.options))).status).toBe(201);
+    expect((await remove()).status).toBe(204);
+    await tidy();
+  });
+
+  test("the first passkey needs a sign-in from the last ten minutes", async () => {
+    const token = await signIn(DID_A);
+    const { body: started } = await startRegistration(token);
+    const stored = String(token.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '11 minutes' WHERE token = '${stored}'`);
+    const finish = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect(await code(finish)).toEqual([403, "sign_in_again"]);
+    const { status, body } = await startRegistration(token);
+    expect([status, body.code]).toEqual([403, "sign_in_again"]);
+    expect(await passkeysOf(token)).toEqual([]);
+    await tidy();
+  });
+});
+
+type Device = { id: string; current: boolean; label: string; createdAt: string; lastActiveAt: string };
 const devicesOf = async (token: string) => {
   const response = await call("GET", "/me/sessions", { headers: bearer(token) });
   expect(response.status).toBe(200);
@@ -398,33 +692,30 @@ const SAFARI =
   "Mobile/15E148 Safari/604.1";
 
 describe("devices", () => {
-  test("a member sees their signed-in browsers, newest first, each with its user agent and never a token", async () => {
+  test("a member sees their signed-in browsers, newest first, each named from its user agent, never a token", async () => {
     const laptop = await signIn(DID_A, FIREFOX);
     const phone = await signIn(DID_A, SAFARI);
     const devices = await devicesOf(phone);
-    expect(devices.map(({ current, userAgent }) => ({ current, userAgent }))).toEqual([
-      { current: true, userAgent: SAFARI },
-      { current: false, userAgent: FIREFOX },
+    expect(devices.map(({ current, label }) => ({ current, label }))).toEqual([
+      { current: true, label: "Safari on iPhone" },
+      { current: false, label: "Firefox on Linux" },
     ]);
-    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual([
-      "createdAt",
-      "current",
-      "id",
-      "lastActiveAt",
-      "userAgent",
-    ]);
+    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual(["createdAt", "current", "id", "label", "lastActiveAt"]);
     const stored = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
     for (const token of stored) expect(JSON.stringify(devices)).not.toContain(token);
     // The other browser sees itself as the current one.
-    expect((await devicesOf(laptop)).find((d) => d.current)?.userAgent).toBe(FIREFOX);
+    expect((await devicesOf(laptop)).find((d) => d.current)?.label).toBe("Firefox on Linux");
     await signOutEverywhere(DID_A);
   });
 
   test("a sign-in with no user agent, or a very long one, keeps no more than 512 characters", async () => {
     const plain = await signIn(DID_A);
     await signIn(DID_A, "x".repeat(2000));
-    const [long, none] = await devicesOf(plain);
-    expect([long?.userAgent?.length, none?.userAgent]).toEqual([512, undefined]);
+    const kept = await admin(
+      `SELECT coalesce(length("userAgent"), 0) FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+    );
+    expect(kept.split("\n").filter(Boolean)).toEqual(["512", "0"]);
+    expect((await devicesOf(plain)).map((d) => d.label)).toEqual(["Unknown browser", "Unknown browser"]);
     await signOutEverywhere(DID_A);
   });
 
@@ -477,6 +768,190 @@ describe("devices", () => {
     expect([end.status, ((await end.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
     expect(await whoami(laptop)).toBe(DID_A);
     await signOutEverywhere(DID_A);
+  });
+});
+
+describe("an ended unset.sh session ends its chat devices", () => {
+  const idOf = async (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+  const queued = () => admin(`SELECT count(*) FROM app.chat_session_end`);
+  // Sessions the earlier tests ended other ways are still queued; send them first.
+  beforeAll(() => sessionEnds.sweep());
+
+  test("sign-out tells the door its session reference at once, and the queue is left empty", async () => {
+    const token = await signIn(DID_A);
+    const id = await idOf(token);
+    doorEnded.length = 0;
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+    expect(doorEnded).toEqual([await sessionRef(id)]);
+    expect(await queued()).toBe("0");
+  });
+
+  test("with the door down, sign-out still succeeds; the session waits in the queue for the sweep", async () => {
+    const laptop = await signIn(DID_A);
+    const phone = await signIn(DID_A);
+    const ids = [await idOf(laptop), await idOf(phone)];
+    doorEnded.length = 0;
+    doorDown = true;
+    const other = (await devicesOf(phone)).find((d) => !d.current);
+    expect((await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) })).status).toBe(204);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
+    expect(await queued()).toBe("2");
+    expect(await sessionEnds.sweep()).toBe(0);
+    doorDown = false;
+    expect(await sessionEnds.sweep()).toBe(2);
+    expect(doorEnded.sort()).toEqual((await Promise.all(ids.map((id) => sessionRef(id)))).sort());
+    expect(await queued()).toBe("0");
+  });
+
+  test("any delete of a session row queues it, as backend_auth or by cascade, and backend cannot add one", async () => {
+    const token = await signIn(DID_B);
+    const id = await idOf(token);
+    doorDown = true;
+    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
+    expect(await admin(`SELECT session_id FROM app.chat_session_end`)).toBe(id);
+    doorDown = false;
+    expect(await sessionEnds.sweep()).toBe(1);
+    expect(
+      await backend`INSERT INTO app.chat_session_end (session_id) VALUES (${id})`.then(
+        () => "ran",
+        () => "refused",
+      ),
+    ).toBe("refused");
+  });
+});
+
+describe("a new member's chat account", () => {
+  const DID_NEW = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did;
+  const row = async () =>
+    (await admin(`SELECT localpart, state FROM app.chat_account WHERE did = '${DID_NEW}'`)).split("|");
+
+  test("a sign-up where chat is not configured draws no chat row", async () => {
+    const DID_NONE = "did:plc:ffffffffffffffffffffffff" as Did;
+    chatConfigured = false;
+    try {
+      await signIn(DID_NONE);
+    } finally {
+      chatConfigured = true;
+    }
+    expect(await admin(`SELECT count(*) FROM app.chat_account WHERE did = '${DID_NONE}'`)).toBe("0");
+    await signOutEverywhere(DID_NONE);
+  });
+
+  test("sign-up draws a pending row with the account; chat down fails nothing, and the sweep makes it ready", async () => {
+    // Nothing reaches the homeserver here: the API draws the row after Better Auth's insert of the account.
+    await signIn(DID_NEW);
+    const [localpart, state] = await row();
+    expect(localpart).toMatch(LOCALPART);
+    expect(state).toBe("pending");
+    let up = false;
+    const made: string[] = [];
+    const maker = createChatAccountMaker(createChatAccountStore(backend), {
+      create: async (asked) => (made.push(asked), up),
+    });
+    expect(await maker.sweep()).toBe(0);
+    expect(await row()).toEqual([String(localpart), "pending"]);
+    up = true;
+    // Members who signed up in earlier tests are pending too.
+    expect(await maker.sweep()).toBeGreaterThanOrEqual(1);
+    expect(await row()).toEqual([String(localpart), "ready"]);
+    expect(made.filter((asked) => asked === localpart)).toHaveLength(2);
+    // A second sign-in keeps the same row.
+    await signIn(DID_NEW);
+    expect(await row()).toEqual([String(localpart), "ready"]);
+    expect(await maker.sweep()).toBe(0);
+    await signOutEverywhere(DID_NEW);
+  });
+});
+
+describe("deleting the account", () => {
+  const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+  const remove = async (token: string) => {
+    const response = await call("DELETE", "/me/account", { headers: bearer(token) });
+    return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
+  };
+  /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
+  const rowsOf = async (userId: string) =>
+    admin(`SELECT
+      (SELECT count(*) FROM app.notification WHERE user_id = '${userId}'),
+      (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${userId}'),
+      (SELECT count(*) FROM app.notification_session_seen s
+        WHERE s.session_id IN (SELECT id FROM auth.session WHERE "userId" = '${userId}')),
+      (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
+  const LOCAL = "c".repeat(24) as Localpart;
+
+  test("needs a sign-in within the day, and erases nothing before", async () => {
+    const token = await signIn(DID_C);
+    await admin(
+      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${token.split(".")[0]}'`,
+    );
+    expect(await remove(token)).toEqual([403, "sign_in_again"]);
+    expect(await whoami(token)).toBe(DID_C);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a chat account the homeserver cannot deactivate stops it, and the next try finishes the job", async () => {
+    const laptop = await signIn(DID_C);
+    const phone = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    const sessionId = (await admin(`SELECT id FROM auth.session WHERE "userId" = '${userId}' LIMIT 1`)).trim();
+    await admin(`
+      INSERT INTO app.notification (user_id, reason) VALUES ('${userId}', 'sign_in');
+      INSERT INTO app.notification_account_seen (user_id, seen_at) VALUES ('${userId}', now());
+      INSERT INTO app.notification_session_seen (session_id, seen_at) VALUES ('${sessionId}', now());
+      UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}';
+    `);
+    chatDown = true;
+    expect(await remove(phone)).toEqual([503, "failed"]);
+    chatDown = false;
+    expect(await whoami(laptop)).toBe(DID_C);
+    expect(await rowsOf(userId)).toBe("1|1|1|1");
+
+    ended.length = 0;
+    expect(await remove(phone)).toEqual([204]);
+    expect(deactivated).toEqual([LOCAL]);
+    expect(ended).toEqual([DID_C]);
+    expect(forgotten).toEqual([DID_C]);
+    expect(await rowsOf(userId)).toBe("0|0|0|0");
+    expect(await admin(`SELECT count(*) FROM app.notification_session_seen WHERE session_id = '${sessionId}'`)).toBe(
+      "0",
+    );
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(
+      await admin(`SELECT
+        (SELECT count(*) FROM auth."user" WHERE id = '${userId}'),
+        (SELECT count(*) FROM auth.account WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth.session WHERE "userId" = '${userId}')`),
+    ).toBe("0|0|0");
+    // Every browser is signed out, and the deleted account cannot be deleted again.
+    expect(await whoami(laptop)).toBe(401);
+    expect(await remove(laptop)).toEqual([401, "no_session"]);
+  });
+
+  test("when the authorizer cannot retract the facts the member is signed out; signing in again lets them finish", async () => {
+    forgotten.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    engineDown = false;
+    // The grant ended with every session on it; the user stays until a try completes.
+    expect(await whoami(token)).toBe(401);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    const again = await signIn(DID_C);
+    expect(await userIdOf(DID_C)).toBe(userId);
+    expect(await remove(again)).toEqual([204]);
+    expect(forgotten).toEqual([DID_C]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+  });
+
+  test("its log names the step that failed and nothing about the member", () => {
+    const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));
+    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat", "facts"]);
+    for (const line of incomplete) {
+      expect(line).not.toContain(DID_C);
+      expect(line).not.toContain(LOCAL);
+    }
   });
 });
 
@@ -802,8 +1277,91 @@ describe("sign-in and session", () => {
   test("logs hold no DID, handle, email or token", () => {
     const text = lines.join("\n");
     expect(lines.length).toBeGreaterThan(0);
-    for (const secret of [DID_A, DID_B, "aaaaaaaaaaaaaaaaaaaaaaaa", HANDLE_A, "mallory", "@did.invalid", ...tokens]) {
+    for (const secret of [
+      DID_A,
+      DID_B,
+      DID_C,
+      DID_D,
+      "aaaaaaaaaaaaaaaaaaaaaaaa",
+      HANDLE_A,
+      "mallory",
+      "@did.invalid",
+      ...tokens,
+    ]) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+describe("confirmed email", () => {
+  const userRow = () =>
+    admin(
+      `SELECT u."emailVerified", u."emailCheckedAt" IS NOT NULL, u.email FROM auth."user" u ` +
+        `JOIN auth.account a ON a."userId" = u.id WHERE a."accountId" = '${DID_D}'`,
+    );
+  const emailOf = async (token: string) => {
+    const response = await call("GET", "/me/session", { headers: bearer(token) });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { email: string }).email;
+  };
+  const check = (token: string) => call("POST", "/me/email/check", { headers: bearer(token) });
+
+  test("sign-in asks the PDS and keeps only the answer, never the address", async () => {
+    pdsEmail = "confirmed";
+    emailAsks = 0;
+    const token = await signIn(DID_D);
+    expect(emailAsks).toBe(1);
+    expect(await userRow()).toBe(`t|t|${placeholderEmail(DID_D)}`);
+    // Fresh: the session read answers from the cache.
+    expect(await emailOf(token)).toBe("confirmed");
+    expect(emailAsks).toBe(1);
+  });
+
+  test("a stale answer is asked again on the session read, and the new one replaces it", async () => {
+    const token = await signIn(DID_D);
+    pdsEmail = "unconfirmed";
+    await admin(`UPDATE auth."user" SET "emailCheckedAt" = now() - interval '16 minutes' WHERE "emailVerified"`);
+    emailAsks = 0;
+    expect(await emailOf(token)).toBe("unconfirmed");
+    expect(emailAsks).toBe(1);
+    expect(await userRow()).toBe(`f|t|${placeholderEmail(DID_D)}`);
+    expect(await emailOf(token)).toBe("unconfirmed");
+    expect(emailAsks).toBe(1);
+  });
+
+  test("the member's check asks now; a PDS that does not answer is 503 and keeps the cache", async () => {
+    const token = await signIn(DID_D);
+    pdsEmail = "unavailable";
+    const down = await check(token);
+    expect(down.status).toBe(503);
+    expect(((await down.json()) as { code: string }).code).toBe("pds_unreachable");
+    expect(await emailOf(token)).toBe("unconfirmed");
+    pdsEmail = "confirmed";
+    const up = await check(token);
+    expect(up.status).toBe(200);
+    expect(await up.json()).toEqual({ email: "confirmed" });
+    expect(await emailOf(token)).toBe("confirmed");
+  });
+
+  test("a grant without account:email empties the cache to unknown", async () => {
+    pdsEmail = "unknown_scope";
+    const token = await signIn(DID_D);
+    expect(await userRow()).toBe(`f|f|${placeholderEmail(DID_D)}`);
+    expect(await emailOf(token)).toBe("unknown");
+    const response = await check(token);
+    expect(await response.json()).toEqual({ email: "unknown" });
+  });
+
+  test("a grant the PDS shows revoked ends the session", async () => {
+    pdsEmail = "confirmed";
+    const token = await signIn(DID_D);
+    pdsEmail = "ended";
+    expect((await check(token)).status).toBe(401);
+    expect((await call("GET", "/me/session", { headers: bearer(token) })).status).toBe(401);
+    pdsEmail = "unknown_scope";
+  });
+
+  test("no session is 401", async () => {
+    expect((await call("POST", "/me/email/check")).status).toBe(401);
   });
 });

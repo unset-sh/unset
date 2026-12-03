@@ -1,7 +1,7 @@
-// The fetch shape for libraries that take a custom fetch (P1.18a): @atproto/oauth-client, identity resolvers. Built
+// The fetch shape for libraries that take a custom fetch: @atproto/oauth-client, identity resolvers. Built
 // on the guarded request, so policy, pinning, the no-redirect rule and the decompression cap all apply; a plain fetch
 // would follow redirects and decompress by itself.
-import { atproto, atprotoBlobUpload, type Policy } from "./policies.ts";
+import { atproto, atprotoBlobUpload, PICTURE_HOP_BYTES, type Policy } from "./policies.ts";
 import { type GuardedRequest, type GuardedResponse, type NetGuard, NULL_BODY_STATUSES } from "./request.ts";
 
 export type FetchDefaults = { timeoutMs?: number; maxBytes?: number; accept?: readonly string[] };
@@ -34,7 +34,7 @@ export function guardedFetch(guard: NetGuard, policy: Policy, defaults: FetchDef
     const headers: Record<string, string> = Object.fromEntries(req.headers);
     const options: GuardedRequest = {
       url: req.url,
-      method: req.method as "GET" | "POST" | "PUT", // checked by the guard
+      method: req.method as "GET" | "POST" | "PUT" | "DELETE", // checked by the guard
       headers,
       signal: req.signal,
       ...(req.body ? { body: req.body } : {}),
@@ -46,21 +46,29 @@ export function guardedFetch(guard: NetGuard, policy: Policy, defaults: FetchDef
   };
 }
 
-/** The one call that sends a member's picture to their PDS (https://atproto.com/specs/xrpc; ADR 0070 point 8). */
+/** The one call that sends a member's picture or key copy to their PDS (https://atproto.com/specs/xrpc). */
 const BLOB_UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
+/** The one call that reads a file back from a member's space (a private picture, their key copy). */
+const SPACE_BLOB_PATH = "/xrpc/com.atproto.space.getBlob";
+/** Marks the key copy's read, the one space blob read allowed 5 MiB; stripped here, so it never leaves. */
+export const KEY_COPY_READ = "x-unset-key-copy";
 
 /**
- * The one fetch handed to atproto libraries (P2.04); our own PDS is reached through the guard's internal hosts. A POST
- * to uploadBlob goes under atprotoBlobUpload, whose body may reach 5 MiB; every other request keeps atproto's 1 MiB.
+ * The one fetch handed to atproto libraries; our own PDS is reached through the guard's internal hosts. A POST
+ * to uploadBlob goes under atprotoBlobUpload, whose body may reach 5 MiB, and the key copy's getBlob (KEY_COPY_READ)
+ * may answer as much; every other request, a private picture's read included, keeps atproto's 1 MiB.
  */
 export function libraryFetch(guard: NetGuard): Fetch {
   const defaults = { timeoutMs: 10_000, maxBytes: 1024 * 1024 };
   const plain = guardedFetch(guard, atproto, defaults);
   const upload = guardedFetch(guard, atprotoBlobUpload, defaults);
+  const keyCopy = guardedFetch(guard, atproto, { ...defaults, maxBytes: PICTURE_HOP_BYTES });
   return (input, init) => {
     const req = toRequest(input, init);
-    return req.method === "POST" && URL.canParse(req.url) && new URL(req.url).pathname === BLOB_UPLOAD_PATH
-      ? upload(req)
-      : plain(req);
+    const path = URL.canParse(req.url) ? new URL(req.url).pathname : "";
+    if (req.method === "POST" && path === BLOB_UPLOAD_PATH) return upload(req);
+    const marked = req.headers.has(KEY_COPY_READ);
+    req.headers.delete(KEY_COPY_READ);
+    return marked && req.method === "GET" && path === SPACE_BLOB_PATH ? keyCopy(req) : plain(req);
   };
 }

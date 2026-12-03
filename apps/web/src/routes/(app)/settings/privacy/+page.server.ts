@@ -1,46 +1,145 @@
-// GET and POST /settings/privacy: who sees the member's profile, and a form to choose. Backend keeps the choice on
-// the member's main page (sh.unset.actor.page/self) and with the authorizer; a session that has ended sends the
-// member to sign in again.
-import { type Cookies, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
-import type { Refusal, Visibility } from "#lib/server/accounts/index.ts";
+// GET and POST /settings/privacy: who sees the member's profile, whether their follows and friends have public copies,
+// and whether search engines and AI search may show it. Backend keeps who sees it on the member's main page
+// (sh.unset.actor.page/self) and with the authorizer, the two opt-ins in their preferences in their private space, and
+// the Search and AI choices in its own database (PUT /me/discoverability). Two forms, two named actions; a session that
+// has ended sends the member to sign in again. The opt-ins are read apart: a sign-in from before the private space was
+// granted, or backend failing to answer for them, still leaves the audience usable.
+import { type Cookies, fail } from "@sveltejs/kit";
+import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
+import { parseSearchForm } from "#lib/profile/search-choices.ts";
+import type { SearchChoices, Visibility } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
+import { config } from "#lib/server/runtime.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
+import { memberOf, shown } from "#lib/server/route.ts";
 
-const LEVELS: ReadonlySet<string> = new Set<Visibility>(["public", "signed-in", "owner-only"]);
+/** The audiences a member can choose; `signed-in` and `owner-only` are older values the API still reads. */
+const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers", "friends", "chosen", "only-me"]);
 
-/** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("privacy: reached without a session");
-  return locals.member;
-}
-
-/** A gone session clears the cookie and goes to sign in; any other refusal is the text the page shows. */
-function shown(refusal: Refusal, cookies: Cookies): string {
-  if (refusal.sessionEnded) {
-    dropCookie(cookies, "session");
-    redirect(303, withErrorParam("/login", refusal.code));
-  }
-  return messageOf(refusal.code);
-}
+const NAMED_PEOPLE = 50;
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
-  const read = await services().accounts.visibility(member.token, locals.deadline);
-  if (!read.ok) return { visibility: null, error: shown(read, cookies) };
-  return { visibility: read.visibility, error: null };
+  const [read, search, preferences, chosen] = await Promise.all([
+    services().accounts.visibility(member.token, locals.deadline),
+    services().accounts.searchChoices(member.token, locals.deadline),
+    services()
+      .accounts.preferences(member.token, locals.deadline)
+      .catch(() => null),
+    services()
+      .accounts.chosen(member.token, locals.deadline)
+      .catch(() => null),
+  ]);
+  // Each person picked, named from their public profile; one that cannot be read shows by DID, as does everyone past
+  // the first NAMED_PEOPLE, so a long list costs a bounded number of profile reads on every load.
+  const people = chosen?.ok
+    ? await Promise.all(
+        chosen.members.map(async (did, index) => {
+          if (index >= NAMED_PEOPLE) return { did, name: did, handle: undefined };
+          const read = await services()
+            .accounts.publicProfile(did, locals.deadline)
+            .catch(() => null);
+          return {
+            did,
+            name: read?.ok ? (read.profile.displayName ?? read.profile.handle ?? did) : did,
+            handle: read?.ok ? read.profile.handle : undefined,
+          };
+        }),
+      )
+    : null;
+  const lists =
+    preferences?.ok === true
+      ? { publicFollows: preferences.preferences.publicFollows, publicFriends: preferences.preferences.publicFriends }
+      : null;
+  const listsError =
+    preferences === null ? messageOf("privacy.unavailable") : preferences.ok ? null : shown(preferences, cookies);
+  // Search and AI listing off for the whole site (staging): the choices are kept and do nothing yet, and the page says so.
+  const siteListed = config.SEARCH_LISTING === "on";
+  return {
+    // Older values read as what they now mean: `owner-only` is only-me, and nobody new is offered `signed-in`.
+    visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
+    lists,
+    listsError,
+    people,
+    error: read.ok ? null : shown(read, cookies),
+    search: search.ok ? search.choices : null,
+    searchError: search.ok ? null : shown(search, cookies),
+    siteListed,
+  };
 };
 
+/** Replaces the people picked, from the current list and one change; the page shows the outcome. */
+async function choose(locals: App.Locals, cookies: Cookies, change: (current: readonly string[]) => string[]) {
+  const member = memberOf(locals);
+  const current = await services().accounts.chosen(member.token, locals.deadline);
+  if (!current.ok) return fail(ERROR_CODES[current.code].status, { chosenError: shown(current, cookies) });
+  const saved = await services().accounts.setChosen(member.token, change(current.members), locals.deadline);
+  if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { chosenError: shown(saved, cookies) });
+  return { chosenSaved: true };
+}
+
 export const actions: Actions = {
-  default: async ({ request, locals, cookies }) => {
+  /** Adds someone to "People I choose", by handle or DID: anyone on the network. */
+  addChosen: async ({ request, locals, cookies }) => {
+    const actor = single(await request.formData(), "actor")
+      ?.trim()
+      .replace(/^@/, "");
+    if (!actor) return fail(400, { chosenError: "Type a handle, such as alex.bsky.social." });
+    const found = await services()
+      .accounts.identity(actor, memberOf(locals).token, locals.deadline)
+      .catch(() => null);
+    if (found === null) return fail(503, { chosenError: messageOf("graph.unavailable") });
+    if (!found.ok && found.code !== "http.not_found")
+      return fail(ERROR_CODES[found.code].status, { chosenError: shown(found, cookies) });
+    if (!found.ok) return fail(404, { chosenError: `No account was found for ${actor}.` });
+    const did = found.did;
+    return choose(locals, cookies, (current) => [...new Set([...current, did])]);
+  },
+  removeChosen: async ({ request, locals, cookies }) => {
+    const did = single(await request.formData(), "did");
+    if (did === null || !did.startsWith("did:")) return fail(400, { chosenError: messageOf("http.bad_request") });
+    return choose(locals, cookies, (current) => current.filter((each) => each !== did));
+  },
+  visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
-    const chosen = single(await request.formData(), "visibility");
-    if (chosen === null || !LEVELS.has(chosen)) return fail(400, { error: messageOf("profile.invalid") });
+    const form = await request.formData();
+    const chosen = single(form, "visibility");
+    if (chosen === null || !AUDIENCES.has(chosen)) return fail(400, { error: messageOf("profile.invalid") });
     const saved = await services().accounts.setVisibility(member.token, chosen as Visibility, locals.deadline);
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies) });
-    return { saved: saved.visibility };
+    // The form sends the opt-ins only when it showed them; unchecked boxes send nothing, so `lists` marks them shown.
+    if (form.has("lists")) {
+      const lists = await services().accounts.setPreferences(
+        member.token,
+        { publicFollows: form.has("publicFollows"), publicFriends: form.has("publicFriends") },
+        locals.deadline,
+      );
+      if (!lists.ok) return fail(ERROR_CODES[lists.code].status, { error: shown(lists, cookies) });
+    }
+    return { saved: saved.visibility, unmoved: saved.unmoved ?? 0 };
+  },
+
+  search: async ({ request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const parsed = parseSearchForm(await request.formData());
+    if (parsed === null) return fail(400, { searchError: messageOf("profile.invalid"), searchField: null });
+    const choices: SearchChoices = {
+      searchEngines: parsed.searchEngines,
+      aiSearch: parsed.aiSearch,
+      ...(parsed.title === "" ? {} : { title: parsed.title }),
+      ...(parsed.description === "" ? {} : { description: parsed.description }),
+    };
+    const saved = await services().accounts.setSearchChoices(member.token, choices, locals.deadline);
+    if (!saved.ok) {
+      const field = saved.field === "title" || saved.field === "description" ? saved.field : null;
+      // The texts as typed come back, so a refused one can be corrected without retyping the other.
+      return fail(ERROR_CODES[saved.code].status, {
+        searchError: shown(saved, cookies),
+        searchField: field,
+        searchValues: parsed,
+      });
+    }
+    return { searchSaved: saved.choices };
   },
 };

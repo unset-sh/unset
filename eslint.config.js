@@ -66,6 +66,11 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
+    files: ["apps/chat/scripts/boundary-fixtures/**"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
     // Isolated Node developer tools are plain JavaScript outside the application TypeScript projects.
     files: [".agents/tools/**/*.mjs"],
     extends: [ts.configs.disableTypeChecked],
@@ -86,6 +91,14 @@ export default defineConfig(
   {
     files: ["apps/web/**", "packages/rendering/**"],
     rules: { "no-restricted-syntax": ["error", ...focusedOrSkipped, hexColour] },
+  },
+  {
+    // The door calls Synapse and the API only from src/upstream.ts.
+    files: ["apps/chat-door/**"],
+    ignores: ["apps/chat-door/src/upstream.ts", "apps/chat-door/**/*.test.ts"],
+    rules: {
+      "no-restricted-globals": ["error", { name: "fetch", message: "Call Synapse and the API from src/upstream.ts." }],
+    },
   },
   {
     // A route's load, actions and handlers take the types SvelteKit generates for that route (./$types: params, parent
@@ -124,19 +137,25 @@ export default defineConfig(
       "packages/rendering/dist/**",
       "packages/rendering/packed/**",
       "packages/rendering/gallery/out/**",
+      // packages/ui's svelte-package output and svelte-check's, named in its own .gitignore.
+      "packages/ui/dist/**",
+      "packages/ui/.svelte-check/**",
       // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
       // Generated: written by their generators and compared byte for byte by their `--check`.
       "apps/api/internal/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
       "apps/api/src/adapters/auth/schema.ts",
-      "packages/lexicons/src/generated/**",
-      "packages/lexicons/types/**",
-      // shadcn-svelte files copied from brand, pinned by hash in apps/web/src/lib/components/ui/source.json.
-      "apps/web/src/lib/components/ui/**/*.svelte",
-      "apps/web/src/lib/components/ui/**/index.ts",
-      "apps/web/src/lib/components/icon-placeholder/**",
-      "apps/web/src/lib/utils.ts",
+      "packages/lex/src/generated/**",
+      "packages/lex/types/**",
+      // shadcn-svelte files copied from brand, pinned by hash in packages/ui/src/lib/components/ui/source.json.
+      "packages/ui/src/lib/components/ui/**/*.svelte",
+      "packages/ui/src/lib/components/ui/**/index.ts",
+      "packages/ui/src/lib/components/icon-placeholder/**",
+      "packages/ui/src/lib/utils.ts",
+      // The chat page's build and svelte-check's output, named in apps/chat/.gitignore.
+      "apps/chat/dist/**",
+      "apps/chat/.svelte-check/**",
     ],
   },
 );

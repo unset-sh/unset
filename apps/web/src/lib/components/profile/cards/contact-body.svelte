@@ -1,6 +1,6 @@
 <!--
   A contact card: its heading, its words and its buttons, the first one filled. A card one cell wide shows its first
-  button alone, as the mockup does. A link is http(s) (the API drops any other, and the page checks again) and opens
+  button alone. A link is http(s) (the API drops any other, and the page checks again) and opens
   in a new tab, which it says (NEW_TAB_NOTE); an email address becomes a mailto link only when it is one address and
   nothing else (bodies.ts mailtoHref), else its words. The card is a group named by its label, laid out by brand's
   contact recipe (data-contact, its buttons in data-contact-actions).
@@ -17,12 +17,12 @@
   import type { CardSize } from "@unset-sh/card-grid";
   import type { CardOf, ContactButton } from "#lib/card-board/cards.ts";
   import { CONTACT_LIMITS, type ContactContent, itemField, movedItem, withItem } from "#lib/card-board/content.ts";
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Empty from "#lib/components/ui/empty/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { httpHref } from "#lib/components/ui/markdown-body/display-markdown.ts";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import { itemGroups } from "../card-actions.ts";
   import { contactButton, mailtoHref, NEW_TAB_NOTE } from "./bodies.ts";
@@ -115,8 +115,12 @@
           {:else if button.type === "email"}
             <Button {href} {variant}><Icon name={icon} size={16} />{words}</Button>
           {:else}
-            <Button {href} {variant} rel="external noopener noreferrer" target="_blank" aria-describedby={NEW_TAB_NOTE}
-              ><Icon name={icon} size={16} />{words}</Button
+            <Button
+              {href}
+              {variant}
+              rel="external noopener noreferrer nofollow ugc"
+              target="_blank"
+              aria-describedby={NEW_TAB_NOTE}><Icon name={icon} size={16} />{words}</Button
             >
           {/if}
         {/each}

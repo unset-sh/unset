@@ -1,13 +1,17 @@
 // Test support: internal API dependencies whose every operation fails the test if called, so a test names only what
 // it uses.
 import type { ImageUploads } from "../domains/image/upload.ts";
-import type { Authorizer } from "../domains/access/index.ts";
+import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
-import type { LibraryImagesPort } from "../modules/images/index.ts";
+import type { AccountsPort } from "../modules/account/service.ts";
+import type { ChatPort } from "../modules/chat/service.ts";
+import type { ConfirmationsPort } from "../modules/confirmation/service.ts";
+import type { DiscoverabilityPort } from "../modules/discoverability/service.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/service.ts";
 import type { PasskeysPort } from "../modules/passkey/service.ts";
-import type { ProfilesPort, PublicProfilesPort } from "../modules/profile/service.ts";
+import type { ProfilesPort, PrivatePagesPort, PublicProfilesPort } from "../modules/profile/service.ts";
 import type { SessionsPort } from "../modules/session/service.ts";
 import type { InternalApiDeps } from "./internal-api.ts";
 
@@ -22,26 +26,40 @@ export function testDeps(
     Omit<
       InternalApiDeps,
       | "sessions"
+      | "accounts"
       | "profiles"
       | "publicProfiles"
+      | "privatePages"
       | "pages"
+      | "discoverability"
       | "cards"
+      | "privateCards"
       | "images"
       | "libraryImages"
+      | "privateImages"
       | "passkeys"
+      | "confirmations"
       | "notifications"
+      | "chat"
       | "authorizer"
     >
   > & {
     sessions?: Partial<SessionsPort>;
+    confirmations?: Partial<ConfirmationsPort>;
+    accounts?: Partial<AccountsPort>;
     profiles?: Partial<ProfilesPort>;
     publicProfiles?: Partial<PublicProfilesPort>;
+    privatePages?: Partial<PrivatePagesPort>;
     pages?: Partial<PagesPort>;
+    discoverability?: Partial<DiscoverabilityPort>;
     cards?: Partial<CardRepo>;
+    privateCards?: Partial<CardRepo>;
     images?: Partial<ImageUploads>;
     libraryImages?: Partial<LibraryImagesPort>;
+    privateImages?: Partial<PrivateImagesPort>;
     passkeys?: Partial<PasskeysPort>;
     notifications?: Partial<NotificationsPort>;
+    chat?: Partial<ChatPort>;
     authorizer?: Partial<Authorizer>;
   } = {},
 ) {
@@ -49,10 +67,17 @@ export function testDeps(
     start: unused("sessions.start"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
+    email: unused("sessions.email"),
+    legal: unused("sessions.legal"),
+    acceptLegal: unused("sessions.acceptLegal"),
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),
     ...overrides.sessions,
+  };
+  const accounts: AccountsPort = {
+    delete: unused("accounts.delete"),
+    ...overrides.accounts,
   };
   const profiles: ProfilesPort = {
     get: unused("profiles.get"),
@@ -63,38 +88,86 @@ export function testDeps(
     read: unused("publicProfiles.read"),
     ...overrides.publicProfiles,
   };
+  const privatePages: PrivatePagesPort = {
+    read: unused("privatePages.read"),
+    ...overrides.privatePages,
+  };
   const pages: PagesPort = {
     get: unused("pages.get"),
     set: unused("pages.set"),
+    sync: unused("pages.sync"),
     ...overrides.pages,
+  };
+  const discoverability: DiscoverabilityPort = {
+    get: unused("discoverability.get"),
+    save: unused("discoverability.save"),
+    listed: unused("discoverability.listed"),
+    ...overrides.discoverability,
   };
   const cards: CardRepo = {
     latestCommit: unused("cards.latestCommit"),
     loadPage: unused("cards.loadPage"),
     loadCard: unused("cards.loadCard"),
+    listRecords: unused("cards.listRecords"),
     allocateRkey: unused("cards.allocateRkey"),
     uploadPicture: unused("cards.uploadPicture"),
     recordCid: unused("cards.recordCid"),
     applyWrites: unused("cards.applyWrites"),
     ...overrides.cards,
   };
+  // No personal space unless a test gives one: no private cards.
+  const privateCards: CardRepo = {
+    latestCommit: unused("privateCards.latestCommit"),
+    loadPage: async () => ({ ok: true, value: null }),
+    loadCard: unused("privateCards.loadCard"),
+    listRecords: async () => ({ ok: true, records: [] }),
+    allocateRkey: unused("privateCards.allocateRkey"),
+    uploadPicture: unused("privateCards.uploadPicture"),
+    recordCid: unused("privateCards.recordCid"),
+    applyWrites: unused("privateCards.applyWrites"),
+    ...overrides.privateCards,
+  };
   const images: ImageUploads = {
     open: false,
     upload: unused("images.upload"),
+    reuse: unused("images.reuse"),
     draft: unused("images.draft"),
     ...overrides.images,
   };
   const libraryImages: LibraryImagesPort = {
     read: unused("libraryImages.read"),
+    readAvatar: unused("libraryImages.readAvatar"),
     ...overrides.libraryImages,
+  };
+  const privateImages: PrivateImagesPort = {
+    read: unused("privateImages.read"),
+    ...overrides.privateImages,
   };
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
+    stepUp: unused("passkeys.stepUp"),
+    gate: unused("passkeys.gate"),
+    startAssertion: unused("passkeys.startAssertion"),
+    finishAssertion: unused("passkeys.finishAssertion"),
+    takeChatReset: unused("passkeys.takeChatReset"),
     startRegistration: unused("passkeys.startRegistration"),
     finishRegistration: unused("passkeys.finishRegistration"),
     rename: unused("passkeys.rename"),
     remove: unused("passkeys.remove"),
     ...overrides.passkeys,
+  };
+  const confirmations: ConfirmationsPort = {
+    methods: unused("confirmations.methods"),
+    startAuthenticator: unused("confirmations.startAuthenticator"),
+    finishAuthenticator: unused("confirmations.finishAuthenticator"),
+    removeAuthenticator: unused("confirmations.removeAuthenticator"),
+    newBackupCodes: unused("confirmations.newBackupCodes"),
+    startEmail: unused("confirmations.startEmail"),
+    verifyEmail: unused("confirmations.verifyEmail"),
+    removeEmail: unused("confirmations.removeEmail"),
+    sendCode: unused("confirmations.sendCode"),
+    confirm: unused("confirmations.confirm"),
+    ...overrides.confirmations,
   };
   const notifications: NotificationsPort = {
     list: unused("notifications.list"),
@@ -104,6 +177,26 @@ export function testDeps(
     recordSignIn: unused("notifications.recordSignIn"),
     ...overrides.notifications,
   };
+  const chat: ChatPort = {
+    ticket: unused("chat.ticket"),
+    contact: unused("chat.contact"),
+    count: unused("chat.count"),
+    doorAsk: unused("chat.doorAsk"),
+    owner: unused("chat.owner"),
+    doorPasskeys: unused("chat.doorPasskeys"),
+    setup: unused("chat.setup"),
+    doorSetup: unused("chat.doorSetup"),
+    passkeys: unused("chat.passkeys"),
+    forgetPasskey: unused("chat.forgetPasskey"),
+    deleteHistory: unused("chat.deleteHistory"),
+    name: unused("chat.name"),
+    endDevice: unused("chat.endDevice"),
+    deleteMedia: unused("chat.deleteMedia"),
+    spaceCopyStatus: unused("chat.spaceCopyStatus"),
+    saveSpaceCopy: unused("chat.saveSpaceCopy"),
+    readSpaceCopy: unused("chat.readSpaceCopy"),
+    ...overrides.chat,
+  };
   const authorizer: Authorizer = {
     may: unused("authorizer.may"),
     ready: unused("authorizer.ready"),
@@ -112,17 +205,52 @@ export function testDeps(
   return {
     ready: async () => true,
     oauthClientMetadata: unused("oauthClientMetadata"),
+    signInServer: unused("signInServer"),
+    searchWeb: unused("searchWeb"),
+    searchPeople: unused("searchPeople"),
+    report: unused("report"),
+    clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
+    members: { has: unused("members.has") },
+    // No audience space admits a viewer unless a test says so.
+    audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
+    // Pages are not for an audience unless a test says so: nothing to publish.
+    audiences: { publish: async () => true },
+    preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
+    graph: {
+      // No follow or friendship unless a test says so.
+      side: async () => ({ ok: true, value: "none" }),
+      sync: unused("graph.sync"),
+      ask: unused("graph.ask"),
+      end: unused("graph.end"),
+      answer: unused("graph.answer"),
+      removeFollower: unused("graph.removeFollower"),
+      inbox: unused("graph.inbox"),
+      chosen: unused("graph.chosen"),
+      choose: unused("graph.choose"),
+      safety: unused("graph.safety"),
+      block: unused("graph.block"),
+      unblock: unused("graph.unblock"),
+      mute: unused("graph.mute"),
+      hidden: unused("graph.hidden"),
+    },
     ...overrides,
     sessions,
+    accounts,
     profiles,
     publicProfiles,
+    privatePages,
     pages,
+    discoverability,
     cards,
+    privateCards,
     images,
     libraryImages,
+    privateImages,
     passkeys,
+    confirmations,
     notifications,
+    chat,
     authorizer,
   } satisfies InternalApiDeps;
 }

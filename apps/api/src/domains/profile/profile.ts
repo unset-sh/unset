@@ -1,12 +1,12 @@
 // The profile: what a member writes about themselves on their page, kept as their own sh.unset.actor.profile record.
 // The member edits its display name and description; the API adds their generated avatar (./generated-avatar.ts) and
-// never replaces a picture they set. Adapted from Undefined6799/unset@60228f5 domains/profile/profile.ts. The record's
-// shape and limits are the lexicon's, through the code @unset-sh/lexicons generates from it (packages/lexicons);
+// never replaces a picture they set. The record's
+// shape and limits are the lexicon's, through the code @unset-sh/lexicons generates from it (packages/lex);
 // the generated validator counts graphemes and UTF-8 bytes as https://atproto.com/specs/lexicon "string" defines
 // maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
-// handle"), so unlike the old app an emptied name removes the field rather than being refused.
+// handle"), so an emptied name removes the field rather than being refused.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { GeneratedAvatar } from "./generated-avatar.ts";
+import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
 
 const profile = sh.unset.actor.profile;
@@ -143,4 +143,43 @@ export function holdsGeneratedAvatar(stored: unknown): boolean {
 export function withGeneratedAvatar(record: ProfileRecord, avatar: GeneratedAvatar): ProfileRecord {
   if (record.generatedAvatar !== undefined) return record;
   return { ...record, generatedAvatar: avatar, ...(record.avatar === undefined ? { avatar: avatar.circleDark } : {}) };
+}
+
+/** The lexicon's `avatar.maxSize`: a library picture's, so any picture draft can become the avatar. */
+export const MAX_AVATAR_BYTES = 1_500_000;
+
+/** A blob's CID in a record's JSON, or undefined when the value is not a blob. */
+const blobLink = (value: unknown): string | undefined => {
+  const ref = typeof value === "object" && value !== null ? (value as { ref?: unknown }).ref : undefined;
+  const link = typeof ref === "object" && ref !== null ? (ref as { $link?: unknown }).$link : undefined;
+  return typeof link === "string" ? link : undefined;
+};
+
+/**
+ * The CID of the picture the member chose as their avatar, or undefined when `avatar` is absent or is the generated
+ * dark circle. Only a WebP is named: that is what unset.sh writes (a library picture the image worker made), and
+ * readers serve no other type without re-encoding it (the lexicon's `avatar`).
+ */
+export function chosenAvatar(stored: unknown): string | undefined {
+  const record = storedObject(stored);
+  const avatar = record.avatar;
+  const link = blobLink(avatar);
+  if (link === undefined || (avatar as { mimeType?: unknown }).mimeType !== "image/webp") return undefined;
+  const generated = record.generatedAvatar;
+  const circle =
+    typeof generated === "object" && generated !== null
+      ? (generated as { circleDark?: unknown }).circleDark
+      : undefined;
+  return link === blobLink(circle) ? undefined : link;
+}
+
+/**
+ * `record` with `picture` as its avatar, or, for null, the generated dark circle back (no avatar when there is none).
+ * The generated avatar itself is kept, so the member can go back to it.
+ */
+export function withAvatar(record: ProfileRecord, picture: StoredBlob | null): ProfileRecord {
+  if (picture !== null) return { ...record, avatar: picture };
+  const { avatar: _avatar, ...rest } = record;
+  const generated = record.generatedAvatar as GeneratedAvatar | undefined;
+  return (generated === undefined ? rest : { ...rest, avatar: generated.circleDark }) as ProfileRecord;
 }

@@ -35,6 +35,8 @@ the process with exit code 78 and names the setting, never its value.
 | `SHUTDOWN_GRACE_MS`     | no               | How long requests in flight may finish after SIGTERM. Default 10000.                                                                                                                                                                                                                      |
 | `RATE_LIMIT_MAX_KEYS`   | no               | Rate-limit buckets held at once. Default 100000.                                                                                                                                                                                                                                          |
 | `SEARCH_LISTING`        | no               | `off` (the default) puts `noindex` on every response and blocks crawling. `on` permits only explicitly eligible public pages and the default brand sharing image.                                                                                                                         |
+| `PRIVACY_CONTACT`       | no               | The privacy contact the legal pages name: an email address or an `https:` link. Unset, they say "not published yet".                                                                                                                                                                      |
+| `SUPPORT_CONTACT`       | no               | The support contact the legal pages name, in the same form.                                                                                                                                                                                                                               |
 | `BACKEND_URL`           | yes              | Backend's internal API as an origin, reached on the private network only. The browser never calls it. Outside `dev` and `test` it must be `https:`, and web shows its client certificate (mutual TLS); plain `http:`, such as `http://backend:3000`, is allowed only in `dev` and `test`. |
 | `BACKEND_TLS_CERT_FILE` | with `https:`    | A file holding web's client certificate (PEM), `web.crt`.                                                                                                                                                                                                                                 |
 | `BACKEND_TLS_KEY_FILE`  | with `https:`    | A file holding that certificate's private key (PEM), `web.key`.                                                                                                                                                                                                                           |
@@ -135,8 +137,14 @@ not exist yet are drawn disabled and marked "coming soon". Search opens a comman
 It lists pages to go to and commands to run in one flat list. Members can open each settings page directly, choose
 Dark, Light or System theme, and sign out. Bits UI Command supplies its default scored search, selection and keyboard
 navigation; labels and keywords are searchable. Group prefixes (`/` or `>`) and paths such as `/settings/profile`
-are not supported search syntax, and there are no nested command menus. Searching people and posts is coming soon;
-without script, the search buttons open a panel that says the same. The shell's pages run SvelteKit's browser script under the app's strict
+are not supported search syntax, and there are no nested command menus. For a member, any search also offers **Find
+people named …**, which opens Explore (`/explore`): every active member with an unset profile whose handle or display
+name holds the words, drawn from the AppView's index and showing only the profile's public name, avatar and
+description; with no words it lists the latest profile edits. After three letters and a pause the palette also
+lists the first people it finds, from that index. **Search the web for …** opens `/search`; typed words are sent to the
+web search only when the member picks it. A live suggestion that the gate refuses or redirects (a session that ended,
+an email not confirmed) shows a line in the palette and never leaves the page. Searching posts is coming soon; without script, the
+search buttons open a panel that says search is coming. The shell's pages run SvelteKit's browser script under the app's strict
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 
@@ -148,7 +156,10 @@ browser's own menu, and so does a right-click in a text field and a touch long-p
 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone, which scrolls sideways when it is wider than the screen. **Profile** edits the display name and description. **Privacy** chooses
-who sees the profile. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
+who sees the profile and, below it, **Search and AI**: whether search engines may list the page and whether AI search
+may show it, with an optional search title and description (both switches off until the member turns them on). The two
+forms post to their own actions (`?/visibility`, `?/search`) and need no script. Search and AI is disabled, with the
+stored choices kept, while the page is not shown to everyone. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
 applies to every private page rendered for it. The app shell keeps its dark default when there is no valid saved
 preference; a page a shared cache may keep also stays dark without reading a cookie. **Security** lists
 the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
@@ -156,7 +167,11 @@ from within the last day; while it runs, the `__Host-passkey` cookie (Strict, fi
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
 signed in on, named from the User-Agent each sent at sign-in, and signs another one out; this browser signs out with
 the usual Sign out. It needs a sign-in from within the last day, as Better Auth's session list does. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
-browser out; deleting the unset.sh account is coming soon.
+browser out. It also deletes the unset.sh account, with no script: the member types their handle (or their DID when
+no handle verifies), the form posts `?/delete`, and backend's `DELETE /me/account` erases what unset.sh keeps and ends
+its AT Protocol grant. Deleting needs a sign-in from within the last day. On success the session cookie goes, the
+browser is told to clear this origin's storage, and `/signed-out?deleted=1` says the account was deleted. The AT
+Protocol account and its records stay on the member's sign-in server.
 
 ## Search and sharing
 
@@ -165,10 +180,23 @@ initial HTML. The canonical origin comes from `PUBLIC_ORIGIN`, never a request h
 `/sharing/unset.png` is the standard 1200 × 630 Unset card when there is no specialised image.
 
 Keep `SEARCH_LISTING=off` for local development and staging. `/robots.txt` disallows crawling and `/sitemap.xml`
-contains no entries. With the setting `on`, robots permits crawling so search engines can read each page's indexing
-instructions; the sitemap lists only eligible public pages, currently the welcome page. The app shell, sign-in,
-account, data, health, redirects and error responses stay `noindex` independently of this setting. Authentication
-still controls access to account data.
+contains no entries, and no member's choice is read. With the setting `on`, both files are built on each request
+(cached `public, max-age=300`) from the API's `GET /discoverable-profiles` (`src/lib/server/crawlers.ts`):
+
+- robots.txt refuses the AI training crawlers everywhere (no member switch), lets every other crawler fetch every page
+  so search engines can read each page's indexing instructions, and refuses the named AI search crawlers every `/@`
+  path except an `Allow: /@<handle or DID>$` line for each member who turned AI search on. Those lines come last, at
+  most 10,000 and within 450 KiB. The crawler tokens and their vendor pages are listed in `crawlers.ts`.
+- the sitemap lists the welcome page and each member who let search engines list their page, at most 50,000 URLs.
+- only a public page whose member opted in is listed; the API decides that and verifies each handle. Web writes only
+  `/@` plus DID or handle characters.
+- a listing the API cannot give answers 503 (`no-store`), which RFC 9309 tells crawlers to read as "disallow
+  everything", never a file that leaves the members out.
+
+A member's page (`/@<actor>`) drops `noindex` and uses their search title and description only when the API says so
+(`search` on `GET /users/:actor/profile`) and the setting is `on`. Links members typed on their page carry
+`rel="nofollow ugc"`. The app shell, sign-in, account, data, health, redirects and error responses stay `noindex`
+independently of this setting. Authentication still controls access to account data.
 
 Changing the setting requires restarting the process. It does not publish new routes, approve a launch or
 guarantee a search result. To inspect a configured instance, request `/`, `/robots.txt`, `/sitemap.xml` and
@@ -195,6 +223,25 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`.
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
+
+A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
+goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
+display name, a passkey. Only the terms and the profile hold a member in setup: the passkey step offers **Skip for
+now**, and home's card reminds them until a passkey exists. Messages is optional, links to the chat page's own setup
+and follows chat's answer (`GET /me/chat/setup`).
+
+Member pages are open only to accounts that agreed to the current terms and privacy notice, and whose email is
+confirmed. Backend keeps the versions a member agreed to (`PUT /me/legal`) and passes them on with every session read
+(`GET /me/session` `legal`); a route whose policy says `session: "required"` sends a member who never agreed, or agreed
+to older versions than the dates at the top of `src/lib/legal/*.md`, to `/setup/terms` first. unset.sh never sees the
+email address and sends no mail: backend asks the member's sign-in server and passes on its answer (`email`). The same
+routes send a member whose server says "not confirmed" to `/setup/email` (`src/lib/server/sign-in/email-gate.ts`).
+That page explains that the sign-in server confirms the email, offers **Check again** (`POST /setup/email`, which asks
+that server now and carries on to `/setup/continue` once it says confirmed) and **Sign out**. Both pages' policy is
+`session: "onboarding"`: they need a member, and the gates do not apply to them. Pages anyone may see, sign-in,
+sign-out and health are not gated. A member the server cannot judge (`unknown`: a sign-in from before unset.sh asked
+to read the email, or a server that has not answered yet) is let through: the gate keeps out unconfirmed accounts,
+and backend still authorises every operation.
 
 ## The image
 

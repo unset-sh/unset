@@ -1,0 +1,80 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.authSpaces",
+  "defs": {
+    "main": {
+      "type": "permission-set",
+      "title": "unset.sh private pages and connections",
+      "detail": "Keep your drafts, private pages, follows, friends, the people you chose, blocks and settings in your unset.sh spaces, send follow and friend requests, and read the pages people share with you.",
+      "description": "What an app needs for an account's unset.sh spaces (atproto permissioned spaces, @atproto/oauth-scopes 0.6.0 space permissions). The PDS resolves this set when it issues each token, so a space type added here later is covered at the member's next token refresh with no new consent. Sits at sh.unset so it may name every sh.unset.space.* type (a set only covers NSIDs under its own group).",
+      "permissions": [
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.private",
+          "authority": "self",
+          "manage": ["create"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.followers",
+          "authority": "self",
+          "manage": ["create", "update"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.friends",
+          "authority": "self",
+          "manage": ["create", "update"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.chosen",
+          "authority": "self",
+          "manage": ["create", "update"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.inbox",
+          "authority": "self",
+          "action": ["read", "delete"],
+          "collection": ["sh.unset.graph.followRequest", "sh.unset.graph.friendRequest", "sh.unset.graph.notice"],
+          "manage": ["create", "update"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.inbox",
+          "authority": "*",
+          "action": ["create", "update", "delete"],
+          "collection": ["sh.unset.graph.followRequest", "sh.unset.graph.friendRequest", "sh.unset.graph.notice"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.followers",
+          "authority": "*",
+          "action": ["read"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.friends",
+          "authority": "*",
+          "action": ["read"]
+        },
+        {
+          "type": "permission",
+          "resource": "space",
+          "spaceType": "sh.unset.space.chosen",
+          "authority": "*",
+          "action": ["read"]
+        }
+      ]
+    }
+  }
+}

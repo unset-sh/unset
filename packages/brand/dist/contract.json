@@ -96,8 +96,8 @@
         "theme"
       ],
       "values": {
-        "light": "#f5f5f5",
-        "dark": "#1c1c1c"
+        "light": "#f2f6f7",
+        "dark": "#161d20"
       }
     },
     {
@@ -113,20 +113,6 @@
       "ref": "palette.ground"
     },
     {
-      "id": "palette.surface-raised",
-      "type": "color",
-      "kind": "primitive",
-      "status": "working",
-      "usage": "Raw value backing color.surface-raised. Consume its semantic or component role in UI.",
-      "sourceIds": [
-        "theme"
-      ],
-      "values": {
-        "light": "#fafafa",
-        "dark": "#242424"
-      }
-    },
-    {
       "id": "color.surface-raised",
       "type": "color",
       "kind": "semantic",
@@ -136,7 +122,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "palette.surface-raised"
+      "ref": "color.surface-card"
     },
     {
       "id": "palette.surface-card",
@@ -148,8 +134,8 @@
         "theme"
       ],
       "values": {
-        "light": "#fff",
-        "dark": "#2b2b2b"
+        "light": "#ffffff",
+        "dark": "#232a2c"
       }
     },
     {
@@ -174,8 +160,8 @@
         "theme"
       ],
       "values": {
-        "light": "#e8e8e8",
-        "dark": "#161616"
+        "light": "#e8eeef",
+        "dark": "#31383a"
       }
     },
     {
@@ -200,8 +186,8 @@
         "theme"
       ],
       "values": {
-        "light": "#171717",
-        "dark": "#ededed"
+        "light": "#12181b",
+        "dark": "#e8eeef"
       }
     },
     {
@@ -226,8 +212,8 @@
         "theme"
       ],
       "values": {
-        "light": "#5a5a5a",
-        "dark": "#b0b0b0"
+        "light": "#555b5d",
+        "dark": "#abb2b3"
       }
     },
     {
@@ -252,8 +238,8 @@
         "theme"
       ],
       "values": {
-        "light": "#d7d7d7",
-        "dark": "#3a3a3a"
+        "light": "#d7dedf",
+        "dark": "#3b4244"
       }
     },
     {
@@ -277,7 +263,10 @@
       "sourceIds": [
         "theme"
       ],
-      "value": "#858585"
+      "values": {
+        "light": "#7e8486",
+        "dark": "#82898b"
+      }
     },
     {
       "id": "color.line-strong",
@@ -457,7 +446,7 @@
         "theme"
       ],
       "values": {
-        "light": "#78591e",
+        "light": "#986107",
         "dark": "#d2af67"
       }
     },
@@ -574,7 +563,7 @@
       ],
       "values": {
         "light": "#fff",
-        "dark": "#161616"
+        "dark": "#11171a"
       }
     },
     {
@@ -598,7 +587,7 @@
       "sourceIds": [
         "theme"
       ],
-      "value": ".25rem"
+      "value": ".3125rem"
     },
     {
       "id": "radius.base",
@@ -634,6 +623,165 @@
         "theme"
       ],
       "ref": "dimension.control-height"
+    },
+    {
+      "id": "palette.popover",
+      "type": "color",
+      "kind": "primitive",
+      "status": "working",
+      "usage": "Raw value backing color.popover: menus, selects and popovers, one step above the card.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "#ffffff",
+        "dark": "#2c3335"
+      }
+    },
+    {
+      "id": "palette.accent",
+      "type": "color",
+      "kind": "primitive",
+      "status": "working",
+      "usage": "Raw value backing color.accent: hover, highlighted rows and pressed toggles.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "#e1e8e9",
+        "dark": "#3a4143"
+      }
+    },
+    {
+      "id": "palette.sidebar",
+      "type": "color",
+      "kind": "primitive",
+      "status": "working",
+      "usage": "Raw value backing color.sidebar: the side column and app chrome, one step toward the text from the page.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "#ecf1f2",
+        "dark": "#1c2325"
+      }
+    },
+    {
+      "id": "palette.sidebar-accent",
+      "type": "color",
+      "kind": "primitive",
+      "status": "working",
+      "usage": "Raw value backing color.sidebar-accent: the selected sidebar item.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "#dde4e5",
+        "dark": "#2b3234"
+      }
+    },
+    {
+      "id": "palette.primary",
+      "type": "color",
+      "kind": "primitive",
+      "status": "working",
+      "usage": "Raw value backing color.primary: the soft ink fill of the one primary action. Dark is full ink: #abb1b3 matched muted text and read as disabled.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "#555c5e",
+        "dark": "#e8eeef"
+      }
+    },
+    {
+      "id": "palette.on-primary",
+      "type": "color",
+      "kind": "primitive",
+      "status": "working",
+      "usage": "Raw value backing color.primary-foreground.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "#ffffff",
+        "dark": "#11171a"
+      }
+    },
+    {
+      "id": "type.weight.light",
+      "type": "number",
+      "kind": "semantic",
+      "status": "working",
+      "cssVariable": "--font-weight-light",
+      "usage": "The light weight. Dark is 20 lighter on the variable fonts (light text on dark reads bolder). Never write a literal weight.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "300",
+        "dark": "280"
+      }
+    },
+    {
+      "id": "type.weight.normal",
+      "type": "number",
+      "kind": "semantic",
+      "status": "working",
+      "cssVariable": "--font-weight-normal",
+      "usage": "The normal weight. Dark is 20 lighter on the variable fonts (light text on dark reads bolder). Never write a literal weight.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "400",
+        "dark": "380"
+      }
+    },
+    {
+      "id": "type.weight.medium",
+      "type": "number",
+      "kind": "semantic",
+      "status": "working",
+      "cssVariable": "--font-weight-medium",
+      "usage": "The medium weight. Dark is 20 lighter on the variable fonts (light text on dark reads bolder). Never write a literal weight.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "500",
+        "dark": "480"
+      }
+    },
+    {
+      "id": "type.weight.semibold",
+      "type": "number",
+      "kind": "semantic",
+      "status": "working",
+      "cssVariable": "--font-weight-semibold",
+      "usage": "The semibold weight. Dark is 20 lighter on the variable fonts (light text on dark reads bolder). Never write a literal weight.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "600",
+        "dark": "580"
+      }
+    },
+    {
+      "id": "type.weight.bold",
+      "type": "number",
+      "kind": "semantic",
+      "status": "working",
+      "cssVariable": "--font-weight-bold",
+      "usage": "The bold weight. Dark is 20 lighter on the variable fonts (light text on dark reads bolder). Never write a literal weight.",
+      "sourceIds": [
+        "design-system-2026-12"
+      ],
+      "values": {
+        "light": "700",
+        "dark": "680"
+      }
     },
     {
       "id": "color.background",
@@ -693,7 +841,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.surface-raised"
+      "ref": "palette.popover"
     },
     {
       "id": "color.popover-foreground",
@@ -717,7 +865,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.ink"
+      "ref": "palette.primary"
     },
     {
       "id": "color.primary-foreground",
@@ -729,7 +877,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.ground"
+      "ref": "palette.on-primary"
     },
     {
       "id": "color.secondary",
@@ -741,7 +889,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.surface-raised"
+      "ref": "color.surface-sunken"
     },
     {
       "id": "color.secondary-foreground",
@@ -789,7 +937,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.surface-raised"
+      "ref": "palette.accent"
     },
     {
       "id": "color.accent-foreground",
@@ -861,7 +1009,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.surface-sunken"
+      "ref": "palette.sidebar"
     },
     {
       "id": "color.sidebar-foreground",
@@ -909,7 +1057,7 @@
       "sourceIds": [
         "theme"
       ],
-      "ref": "color.surface-raised"
+      "ref": "palette.sidebar-accent"
     },
     {
       "id": "color.sidebar-accent-foreground",
@@ -1051,8 +1199,8 @@
         "extensions"
       ],
       "values": {
-        "light": "#525252",
-        "dark": "#c8c8c8"
+        "light": "#2b8dd1",
+        "dark": "#4ea3e3"
       }
     },
     {
@@ -1077,8 +1225,8 @@
         "extensions"
       ],
       "values": {
-        "light": "#85621f",
-        "dark": "#d8b66b"
+        "light": "#d77155",
+        "dark": "#cd7a44"
       }
     },
     {
@@ -1103,8 +1251,8 @@
         "extensions"
       ],
       "values": {
-        "light": "#536742",
-        "dark": "#a6ba8a"
+        "light": "#953660",
+        "dark": "#af5987"
       }
     },
     {
@@ -1129,8 +1277,8 @@
         "extensions"
       ],
       "values": {
-        "light": "#91584f",
-        "dark": "#d29b8e"
+        "light": "#8c78d3",
+        "dark": "#a08fe5"
       }
     },
     {
@@ -1155,8 +1303,8 @@
         "extensions"
       ],
       "values": {
-        "light": "#6c6558",
-        "dark": "#bfb29e"
+        "light": "#179e69",
+        "dark": "#279a69"
       }
     },
     {
@@ -1182,7 +1330,7 @@
       ],
       "values": {
         "light": "#fff",
-        "dark": "#161616"
+        "dark": "#11171a"
       }
     },
     {
@@ -1303,7 +1451,7 @@
       "sourceIds": [
         "extensions"
       ],
-      "ref": "color.primary-foreground"
+      "ref": "color.foreground"
     },
     {
       "id": "color.control-thumb",
@@ -1518,20 +1666,6 @@
       "ref": "dimension.control-gap"
     },
     {
-      "id": "palette.interaction-surface",
-      "type": "color",
-      "kind": "primitive",
-      "status": "working",
-      "usage": "Raw value backing color.interaction-surface. Consume its semantic or component role in UI.",
-      "sourceIds": [
-        "component-rules"
-      ],
-      "values": {
-        "light": "#e6e6e6",
-        "dark": "#383838"
-      }
-    },
-    {
       "id": "color.interaction-surface",
       "type": "color",
       "kind": "semantic",
@@ -1541,7 +1675,7 @@
       "sourceIds": [
         "component-rules"
       ],
-      "ref": "palette.interaction-surface"
+      "ref": "color.accent"
     },
     {
       "id": "space.1",
@@ -1709,8 +1843,8 @@
         "syntax"
       ],
       "values": {
-        "light": "#171717",
-        "dark": "#ededed"
+        "light": "#12181b",
+        "dark": "#e8eeef"
       }
     },
     {
@@ -1787,8 +1921,8 @@
         "syntax"
       ],
       "values": {
-        "light": "#675744",
-        "dark": "#dccba6"
+        "light": "#5b4481",
+        "dark": "#ccb9f1"
       }
     },
     {
@@ -1813,8 +1947,8 @@
         "syntax"
       ],
       "values": {
-        "light": "#675744",
-        "dark": "#dccba6"
+        "light": "#5b4481",
+        "dark": "#ccb9f1"
       }
     },
     {
@@ -1839,8 +1973,8 @@
         "syntax"
       ],
       "values": {
-        "light": "#795718",
-        "dark": "#d8b66b"
+        "light": "#2f6e9e",
+        "dark": "#7aaad4"
       }
     },
     {
@@ -1865,8 +1999,8 @@
         "syntax"
       ],
       "values": {
-        "light": "#5f5f5f",
-        "dark": "#929292"
+        "light": "#5a6062",
+        "dark": "#a2a9ab"
       }
     },
     {
@@ -1891,8 +2025,8 @@
         "syntax"
       ],
       "values": {
-        "light": "#626262",
-        "dark": "#b7b7b7"
+        "light": "#5d6365",
+        "dark": "#b2b9ba"
       }
     },
     {
@@ -1908,20 +2042,6 @@
       "ref": "palette.syntax.punctuation"
     },
     {
-      "id": "palette.syntax.background",
-      "type": "color",
-      "kind": "primitive",
-      "status": "working",
-      "usage": "Raw value backing code.background. Consume its semantic or component role in UI.",
-      "sourceIds": [
-        "syntax"
-      ],
-      "values": {
-        "light": "#e8e8e8",
-        "dark": "#161616"
-      }
-    },
-    {
       "id": "code.background",
       "type": "color",
       "kind": "semantic",
@@ -1931,7 +2051,7 @@
       "sourceIds": [
         "syntax"
       ],
-      "ref": "palette.syntax.background"
+      "ref": "color.muted"
     },
     {
       "id": "dimension.control-font-size",
@@ -1967,7 +2087,7 @@
       "sourceIds": [
         "icon-contract"
       ],
-      "value": 2
+      "value": 1.75
     },
     {
       "id": "icon.stroke-width",
@@ -3104,6 +3224,11 @@
       "id": "brand-repo-readme",
       "kind": "repository-record",
       "path": "docs/decisions/0001-contract-and-guide.md"
+    },
+    {
+      "id": "design-system-2026-12",
+      "kind": "repository-record",
+      "path": "docs/decisions/0003-design-system-carry-back.md"
     }
   ],
   "version": "0.1.1"

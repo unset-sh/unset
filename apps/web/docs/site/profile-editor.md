@@ -15,12 +15,18 @@ The editor is the page at `/me/@<actor>`, in
 
 ## Edit mode and the public view
 
-The header shows your name with your handle under it, and at the far end of the row two links, **Edit** (with a
-pencil) and **Public** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
+The header shows your name with your page's public address under it (`/@your-handle`, with a button that copies
+it), and at the far end of the row two links, **Edit** (with a pencil) and **Preview** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
 your own page; a visitor's header has the name and handle alone. Brand's profile header recipe lays the row out.
 
-- **Edit** shows your cards as drafts. Nothing you change is stored until you save.
-- **Public** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your
+- Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
+  avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
+- Each saved card's menu has **Who sees this**: Same as page, Everyone, Signed-in members, or Only me. A card shows
+  only to viewers both its own level and the page's allow. A card that is not public moves into your private space
+  on your own PDS at once, where nobody but you and unset can read it. Save a card's other changes first.
+- **Edit** shows your cards as drafts. Nothing you change is stored until you save, and a save is public at once:
+  there is no separate publish step. The editor's own address is `/me/@your-handle`; `/me/@<your DID>` goes there.
+- **Preview** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your
   own read of the page, so a card a visitor can't see is not shown there. You can't edit in this view, and your
   drafts are kept while you look.
 
@@ -62,7 +68,7 @@ or its handles to resize it; Escape cancels the drag.
 
 Right-click a card to open its menu
 (`src/lib/components/profile/card-actions.ts`, `card-menu.svelte`). Inside a text card's words the menu starts with
-Cut, Copy, Paste, Select all, the Markdown rows, **Add line above**, **Add line below** and **Turn into**; hold Shift to get the browser's own menu, with
+Cut, Copy, Paste, Select all, the Markdown rows and **Turn into**; hold Shift to get the browser's own menu, with
 spelling suggestions.
 
 - First row: the card's form or add row (for example "Add link", "Edit code…"). Text cards have **Edit as
@@ -75,7 +81,7 @@ spelling suggestions.
   descriptions or Titles only. Pictures: One picture, Carousel or Mosaic.
 - **Style**: Filled, Outlined or Plain, limited to the styles that kind of card offers.
 - **Turn into**: only inside a text card's words. It changes the block under the caret into another block type
-  (`BLOCKS` in `src/lib/components/ui/markdown-editor/words-actions.ts`).
+  (`BLOCKS` in `src/lib/components/markdown-editor/words-actions.ts`).
 - **Delete card**.
 
 Right-clicking an item inside a card (a link, a button, a skill, a project, a picture) puts that item's rows first:
@@ -97,23 +103,6 @@ says so ("Links, 1 wide, 2 tall added. Not saved yet."). Focus then goes where y
 
 A new card of any kind but text is saved even when its lists are empty. Visitors don't see a card until it has
 something to show. Pictures and code cards start Outlined, as those kinds don't come Filled.
-
-## Writing in a text card
-
-A text card's words are blocks: paragraphs, headings, list items, quotes, code blocks and dividers. Typing `/` on an
-empty line opens the block menu.
-
-- **Click the words** to put the caret there and write.
-- **Click a block's box**, beside or around its words (for example to the right of a short line), to select the
-  whole block. Hold and drag it to move it; a line shows where it will land. A block can be dragged straight away,
-  with no click first. A list item moves on its own, a quote moves with everything in it. Clicking an empty line
-  puts the caret in it, and a table's cells are always written in.
-- **Alt + Up / Alt + Down** move the block under the caret, or the selected block, one place. A list item moves
-  within its list. The caret moves with it.
-- **Add line above** and **Add line below** in the right-click menu add an empty line next to the block under the
-  caret and put the caret in it. In a list, the new line is a new item.
-
-Delete removes a selected block, and Ctrl + C copies it.
 
 ## Editing items, by kind of card
 
@@ -201,17 +190,17 @@ A save can fail in these ways; in each, your changes stay on the page.
 
 ### Where the code is
 
-| Path                                                          | What it holds                                                                                                                 |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/(app)/me/@[actor=actor]/+page.svelte`             | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
-| `…/+page.server.ts`, `save-form.ts`                           | The load, and the `save` action that reads the form.                                                                          |
-| `…/drafts.ts`                                                 | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
-| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`     | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
-| `src/lib/card-board/`                                         | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
-| `src/lib/card-board/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
-| `src/lib/card-board/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
-| `src/lib/components/profile/`                                 | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
-| `src/lib/components/ui/markdown-editor/`                      | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.          |
+| Path                                                             | What it holds                                                                                                                 |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
+| `…/+page.server.ts`, `save-form.ts`                              | The load, and the `save` action that reads the form.                                                                          |
+| `…/drafts.ts`                                                    | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
+| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`        | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
+| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
+| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
+| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
+| `src/lib/components/profile/`                                    | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
+| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.          |
 
 ### Drawing pictures
 
@@ -294,10 +283,10 @@ The route's work is in `receive.ts`, with its numbers in `limits.ts`:
 From `apps/web`:
 
 ```sh
-bunx --bun vitest run src/lib/card-board src/lib/components/profile src/lib/components/ui/markdown-editor "src/routes/(app)/me"
+bunx --bun vitest run src/lib/card-board src/lib/components/profile "src/routes/(app)/me"
 bun run check
 ```
 
-The first covers layout, packing, drag, content limits, menu rows, moving a text card's blocks and adding a line, drafts, the save form, refusals and selection. The
+The first covers layout, packing, drag, content limits, menu rows, drafts, the save form, refusals and selection. The
 second runs the type check, the import boundaries and the build. Keyboard, focus and screen-reader behaviour have no
 automated browser test here; check them by hand in both themes.

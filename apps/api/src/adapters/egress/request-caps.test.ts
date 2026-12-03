@@ -1,7 +1,7 @@
-// Request body caps (ADR 0070 point 8): every policy sends at most 1 MiB unless it names more, and only three do, each
+// Request body caps: every policy sends at most 1 MiB unless it names more, and only three do, each
 // for one call or one internal origin. Each cap is tested with what normal use sends (it fits) and one byte past it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { libraryFetch } from "./library-fetch.ts";
+import { KEY_COPY_READ, libraryFetch } from "./library-fetch.ts";
 import {
   atproto,
   atprotoBlobUpload,
@@ -31,13 +31,18 @@ let http: FakeServer;
 let https: FakeServer;
 /** Every fake answer counts the bytes it read, so a passing case proves the whole body arrived. */
 let received = 0;
+/** Whether any request reached the fake with the key copy's marker, which must never leave this process. */
+let seenKeyCopyHeader = false;
 beforeAll(async () => {
   const count = (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => {
     received = 0;
+    if (req.headers[KEY_COPY_READ] !== undefined) seenKeyCopyHeader = true;
     req.on("data", (chunk: Buffer) => {
       received += chunk.length;
     });
-    req.on("end", () => res.end("ok"));
+    // `?answer=<n>` answers n bytes, for the response caps.
+    const answer = Number(new URL(req.url ?? "/", "https://x").searchParams.get("answer") ?? Number.NaN);
+    req.on("end", () => res.end(Number.isInteger(answer) ? Buffer.alloc(answer) : "ok"));
   };
   http = await httpServer(count);
   https = await httpsServer(tls, count);
@@ -84,7 +89,7 @@ describe("request body caps", () => {
     );
   });
 
-  test("caps.review: a 60,000,000-byte upload reaches review; past 66 MiB is refused (ADR 0076)", async () => {
+  test("caps.review: a 60,000,000-byte upload reaches review; past 66 MiB is refused", async () => {
     const policy = internalPolicy("review", ["http://review:8080"], REQUEST_BODY_CEILING);
     expect(policy).toEqual({
       name: "review",
@@ -97,14 +102,14 @@ describe("request body caps", () => {
     expect(await send(policy, "http://review:8080/v1/process", 66 * MiB + 1)).toBe("egress.too_large");
   });
 
-  test("caps.object_store: a 5,000,000-byte main version is stored; past 5 MiB is refused (ADR 0088)", async () => {
+  test("caps.object_store: a 5,000,000-byte main version is stored; past 5 MiB is refused", async () => {
     const policy = internalPolicy("object-store", ["http://objects:8333"], PICTURE_HOP_BYTES);
     expect(policy.requestBytes).toBe(5 * MiB);
     expect(await send(policy, "http://objects:8333/unset-private/drafts/k", 5_000_000)).toBe("sent");
     expect(await send(policy, "http://objects:8333/unset-private/drafts/k", 5 * MiB + 1)).toBe("egress.too_large");
   });
 
-  test("caps.blob_upload: uploadBlob alone carries 5 MiB; any other atproto call keeps 1 MiB (ADR 0088)", async () => {
+  test("caps.blob_upload: uploadBlob alone carries 5 MiB; any other atproto call keeps 1 MiB", async () => {
     expect(atprotoBlobUpload).toEqual({ name: "atproto-upload", kind: "public", requestBytes: 5 * MiB });
     const fetch = libraryFetch(guardOn(https.port));
     const post = async (path: string, bytes: number, method = "POST") => {
@@ -121,6 +126,26 @@ describe("request body caps", () => {
     expect(await post("/xrpc/com.atproto.repo.createRecord", MiB + 1)).toBe("egress.too_large");
     expect(await post(`${UPLOAD}/extra`, MiB + 1)).toBe("egress.too_large");
     expect(await post(`/x${UPLOAD}`, MiB + 1)).toBe("egress.too_large");
+  });
+
+  test("caps.space_blob: only the key copy's getBlob answers up to 5 MiB; a picture's and any other keep 1 MiB", async () => {
+    const fetch = libraryFetch(guardOn(https.port));
+    const get = async (path: string, bytes: number, keyCopy = false) => {
+      try {
+        const headers = keyCopy ? { [KEY_COPY_READ]: "1" } : undefined;
+        const res = await fetch(`https://bsky.social${path}?answer=${bytes}`, { method: "GET", headers });
+        return (await res.arrayBuffer()).byteLength === bytes ? "read" : `status ${res.status}`;
+      } catch (error) {
+        return error instanceof NetGuardError ? error.code : String(error);
+      }
+    };
+    const BLOB = "/xrpc/com.atproto.space.getBlob";
+    expect(await get(BLOB, 5 * MiB, true)).toBe("read");
+    expect(await get(BLOB, 5 * MiB + 1, true)).toBe("egress.too_large");
+    expect(await get(BLOB, MiB)).toBe("read");
+    expect(await get(BLOB, MiB + 1)).toBe("egress.too_large");
+    expect(await get("/xrpc/com.atproto.space.getRecord", MiB + 1, true)).toBe("egress.too_large");
+    expect(seenKeyCopyHeader).toBe(false);
   });
 
   test("caps.ceiling: no policy may name more than 66 MiB, however it is built", async () => {

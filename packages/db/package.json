@@ -9,7 +9,7 @@
     "check": "tsc -p ."
   },
   "dependencies": {
-    "drizzle-orm": "1.0.0-rc.6"
+    "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

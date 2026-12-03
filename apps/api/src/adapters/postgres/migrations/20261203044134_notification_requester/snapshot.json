@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3850f51d-1eee-44c8-ae84-f75dca38f755",
+  "prevIds": [
+    "78e7a690-ccd6-4759-92d6-f7a8d2a1e352"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "requester_session_id"
+      ],
+      "writes": [
+        "s|col|app.notification.requester_session_id",
+        "n|col|app.notification.requester_session_id",
+        "e|col|app.notification.requester_session_id"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "requester_session_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

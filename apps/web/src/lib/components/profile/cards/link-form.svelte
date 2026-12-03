@@ -6,15 +6,15 @@
   under it while it holds the value that was refused, unless the member's own check says something else.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import { tick, untrack } from "svelte";
   import type { LinkIconName, LinkItem } from "#lib/card-board/cards.ts";
   import { LINK_ICON_NAMES, LINKS_LIMITS, linkErrors, linkFields, linkOf } from "#lib/card-board/content.ts";
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
-  import * as Popover from "#lib/components/ui/popover/index.js";
-  import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
+  import * as ToggleGroup from "@unset-sh/ui/components/ui/toggle-group/index.js";
   import { linkIcon } from "./bodies.ts";
 
   let {
@@ -126,8 +126,8 @@
   </Field.Group>
   <div class="flex justify-end gap-2">
     <Popover.Close>
-      {#snippet child({ props })}<Button {...props} variant="outline" size="sm">Cancel</Button>{/snippet}
+      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
     </Popover.Close>
-    <Button type="submit" size="sm">Done</Button>
+    <IconButton type="submit" icon="done" label="Done" />
   </div>
 </form>

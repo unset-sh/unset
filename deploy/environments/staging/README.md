@@ -84,24 +84,24 @@ as 65532; Traefik runs as 65534. Check the pinned infrastructure images' runtime
 their files.
 Do not put secrets in `staging.env`, shell arguments, Compose values or captured logs.
 
-| File in the secret directory                      | Consumer and content                                                                                    |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `postgres-password`                               | Postgres superuser password                                                                             |
-| `openfga-db-password`                             | OpenFGA database-role password; matches its datastore URI                                               |
-| `pg-migrator-password`                            | Product database owner's password, at least 16 bytes                                                    |
-| `pg-backend-password`, `pg-backend-auth-password` | Separate runtime-role passwords; printable ASCII, at least 16 bytes                                     |
-| `openfga-config.yaml`                             | OpenFGA datastore URI and preshared-key configuration, described below                                  |
-| `openfga-key`                                     | The same preshared key for API and first-boot administration, at least 16 bytes                         |
-| `better-auth-secret`                              | Application-session signing secret, at least 32 bytes                                                   |
-| `seal-keyring.json`                               | Sealing keyring accepted by the [API keyring parser](../../../../apps/api/src/adapters/seal/keyring.ts) |
-| `atproto-oauth-keyset.json`                       | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                      |
-| `api.crt`, `api.key`                              | API server certificate/key, DNS SAN `api`, server-auth usage                                            |
-| `server-ca.crt`                                   | CA trusted by web for the API server certificate                                                        |
-| `web.crt`, `web.key`                              | Web's separate client certificate/key, client-auth usage                                                |
-| `client-ca.crt`                                   | CA trusted by API for web's client certificate                                                          |
-| `openfga.crt`, `openfga.key`                      | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                 |
-| `openfga-ca.crt`                                  | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                     |
-| `desec-token`                                     | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                |
+| File in the secret directory                                          | Consumer and content                                                                                    |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `postgres-password`                                                   | Postgres superuser password                                                                             |
+| `openfga-db-password`                                                 | OpenFGA database-role password; matches its datastore URI                                               |
+| `pg-migrator-password`                                                | Product database owner's password, at least 16 bytes                                                    |
+| `pg-backend-password`, `pg-backend-auth-password`, `pg-door-password` | Separate runtime-role passwords (`pg-door-password`: the chat door); printable ASCII, at least 16 bytes |
+| `openfga-config.yaml`                                                 | OpenFGA datastore URI and preshared-key configuration, described below                                  |
+| `openfga-key`                                                         | The same preshared key for API and first-boot administration, at least 16 bytes                         |
+| `better-auth-secret`                                                  | Application-session signing secret, at least 32 bytes                                                   |
+| `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../../packages/seal/src/keyring.ts)         |
+| `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                      |
+| `api.crt`, `api.key`                                                  | API server certificate/key, DNS SAN `api`, server-auth usage                                            |
+| `server-ca.crt`                                                       | CA trusted by web for the API server certificate                                                        |
+| `web.crt`, `web.key`                                                  | Web's separate client certificate/key, client-auth usage                                                |
+| `client-ca.crt`                                                       | CA trusted by API for web's client certificate                                                          |
+| `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                 |
+| `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                     |
+| `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                |
 
 Provision the internal certificates with your existing PKI procedure and renew them before expiry.
 Traefik's Let's Encrypt certificate does not replace these mTLS and internal-service certificates.

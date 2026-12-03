@@ -1,8 +1,8 @@
-// Review-found gaps (P1.18): expected classes written out by hand, so deleting or narrowing a table row turns a test
+// Review-found gaps: expected classes written out by hand, so deleting or narrowing a table row turns a test
 // red, plus the resolver and lookup cases a review proved by running code.
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { classifyAddress, isInternalName, NetGuardError } from "./index.ts";
-// The seamed entry: these cases stub the resolver, which the package entry no longer accepts (P2.01m).
+// The seamed entry: these cases stub the resolver, which the package entry no longer accepts.
 import { resolveVettedWith as resolveVetted } from "./resolve.ts";
 
 afterEach(() => {

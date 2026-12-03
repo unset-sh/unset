@@ -9,16 +9,23 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the worker's production tree is installed.
 COPY apps/api/package.json apps/api/
+COPY apps/chat/package.json apps/chat/
+COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
+COPY apps/indexer/package.json apps/indexer/
 COPY apps/web/package.json apps/web/
-COPY packages/access/package.json packages/access/
+COPY packages/authz/package.json packages/authz/
 COPY packages/avatar/package.json packages/avatar/
 COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
+COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lexicons/package.json packages/lexicons/
+COPY packages/lex/package.json packages/lex/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
+COPY packages/seal/package.json packages/seal/
+COPY packages/server-kit/package.json packages/server-kit/
+COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/image-worker
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime

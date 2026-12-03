@@ -74,7 +74,8 @@ function expected(table: PgTable) {
 
 /** The same shape, read from the migrated database. */
 async function catalog(schema: string, name: string): Promise<ReturnType<typeof expected>> {
-  const rel = `'${schema}.${name}'::regclass`;
+  // Quoted, so a camel-case name (Better Auth's `twoFactor`) is not folded to lower case.
+  const rel = `'${schema}."${name}"'::regclass`;
   const rows = async (query: string) =>
     (await postgres.sql(database, query))
       .split("\n")
@@ -139,7 +140,7 @@ describe("the Drizzle schemas describe the migrated database", () => {
     }
   }
 
-  test("every table in the app and auth schemas is declared", async () => {
+  test("every table in the app, door, appview and auth schemas is declared", async () => {
     const declared = [...tablesOf(appSchema), ...tablesOf(authSchema)].map((t) => {
       const { schema, name } = getTableConfig(t);
       return `${schema}.${name}`;
@@ -148,7 +149,7 @@ describe("the Drizzle schemas describe the migrated database", () => {
       await postgres.sql(
         database,
         `SELECT table_schema || '.' || table_name FROM information_schema.tables
-          WHERE table_schema IN ('app', 'auth') AND table_type = 'BASE TABLE' ORDER BY table_schema || '.' || table_name COLLATE "C"`,
+          WHERE table_schema IN ('app', 'appview', 'auth', 'door') AND table_type = 'BASE TABLE' ORDER BY table_schema || '.' || table_name COLLATE "C"`,
       )
     ).split("\n");
     expect(declared.sort((a, b) => (a < b ? -1 : 1))).toEqual(real);

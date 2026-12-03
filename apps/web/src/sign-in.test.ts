@@ -3,16 +3,27 @@
 // browser is played by hand: each request sends exactly the cookies
 // a browser would, so every cookie the server sets or clears is checked. With no build this file fails, never skips.
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 
 const WEB = join(import.meta.dirname, "..");
+/** The versions web serves now: the dates at the top of its legal files. */
+const versionOf = (name: string) =>
+  /^---\nversion: (\d{4}-\d{2}-\d{2})\n/.exec(readFileSync(join(WEB, `src/lib/legal/${name}.md`), "utf8"))?.[1] ?? "";
+const CURRENT_LEGAL = { terms: versionOf("terms"), privacy: versionOf("privacy") };
 const HOST = "unset.test";
 const ORIGIN = `https://${HOST}`;
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+/** Another member, whose public page the fake backend also answers (with handle.invalid, so its address is the DID). */
+const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+/** The blob CID the fake backend names for any chosen avatar. */
+const CHOSEN = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
+const CHAT = "https://chat.unset.test";
+const STATE = "s".repeat(43);
+const TICKET = "eyJ0aWNrZXQiOnRydWV9.c2lnbmF0dXJl";
 const AUTHORIZE = "https://pds.example/oauth/authorize?request_uri=urn%3Aexample";
 const CLIENT_METADATA = {
   client_id: `${ORIGIN}/oauth-client-metadata.json`,
@@ -41,8 +52,16 @@ const state = {
   started: [] as { handle: string; nonce: string }[],
   tokens: new Set<string>(),
   displayName: undefined as string | undefined,
+  avatar: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
+  preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
+  passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
+  /** The legal versions the member agreed to; the current ones by default, so other tests pass the terms gate. */
+  legal: CURRENT_LEGAL as { terms: string; privacy: string } | null,
+  /** The member's Search and AI choices, as `/me/discoverability` keeps them. */
+  search: { searchEngines: false, aiSearch: false } as Record<string, unknown>,
+  searchRecordBroken: false,
   documents: [
     {
       rkey: "3jzfcijpj2z2a",
@@ -69,6 +88,22 @@ const state = {
   notifications: [] as { id: string; reason: string; topic: null; sentAt: string; seen: boolean }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
   notificationsMissing: false,
+  /** Whether `/users/:actor/profile` says the caller may not read the cards. */
+  restricted: false,
+  /** What `POST /me/chat/tickets` refuses with, as status and code; null signs a ticket. */
+  ticketRefusal: null as [number, string] | null,
+  /** What `GET /me/chat/count` answers: a count, null, or a failure. */
+  chatCount: 0 as number | null | "broken",
+  /** GET /me/chat/setup's state; null answers as a route the API does not have. */
+  chatSetup: null as string | null,
+  /** Whether the member's email is confirmed, as `/me/session` says, and what `POST /me/email/check` finds. */
+  email: "confirmed" as string,
+  /**
+   * The DID `/me/session` answers. Web's per-member write limit is keyed on it, so a block that posts many forms signs
+   * in as its own member and leaves the others' bucket alone.
+   */
+  sessionDid: DID,
+  emailCheck: undefined as { status: number; body: unknown } | undefined,
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -96,6 +131,15 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (typeof result.sessionToken === "string") state.tokens.add(result.sessionToken);
     return json(200, result);
   }
+  if (method === "GET" && decodeURIComponent(path) === `/users/${OTHER}/profile`) {
+    return json(200, {
+      did: OTHER,
+      handle: "handle.invalid",
+      cards: [],
+      ...(state.restricted ? { restricted: true } : {}),
+      search: { indexable: false },
+    });
+  }
   if (method === "GET" && decodeURIComponent(path) === `/users/${DID}/profile`) {
     if (state.publicPageBroken) return problem(503, "pds_unreachable");
     const shown = state.publicPage;
@@ -105,7 +149,9 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "alice.example.com",
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
-      cards: [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      ...(state.restricted ? { restricted: true } : {}),
+      search: { indexable: false },
     });
   }
   const live = token !== undefined && state.tokens.has(token);
@@ -115,12 +161,25 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return { status: 204, body: undefined, type: "" };
   }
   if (!live) return problem(401, "no_session");
-  if (method === "GET" && path === "/me/session") return json(200, { did: DID, expiresAt: state.expiresAt });
+  if (method === "GET" && path === "/me/session") {
+    return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email, legal: state.legal });
+  }
+  if (method === "GET" && path === "/me/sign-in-server") return json(200, { server: "https://pds.example" });
+  if (method === "PUT" && path === "/me/legal") {
+    state.legal = body as { terms: string; privacy: string };
+    return { status: 204, body: undefined, type: "" };
+  }
+  if (method === "POST" && path === "/me/email/check") {
+    const checked = state.emailCheck ?? { status: 200, body: { email: state.email } };
+    if (checked.status === 200) state.email = (checked.body as { email: string }).email;
+    return checked.status === 200 ? json(200, checked.body) : { ...checked, type: "application/problem+json" };
+  }
   const profile = () => ({
     did: DID,
     handle: "alice.example.com",
     ...(state.displayName ? { displayName: state.displayName } : {}),
     ...(state.description ? { description: state.description } : {}),
+    ...(state.avatar ? { avatar: state.avatar } : {}),
   });
   if (method === "GET" && path === "/me/profile") {
     return state.profileReadBroken ? problem(500, "failed") : json(200, profile());
@@ -134,7 +193,26 @@ function answer(method: string, path: string, token: string | undefined, body: R
     }
     if (body.displayName !== undefined) state.displayName = body.displayName || undefined;
     if (body.description !== undefined) state.description = body.description || undefined;
+    if (body.avatar !== undefined) state.avatar = body.avatar === null ? undefined : CHOSEN;
     return json(200, profile());
+  }
+  if (method === "POST" && path === "/me/chat/tickets") {
+    if (state.ticketRefusal !== null) return problem(...state.ticketRefusal);
+    return body.state === STATE ? json(201, { ticket: TICKET }) : problem(422, "invalid_request");
+  }
+  if (method === "GET" && path === "/me/chat/setup" && state.chatSetup !== null) {
+    return json(200, { state: state.chatSetup });
+  }
+  if (method === "GET" && path === "/me/chat/count") {
+    return state.chatCount === "broken" ? problem(500, "failed") : json(200, { unread: state.chatCount });
+  }
+  if (method === "POST" && path === "/me/passkey-assertions/options") {
+    return json(201, { options: { challenge: "Y2hhbGxlbmdl" }, ceremony: "ceremony-1" });
+  }
+  if (method === "POST" && path === "/me/passkey-assertions") {
+    return (body as { ceremony?: string }).ceremony === "ceremony-1"
+      ? { status: 204, body: undefined, type: "" }
+      : problem(400, "ceremony_expired");
   }
   if (path.startsWith("/me/notifications") && state.notificationsMissing) return problem(404, "not_found");
   if (method === "GET" && path === "/me/notifications") {
@@ -150,7 +228,27 @@ function answer(method: string, path: string, token: string | undefined, body: R
     state.notifications = state.notifications.filter((entry) => !ids.includes(entry.id));
     return { status: 204, body: undefined, type: "" };
   }
+  if (method === "GET" && path === "/me/inbox") {
+    return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
+  }
+  if (method === "GET" && /^\/users\/did:[^/]+\/relationship$/.test(path)) {
+    return json(200, { follow: "none", friend: "none" });
+  }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
+  const preferences = () => ({
+    friendRequests: "anyone",
+    followerCount: "only-me",
+    ...state.preferences,
+  });
+  if (method === "GET" && path === "/me/passkeys") return json(200, { data: state.passkeys });
+  if (method === "GET" && path === "/me/confirmation-methods") {
+    return json(200, { passkeys: state.passkeys.length, authenticator: false, backupCodes: 0, email: null });
+  }
+  if (method === "GET" && path === "/me/preferences") return json(200, preferences());
+  if (method === "PATCH" && path === "/me/preferences") {
+    state.preferences = { ...state.preferences, ...(body as object) };
+    return json(200, preferences());
+  }
   if (method === "GET" && path === "/me/page/documents") {
     const cards = state.documents.map((document) => ({ kind: "text", ...document }));
     return json(200, { cards });
@@ -168,6 +266,19 @@ function answer(method: string, path: string, token: string | undefined, body: R
       .map(({ rkey, index }) => ({ rkey, index, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqj" }));
     const deleted = entries.filter((entry) => entry.remove).map(({ rkey, index }) => ({ rkey, index }));
     return json(200, { saved, deleted, conflicts: [], refused: [], unsaved: [] });
+  }
+  if (method === "GET" && path === "/me/discoverability") return json(200, state.search);
+  if (method === "PUT" && path === "/me/discoverability") {
+    const sent = body as unknown as Record<string, unknown>;
+    if (typeof sent.title === "string" && [...sent.title.trim()].length > 70) {
+      const refused = problem(400, "text_too_long");
+      return { ...refused, body: { ...refused.body, field: "title" } };
+    }
+    if (state.searchRecordBroken && (sent.searchEngines === true || sent.aiSearch === true)) {
+      return problem(503, "authorization_unavailable");
+    }
+    state.search = sent;
+    return json(200, sent);
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
@@ -193,10 +304,19 @@ class Browser {
 
   async call(
     path: string,
-    options: { method?: string; form?: Record<string, string> | URLSearchParams } = {},
+    options: {
+      method?: string;
+      form?: Record<string, string> | URLSearchParams;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<Answer> {
     const body = options.form === undefined ? undefined : new URLSearchParams(options.form).toString();
-    const headers: Record<string, string> = { host: HOST, "x-forwarded-for": clientAddress(), accept: "text/html" };
+    const headers: Record<string, string> = {
+      host: HOST,
+      "x-forwarded-for": clientAddress(),
+      accept: "text/html",
+      ...options.headers,
+    };
     if (this.jar.size > 0) headers.cookie = [...this.jar].map(([name, value]) => `${name}=${value}`).join("; ");
     if (body !== undefined) {
       headers.origin = ORIGIN;
@@ -289,6 +409,7 @@ beforeAll(async () => {
       TRUSTED_PROXY_HEADER: "x-forwarded-for",
       TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
       BACKEND_URL: `http://127.0.0.1:${backendPort}`,
+      CHAT_ORIGIN: CHAT,
     },
   });
   web.stdout?.on("data", (chunk: Buffer) => {
@@ -314,6 +435,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  state.legal = CURRENT_LEGAL;
   state.callbackResult = undefined;
   state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
   state.broken = false;
@@ -323,8 +445,19 @@ beforeEach(() => {
   state.profileReadDropped = false;
   state.notifications = [];
   state.notificationsMissing = false;
+  state.email = "confirmed";
+  state.sessionDid = DID;
+  state.emailCheck = undefined;
   state.publicPage = undefined;
   state.publicPageBroken = false;
+  state.restricted = false;
+  state.ticketRefusal = null;
+  state.chatCount = 0;
+  state.chatSetup = null;
+  state.avatar = undefined;
+  state.visibility = "public";
+  state.search = { searchEngines: false, aiSearch: false };
+  state.searchRecordBroken = false;
   state.calls.length = 0;
 });
 
@@ -399,7 +532,7 @@ describe("signing in", () => {
     const reads = state.calls.filter((c) => c.path.startsWith("/me/"));
     expect(reads.every((c) => c.authorization === `Bearer ${token}` && c.cookie === undefined)).toBe(true);
     // A signed-in member has nothing to sign in to.
-    expect((await browser.call("/login")).headers.location).toBe("/settings/profile");
+    expect((await browser.call("/login")).headers.location).toBe("/setup/continue");
   });
 
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
@@ -572,28 +705,164 @@ describe("who sees the profile", () => {
   });
 
   test("the_choice_is_shown_and_saved", async () => {
-    state.visibility = "signed-in";
+    state.visibility = "owner-only";
+    state.preferences = { publicFollows: false, publicFriends: false };
     const browser = await signedIn();
     const page = await browser.call("/settings/privacy");
     expect(page.status).toBe(200);
-    expect(page.body).toMatch(/value="signed-in"[^>]*checked/);
-    const saved = await browser.call("/settings/privacy", { form: { visibility: "owner-only" } });
+    // The older owner-only reads as Only me.
+    expect(page.body).toMatch(/value="only-me"[^>]*checked/);
+    const saved = await browser.call("/settings/privacy?/visibility", {
+      form: { visibility: "followers", lists: "", publicFriends: "on" },
+    });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
-    expect(state.visibility).toBe("owner-only");
+    expect(state.visibility).toBe("followers");
+    expect(state.preferences).toMatchObject({ publicFollows: false, publicFriends: true });
+  });
+
+  test("the_audience_saves_without_the_lists_when_the_form_did_not_show_them", async () => {
+    state.preferences = { publicFollows: true, publicFriends: true };
+    const browser = await signedIn();
+    const saved = await browser.call("/settings/privacy?/visibility", { form: { visibility: "public" } });
+    expect(saved.status).toBe(200);
+    expect(state.preferences).toMatchObject({ publicFollows: true, publicFriends: true });
   });
 
   test("a_level_the_page_does_not_offer_never_reaches_backend", async () => {
     state.visibility = "public";
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy", { form: { visibility: "friends" } });
+    const refused = await browser.call("/settings/privacy?/visibility", { form: { visibility: "signed-in" } });
     expect(refused.status).toBe(400);
     // The page is read again to show the form; nothing is sent to change it.
     expect(
       state.calls.filter((call) => call.path === "/me/page" && Object.keys(call.body as object).length > 0),
     ).toEqual([]);
     expect(state.visibility).toBe("public");
+  });
+});
+
+describe("first-run setup", () => {
+  test("a_sign_in_shows_the_roadmap_until_the_required_steps_are_saved_then_goes_home", async () => {
+    state.displayName = undefined;
+    state.passkeys = [];
+    state.legal = null;
+    const browser = await signedIn();
+    // A new member agrees to the terms first, then the roadmap leads on to the profile.
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/setup/terms");
+    expect((await browser.call("/setup/terms")).body).toContain("A few things to agree to");
+    expect((await browser.call("/setup/terms", { form: {} })).headers.location).toBe("/setup/profile");
+    const roadmap = await browser.call("/setup");
+    expect(roadmap.status).toBe(200);
+    expect(roadmap.body).toContain("Pick up where you left off");
+    // Saving the profile goes on to the privacy page, the rest of the profile step.
+    const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
+    expect(saved.headers.location).toBe("/setup/privacy");
+    // Saving privacy goes to the first required step left: the passkey.
+    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends", lists: "" } });
+    expect(privacy.headers.location).toBe("/setup/passkey");
+    expect((await browser.call("/setup")).body).toContain("Pick up where you left off");
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/home");
+    expect((await browser.call("/setup")).body).toContain("Your account is ready");
+  });
+
+  test("a_member_who_has_not_agreed_to_the_current_terms_agrees_first_and_the_versions_are_recorded", async () => {
+    state.legal = { terms: "2000-01-01", privacy: CURRENT_LEGAL.privacy };
+    const browser = await signedIn();
+    // Home is open to visitors, so the gate is on member pages only.
+    expect((await browser.call("/settings/profile")).headers.location).toBe("/setup/terms");
+    const page = await browser.call("/setup/terms");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Our terms have changed");
+    const agreed = await browser.call("/setup/terms", { form: {} });
+    expect(agreed.status).toBe(303);
+    expect(state.legal).toEqual(CURRENT_LEGAL);
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  test("home_reminds_a_member_with_setup_left_and_the_email_page_links_their_server", async () => {
+    state.displayName = undefined;
+    const browser = await signedIn();
+    expect((await browser.call("/home")).body).toContain("Finish setting up");
+    state.email = "unconfirmed";
+    expect((await browser.call("/setup/email")).body).toContain('href="https://pds.example/account"');
+    state.email = "confirmed";
+  });
+
+  test("a_visitor_goes_to_sign_in", async () => {
+    expect((await new Browser().call("/setup")).headers.location).toBe("/login");
+  });
+});
+
+describe("search and AI", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  });
+
+  const saves = () =>
+    state.calls.filter((call) => call.path === "/me/discoverability" && Object.keys(call.body as object).length > 0);
+
+  test("both_switches_start_off_and_a_save_sends_the_full_choice", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/settings/privacy");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Search and AI");
+    expect(page.body).not.toMatch(/name="searchEngines"[^>]*checked/);
+    expect(page.body).toContain("robots.txt");
+    const saved = await browser.call("/settings/privacy?/search", {
+      form: { searchEngines: "on", title: "  Ada  ", description: "" },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toContain("Saved.");
+    expect(saves().at(-1)?.body).toEqual({ searchEngines: true, aiSearch: false, title: "  Ada  " });
+    expect(saved.body).toMatch(/name="searchEngines"[^>]*checked/);
+  });
+
+  test("a_refused_title_names_its_field_and_keeps_what_was_typed", async () => {
+    const browser = await signedIn();
+    const long = "x".repeat(71);
+    const refused = await browser.call("/settings/privacy?/search", { form: { aiSearch: "on", title: long } });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toContain('id="search-title-error"');
+    expect(refused.body).toContain(`value="${long}"`);
+    expect(refused.body).toMatch(
+      /id="search-title-input"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*id="search-title-input"/,
+    );
+  });
+
+  test("a_switch_that_is_not_a_checkbox_never_reaches_backend", async () => {
+    const browser = await signedIn();
+    state.calls.length = 0;
+    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "yes" } });
+    expect(refused.status).toBe(400);
+    expect(saves()).toEqual([]);
+  });
+
+  test("a_level_that_could_not_be_recorded_says_nothing_was_saved", async () => {
+    const browser = await signedIn();
+    state.searchRecordBroken = true;
+    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    expect(refused.status).toBe(503);
+    expect(refused.body).toContain("could not be read or saved");
+    expect(state.search).toEqual({ searchEngines: false, aiSearch: false });
+  });
+
+  test("a_page_that_is_not_public_shows_the_choices_disabled_and_explains_why", async () => {
+    state.visibility = "signed-in";
+    state.search = { searchEngines: true, aiSearch: false };
+    const browser = await signedIn();
+    const page = await browser.call("/settings/privacy");
+    expect(page.body).toMatch(/<fieldset[^>]*disabled/);
+    expect(page.body).toContain("apply only while your page is shown to everyone");
+    expect(page.body).toMatch(/name="searchEngines"[^>]*checked/);
+  });
+
+  test("a_visitor_cannot_save_choices", async () => {
+    const answer = await new Browser().call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    expect(answer.status).toBeGreaterThanOrEqual(300);
+    expect(saves()).toEqual([]);
   });
 });
 
@@ -621,7 +890,7 @@ describe("the app shell", () => {
     for (const href of ["../settings/profile", "../settings/privacy", "../settings/account"])
       expect(page.body, href).toContain(`href="${href}"`);
     expect(page.body).toMatch(/<a href="\.\.\/settings\/privacy" aria-current="page"/);
-    // The member's own page is parked until the public profile page (Alex, 2026-11-26).
+    // The member's own page is parked until the public profile page.
     expect((await browser.call("/profile")).status).toBe(404);
   });
 
@@ -659,7 +928,7 @@ describe("the app shell", () => {
     expect((await browser.call(logout?.[1] ?? "", { form: {} })).headers.location).toBe("/signed-out");
     expect(browser.jar.has("__Host-sid")).toBe(false);
     const visitor = await new Browser().call("/home");
-    expect(visitor.body).not.toMatch(/<form[^>]*hidden/);
+    expect(visitor.body).not.toMatch(/<form[^>]*\shidden[\s>]/);
   });
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
@@ -760,6 +1029,80 @@ describe("signing out", () => {
   });
 });
 
+describe("the confirmed-email gate", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:cccccccccccccccccccccccc";
+  });
+
+  test("a_member_whose_server_says_not_confirmed_is_sent_to_confirm_from_member_pages_only", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    for (const path of ["/settings/profile", "/notifications"]) {
+      const answer = await browser.call(path);
+      expect({ path, status: answer.status, location: answer.headers.location }).toEqual({
+        path,
+        status: 303,
+        location: "/setup/email",
+      });
+    }
+    // A form post to a member route is sent too, before it reaches backend.
+    const before = state.calls.length;
+    expect((await browser.call("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
+      "/setup/email",
+    );
+    expect(state.calls.slice(before).map((call) => call.path)).toEqual(["/me/session"]);
+    // Pages anyone may see, deleting the account, and signing out still work.
+    expect((await browser.call("/home")).status).toBe(200);
+    expect((await browser.call("/settings/account")).status).toBe(200);
+    const page = await browser.call("/setup/email");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Confirm your email");
+    expect(page.body).toContain('action="/logout"');
+    expect((await browser.call("/logout", { form: {} })).headers.location).toBe("/signed-out");
+  });
+
+  test("unknown_passes_and_a_member_with_nothing_to_confirm_leaves_the_verify_page", async () => {
+    const browser = await signedIn();
+    state.email = "unknown";
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+    expect((await browser.call("/setup/email")).headers.location).toBe("/setup/continue");
+  });
+
+  test("check_again_carries_on_once_confirmed_and_says_why_it_stays_otherwise", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    const still = await browser.call("/setup/email", { form: {} });
+    expect(still.status).toBe(200);
+    expect(still.body).toContain("still says your email isn't confirmed");
+    state.emailCheck = { status: 503, body: { type: "about:blank", title: "x", status: 503, code: "pds_unreachable" } };
+    const down = await browser.call("/setup/email", { form: {} });
+    expect(down.status).toBe(503);
+    expect(down.body).toContain("didn't answer");
+    state.emailCheck = { status: 200, body: { email: "confirmed" } };
+    const done = await browser.call("/setup/email", { form: {} });
+    expect(done.status).toBe(303);
+    expect(done.headers.location).toBe("/setup/continue");
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+    expect(state.calls.filter((call) => call.path === "/me/email/check").every((call) => call.authorization)).toBe(
+      true,
+    );
+  });
+
+  test("a_check_on_a_session_that_ended_signs_in_again", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    state.emailCheck = { status: 401, body: { type: "about:blank", title: "x", status: 401, code: "no_session" } };
+    const answer = await browser.call("/setup/email", { form: {} });
+    expect(answer.status).toBe(303);
+    expect(answer.headers.location).toBe("/login?error=login.session_ended");
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("a_visitor_is_sent_to_sign_in", async () => {
+    expect((await new Browser().call("/setup/email")).headers.location).toBe("/login");
+  });
+});
+
 test("logs_carry_no_token_did_or_handle", () => {
   for (const secret of [...state.tokens, DID, "alice.example.com"]) expect(output).not.toContain(secret);
 });
@@ -807,10 +1150,28 @@ describe("appearance POST responses", () => {
   test("shared_cache_pages_neither_apply_nor_change_the_theme_cookie", async () => {
     const browser = new Browser();
     browser.jar.set("__Host-theme", "light; __Host-theme=system");
-    const page = await browser.call("/unmatched-theme-review");
-    expect(page.status).toBe(404);
+    const page = await browser.call("/legal/terms");
+    expect(page.status).toBe(200);
     expect(page.body).toContain('data-theme="dark"');
     expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
+  });
+
+  test("the_welcome_page_keeps_its_appearance_choice_for_the_app", async () => {
+    const browser = new Browser();
+    expect((await browser.call("/")).body).toContain('data-theme="dark"');
+    expect((await browser.call("/?/theme", { form: { theme: "light" } })).status).toBe(200);
+    expect(browser.jar.get("__Host-theme")).toBe("light");
+    expect((await browser.call("/")).body).toContain('data-theme="light"');
+    expect((await browser.call("/home")).body).toContain('data-theme="light"');
+    expect((await browser.call("/?/theme", { form: { theme: "blue" } })).status).toBe(400);
+  });
+
+  test("a_signed_in_member's_404_offers_no_sign_in", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/no-such-page");
+    expect(page.status).toBe(404);
+    expect(page.body).not.toContain("Sign in");
+    expect((await new Browser().call("/no-such-page")).body).toContain("Sign in");
   });
 });
 
@@ -894,11 +1255,28 @@ describe("rejected profile drafts", () => {
 describe("the owner's page", () => {
   const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
 
+  test("a picture draft becomes the avatar, shown by its CID, and no draft goes back to the generated one", async () => {
+    const browser = await signedIn();
+    const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
+    expect((await browser.call("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
+    expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
+    const settings = await browser.call("/settings/profile");
+    expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
+    expect(settings.body).toContain("Use generated avatar");
+    expect((await browser.call("/me/avatar", { form: {} })).status).toBe(204);
+    expect(state.avatar).toBeUndefined();
+    const refused = await browser.call("/me/avatar", { form: { draft: "../../me/page" } });
+    expect({ status: refused.status, body: refused.body.trim() }).toEqual({ status: 400, body: "profile.invalid" });
+  });
+
   test("a visitor is sent to sign in, and another account is not this page", async () => {
     expect((await new Browser().call(`/me/@${DID}`)).status).toBe(303);
     const browser = await signedIn();
     state.displayName = "Ada";
-    const own = await browser.call(`/me/@${DID}`);
+    const byDid = await browser.call(`/me/@${DID}?view=public`);
+    expect(byDid.status).toBe(303);
+    expect(byDid.headers.location).toBe("/me/@alice.example.com?view=public");
+    const own = await browser.call("/me/@alice.example.com");
     expect(own.status).toBe(200);
     expect(own.body).toContain("Ada");
     expect(own.body).toContain("alice.example.com");
@@ -906,13 +1284,16 @@ describe("the owner's page", () => {
     expect(own.body).toContain("About Ada");
     const handle = await browser.call("/me/@alice.example.com");
     expect(handle.status).toBe(200);
-    expect((await browser.call("/me/@did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")).status).toBe(404);
+    const other = await browser.call("/me/@did:plc:bbbbbbbbbbbbbbbbbbbbbbbb");
+    expect(other.status).toBe(404);
+    // A member's 404 keeps their own bar: no "Sign in" (routes/+layout.server.ts).
+    expect(other.body).not.toContain(">Sign in<");
   });
 
   test("save posts only the changed markdown and stays on the page", async () => {
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -932,7 +1313,7 @@ describe("the owner's page", () => {
   test("save posts a card's layout and surface, a place and a delete in the order sent", async () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -977,7 +1358,7 @@ describe("the owner's page", () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", ""],
@@ -1009,7 +1390,7 @@ describe("the owner's page", () => {
       ["surface", ""],
       ["content", json],
     ];
-    const saved = await browser.call(`/me/@${DID}?/save`, {
+    const saved = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(content))),
     });
     expect(saved.status).toBe(200);
@@ -1017,7 +1398,7 @@ describe("the owner's page", () => {
       [{ rkey: "3jzfcijpj2z2d", cid: CID, content, layout: { x: 0, y: 2, w: 2, h: 2 } }],
     ]);
     const unknown = { ...content, items: [{ uri: "https://a.example/", icon: "twitter" }] };
-    const refused = await browser.call(`/me/@${DID}?/save`, {
+    const refused = await browser.call(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(unknown))),
     });
     expect(refused.status).toBe(400);
@@ -1031,7 +1412,7 @@ describe("the owner's page", () => {
       ["3jzfcijpj2z2a", ""],
       ["", CID],
     ] as const) {
-      const refused = await browser.call(`/me/@${DID}?/save`, {
+      const refused = await browser.call(`/me/@alice.example.com?/save`, {
         form: new URLSearchParams([
           ["op", "edit"],
           ["rkey", rkey],
@@ -1052,7 +1433,7 @@ describe("the owner's page", () => {
     state.displayName = "Ada Private";
     state.description = "Only I see this description.";
     state.publicPage = { displayName: "Ada", documents: [{ text: "Public **words**." }] };
-    const preview = await browser.call(`/me/@${DID}?view=public`);
+    const preview = await browser.call(`/me/@alice.example.com?view=public`);
     expect(preview.status).toBe(200);
     expect(preview.body.replaceAll(/<!--[\s\S]*?-->/g, "")).toMatch(/Public <strong[^>]*>words<\/strong>/);
     expect(preview.body).toContain("About Ada");
@@ -1067,11 +1448,214 @@ describe("the owner's page", () => {
     state.displayName = "Ada Private";
     state.description = "Only I see this description.";
     state.publicPageBroken = true;
-    const preview = await browser.call(`/me/@${DID}?view=public`);
+    const preview = await browser.call(`/me/@alice.example.com?view=public`);
     expect(preview.status).toBe(200);
     expect(preview.body).toContain("Back to editing");
     for (const hidden of ["Ada Private", "Only I see this description.", state.documents[0]?.text ?? "?"]) {
       expect(preview.body).not.toContain(hidden);
     }
+  });
+});
+
+describe("chat", () => {
+  const hop = (dock = false) => `/chat/sign-in?state=${STATE}${dock ? "&dock" : ""}`;
+  const confirm = (code: string, dock = false) =>
+    `/chat/confirm?${new URLSearchParams({ state: STATE, ...(dock ? { dock: "" } : {}), error: code })}`;
+
+  test("the_hop_sends_the_ticket_to_the_door_in_the_fragment_only", async () => {
+    const browser = await signedIn();
+    for (const [dock, door] of [
+      [false, `${CHAT}/#ticket=${TICKET}`],
+      [true, `${CHAT}/?dock#ticket=${TICKET}`],
+    ] as const) {
+      const answer = await browser.call(hop(dock));
+      expect([answer.status, answer.headers.location]).toEqual([303, door]);
+      expect(answer.headers["cache-control"]).toContain("no-store");
+      expect(answer.body).not.toContain(TICKET);
+    }
+    expect((await browser.call(`${hop(true)}&step-up`)).headers.location).toBe(`${CHAT}/?dock#ticket=${TICKET}`);
+    // "Start setup again": a second step-up ticket for the reset, in a tab only and only with the step-up.
+    const reset = `${CHAT}/#ticket=${TICKET}&reset=${TICKET}`;
+    expect((await browser.call(`${hop()}&step-up&reset`)).headers.location).toBe(reset);
+    expect((await browser.call(`${hop()}&reset`)).headers.location).toBe(`${CHAT}/#ticket=${TICKET}`);
+    expect((await browser.call(`${hop(true)}&step-up&reset`)).headers.location).toBe(`${CHAT}/?dock#ticket=${TICKET}`);
+    // "Lost your passkey and recovery key?": the erase-key ticket beside the sign-in one, likewise; never with `reset`.
+    const forced = `${CHAT}/#ticket=${TICKET}&force-reset=${TICKET}`;
+    expect((await browser.call(`${hop()}&step-up&force-reset`)).headers.location).toBe(forced);
+    expect((await browser.call(`${hop()}&force-reset`)).headers.location).toBe(`${CHAT}/#ticket=${TICKET}`);
+    expect((await browser.call(`${hop()}&step-up&reset&force-reset`)).status).toBe(400);
+    expect(state.calls.filter((c) => c.path === "/me/chat/tickets").map((c) => c.body)).toEqual([
+      { state: STATE, stepUp: false },
+      { state: STATE, stepUp: false },
+      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true, reset: true },
+      { state: STATE, stepUp: false },
+      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true, forceReset: true },
+      { state: STATE, stepUp: false },
+    ]);
+  });
+
+  test("a_visitor_signs_in_and_comes_back_to_the_hop", async () => {
+    const browser = new Browser();
+    const answer = await browser.call(hop());
+    expect([answer.status, answer.headers.location]).toEqual([303, "/login"]);
+    expect(cookieLine(answer, "__Host-chat_return")).toMatch(/samesite=lax/);
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    const back = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
+    expect([back.status, back.headers.location]).toEqual([303, `/chat/sign-in?state=${STATE}`]);
+    expect(browser.jar.has("__Host-chat_return")).toBe(false);
+    // The box's frame cannot show the sign-in page, so it is told why instead.
+    const framed = await new Browser().call(hop(true));
+    expect(framed.headers.location).toBe(confirm("login.session_ended", true));
+  });
+
+  test("each_refusal_goes_to_the_page_that_says_what_to_do", async () => {
+    const browser = await signedIn();
+    for (const [refusal, code] of [
+      [[403, "passkey_required"], "security.passkey_required"],
+      [[403, "passkey_missing"], "security.passkey_missing"],
+      [[403, "chat_closed"], "chat.closed"],
+      [[503, "chat_unavailable"], "chat.unavailable"],
+      [[500, "failed"], "chat.unavailable"],
+    ] as const) {
+      state.ticketRefusal = [...refusal];
+      for (const dock of [false, true]) {
+        const answer = await browser.call(hop(dock));
+        expect([answer.status, answer.headers.location], refusal[1]).toEqual([303, confirm(code, dock)]);
+      }
+    }
+    // The member chose their recovery key: the step-up page keeps asking for the step-up on the way back.
+    state.ticketRefusal = [403, "passkey_required"];
+    const stepUp = await browser.call(`${hop(true)}&step-up`);
+    expect(stepUp.headers.location).toBe(
+      `/chat/confirm?${new URLSearchParams({ state: STATE, dock: "", "step-up": "", error: "security.passkey_required" })}`,
+    );
+    state.ticketRefusal = [401, "no_session"];
+    const ended = await browser.call(hop(true));
+    expect(ended.headers.location).toBe(confirm("login.session_ended", true));
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("a_malformed_state_or_a_script's_fetch_gets_no_ticket", async () => {
+    const browser = await signedIn();
+    for (const path of ["/chat/sign-in", "/chat/sign-in?state=short", `${hop()}&state=${STATE}`]) {
+      expect((await browser.call(path)).status, path).toBe(400);
+    }
+    expect((await browser.call(hop(), { headers: { "sec-fetch-mode": "cors" } })).status).toBe(400);
+    expect(state.calls.filter((c) => c.path === "/me/chat/tickets")).toEqual([]);
+  });
+
+  test("the_confirm_page_may_be_framed_by_unset.sh_only_and_runs_the_passkey_step", async () => {
+    const browser = await signedIn();
+    const page = await browser.call(confirm("security.passkey_required", true));
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Confirm it's you");
+    expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
+    expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
+    // Every other page still refuses any frame.
+    expect(String((await browser.call("/home")).headers["content-security-policy"])).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
+    expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");
+    expect((await browser.call(`/chat/confirm?state=short&error=chat.closed`)).status).toBe(400);
+
+    // As #lib/passkey/confirm.ts posts them: SvelteKit's action answer, not the page.
+    const action = { "x-sveltekit-action": "true", accept: "application/json" };
+    const started = await browser.call("/chat/confirm?/passkeyOptions", { form: {}, headers: action });
+    expect(started.body).toContain("Y2hhbGxlbmdl");
+    expect(browser.jar.get("__Host-passkey")).toBe("ceremony-1");
+    const checked = await browser.call("/chat/confirm?/passkeyCheck", {
+      form: { response: '{"id":"x"}' },
+      headers: action,
+    });
+    expect(checked.status).toBe(200);
+    expect(JSON.parse(checked.body)).toMatchObject({ type: "success" });
+    expect(state.calls.find((c) => c.path === "/me/passkey-assertions")?.body).toEqual({
+      ceremony: "ceremony-1",
+      response: { id: "x" },
+    });
+    expect(browser.jar.has("__Host-passkey")).toBe(false);
+
+    // A reset hop's page sends its value with the assertion; anywhere else, or malformed, it is not passed on.
+    const resetPage = await browser.call(
+      `/chat/confirm?${new URLSearchParams({ state: STATE, "step-up": "", reset: "", error: "security.passkey_required" })}`,
+    );
+    expect(resetPage.body).toContain("Starting your messages setup again");
+    const forcedPage = await browser.call(
+      `/chat/confirm?${new URLSearchParams({ state: STATE, "step-up": "", "force-reset": "", error: "security.passkey_required" })}`,
+    );
+    expect(forcedPage.body).toContain("Your old messages stay locked until you enter");
+    const checks = async (path: string, chatReset: string) => {
+      await browser.call(`${path}?/passkeyOptions`, { form: {}, headers: action });
+      await browser.call(`${path}?/passkeyCheck`, { form: { response: '{"id":"x"}', chatReset }, headers: action });
+      return state.calls.filter((c) => c.path === "/me/passkey-assertions").at(-1)?.body;
+    };
+    expect(await checks("/chat/confirm", STATE)).toEqual({
+      ceremony: "ceremony-1",
+      response: { id: "x" },
+      chatReset: STATE,
+    });
+    expect(await checks("/chat/confirm", "short")).toEqual({ ceremony: "ceremony-1", response: { id: "x" } });
+    expect(await checks("/settings/security", STATE)).toEqual({ ceremony: "ceremony-1", response: { id: "x" } });
+  });
+
+  test("the_shell_frames_only_the_door_and_the_hop_and_shows_the_count", async () => {
+    state.chatCount = 3;
+    const browser = await signedIn();
+    const home = await browser.call("/home");
+    expect(String(home.headers["content-security-policy"])).toContain(`frame-src ${CHAT} ${ORIGIN}/chat/sign-in`);
+    expect(home.body).toContain(`href="${CHAT}/"`);
+    expect(home.body).toContain("Messages, 3 with new messages");
+    expect(home.body).not.toContain("Messages are coming soon");
+  });
+
+  test("chat_down_leaves_the_page_drawn_without_a_count", async () => {
+    for (const count of ["broken", null] as const) {
+      state.chatCount = count;
+      const browser = await signedIn();
+      const home = await browser.call("/home");
+      expect(home.status).toBe(200);
+      expect(home.body).not.toContain("with new messages");
+      expect(home.body).toContain(`href="${CHAT}/"`);
+    }
+  });
+
+  test("messages_keeps_a_reminder_until_setup_is_ready_and_none_when_it_is_not_known", async () => {
+    for (const [setup, reminded] of [
+      ["key_saved", true],
+      ["needs_attention", true],
+      ["ready", false],
+      ["unheard_of", false],
+      [null, false],
+    ] as const) {
+      state.chatSetup = setup;
+      const home = await (await signedIn()).call("/home");
+      expect(home.status).toBe(200);
+      expect(home.body.includes("Messages, setup not finished"), String(setup)).toBe(reminded);
+    }
+  });
+
+  test("the_message_link_shows_on_any_other_members_profile", async () => {
+    const browser = await signedIn();
+    const link = `href="${CHAT}/dm/${encodeURIComponent(OTHER)}"`;
+    expect((await browser.call(`/@${OTHER}`)).body).toContain(link);
+    // Their own page: nobody to message.
+    state.publicPage = { documents: [] };
+    expect((await browser.call(`/@${DID}`)).body).not.toContain("/dm/");
+    // A private profile: anyone may still be sent a request.
+    state.restricted = true;
+    expect((await browser.call(`/@${OTHER}`)).body).toContain(link);
+    // A visitor.
+    state.restricted = false;
+    expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
+  });
+
+  test("no_ticket_reaches_a_log_line", () => {
+    expect(output).not.toContain(TICKET);
+    expect(output).not.toContain(STATE);
   });
 });

@@ -4,7 +4,6 @@
 // blob into a BlobRef class and a link into a CID (@atproto/api 0.32.7 through @atproto/lexicon 0.7.22 jsonToLex), and
 // `lexToJson` turns them back, so the owning domain reads and validates the record's JSON (@unset-sh/lexicons fromJson).
 // putRecord sends a JSON blob back unchanged (stringifyLex walks a plain object as it is).
-// Copied from Undefined6799/unset@60228f5 infrastructure/pds/repo-record.ts; the record pair reader is left out.
 import { type Agent, type ComAtprotoRepoApplyWrites, lexToJson } from "@atproto/api";
 import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
 import type { Did } from "../../../domains/identity/index.ts";
@@ -85,8 +84,8 @@ export async function saveRecord<C extends string>(
           record: { ...built.record },
           swapRecord: swap,
         });
-        // A PDS answers no commit when the record was already exactly this (@atproto/pds 0.5.51 putRecord.ts, read
-        // for the old app; the commit is optional in @atproto/api 0.32.7's putRecord output).
+        // A PDS answers no commit when the record was already exactly this (@atproto/pds 0.5.51 putRecord.ts;
+        // the commit is optional in @atproto/api 0.32.7's putRecord output).
         return data.commit === undefined ? { kind: "saved" } : { kind: "saved", rev: data.commit.rev };
       } catch (error: unknown) {
         if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };

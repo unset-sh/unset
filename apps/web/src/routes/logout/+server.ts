@@ -1,6 +1,6 @@
-// POST /logout, adapted from the old app's sign-out (Undefined6799/unset at 60228f5, lib/server/sign-out.ts). This
-// browser's session ends; other browsers keep theirs, and backend ends the grant with the last one (Alex,
-// 2026-11-24). A failure is a retryable 503 and the cookie stays, so the retry finds it.
+// POST /logout. This
+// browser's session ends; other browsers keep theirs, and backend ends the grant with the last one.
+// A failure is a retryable 503 and the cookie stays, so the retry finds it.
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";

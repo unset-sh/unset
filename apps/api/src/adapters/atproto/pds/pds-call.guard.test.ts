@@ -1,5 +1,4 @@
-// P2.07: the credential is restored in one file (copied from Undefined6799/unset@60228f5
-// infrastructure/pds/pds-call.guard.test.ts, rooted at src/). A planted source that calls client.restore or builds an Agent fails.
+// The credential is restored in one file under src/. A planted source that calls client.restore or builds an Agent fails.
 
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";

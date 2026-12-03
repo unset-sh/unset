@@ -1,6 +1,6 @@
 // The limiter across copies of web (shared-limit.ts) against a stand-in store: per-address and per-member buckets go to
 // the store under names that hold no address or DID, the site-wide ceiling stays in the process, and a store that
-// fails leaves the process limiting from its own memory (Alex, 2026-11-26).
+// fails leaves the process limiting from its own memory.
 import { describe, expect, test } from "vitest";
 import { ClientIp } from "../client-ip.ts";
 import type { PolicyTable } from "./policy.ts";

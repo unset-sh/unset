@@ -1,0 +1,28 @@
+{
+  "name": "@unset-sh/chat-door",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The public door of unset.cc chat: signs browsers in, keeps their devices and lock keys, serves the chat page and its count.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "bun --bun depcruise --config .dependency-cruiser.cjs src test",
+    "test": "bun test src test",
+    "check": "bun run typecheck && bun run lint && bun run test"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "catalog:",
+    "@unset-sh/chat-envelope": "workspace:*",
+    "@unset-sh/seal": "workspace:*",
+    "@unset-sh/server-kit": "workspace:*",
+    "elysia": "catalog:"
+  },
+  "devDependencies": {
+    "@swc/core": "1.16.18",
+    "@types/bun": "catalog:",
+    "dependency-cruiser": "catalog:",
+    "typescript": "7.0.2"
+  }
+}

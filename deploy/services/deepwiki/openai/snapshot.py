@@ -27,11 +27,11 @@ def selected(path):
         return False
     if path in ROOT_FILES:
         return True
-    roots = ('apps/api/', 'apps/web/', 'packages/access/', 'packages/card-grid/', 'packages/db/', 'packages/lexicons/',
-             'packages/brand/', 'packages/rendering/', 'docs/', 'deploy/')
+    roots = ('apps/api/', 'apps/web/', 'packages/authz/', 'packages/card-grid/', 'packages/db/', 'packages/lex/',
+             'packages/brand/', 'packages/rendering/', 'packages/server-kit/', 'docs/', 'deploy/')
     return path.startswith(roots) and (p.suffix in EXTENSIONS or p.name in {'Dockerfile', 'Dockerfile.dockerignore', '.dockerignore'}
-                                      or path == 'packages/access/model/fga.mod'
-                                      or (path.startswith('packages/access/model/') and p.suffix == '.fga'))
+                                      or path == 'packages/authz/model/fga.mod'
+                                      or (path.startswith('packages/authz/model/') and p.suffix == '.fga'))
 
 
 def materialize(records, read_blob, commit, output):

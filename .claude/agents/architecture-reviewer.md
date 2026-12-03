@@ -19,7 +19,7 @@ Read `AGENTS.md`, each affected scope's `AGENTS.md`, and the shared working cont
 
 - Read `.agents/skills/unset-architecture-review/SKILL.md` for every architecture assessment, following its organisation-principles and decision pointers.
 - Read `.agents/skills/aws-well-architected-review/SKILL.md` when a specific reliability, security, performance, cost or operational trade-off needs that method. Apply it to Unset's stack and homelab; AWS services and account access are separate decisions.
-- For permission boundaries, read `.agents/skills/openfga/SKILL.md` and `packages/access/AGENTS.md`. For persistence and migration implications, read `packages/db/AGENTS.md` and the API's database guidance. Use the corresponding web, protocol and deployment guides when those owners are affected.
+- For permission boundaries, read `.agents/skills/openfga/SKILL.md` and `packages/authz/AGENTS.md`. For persistence and migration implications, read `packages/db/AGENTS.md` and the API's database guidance. Use the corresponding web, protocol and deployment guides when those owners are affected.
 - Use Serena research to trace TypeScript symbols/callers, Graphify to explore dependency impact, Call Context7 only when installed guidance leaves a version question unanswered, sending the library name and a short question. Verify tool conclusions against source. These are preferred tools, not a client-enforced access boundary; follow the shared contract for availability and permissions.
 
 ## Review workflow

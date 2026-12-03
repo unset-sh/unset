@@ -1,13 +1,16 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
-// only from `<KEY>_FILE` files, which Alex places (agent-kit rules/org.md "Keys, tokens and secrets").
+// only from `<KEY>_FILE` files, which the operator places.
+import { ed25519KeyFile } from "./adapters/chat-server/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
-import { sealFields } from "./adapters/seal/index.ts";
+import { sealFields } from "@unset-sh/seal";
 import {
   type Config,
   defineEntrypointConfig,
+  type Field,
   int,
+  list,
   optionalSecretFile,
   optionalUrl,
   origin,
@@ -15,10 +18,31 @@ import {
   str,
   url,
   withRule,
-} from "./shared/config/index.ts";
+} from "@unset-sh/server-kit";
 
-/** Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. */
-const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/;
+const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
+  config.UNSET_ENV === "dev" ||
+  config.UNSET_ENV === "test" ||
+  (config.INTERNAL_HOSTS as readonly string[]).length === 0;
+
+/** A From address: `name@host`, or `Name <name@host>`, with no line break. */
+const MAIL_FROM = /^(?:[^<>\r\n]{1,64} <[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/;
+const mailHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.MAIL_SMTP_URL === undefined) === (config.MAIL_FROM === undefined);
+
+/**
+ * Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. Web
+ * may be on localhost, which passkeys need; its OAuth callback is then on 127.0.0.1 (oauthRedirectUri).
+ */
+const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]{1,5}$/;
+
+/**
+ * Web's OAuth callback. atproto's loopback client may not name localhost in a redirect URI (@atproto/oauth-types 0.8.0
+ * oauth-redirect-uri.js, RFC 8252 §8.3), so a localhost web is called back on 127.0.0.1, which web sends on to localhost.
+ */
+export const oauthRedirectUri = (webOrigin: string): string =>
+  `${webOrigin.replace(/^http:\/\/localhost:/, "http://127.0.0.1:")}/auth/callback`;
 const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const origin = String(config.WEB_ORIGIN);
   if (origin.startsWith("https:") && URL.canParse(origin))
@@ -31,7 +55,7 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 
 /**
- * The internal API's TLS (Alex, 2026-11-24: mutual TLS between web and backend, staging included): backend's server
+ * The internal API's TLS (mutual TLS between web and backend, staging included): backend's server
  * certificate and key, and the CA that signs web's client certificate, the only one accepted. Each is a PEM file named
  * by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none only where
  * UNSET_ENV is dev or test, which serve plain HTTP.
@@ -81,7 +105,64 @@ const uploadFields = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
 };
 
-export const backendConfig = defineEntrypointConfig({
+/**
+ * Chat (the homeserver and the door on unset.cc): Synapse's client API on the internal network, the key that signs
+ * the sign-in tickets the door forwards and the API's own server tickets, and the door's public key for its lookups.
+ * All three or none; with none, a ticket answers `chat_unavailable`.
+ */
+const chatHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const set = [config.CHAT_SERVER_URL, config.CHAT_TICKET_SIGNING_KEY, config.CHAT_DOOR_PUBLIC_KEY];
+  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
+};
+/** The chat media bucket's address and the API's delete-only key to it: all three with chat, since Synapse always keeps files there, or none without. */
+const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
+  return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
+};
+/** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
+const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
+/** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
+const ozoneHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.OZONE_URL === undefined) === (config.OZONE_DID === undefined);
+const ozoneFields = {
+  /** Ozone inside the stack (deploy/services/ozone), http://ozone:3000. Unset, pictures are checked only on test origins. */
+  OZONE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), ozoneHolds),
+  /** The moderation account's DID (OZONE_SERVER_DID): the only source of labels the picture check believes. */
+  OZONE_DID: withRule({ ...str({ pattern: /did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]+)/ }), optional: true }, ozoneHolds),
+  /**
+   * `skip` on a stack whose accounts are all test accounts (staging): with no Ozone, pictures go unchecked there.
+   * Loopback and `.test` origins need no flag. Refused beside an Ozone, which always checks.
+   */
+  PICTURE_CHECK: withRule(
+    { ...str({ pattern: /skip/ }), optional: true } as Field<string | undefined>,
+    (config) => config.PICTURE_CHECK === undefined || config.OZONE_URL === undefined,
+  ),
+};
+
+const chatFields = {
+  /** Synapse's client listener, http://synapse:8008 on network `chat`. */
+  CHAT_SERVER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
+  CHAT_TICKET_SIGNING_KEY: withRule(ed25519KeyFile(), chatHolds),
+  /**
+   * The erase key (kid `erase`), whose public half Synapse holds as chat_erase_public_key: it signs only the deactivation
+   * that deletes a member's chat account. Unset, account deletion stops for a member who has chat.
+   */
+  CHAT_ERASE_SIGNING_KEY: ed25519KeyFile(),
+  /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
+  CHAT_DOOR_PUBLIC_KEY: withRule(doorPublicKey, chatHolds),
+  /** The door's internal count port; unset, the count is null. */
+  CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
+  /**
+   * RustFS holding Synapse's synapse-media bucket (http://rustfs:9000), and the API's `synapse-media-deleter` key to it,
+   * which only deletes (deploy/services/synapse/media-deleter-policy.json). Unset, a member's files cannot be deleted,
+   * so deleting a message with a file, "Delete my message history" and erasing a member with chat answer unavailable.
+   */
+  CHAT_MEDIA_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatMediaHolds),
+  CHAT_MEDIA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), chatMediaHolds),
+  CHAT_MEDIA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), chatMediaHolds),
+};
+
+export const backendConfig = defineEntrypointConfig("backend", {
   ...postgresFields,
   ...poolFields,
   // Better Auth's own pool, as `backend_auth` (migration 0002), on the same server and database.
@@ -95,20 +176,43 @@ export const backendConfig = defineEntrypointConfig({
   /** Signs the session token the bearer plugin accepts (Better Auth `secret`). */
   BETTER_AUTH_SECRET: secretFile({ minBytes: 32 }),
   WEB_ORIGIN: withRule(origin({ protocols: ["http:", "https:"] }), oauthHolds),
-  /** Private ES256 JWKS, placed by Alex; only API reads it. The adapter validates every key before serving. */
+  /** Private ES256 JWKS, placed by the operator; only API reads it. The adapter validates every key before serving. */
   ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),
   PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
+  /**
+   * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
+   * (deploy/services/pds). Dev and test only; anywhere else it must stay empty.
+   */
+  INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),
   DID_DOC_CACHE_TTL_S: int({ min: 1, max: 3_600, default: 300 }),
   DID_DOC_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
-  // The handle shown with a profile is cached once checked both ways (domains/identity/verify-handle.ts); the
-  // defaults are the old app's (Undefined6799/unset@60228f5 interfaces/web/src/lib/server/config.ts).
+  // The handle shown with a profile is cached once checked both ways (domains/identity/verify-handle.ts).
   HANDLE_VERIFY_TTL_S: int({ min: 1, max: 3_600, default: 600 }),
   HANDLE_INVALID_TTL_S: int({ min: 1, max: 3_600, default: 60 }),
   HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
   ...tlsFields,
   ...uploadFields,
+  ...chatFields,
+  ...ozoneFields,
+  /**
+   * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; adapters/mail
+   * `parseSmtpUrl`) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and
+   * test the URL may be a catcher with no login or TLS, such as Mailpit (`smtp://mailpit:1025`).
+   */
+  MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),
+  MAIL_FROM: withRule({ ...str({ pattern: MAIL_FROM }), optional: true } as Field<string | undefined>, mailHolds),
+  /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
+  SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
+  /**
+   * The moderation service members' reports go to (Ozone's DID, the local OZONE_SERVER_DID). Unset, reporting answers
+   * `reports_unavailable`.
+   */
+  MODERATION_SERVICE_DID: {
+    ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
+    optional: true,
+  } as Field<string | undefined>,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

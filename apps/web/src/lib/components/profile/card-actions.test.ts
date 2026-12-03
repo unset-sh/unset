@@ -1,7 +1,7 @@
 // The rows a card's menus offer: one list for the right-click menu and the More button.
 import { describe, expect, test } from "vitest";
 import { CARD_TYPES, UNKNOWN_KIND } from "@unset-sh/card-grid";
-import type { WordsActions } from "#lib/components/ui/markdown-editor/words-actions.ts";
+import type { WordsActions } from "#lib/components/markdown-editor/words-actions.ts";
 import {
   type CardActions,
   cardContribution,
@@ -47,7 +47,7 @@ describe("sizesOf", () => {
       { w: 3, h: 1 },
     ]);
     expect(sizesOf(CARD_TYPES.text).columns).toBe(4);
-    expect(sizesOf(CARD_TYPES.text).sizes).toHaveLength(12);
+    expect(sizesOf(CARD_TYPES.text).sizes).toHaveLength(16);
   });
 });
 
@@ -231,5 +231,52 @@ describe("cardContribution", () => {
     expect(turnInto).toMatchObject({ heading: "Turn into", submenu: true });
     expect(moves).toMatchObject({ heading: "Move", submenu: true });
     expect(moves?.actions[0]?.label).toBe("Move left");
+  });
+});
+
+describe("who sees a card", () => {
+  const privacy = (group: ReturnType<typeof cardGroups>[number] | undefined) =>
+    group?.actions.map(({ label, checked, disabled }) => ({ label, checked, disabled }));
+
+  test("a saved card offers the five audiences before Delete, its own checked, and a choice calls back once", () => {
+    const chosen: unknown[] = [];
+    const groups = cardGroups(
+      card({ privacy: { level: "friends", page: "public", disabled: false, onprivacy: (l) => chosen.push(l) } }),
+    );
+    const group = groups.find((each) => each.heading === "Who sees this · Your page is everyone");
+    expect(privacy(group)).toEqual([
+      { label: "Same as page", checked: false, disabled: false },
+      { label: "Everyone", checked: false, disabled: false },
+      { label: "Followers", checked: false, disabled: false },
+      { label: "Friends", checked: true, disabled: false },
+      { label: "People I choose", checked: false, disabled: false },
+      { label: "Only me", checked: false, disabled: false },
+    ]);
+    group?.actions[5]?.onSelect();
+    group?.actions[3]?.onSelect();
+    expect(chosen).toEqual(["only-me"]);
+    expect(groups.at(-1)?.actions[0]?.label).toBe("Delete card");
+  });
+
+  test("on a page for followers, a wider or another audience is shown but disabled", () => {
+    const groups = cardGroups(
+      card({ privacy: { level: null, page: "followers", disabled: false, onprivacy: () => 0 } }),
+    );
+    const group = groups.find((each) => each.heading === "Who sees this · Your page is followers");
+    expect(group?.actions.filter((a) => !a.disabled).map((a) => a.label)).toEqual([
+      "Same as page",
+      "Followers",
+      "Only me",
+    ]);
+  });
+
+  test("a card with unsaved changes says to save first, and a new card has no row", () => {
+    const groups = cardGroups(
+      card({ privacy: { level: null, page: "public", disabled: true, onprivacy: () => undefined } }),
+    );
+    expect(groups.find((each) => each.heading === "Who sees this (save first)")?.actions.every((a) => a.disabled)).toBe(
+      true,
+    );
+    expect(cardGroups(card()).some((each) => each.heading?.startsWith("Who sees this"))).toBe(false);
   });
 });

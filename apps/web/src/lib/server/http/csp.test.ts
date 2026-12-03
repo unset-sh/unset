@@ -1,7 +1,7 @@
-// The web's page CSPs (ADR 0054 decision 4), pinned by value: a change to any policy shows here as a changed string.
-// P1.21c: these are byte for byte what web sent before the Hono-era copy in shared/http/csp was deleted.
+// The web's page CSPs, pinned by value: a change to any policy shows here as a changed string.
+// These are byte for byte what web sent before the Hono-era copy in shared/http/csp was deleted.
 import { describe, expect, test } from "vitest";
-import { narrowed, STATIC_CSP, zeroScriptCsp } from "./csp.ts";
+import { framedBySelf, narrowed, STATIC_CSP, zeroScriptCsp } from "./csp.ts";
 
 const ORIGIN = "https://unset.sh";
 /** A header shaped like the one SvelteKit builds from kit.csp in vite.config.ts. */
@@ -13,7 +13,7 @@ describe("web csp", () => {
   test("zero_script_groups_pinned", () => {
     expect(zeroScriptCsp(ORIGIN)).toEqual({
       public:
-        "default-src 'none'; img-src https://unset.sh/_app/; style-src https://unset.sh/_app/; font-src https://unset.sh/_app/; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; manifest-src 'self'",
+        "default-src 'none'; img-src https://unset.sh/_app/ https://unset.sh/avatars/; style-src https://unset.sh/_app/; font-src https://unset.sh/_app/; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; manifest-src 'self'",
       static: "default-src 'none'; frame-ancestors 'none'",
       app: "default-src 'none'; frame-ancestors 'none'",
     });
@@ -23,6 +23,19 @@ describe("web csp", () => {
   test("narrowed_replaces_self_only_in_file_directives", () => {
     expect(narrowed(KIT, ORIGIN)).toBe(
       "default-src 'none'; script-src https://unset.sh/_app/ 'sha256-abc='; style-src https://unset.sh/_app/; font-src https://unset.sh/_app/; img-src 'self'; connect-src 'self'",
+    );
+  });
+
+  test("frame_src_only_with_a_chat_origin", () => {
+    expect(narrowed(KIT, ORIGIN)).not.toContain("frame-src");
+    expect(narrowed(KIT, ORIGIN, "https://unset.cc")).toBe(
+      `${narrowed(KIT, ORIGIN)}; frame-src https://unset.cc https://unset.sh/chat/sign-in`,
+    );
+  });
+
+  test("framed_by_self_allows_this_origin_only", () => {
+    expect(framedBySelf("default-src 'none'; frame-ancestors 'none'")).toBe(
+      "default-src 'none'; frame-ancestors 'self'",
     );
   });
 

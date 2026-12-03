@@ -1,4 +1,4 @@
-// DNS TXT lookups through net-guard (P2.01k), for `_atproto.<handle>` (https://atproto.com/specs/handle). c-ares via a
+// DNS TXT lookups through net-guard, for `_atproto.<handle>` (https://atproto.com/specs/handle). c-ares via a
 // `node:dns` Resolver, off the libuv threadpool, bounded by our own timer: Resolver options and error codes as
 // documented for Node v26.10.0 (doc/api/dns.md, "Resolver([options])", "resolver.cancel()", "Error codes"); Node 26.10
 // bundles c-ares 1.34.8, whose per-try timeout grows between tries up to maxTimeout (docs/ares_init_options.3).
@@ -22,7 +22,7 @@ const TRIES = 2;
 const DNS_NAME =
   /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/i;
 
-/** No record (the name does not exist, or has no TXT) is told apart from "could not tell": P2.01 treats them apart. */
+/** No record (the name does not exist, or has no TXT) is told apart from "could not tell": callers treat them apart. */
 function codeFor(error: unknown): NetGuardError {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === NOTFOUND || code === NODATA) return new NetGuardError("egress.dns_no_record");
