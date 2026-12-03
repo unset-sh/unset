@@ -448,7 +448,8 @@
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || data.asPublic || !canUndo) return;
     const target = event.target;
-    if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))) return;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select")))
+      return;
     event.preventDefault();
     void undo();
   }
@@ -1099,7 +1100,7 @@
       shared={data.pageLevel === "public"}
       previewAs={PREVIEWS.map(([audience, label]) => ({
         label,
-        href: `?view=public&as=${audience}`,
+        audience,
         current: data.previewAs === audience,
       }))}
     />

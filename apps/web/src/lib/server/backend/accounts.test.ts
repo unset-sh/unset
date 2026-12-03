@@ -277,9 +277,9 @@ describe("backend accounts", () => {
       sessionEnded: true,
     });
     // A code outside the route's contract, or no answer at all, is unavailable.
-    await expect(over(403, problem(403, "untrusted_origin")).accounts.deleteAccount(TOKEN, deadline(), false)).rejects.toThrow(
-      "service.unavailable",
-    );
+    await expect(
+      over(403, problem(403, "untrusted_origin")).accounts.deleteAccount(TOKEN, deadline(), false),
+    ).rejects.toThrow("service.unavailable");
     await expect(over(500).accounts.deleteAccount(TOKEN, deadline(), false)).rejects.toThrow("service.unavailable");
   });
 

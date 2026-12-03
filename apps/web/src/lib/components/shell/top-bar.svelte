@@ -136,7 +136,8 @@
     else if (target === "notifications") void goto(resolve("/(app)/notifications"));
     else if (target === "pictures") void goto(resolve("/(app)/me/pictures"));
     else if (target === "settings") void goto(resolve("/(app)/settings"));
-    else if (target === "page" && ownActor !== null) void goto(resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
+    else if (target === "page" && ownActor !== null)
+      void goto(resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
     else if (target === "messages" && shell.chat !== null) window.location.assign(`${shell.chat}/`);
   }
   $effect(() =>

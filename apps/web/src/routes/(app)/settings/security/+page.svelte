@@ -263,8 +263,8 @@
     <Card.Header>
       <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
       <Card.Description>
-        Chat passkeys unlock your messages{#if chatSite !== null} on {chatSite}{/if}. They are separate from the passkeys
-        above, so your password manager lists them under their own site. Your recovery key is the backup.
+        Chat passkeys unlock your messages{#if chatSite !== null} on {chatSite}{/if}. They are separate from the
+        passkeys above, so your password manager lists them under their own site. Your recovery key is the backup.
       </Card.Description>
     </Card.Header>
     <Card.Content>

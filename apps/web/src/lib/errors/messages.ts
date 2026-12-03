@@ -102,8 +102,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.forbidden": "Your account is not allowed to see its devices.",
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
-  "account.sign_in_again":
-    "To delete your account, sign out and sign in again, then come back within ten minutes.",
+  "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",
   "account.unavailable": "Your account could not be deleted right now. Nothing was deleted. Try again.",
   "account.records_failed":

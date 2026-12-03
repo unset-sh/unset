@@ -298,12 +298,6 @@
     class="relative ml-auto w-70 max-w-85 min-w-38 shrink max-md:w-58 max-sm:hidden"
     onfocusin={() => (open = true)}
     onfocusout={left}
-    onkeydown={(event) => {
-      if (event.key === "Escape" && open) {
-        event.preventDefault();
-        close();
-      }
-    }}
   >
     <Command
       label={T.search}
@@ -316,6 +310,14 @@
           {#snippet child({ props })}
             <InputGroup.Input
               {...props}
+              onkeydown={(event: KeyboardEvent) => {
+                if (event.key === "Escape" && open) {
+                  event.preventDefault();
+                  close();
+                  return;
+                }
+                (props.onkeydown as ((event: KeyboardEvent) => void) | undefined)?.(event);
+              }}
               id="search-field"
               name="q"
               placeholder={T.search}

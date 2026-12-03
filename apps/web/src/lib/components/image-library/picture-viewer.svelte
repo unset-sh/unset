@@ -69,11 +69,17 @@
   >
     <Dialog.Header class="flex flex-row items-center justify-between gap-2 pl-2">
       <Dialog.Title class="text-base">{title}</Dialog.Title>
-      <Dialog.Description class="sr-only">Use the arrow keys or the buttons to move between pictures.</Dialog.Description>
+      <Dialog.Description class="sr-only"
+        >Use the arrow keys or the buttons to move between pictures.</Dialog.Description
+      >
       <div class="flex items-center gap-1">
         {#if canFull}
           <Button variant="ghost" size="icon-sm" onclick={toggleFull}>
-            <Icon name={full ? "tabler:minimize" : "tabler:maximize"} size={20} label={full ? "Leave full screen" : "Full screen"} />
+            <Icon
+              name={full ? "tabler:minimize" : "tabler:maximize"}
+              size={20}
+              label={full ? "Leave full screen" : "Full screen"}
+            />
           </Button>
         {/if}
         <Dialog.Close>

@@ -38,8 +38,8 @@
     message?: string;
     /** False when the member's page is not shown to everyone: the copied address then says it adds no one. */
     shared?: boolean;
-    /** While previewing, who the preview is for, as links: each audience and its address. */
-    previewAs?: { readonly label: string; readonly href: string; readonly current: boolean }[];
+    /** While previewing, who the preview is for: each audience the member can preview as. */
+    previewAs?: { readonly label: string; readonly audience: string; readonly current: boolean }[];
   } = $props();
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
@@ -126,9 +126,9 @@
       {#if previewing && previewAs !== undefined}
         <nav aria-label="Preview as" class="flex flex-wrap items-center justify-end gap-0.5 text-xs">
           <span class="text-muted-foreground me-1">As</span>
-          {#each previewAs as option (option.href)}
+          {#each previewAs as option (option.audience)}
             <a
-              href={option.href}
+              href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public&as={option.audience}"
               aria-current={option.current ? "page" : undefined}
               class="rounded px-1.5 py-0.5 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground"
               >{option.label}</a

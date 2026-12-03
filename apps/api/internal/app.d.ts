@@ -746,7 +746,9 @@ declare function routes(): {
             delete: {
                 body: {};
                 params: {};
-                query: {};
+                query: {
+                    records?: "delete";
+                };
                 headers: {};
                 response: {
                     204: undefined;
@@ -799,7 +801,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Service Unavailable";
                         status: 503;
-                        code: "authorization_unavailable" | "failed";
+                        code: "authorization_unavailable" | "failed" | "records_failed";
                     };
                 };
                 error: never;
