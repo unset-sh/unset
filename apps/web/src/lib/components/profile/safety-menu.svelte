@@ -132,13 +132,7 @@
       {/if}
       <Dialog.Footer>
         <Dialog.Close>
-          {#snippet child({ props })}<IconButton
-              {...props}
-              type="button"
-              variant="outline"
-              icon="close"
-              label="Cancel"
-            />{/snippet}
+          {#snippet child({ props })}<Button {...props} type="button" variant="outline">Cancel</Button>{/snippet}
         </Dialog.Close>
         <Button type="submit" aria-disabled={sending}>Send report</Button>
       </Dialog.Footer>
