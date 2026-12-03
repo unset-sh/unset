@@ -1480,6 +1480,11 @@ describe("chat", () => {
     expect((await browser.call(`${hop()}&step-up&reset`)).headers.location).toBe(reset);
     expect((await browser.call(`${hop()}&reset`)).headers.location).toBe(`${CHAT}/#ticket=${TICKET}`);
     expect((await browser.call(`${hop(true)}&step-up&reset`)).headers.location).toBe(`${CHAT}/?dock#ticket=${TICKET}`);
+    // "Lost your passkey and recovery key?": the erase-key ticket beside the sign-in one, likewise; never with `reset`.
+    const forced = `${CHAT}/#ticket=${TICKET}&force-reset=${TICKET}`;
+    expect((await browser.call(`${hop()}&step-up&force-reset`)).headers.location).toBe(forced);
+    expect((await browser.call(`${hop()}&force-reset`)).headers.location).toBe(`${CHAT}/#ticket=${TICKET}`);
+    expect((await browser.call(`${hop()}&step-up&reset&force-reset`)).status).toBe(400);
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets").map((c) => c.body)).toEqual([
       { state: STATE, stepUp: false },
       { state: STATE, stepUp: false },
@@ -1488,6 +1493,9 @@ describe("chat", () => {
       { state: STATE, stepUp: true, reset: true },
       { state: STATE, stepUp: false },
       { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true, forceReset: true },
+      { state: STATE, stepUp: false },
     ]);
   });
 
@@ -1578,6 +1586,10 @@ describe("chat", () => {
       `/chat/confirm?${new URLSearchParams({ state: STATE, "step-up": "", reset: "", error: "security.passkey_required" })}`,
     );
     expect(resetPage.body).toContain("Starting your messages setup again");
+    const forcedPage = await browser.call(
+      `/chat/confirm?${new URLSearchParams({ state: STATE, "step-up": "", "force-reset": "", error: "security.passkey_required" })}`,
+    );
+    expect(forcedPage.body).toContain("Your old messages stay locked until you enter");
     const checks = async (path: string, chatReset: string) => {
       await browser.call(`${path}?/passkeyOptions`, { form: {}, headers: action });
       await browser.call(`${path}?/passkeyCheck`, { form: { response: '{"id":"x"}', chatReset }, headers: action });

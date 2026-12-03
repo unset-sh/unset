@@ -88,6 +88,7 @@ type ConfirmCodes =
 type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
 type ChatPasskeyCodes =
   CodesOf<Api["me"]["chat"]["passkeys"]["get"]> | CodesOf<Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
+type ChatHistoryCodes = CodesOf<Api["me"]["chat"]["history"]["delete"]>;
 type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
@@ -374,6 +375,17 @@ const CHAT_PASSKEY = {
   chat_unavailable: "chat.unavailable",
   failed: "chat.unavailable",
 } as const satisfies Record<ChatPasskeyCodes, ErrorCode>;
+const CHAT_HISTORY = {
+  no_session: "login.session_ended",
+  passkey_required: "security.passkey_required",
+  // Only a passkey confirms this, so a member with other ways but no passkey is told to add one.
+  passkey_missing: "chat.history_needs_passkey",
+  not_found: "chat.no_history",
+  // web sends no body, so a refused request is the API out of step: chat cannot do it now.
+  invalid_request: "chat.unavailable",
+  chat_unavailable: "chat.unavailable",
+  failed: "chat.unavailable",
+} as const satisfies Record<ChatHistoryCodes, ErrorCode>;
 const DEVICE = {
   no_session: "login.session_ended",
   forbidden: "devices.forbidden",
@@ -1046,6 +1058,13 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.chat.passkeys({ id }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, CHAT_PASSKEY);
+        return { ok: true };
+      }),
+
+    deleteChatHistory: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.chat.history.delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CHAT_HISTORY);
         return { ok: true };
       }),
 

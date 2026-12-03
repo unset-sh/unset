@@ -500,7 +500,7 @@ export type Accounts = {
   chatTicket(
     token: string,
     state: string,
-    flags: { readonly stepUp: boolean; readonly reset?: true },
+    flags: { readonly stepUp: boolean; readonly reset?: true; readonly forceReset?: true },
     deadline: AbortSignal,
   ): Promise<{ ok: true; ticket: string } | Refusal>;
   /** How many of the member's conversations have new messages; null when it is not known (chat down included). */
@@ -515,6 +515,11 @@ export type Accounts = {
   chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
   /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */
   removeChatPasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Deletes the old messages the member's chat key resets kept, for good; needs a passkey step-up in the last five
+   * minutes, and no other confirmation counts.
+   */
+  deleteChatHistory(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /**
    * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
    * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.

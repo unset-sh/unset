@@ -1,4 +1,4 @@
-// GET /chat/confirm?state=…[&dock][&step-up][&reset]&error=<code>: where GET /chat/sign-in sends a hop it could not finish. `error` is
+// GET /chat/confirm?state=…[&dock][&step-up][&reset|&force-reset]&error=<code>: where GET /chat/sign-in sends a hop it could not finish. `error` is
 // a catalog code (readErrorParam), so the page only ever shows its own text. For `security.passkey_required` the
 // page runs the passkey step (lib/server/passkey-check.ts) and then the hop again; the hop's address is rebuilt from
 // the checked `state`, never taken from the query whole.
@@ -17,13 +17,15 @@ export const load: PageServerLoad = async ({ url, setHeaders, locals }) => {
     ...(dock ? { dock: "" } : {}),
     ...(url.searchParams.has("step-up") ? { "step-up": "" } : {}),
     ...(url.searchParams.has("reset") ? { reset: "" } : {}),
+    ...(url.searchParams.has("force-reset") ? { "force-reset": "" } : {}),
   };
   setHeaders({ "referrer-policy": "no-referrer" });
   return {
     code: readErrorParam(url.searchParams) ?? "chat.unavailable",
     dock,
     hop: `/chat/sign-in?${new URLSearchParams({ state, ...flags })}`,
-    chatReset: "reset" in flags ? state : null,
+    chatReset: "reset" in flags || "force-reset" in flags ? state : null,
+    forceReset: "force-reset" in flags,
     confirm: await confirmMethods(locals),
   };
 };

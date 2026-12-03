@@ -319,6 +319,15 @@
       <p class="m-0 text-sm text-muted-foreground">
         A new key locks every chat passkey again with it, and your old key stops working.
       </p>
+      <Button variant="outline" href="{data.shell.chat}/setup?step=old-key&return=/settings/security"
+        ><Icon name="tabler:key" size={16} />Unlock older messages with an old recovery key</Button
+      >
+      <Button variant="outline" href="/settings/security/message-history"
+        ><Icon name="delete" size={16} />Delete my message history</Button
+      >
+      <p class="m-0 text-sm text-muted-foreground">
+        After a chat key reset, your old messages stay locked until you enter your old recovery key.
+      </p>
     </Card.Footer>
   </Card.Root>
 {/if}

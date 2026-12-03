@@ -43,6 +43,9 @@
           {#if data.chatReset === null}
             Chat opens on a new browser only after you confirm it's you. This keeps your messages locked to you, even if
             someone else gets into your unset.sh account.
+          {:else if data.forceReset}
+            Resetting your messages key gives you a new recovery key. Your old messages stay locked until you enter your
+            old recovery key. Confirm it's you first.
           {:else}
             Starting your messages setup again replaces its unfinished signing keys. Confirm it's you first, so no one
             else can do this for you.

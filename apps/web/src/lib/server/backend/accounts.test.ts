@@ -191,6 +191,24 @@ describe("backend accounts", () => {
     }
   });
 
+  test("chat_history_is_deleted_and_each_refusal_maps", async () => {
+    const deleted = over(204);
+    expect(await deleted.accounts.deleteChatHistory(TOKEN, deadline())).toEqual({ ok: true });
+    expect([deleted.seen[0]?.method, deleted.seen[0]?.url]).toEqual([
+      "DELETE",
+      "http://backend.internal:3000/me/chat/history",
+    ]);
+    for (const [status, code, expected] of [
+      [403, "passkey_required", "security.passkey_required"],
+      [403, "passkey_missing", "chat.history_needs_passkey"],
+      [404, "not_found", "chat.no_history"],
+      [503, "chat_unavailable", "chat.unavailable"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.deleteChatHistory(TOKEN, deadline())).toEqual({ ok: false, code: expected });
+    }
+  });
+
   test("devices_lists_the_member_s_browsers_and_ends_one_by_id", async () => {
     const device = {
       id: "0193b2a8-0000-7000-8000-000000000001",

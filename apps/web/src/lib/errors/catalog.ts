@@ -99,6 +99,10 @@ export const ERROR_CODES = {
   // Chat on unset.cc, opened from unset.sh (POST /me/chat/tickets).
   "chat.closed": { status: 403, public: true },
   "chat.unavailable": { status: 503, public: true },
+  /** Deleting message history (DELETE /me/chat/history) for a member who never had chat. */
+  "chat.no_history": { status: 404, public: true },
+  /** Deleting message history takes a passkey, and the member has none (other ways to confirm do not count). */
+  "chat.history_needs_passkey": { status: 403, public: true },
   // Signed-in browsers (Settings › Security).
   "devices.sign_in_again": { status: 403, public: true },
   "devices.current": { status: 409, public: true },

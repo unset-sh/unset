@@ -1,4 +1,4 @@
-// GET /chat/sign-in?state=<door value>[&dock][&step-up]: the unset.sh half of the chat door's sign-in hop.
+// GET /chat/sign-in?state=<door value>[&dock][&step-up][&reset|&force-reset]: the unset.sh half of the chat door's sign-in hop.
 // The door on unset.cc set `state` in this browser; for the signed-in member the API signs a 60-second ticket bound to
 // it, and the browser goes back to the door with the ticket in the fragment: `CHAT_ORIGIN/#ticket=…` for a tab,
 // `CHAT_ORIGIN/?dock#ticket=…` for the shell's chat box, whose frame the shell pointed here. Only this redirect's
@@ -9,6 +9,9 @@
 // (with `step-up`): the chat page's "Start setup again", which needs a second ticket for the same value, `reset=…` in
 // the fragment beside the first, to reset the member's chat signing identity (apps/chat-door resetAuth). The API signs
 // it only with a passkey assertion made for this value on /chat/confirm, so every reset asks for the passkey.
+// `force-reset` (with `step-up`, never with `reset`): "Lost your passkey and recovery key?", whose second ticket,
+// `force-reset=…` in the fragment, is the API's erase-key ticket that gives the member a new chat key whatever vault
+// they have; the old one is kept for an old recovery key. Gated the same way, by an assertion made for this value.
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -28,10 +31,13 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
   const dock = url.searchParams.has("dock");
   const stepUp = url.searchParams.has("step-up");
   const reset = stepUp && !dock && url.searchParams.has("reset");
+  const forceReset = stepUp && !dock && url.searchParams.has("force-reset");
+  if (reset && forceReset) error(400, "http.bad_request");
   const flags = {
     ...(dock ? { dock: "" } : {}),
     ...(stepUp ? { "step-up": "" } : {}),
     ...(reset ? { reset: "" } : {}),
+    ...(forceReset ? { "force-reset": "" } : {}),
   };
   const refused = (code: ErrorCode): never =>
     redirect(303, withErrorParam(`/chat/confirm?${new URLSearchParams({ state, ...flags })}`, code));
@@ -42,9 +48,9 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
     redirect(303, "/login");
   }
   const member = locals.member;
-  const ticket = async (reset?: true) => {
+  const ticket = async (second?: { readonly reset: true } | { readonly forceReset: true }) => {
     const result = await services()
-      .accounts.chatTicket(member.token, state, reset ? { stepUp, reset } : { stepUp }, locals.deadline)
+      .accounts.chatTicket(member.token, state, { stepUp, ...second }, locals.deadline)
       .catch((cause: unknown) => {
         if (cause instanceof AppError) return { ok: false as const, code: "chat.unavailable" as const };
         throw cause;
@@ -54,6 +60,7 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
     return refused(result.code);
   };
   const fragment = new URLSearchParams({ ticket: await ticket() });
-  if (reset) fragment.set("reset", await ticket(true));
+  if (reset) fragment.set("reset", await ticket({ reset: true }));
+  if (forceReset) fragment.set("force-reset", await ticket({ forceReset: true }));
   redirect(303, `${chat}/${dock ? "?dock" : ""}#${fragment}`, { external: [chat] });
 };

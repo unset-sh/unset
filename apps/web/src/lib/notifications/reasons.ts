@@ -89,6 +89,25 @@ export const REASON_SCREENS = {
     icon: "tabler:user-minus",
     href: "/(app)/notifications",
   },
+  // Chat: the member's chat key, or the old history its resets kept. The topic is when, "2026-12-03 03:15 UTC".
+  chat_key_reset: {
+    title: "Your chat key was reset",
+    topicTitle: "Your chat key was reset on {topic}",
+    hint: "Not you? Review Security now.",
+    body: "Your messages now use a new recovery key. Your old messages stay locked until you enter your old recovery key. If this wasn't you, review your signed-in browsers and passkeys in Security.",
+    action: "Open Security",
+    icon: "tabler:key",
+    href: "/(app)/settings/security",
+  },
+  chat_history_deleted: {
+    title: "Your old messages were deleted",
+    topicTitle: "Your old messages were deleted on {topic}",
+    hint: "Old messages from before your key resets can't be read any more.",
+    body: "The old messages kept from earlier chat key resets were deleted, and no one can read them any more, with any recovery key. Messages since your last reset are untouched. If this wasn't you, review Security now.",
+    action: "Open Security",
+    icon: "tabler:trash",
+    href: "/(app)/settings/security",
+  },
 } as const satisfies Record<string, ReasonScreen>;
 
 export type NotificationReason = keyof typeof REASON_SCREENS;

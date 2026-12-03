@@ -13,8 +13,12 @@ describe("notification reasons", () => {
       "follow_ended",
       "friend_ended",
       "follower_removed",
+      "chat_key_reset",
+      "chat_history_deleted",
     ]);
     expect(REASON_SCREENS.sign_in.href).toBe("/(app)/settings/security");
     expect(REASON_SCREENS.follow_request.href).toBe("/(app)/notifications");
+    expect(REASON_SCREENS.chat_key_reset.href).toBe("/(app)/settings/security");
+    expect(REASON_SCREENS.chat_history_deleted.href).toBe("/(app)/settings/security");
   });
 });

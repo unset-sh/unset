@@ -91,6 +91,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.mail_failed": "The code couldn't be sent. Check the address, or try again in a minute.",
   "chat.closed": "Chat is closed for your account.",
   "chat.unavailable": "Chat isn't answering right now. Try again in a moment.",
+  "chat.no_history": "You have no message history to delete.",
+  "chat.history_needs_passkey":
+    "Deleting your message history needs a passkey. Add one in Settings, under Security, then try again.",
   "devices.sign_in_again":
     "To see your devices, you need to have signed in within the last day. Sign out, sign in again, then come back.",
   "devices.current": "To sign out this browser, use Sign out.",
