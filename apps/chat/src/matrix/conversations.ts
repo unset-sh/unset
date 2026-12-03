@@ -64,6 +64,7 @@ import {
   composerOf,
   type Delivery,
   INTRO_MAX,
+  MESSAGE_MAX,
   type Message,
   REPORT_CONTEXT,
   type ReportedLine,
@@ -423,7 +424,8 @@ export function createConversations(
     },
     async send(id, text) {
       const found = await facts(id);
-      if (text.trim() === "" || found?.composer !== "on" || !isAvailable(found.room)) return false;
+      if (text.trim() === "" || text.length > MESSAGE_MAX || found?.composer !== "on" || !isAvailable(found.room))
+        return false;
       // The local echo is in the timeline before the request goes; a failure shows on it as NOT_SENT.
       client.sendTextMessage(id, text).catch(() => undefined);
       return true;

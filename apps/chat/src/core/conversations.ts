@@ -23,6 +23,9 @@ export type Conversation = {
 /** The most UTF-16 units a request's intro holds; the server caps its ciphertext to match (apps/chat-server-policy). */
 export const INTRO_MAX = 500;
 
+/** The most UTF-16 units a message holds; the composer counts toward it and refuses to send past it. */
+export const MESSAGE_MAX = 4000;
+
 /** Where one of this member's messages stands; another person's message is always "sent". */
 export type Delivery = "sending" | "sent" | "failed";
 
@@ -174,7 +177,7 @@ export type Conversations = {
    * unverified; only their press calls it. */
   readonly withdrawVerification: (id: ConversationId) => Promise<boolean>;
   /**
-   * Sends only while the composer is on. True once the message is in the conversation as "sending"; its delivery then
+   * Sends only while the composer is on, and at most MESSAGE_MAX long. True once the message is in the conversation as "sending"; its delivery then
    * shows on the message. False when nothing was sent.
    */
   readonly send: (id: ConversationId, text: string) => Promise<boolean>;

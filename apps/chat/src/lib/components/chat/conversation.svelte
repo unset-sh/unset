@@ -25,6 +25,7 @@
     type Conversations,
     type ConversationView,
     dayLabel,
+    MESSAGE_MAX,
     REPORT_CONTEXT,
     REPORT_REASONS,
     type ReportReason,
@@ -82,6 +83,8 @@
   };
 
   const last = $derived(view?.messages.at(-1));
+  const draft = $derived(drafts.get(id) ?? "");
+  const tooLong = $derived(draft.length > MESSAGE_MAX);
   const days = $derived(view?.messages.map((message) => dayLabel(message.at, now)) ?? []);
   /** What a screen reader hears as the newest message of this member's goes, is sent, or fails. */
   const delivery = $derived(
@@ -105,7 +108,7 @@
   async function send(event: SubmitEvent) {
     event.preventDefault();
     const text = drafts.get(id) ?? "";
-    if (text.trim() === "") return;
+    if (text.trim() === "" || text.length > MESSAGE_MAX) return;
     drafts.delete(id);
     atBottom = true;
     const started = await conversations.send(id, text);
@@ -149,6 +152,8 @@
           : "The report did not go through. Try again in a moment.";
   }
 
+  /** How close to the limit the counter shows. */
+  const COUNT_FROM = 500;
   const focusOnMount = (node: HTMLElement) => node.focus();
 
   /** Enter sends and Shift+Enter starts a new line, as in most chat apps; an IME's Enter only ends its composition. */
@@ -329,7 +334,7 @@
       {NOTES[view.composer]}
     </p>
   {:else}
-    <form class="flex shrink-0 items-end gap-2 border-t bg-card px-3 py-4" onsubmit={send}>
+    <form class="flex shrink-0 flex-wrap items-end gap-2 border-t bg-card px-3 py-4" onsubmit={send}>
       <Label for="composer" class="sr-only">Message</Label>
       <Textarea
         id="composer"
@@ -338,7 +343,8 @@
         autocomplete="off"
         placeholder="Write a message…"
         onkeydown={sendOnEnter}
-        maxlength={4000}
+        aria-describedby="composer-count"
+        aria-invalid={tooLong}
         bind:value={() => drafts.get(id) ?? "", (text: string) => drafts.set(id, text)}
         {@attach focusOnMount}
       />
@@ -347,10 +353,21 @@
         variant="outline"
         size="icon"
         class="size-11 shrink-0 pointer-coarse:size-12"
-        disabled={(drafts.get(id) ?? "").trim() === ""}
+        disabled={draft.trim() === "" || tooLong}
       >
         <Icon name="tabler:send" size={20} label="Send" />
       </Button>
+      <p
+        id="composer-count"
+        class={["basis-full text-end text-xs empty:hidden", tooLong ? "text-destructive" : "text-muted-foreground"]}
+        aria-live="polite"
+      >
+        {#if tooLong}
+          {draft.length.toLocaleString("en")} of {MESSAGE_MAX.toLocaleString("en")} characters. Shorten it to send.
+        {:else if draft.length > MESSAGE_MAX - COUNT_FROM}
+          {draft.length.toLocaleString("en")}/{MESSAGE_MAX.toLocaleString("en")}
+        {/if}
+      </p>
     </form>
   {/if}
 {/if}

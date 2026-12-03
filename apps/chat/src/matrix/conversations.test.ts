@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { ClientEvent, type MatrixClient, type MatrixEvent } from "matrix-js-sdk/lib/matrix.js";
-import { type ConversationId, type ConversationView, INTRO_MAX } from "../core/conversations.ts";
+import { type ConversationId, type ConversationView, INTRO_MAX, MESSAGE_MAX } from "../core/conversations.ts";
 import { createConversations, directRooms, toMessages, withDirect } from "./conversations.ts";
 
 const ME = "@aaaaaaaaaaaaaaaaaaaaaaaa:unset.cc";
@@ -176,6 +176,10 @@ test("once both have joined, text goes", async () => {
   ]);
   expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(true);
   expect(sent).toEqual([[ROOM, "hi"]]);
+  // Past the limit nothing goes, rather than a cut message.
+  expect(await conversations.send(ROOM as ConversationId, "x".repeat(MESSAGE_MAX + 1))).toBe(false);
+  expect(await conversations.send(ROOM as ConversationId, "x".repeat(MESSAGE_MAX))).toBe(true);
+  expect(sent.length).toBe(2);
 });
 
 test("the other person's changed key holds sending until the member accepts it", async () => {

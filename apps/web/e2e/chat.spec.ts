@@ -318,6 +318,12 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await expect(boxB.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
   await shot(b.page, "3-b-conversation");
 
+  // Past 4,000 characters the composer says so and will not send, rather than cut the message.
+  await composerA.fill("x".repeat(4001));
+  await expect(boxA.getByText("4,001 of 4,000 characters. Shorten it to send.")).toBeVisible();
+  await expect(boxA.getByRole("button", { name: "Send" })).toBeDisabled();
+  await composerA.fill("");
+
   // B closes the box; A writes again; B's chat icon on unset.sh says a chat has news.
   await boxB.getByRole("button", { name: "Close conversation" }).click();
   await boxA.getByLabel("Message", { exact: true }).fill("Are you still there?");
