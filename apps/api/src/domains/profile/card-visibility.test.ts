@@ -101,6 +101,35 @@ describe("changing a card's level", () => {
   });
 });
 
+describe("a move that failed part way", () => {
+  // The card was written to its new store and the old one kept it: a copy in both.
+  const halfMoved = () => {
+    const w = world();
+    w.closed.set(`card/${RKEY}`, CARD);
+    w.closed.set("page/self", {
+      $type: "sh.unset.actor.page",
+      cards: [{ uri: URI, visibility: "owner-only" }],
+      createdAt: NOW,
+    });
+    return w;
+  };
+
+  test("trying private again keeps the space's copy and takes the public one away", async () => {
+    const w = halfMoved();
+    expect(await setCardVisibility(w.stores, DID, RKEY, "space-cid", "owner-only", NOW)).toMatchObject({ ok: true });
+    expect(w.open.has(`card/${RKEY}`)).toBe(false);
+    expect(w.open.get("page/self")).toMatchObject({ cards: [] });
+    expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
+  });
+
+  test("trying public again keeps the repo's copy and takes the private one away", async () => {
+    const w = halfMoved();
+    expect(await setCardVisibility(w.stores, DID, RKEY, "space-cid", null, NOW)).toEqual({ ok: true, cid: "repo-cid" });
+    expect(w.closed.has(`card/${RKEY}`)).toBe(false);
+    expect(w.open.get(`card/${RKEY}`)).toEqual(CARD);
+  });
+});
+
 describe("after the page's own level changes", () => {
   test("a card that follows the page goes private with it, and comes back when the page is public again", async () => {
     const w = world("owner-only");

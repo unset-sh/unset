@@ -2,7 +2,7 @@
 // `cardVisibility`): a public one in the member's repo, any other in their personal space. A change within one store
 // rewrites only the card's page entry. A change across stores writes the card and its entry in the new store
 // first, then deletes them from the old one, so a failure part way leaves the card in both places, never in neither;
-// the next change, or a delete, clears the old copy.
+// the next change of its level keeps the copy where that level puts it and deletes the other.
 // shortcut: a card's pictures (library image records) stay where they were published, so a picture in a card made
 // private stays public on the network; move them with the card once private pictures are read through the owner's grant.
 import type { Did } from "../identity/index.ts";
@@ -49,6 +49,25 @@ async function commit(repo: CardRepo, did: Did, swap: string, writes: readonly D
   return result.ok ? { ok: true as const, records: result.records } : { ok: false as const, reason: result.failure };
 }
 
+/** Deletes card `rkey` and its page entry from `repo`, where a move that failed part way left a copy. */
+async function dropCopy(repo: CardRepo, did: Did, rkey: string, now: string) {
+  const head = await repo.latestCommit(did);
+  if (!head.ok) return { ok: false as const, reason: head.failure };
+  const page = await repo.loadPage(did);
+  if (!page.ok) return { ok: false as const, reason: page.failure };
+  const { entries, at } = entriesOf(did, page.value, rkey);
+  const left = withEntries(
+    page.value,
+    entries.filter((_, index) => index !== at),
+    now,
+  );
+  if (left === null) return { ok: false as const, reason: "page_invalid" as const };
+  return commit(repo, did, head.cid, [
+    { op: "delete", collection: CARD_COLLECTION, rkey },
+    { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
+  ]);
+}
+
 /**
  * Sets card `rkey`'s own level (null: the same as the page) when it is still at `cid`, moving it between the repo and
  * the personal space when its place changes. Answers the card's CID where it now is.
@@ -66,9 +85,11 @@ export async function setCardVisibility(
   const privatePage = await stores.private.loadPage(did);
   if (!privatePage.ok && privatePage.failure !== "scope_missing") return { ok: false, reason: privatePage.failure };
   const inSpace = privatePage.ok && entriesOf(did, privatePage.value, rkey).at !== undefined;
-  const from = inSpace ? stores.private : stores.public;
+  const inRepo = entriesOf(did, publicPage.value, rkey).at !== undefined;
   const to =
     cardVisibility(readVisibility(publicPage.value), level ?? undefined) === "public" ? stores.public : stores.private;
+  const stale = inSpace && inRepo ? (to === stores.public ? stores.private : stores.public) : undefined;
+  const from = stale !== undefined ? to : inSpace ? stores.private : stores.public;
   const answer = (at: string): VisibilityChange => ({
     ok: true,
     cid: at,
@@ -79,7 +100,10 @@ export async function setCardVisibility(
   if (!head.ok) return { ok: false, reason: head.failure };
   const card = await from.loadCard(did, rkey);
   if (!card.ok) return { ok: false, reason: card.failure };
-  if (card.cid !== cid) return { ok: false, reason: "conflict" };
+  if (card.cid !== cid) {
+    const other = stale === undefined ? undefined : await stale.loadCard(did, rkey);
+    if (other?.ok !== true || other.cid !== cid) return { ok: false, reason: "conflict" };
+  }
   const fromPage = from === stores.private ? privatePage : publicPage;
   const source = entriesOf(did, fromPage.ok ? fromPage.value : null, rkey);
   if (source.at === undefined) return { ok: false, reason: "not_found" };
@@ -95,7 +119,12 @@ export async function setCardVisibility(
     const done = await commit(from, did, head.cid, [
       { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
     ]);
-    return done.ok ? answer(cid) : done;
+    if (!done.ok) return done;
+    if (stale !== undefined) {
+      const cleared = await dropCopy(stale, did, rkey, now);
+      if (!cleared.ok) return cleared;
+    }
+    return answer(card.cid ?? cid);
   }
 
   // Into the new store first: the card under the same key, its entry last on that page.
