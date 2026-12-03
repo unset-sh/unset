@@ -3,9 +3,10 @@
   Create, Messages, Notifications and the account menu for a member, or Sign in for a visitor, with the panels they
   open. It stays at the top while the page scrolls. Every menu is a native popover:
   it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
-  (https://html.spec.whatwg.org/multipage/popover.html). Search opens the Command palette (search-dialog.svelte),
-  which needs SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the search
-  buttons open a plain panel that says search is coming instead.
+  (https://html.spec.whatwg.org/multipage/popover.html). Clicking the search field lets the member type in it, with
+  matches listed under it; Ctrl+K / Cmd+K and the phone's search button open the Command palette (search-palette.svelte).
+  Both need SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the field finds
+  people on /explore and the phone's button opens a plain panel that says search is coming.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";
@@ -13,15 +14,15 @@
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
-  import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
   import ChatDock from "./chat-dock.svelte";
-  import SearchDialog from "./search-dialog.svelte";
+  import SearchPalette from "./search-palette.svelte";
   import { enhance } from "$app/forms";
   import { badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
   import { afterNavigate } from "$app/navigation";
+  import { onMount } from "svelte";
   import { page } from "$app/state";
   import type { RouteId } from "$app/types";
 
@@ -95,6 +96,11 @@
    * shortcut made of one character needs an off switch, a remap or a modifier (WCAG 2.2 SC 2.1.4).
    */
   let searching = $state(false);
+  /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else. */
+  let modifier = $state("Ctrl");
+  onMount(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) modifier = "⌘";
+  });
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
@@ -102,7 +108,7 @@
     searching = !searching;
   }
   /**
-   * With script, a search button opens the palette. Cancelling the click stops the button's own action, which
+   * With script, the phone's search button opens the palette. Cancelling the click stops the button's own action, which
    * without script opens the plain search panel (https://html.spec.whatwg.org/multipage/popover.html).
    */
   function openSearch(event: MouseEvent): void {
@@ -187,18 +193,7 @@
         aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
     </div>
-    <button
-      type="button"
-      popovertarget={SEARCH}
-      popovertargetaction="toggle"
-      onclick={openSearch}
-      aria-keyshortcuts="Control+K Meta+K"
-      class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border border-input bg-muted px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
-    >
-      <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
-      <!-- The shortcut, as GitHub's search shows it, now Ctrl K (a bare / no longer opens search); aria-keyshortcuts names it to assistive tech. -->
-      <Kbd class="ml-auto" aria-hidden="true">Ctrl K</Kbd>
-    </button>
+    <SearchPalette variant="bar" signedIn={shell.signedIn} shortcut={modifier} />
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
       <IconButton
         variant="outline"
@@ -318,7 +313,7 @@
     {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
   </ul>
 </section>
-<!-- Without script: what the search buttons open. -->
+<!-- Without script: what the phone's search button opens. -->
 <section
   id={SEARCH}
   popover="auto"
@@ -328,7 +323,7 @@
   {@render panelTitle(SEARCH, T.search, true)}
   <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
 </section>
-<SearchDialog bind:open={searching} signedIn={shell.signedIn} />
+<SearchPalette bind:open={searching} signedIn={shell.signedIn} />
 {#if shell.chat !== null}<ChatDock bind:this={dock} origin={shell.chat} serverCount={chatUnread} />{/if}
 {#if shell.signedIn}
   <section

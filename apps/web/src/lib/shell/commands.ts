@@ -73,7 +73,7 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
 /**
  * The palette's prefixes: the first character of a search narrows it to one group (">" the things to do, "/" the pages)
  * or asks for this list ("?"). Only prefixes that work today are offered; people, communities and tags come with the
- * features behind them. A search with no prefix also offers the web (search-dialog.svelte).
+ * features behind them. A search with no prefix also offers the web (search-palette.svelte).
  */
 export const PREFIXES = [
   { key: ">", group: "do", help: "actions" },
@@ -90,10 +90,10 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
   return prefix === undefined ? { group: undefined, words: search } : { group: prefix.group, words: rest };
 }
 
-/** The value prefix of the palette's web-search items, which match any search with no prefix (search-dialog.svelte). */
+/** The value prefix of the palette's web-search items, which match any search with no prefix (search-palette.svelte). */
 export const WEB_VALUE = "web:";
 /**
- * Live people suggestions wait for this many characters, and for typing to pause (search-dialog.svelte). They come
+ * Live people suggestions wait for this many characters, and for typing to pause (search-palette.svelte). They come
  * from Unset's own index; the web is searched only when the member picks "Search the web for …".
  */
 export const PEOPLE_MIN_CHARS = 3;
