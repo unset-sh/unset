@@ -33,6 +33,7 @@
 !packages/server-kit/src/
 !packages/lex/src/
 !packages/avatar/src/
+!packages/picture-metadata/src/
 !packages/rendering/tsconfig.json
 !packages/rendering/tsconfig.build.json
 !packages/rendering/scripts/clean.ts
@@ -51,4 +52,5 @@ packages/seal/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts
 packages/lex/src/**/*.test.ts
 packages/avatar/src/**/*.test.ts
+packages/picture-metadata/src/**/*.test.ts
 packages/rendering/src/**/*.test.ts
