@@ -11,10 +11,10 @@ import { APIError } from "better-auth/api";
 import type { StepUp } from "../../modules/passkey/service.ts";
 import type { CodeRefusal, ConfirmationsPort, Gate } from "../../modules/confirmation/service.ts";
 import type { SendMail } from "../mail/index.ts";
+import type { CodeAttempts } from "./code-attempts.ts";
 import {
   CHAT_RESET_S,
   chatResetKey,
-  codeFailuresKey,
   confirmedBy,
   emailCodeKey,
   FIRST_PASSKEY_SIGN_IN_S,
@@ -131,29 +131,12 @@ const sameHash = (hex: string, code: string) => {
 export const labelled = (uri: string, label: string): string =>
   uri.replace(/^otpauth:\/\/totp\/[^?]*/, `otpauth://totp/Unset:${encodeURIComponent(label)}`);
 
-export function createConfirmations(auth: Auth, sendMail: SendMail | undefined): ConfirmationsPort {
+export function createConfirmations(
+  auth: Auth,
+  sendMail: SendMail | undefined,
+  attempts: CodeAttempts,
+): ConfirmationsPort {
   const context = auth.$context;
-
-  // shortcut: read-then-write, so two wrong codes at the same instant may count once; a row lock if that matters.
-  const lockout = {
-    async locked(userId: string): Promise<boolean> {
-      const kept = await (await context).internalAdapter.findVerificationValue(codeFailuresKey(userId));
-      return kept !== null && new Date(kept.expiresAt).getTime() > Date.now() && Number(kept.value) >= LOCK_AFTER;
-    },
-    async failed(userId: string): Promise<void> {
-      const adapter = (await context).internalAdapter;
-      const kept = await adapter.consumeVerificationValue(codeFailuresKey(userId));
-      const before = kept !== null && new Date(kept.expiresAt).getTime() > Date.now() ? Number(kept.value) || 0 : 0;
-      await adapter.createVerificationValue({
-        identifier: codeFailuresKey(userId),
-        value: String(before + 1),
-        expiresAt: new Date(Date.now() + LOCK_S * 1000),
-      });
-    },
-    async cleared(userId: string): Promise<void> {
-      await (await context).internalAdapter.consumeVerificationValue(codeFailuresKey(userId));
-    },
-  };
 
   /**
    * The two-factor plugin swaps the caller's session for a new one when it sees `twoFactorEnabled` false (better-auth
@@ -166,12 +149,16 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
     await (await context).internalAdapter.updateUser(found.user.id, { twoFactorEnabled: true });
   }
 
-  /** Runs one code check under the lockout: a wrong code counts, a right one clears the count. */
+  /** Runs one code check under the lockout: every check counts until it proves right, which clears the count. */
   async function counted(userId: string, check: () => Promise<boolean | CodeRefusal>) {
-    if (await lockout.locked(userId)) return "locked" as const;
-    const result = await check();
-    if (result === true) await lockout.cleared(userId);
-    else if (result === false || result === "code_refused") await lockout.failed(userId);
+    if (!(await attempts.reserve(userId, LOCK_AFTER, LOCK_S))) return "locked" as const;
+    let result: boolean | CodeRefusal | undefined;
+    try {
+      result = await check();
+    } finally {
+      if (result === true) await attempts.clear(userId);
+      else if (result !== false && result !== "code_refused") await attempts.release(userId);
+    }
     return result === true ? ("ok" as const) : result === false ? ("code_refused" as const) : result;
   }
 

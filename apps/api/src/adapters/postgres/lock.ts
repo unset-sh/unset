@@ -10,6 +10,7 @@ import { type Pool, sqlstateOf } from "./pool.ts";
 /** What each lock serialises: the first int4 of the lock key. Closed; a new use adds a line, never reuses a number. */
 export const LockNamespace = {
   oauth: 1,
+  codeAttempts: 2,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

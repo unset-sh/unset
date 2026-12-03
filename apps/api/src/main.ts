@@ -42,6 +42,7 @@ import {
   createAccounts,
   createAuth,
   createAuthDatabase,
+  createCodeAttempts,
   createConfirmations,
   createPasskeys,
   createSessions,
@@ -363,7 +364,7 @@ const sendMail =
   mailServer == null || config.MAIL_FROM === undefined
     ? undefined
     : createSmtpMailer({ server: mailServer, from: config.MAIL_FROM, timeoutMs: 5_000 });
-const confirmations = createConfirmations(auth, sendMail);
+const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase));
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.

@@ -43,10 +43,20 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
       },
     }),
   } as unknown as Auth;
-  const confirmations = createConfirmations(auth, async (mail) => {
-    sent.push(mail);
-    return "sent";
-  });
+  let failures = 0;
+  const attempts = {
+    reserve: async (_userId: string, limit: number) => failures < limit && ++failures > 0,
+    release: async () => void (failures = Math.max(0, failures - 1)),
+    clear: async () => void (failures = 0),
+  };
+  const confirmations = createConfirmations(
+    auth,
+    async (mail) => {
+      sent.push(mail);
+      return "sent";
+    },
+    attempts,
+  );
   const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
   const state = async () => (await confirmationState(auth, new Headers())).state;
   return { auth, confirmations, kept, user, sent, lastCode, state };

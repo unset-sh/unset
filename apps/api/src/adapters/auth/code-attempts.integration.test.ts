@@ -1,0 +1,50 @@
+// The code lockout's count against the migrated database: attempts sent at once each take their own place.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createLogger } from "../../shared/log/index.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { createCodeAttempts, type CodeAttempts } from "./code-attempts.ts";
+import { createAuthDatabase } from "./database.ts";
+
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+
+let postgres: TestPostgres;
+let close: () => Promise<void>;
+let attempts: CodeAttempts;
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  const database = await postgres.migratedDatabase();
+  const authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 8,
+    connectTimeoutS: 5,
+    log,
+  });
+  close = authDatabase.close;
+  attempts = createCodeAttempts(authDatabase);
+});
+
+afterAll(async () => {
+  await close?.();
+  await postgres?.stop();
+});
+
+test("forty attempts at once allow ten", async () => {
+  const taken = await Promise.all(Array.from({ length: 40 }, () => attempts.reserve("u-burst", 10, 900)));
+  expect(taken.filter(Boolean)).toHaveLength(10);
+  expect(await attempts.reserve("u-burst", 10, 900)).toBe(false);
+});
+
+test("a released attempt is given back and a cleared count starts again", async () => {
+  for (let i = 0; i < 10; i++) expect(await attempts.reserve("u-back", 10, 900)).toBe(true);
+  await attempts.release("u-back");
+  expect(await attempts.reserve("u-back", 10, 900)).toBe(true);
+  expect(await attempts.reserve("u-back", 10, 900)).toBe(false);
+  await attempts.clear("u-back");
+  expect(await attempts.reserve("u-back", 10, 900)).toBe(true);
+});
+
+test("a count past its window no longer locks", async () => {
+  for (let i = 0; i < 10; i++) await attempts.reserve("u-old", 10, 0);
+  expect(await attempts.reserve("u-old", 10, 900)).toBe(true);
+});
