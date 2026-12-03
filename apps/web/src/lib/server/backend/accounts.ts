@@ -544,11 +544,14 @@ export function createBackendAccounts(options: {
         return { ok: true, email: result.data.email };
       }),
 
-    publicProfile: (actor, deadline, token) =>
+    publicProfile: (actor, deadline, token, previewAs) =>
       call(async () => {
+        const query = previewAs === undefined ? {} : { as: previewAs };
         const result = await api
           .users({ actor })
-          .profile.get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
+          .profile.get(
+            token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
+          );
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
         const { cards, restricted, search, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {

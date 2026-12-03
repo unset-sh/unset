@@ -15,6 +15,9 @@ import { ownsPage } from "./actor.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
 import { draftsOfForm, opOf } from "./save-form.ts";
 
+/** Who the owner can preview their page as, in the switch's order. */
+const PREVIEW_AUDIENCES = ["public", "followers", "friends", "chosen", "me"] as const;
+
 function memberOf(locals: App.Locals): Member {
   if (locals.member === undefined) throw new Error("own page: reached without a session");
   return locals.member;
@@ -32,6 +35,9 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       cards: [],
       publicCards: [],
       asPublic: false,
+      previewAs: null,
+      restricted: false,
+      pageLevel: "public" as const,
       error: messageOf(read.code),
     };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
@@ -39,9 +45,17 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   const path = `/me${profilePath(read.profile)}`;
   if (url.pathname !== path) redirect(303, `${path}${url.search}`);
   const asPublic = url.searchParams.get("view") === "public";
+  const page = await services().accounts.visibility(member.token, locals.deadline);
+  const pageLevel = page.ok ? page.visibility : "public";
   if (asPublic) {
-    // The preview shows only what the public read returns, the profile included: never the owner's own read.
-    const shown = await services().accounts.publicProfile(read.profile.did, locals.deadline);
+    // "Preview as": the API works out what that audience reads, by the rule it publishes with; a signed-out visitor
+    // (the default) is the public read itself, never the owner's own.
+    const wanted = url.searchParams.get("as");
+    const previewAs = PREVIEW_AUDIENCES.find((audience) => audience === wanted) ?? "public";
+    const shown =
+      previewAs === "public"
+        ? await services().accounts.publicProfile(read.profile.did, locals.deadline)
+        : await services().accounts.publicProfile(read.profile.did, locals.deadline, member.token, previewAs);
     if (!shown.ok) {
       return {
         profile: null,
@@ -49,6 +63,9 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
         cards: [],
         publicCards: [],
         asPublic: true,
+        previewAs,
+        restricted: false,
+        pageLevel,
         error: messageOf(shown.code),
       };
     }
@@ -58,17 +75,23 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       cards: [],
       publicCards: shown.cards,
       asPublic: true,
+      previewAs,
+      restricted: shown.restricted === true,
+      pageLevel,
       error: null,
     };
   }
-  const page = await services().accounts.ownCards(member.token, locals.deadline);
+  const own = await services().accounts.ownCards(member.token, locals.deadline);
   return {
     profile: read.profile,
     name: profileName(read.profile),
-    cards: page.ok ? page.cards : [],
+    cards: own.ok ? own.cards : [],
     publicCards: [],
     asPublic: false,
-    error: page.ok ? null : messageOf(page.code),
+    previewAs: null,
+    restricted: false,
+    pageLevel,
+    error: own.ok ? null : messageOf(own.code),
   };
 };
 

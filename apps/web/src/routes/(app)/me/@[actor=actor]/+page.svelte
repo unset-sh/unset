@@ -51,6 +51,7 @@
   import {
     type CardActions,
     type CardPrivacy,
+    levelName,
     cardContribution,
     type ItemsActions,
     cardGroups,
@@ -68,6 +69,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
@@ -126,6 +128,14 @@
   };
   /** A card's name, by its place in the page's reading order. */
   const nameAt = (index: number) => `Card ${index + 1}`;
+  /** The "Preview as" switch, in order. */
+  const PREVIEWS = [
+    ["public", "Public"],
+    ["followers", "Followers"],
+    ["friends", "Friends"],
+    ["chosen", "People I choose"],
+    ["me", "Me"],
+  ] as const;
   /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
   const placed = $derived(shown(documents));
   /**
@@ -942,6 +952,7 @@
         : {
             privacy: {
               level: draft.visibility ?? null,
+              page: data.pageLevel,
               disabled: changed.some((entry) => entry.id === draft.id),
               onprivacy: (level: CardPrivacy | null) => void setPrivacy(draft, level, name),
             },
@@ -1045,6 +1056,21 @@
       origin={page.url.origin}
     />
     {#if data.asPublic}
+      <!-- "Preview as": the API answers what each audience reads. -->
+      <nav aria-label="Preview as" class="flex flex-wrap items-center gap-1 text-sm">
+        <span class="text-muted-foreground me-1">Preview as</span>
+        {#each PREVIEWS as [audience, label] (audience)}
+          <Button
+            href="?view=public&as={audience}"
+            variant={data.previewAs === audience ? "secondary" : "ghost"}
+            size="sm"
+            aria-current={data.previewAs === audience ? "page" : undefined}>{label}</Button
+          >
+        {/each}
+      </nav>
+      {#if data.restricted}
+        <p role="status">Your page is for {levelName(data.pageLevel).toLowerCase()}, so this audience sees no cards.</p>
+      {/if}
       {#if data.publicCards.length > 0}
         <CardBoard placed={publicPlaced} rulesOf={publicRules} keyOf={(_: unknown, index: number) => index}>
           {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
@@ -1109,6 +1135,12 @@
               ondrag={(gesture: Gesture) => previewDrag(draft, gesture, columns)}
               onend={(kept: boolean) => void endDrag(draft, kept, name)}
             />
+          {/if}
+          {#if draft.visibility != null && draft.visibility !== data.pageLevel}
+            <!-- A card seen by other people than its page says so where the member sees it. -->
+            <Badge variant="secondary" class="absolute end-2 top-2 z-10" data-card-audience
+              >{levelName(draft.visibility)}</Badge
+            >
           {/if}
           <CardMenu label={name} groups={cardGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
             {#if card.kind === "text"}

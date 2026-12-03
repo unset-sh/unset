@@ -1,5 +1,5 @@
-// POST /me/cards/<rkey>/visibility: `cid` (the version the editor shows) and `visibility` (public, signed-in,
-// owner-only, or empty to follow the page) for one of the member's cards. An endpoint, as POST /me/images is, since
+// POST /me/cards/<rkey>/visibility: `cid` (the version the editor shows) and `visibility` (public, followers, friends,
+// chosen, only-me, or empty to follow the page) for one of the member's cards. An endpoint, as POST /me/images is, since
 // the card menus sit inside the editor's save <form>. Answers the card's new CID and level as JSON, or a catalog code
 // as plain text.
 import { json, text } from "@sveltejs/kit";
@@ -8,7 +8,7 @@ import { services } from "#lib/server/compose.ts";
 import type { CardLevel } from "#lib/server/accounts/index.ts";
 import type { RequestHandler } from "./$types";
 
-const LEVELS: readonly string[] = ["public", "signed-in", "owner-only"] satisfies CardLevel[];
+const LEVELS: readonly string[] = ["public", "followers", "friends", "chosen", "only-me"] satisfies CardLevel[];
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
 const CID = /^b[a-z2-7]{7,255}$/;
 

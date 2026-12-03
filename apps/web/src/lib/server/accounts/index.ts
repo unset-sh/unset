@@ -209,6 +209,9 @@ export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly
 /** A card's own level (sh.unset.actor.page#cardRef `visibility`). */
 export type CardLevel = Visibility;
 
+/** Who the owner previews their page as. */
+export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "me";
+
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
@@ -274,6 +277,8 @@ export type Accounts = {
     deadline: AbortSignal,
     /** The viewer's session, so the API shows them the private cards they may see; none reads as a visitor. */
     token?: string,
+    /** The owner's "Preview as": the page as that audience reads it; the API ignores it for anyone else. */
+    previewAs?: PreviewAudience,
   ): Promise<
     { ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true; search: SearchPresence } | Refusal
   >;

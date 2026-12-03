@@ -81,8 +81,10 @@ export type CardActions = {
    * the card has unsaved changes, since a change of level may move the saved card to another store.
    */
   privacy?: {
-    /** A level the menu does not offer (a page audience such as followers) checks no choice. */
+    /** A level the menu does not offer (an earlier one, such as signed-in) checks no choice. */
     level: string | null;
+    /** The page's own level: a choice wider than it is shown but disabled. */
+    page: string;
     disabled: boolean;
     onprivacy: (level: CardPrivacy | null) => void;
   };
@@ -103,15 +105,32 @@ const MOVES: readonly { move: Move; label: string; icon: IconName; shortcut: str
   { move: "up", label: "Move up", icon: "tabler:arrow-up", shortcut: "Alt ↑" },
   { move: "down", label: "Move down", icon: "tabler:arrow-down", shortcut: "Alt ↓" },
 ];
-/** A card's own level, as the editor offers it. */
-export type CardPrivacy = "public" | "signed-in" | "owner-only";
+/** A card's own level, as the editor offers it: the page's five audiences. */
+export type CardPrivacy = "public" | "followers" | "friends" | "chosen" | "only-me";
 /** What the menu and the page's announcements call each choice of who sees a card; null follows the page. */
 export const PRIVACY_NAMES: readonly (readonly [CardPrivacy | null, string])[] = [
   [null, "Same as page"],
   ["public", "Everyone"],
-  ["signed-in", "Signed-in members"],
-  ["owner-only", "Only me"],
+  ["followers", "Followers"],
+  ["friends", "Friends"],
+  ["chosen", "People I choose"],
+  ["only-me", "Only me"],
 ];
+
+/** What a page level is called, the earlier ones included (`signed-in`, `owner-only`). */
+export const levelName = (level: string): string =>
+  level === "signed-in"
+    ? "Signed-in members"
+    : level === "owner-only"
+      ? "Only me"
+      : (PRIVACY_NAMES.find(([value]) => value === level)?.[1] ?? "Only me");
+
+/**
+ * Whether a card on a page at `page` can be for `level`: never more people than the page. A public page allows any;
+ * a page for one audience allows that audience or only the member; another group would reach nobody.
+ */
+export const allowedOn = (page: string, level: CardPrivacy | null): boolean =>
+  level === null || page === "public" || level === page || level === "only-me";
 
 /** What the menu and the page's announcements call each surface. */
 export const SURFACE_NAMES: Record<Surface, string> = { filled: "Filled", outlined: "Outlined", plain: "Plain" };
@@ -249,13 +268,13 @@ function placeGroups(card: CardActions): ContextGroup[] {
 }
 
 /** Who sees the card, folded into a submenu; disabled, with the reason, while the card has unsaved changes. */
-const privacyGroup = ({ level, disabled, onprivacy }: NonNullable<CardActions["privacy"]>): ContextGroup => ({
-  heading: disabled ? "Who sees this (save first)" : "Who sees this",
+const privacyGroup = ({ level, page, disabled, onprivacy }: NonNullable<CardActions["privacy"]>): ContextGroup => ({
+  heading: disabled ? "Who sees this (save first)" : `Who sees this · Your page is ${levelName(page).toLowerCase()}`,
   submenu: true,
   actions: PRIVACY_NAMES.map(([value, label]) => ({
     label,
     checked: value === level,
-    disabled,
+    disabled: disabled || !allowedOn(page, value),
     onSelect: () => {
       if (value !== level) onprivacy(value);
     },
