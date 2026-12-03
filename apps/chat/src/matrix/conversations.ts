@@ -22,7 +22,12 @@
 //   with a public m.read receipt while the page is seen (TimelinePanel's read marker). A view with no message to show
 //   while older ones exist pages back on its own (TimelinePanel's fill), as after a new browser's first sync, whose
 //   newest events can all be verification or other non-message events.
-// - Messages: decrypted in place by the SDK; a failure is "unreadable"; text only, and only from an encrypted event:
+// - Files (matrix/attachments.ts): encrypted in the browser and uploaded as ciphertext with client.uploadContent, no
+//   file name sent, then an m.image or m.file whose `file` block carries the key (Element's ContentMessages
+//   uploadFile). Until the upload ends it is listed as this member's message with its progress; a failed one is
+//   retried with its bytes, which stay in page memory until then. openFile downloads through authenticated media
+//   (client.http with the client's token, MSC3916) and decrypts.
+// - Messages: decrypted in place by the SDK; a failure is "unreadable"; text and files, only from an encrypted event:
 //   the homeserver is not trusted, so a plaintext message it serves is left out (private chat design, fix 3). This
 //   member's own local echo (event.status set, the SDK's default "chronological" pendingEventOrdering keeps it in the
 //   live timeline) is listed before it is encrypted, with its delivery: NOT_SENT is "failed" and resendEvent retries
@@ -58,6 +63,7 @@ import {
   RelationType,
 } from "matrix-js-sdk/lib/matrix.js";
 import {
+  ATTACHMENT_MAX,
   availableOf,
   type Conversation,
   type ConversationHistory,
@@ -70,6 +76,8 @@ import {
   isQuickReaction,
   MESSAGE_MAX,
   type Message,
+  type SendFileOutcome,
+  shownName,
   QUICK_REACTIONS,
   type QuickReaction,
   REPORT_CONTEXT,
@@ -77,6 +85,7 @@ import {
   type SafetyDoor,
   shownIntro,
 } from "../core/conversations.ts";
+import { decryptFile, encryptFile, fileOf, inlineType, prepare } from "./attachments.ts";
 import { createVerifications } from "./verification.ts";
 
 /** How long a new room may take to arrive from sync. */
@@ -167,6 +176,7 @@ const PREVIEW_EVENTS = 20;
 
 function previewOf(room: Room, partner: string): string | null {
   const last = toMessages(room.getLiveTimeline().getEvents().slice(-PREVIEW_EVENTS), room.myUserId, partner).at(-1);
+  if (last?.kind === "file") return last.name;
   return last?.kind === "text" ? last.text : null;
 }
 
@@ -218,14 +228,24 @@ export function toMessages(events: readonly MatrixEvent[], me: string, partner: 
     // Only this member's own local echo has a status; it is trusted before the SDK has encrypted it.
     const ownEcho = mine && event.status != null;
     const replied = { ...base, replyTo: event.replyEventId ?? null };
+    const content = event.getContent();
     if (event.isDecryptionFailure()) messages.push({ ...replied, kind: "unreadable" });
-    else if (
-      (event.isEncrypted() || ownEcho) &&
-      event.getType() === "m.room.message" &&
-      event.getContent().msgtype === "m.text"
-    ) {
-      const body: unknown = event.getContent().body;
-      if (typeof body === "string" && body !== "") messages.push({ ...replied, kind: "text", text: body });
+    else if ((event.isEncrypted() || ownEcho) && event.getType() === "m.room.message") {
+      const body: unknown = content.body;
+      if (content.msgtype === "m.text" && typeof body === "string" && body !== "")
+        messages.push({ ...replied, kind: "text", text: body });
+      else if ((content.msgtype === "m.image" || content.msgtype === "m.file") && fileOf(content) !== null) {
+        const info: unknown = content.info;
+        const size = typeof info === "object" && info !== null && "size" in info ? info.size : null;
+        messages.push({
+          ...replied,
+          kind: "file",
+          name: shownName(typeof body === "string" ? body : ""),
+          size: typeof size === "number" && Number.isSafeInteger(size) && size >= 0 ? size : null,
+          image: inlineType(content) !== null,
+          progress: null,
+        });
+      }
     }
   }
   return messages.map((message) => {
@@ -271,6 +291,23 @@ export function createConversations(
   const readSent = new Map<string, string>();
   const intros = new Map<string, { event: MatrixEvent | null; tries: number; at: number }>();
   const filling = new Set<string>();
+  /** Each room's uploads under way or failed, shown as this member's messages until the event is sent. */
+  const uploads = new Map<string, Upload[]>();
+  let uploaded = 0;
+  const pendingOf = (roomId: string): Message[] =>
+    (uploads.get(roomId) ?? []).map((u) => ({
+      id: u.id,
+      mine: true,
+      at: u.at,
+      delivery: u.failed ? "failed" : "sending",
+      reactions: [],
+      replyTo: null,
+      kind: "file",
+      name: u.name,
+      size: u.size,
+      image: u.image,
+      progress: u.failed ? 0 : u.progress,
+    }));
   /** A status that cannot be read is null, and holds sending (fail closed). */
   const statusOf = (userId: string) => crypto.getUserVerificationStatus(userId).catch(() => null);
 
@@ -340,7 +377,10 @@ export function createConversations(
     return {
       conversation,
       verification: verifications.viewOf(room.roomId, conversation.with),
-      messages: composer === "request" ? [] : toMessages(room.getLiveTimeline().getEvents(), me, conversation.with),
+      messages:
+        composer === "request"
+          ? []
+          : [...toMessages(room.getLiveTimeline().getEvents(), me, conversation.with), ...pendingOf(room.roomId)],
       intro: composer === "request" ? introOf(room, conversation.with) : null,
       composer,
       hasOlder: hasOlder(room),
@@ -528,7 +568,87 @@ export function createConversations(
         return false;
       }
     },
+    async sendFile(id, file): Promise<SendFileOutcome> {
+      if (file.size > ATTACHMENT_MAX) return "too_large";
+      const found = await facts(id);
+      if (found?.composer !== "on" || !isAvailable(found.room)) return "failed";
+      const prepared = prepare(new Uint8Array(await file.arrayBuffer()));
+      if (!prepared.ok) return prepared.reason;
+      const { bytes, msgtype, mimetype } = prepared;
+      const name = shownName(file.name);
+      const upload: Upload = {
+        id: `upload-${++uploaded}`,
+        name,
+        image: msgtype === MsgType.Image,
+        size: bytes.byteLength,
+        at: Date.now(),
+        progress: 0,
+        failed: false,
+        run: async () => {
+          Object.assign(upload, { failed: false, progress: 0 });
+          changes.changed();
+          try {
+            const { data, keys } = await encryptFile(bytes);
+            const { content_uri: url } = await client.uploadContent(new Blob([data]), {
+              type: "application/octet-stream",
+              includeFilename: false,
+              progressHandler: ({ loaded, total }) => {
+                upload.progress = total > 0 ? loaded / total : 0;
+                changes.changed();
+              },
+            });
+            uploads.set(
+              id,
+              (uploads.get(id) ?? []).filter((u) => u !== upload),
+            );
+            // The local echo is in the timeline before the request goes, as for text.
+            const common = { body: name, info: { mimetype, size: bytes.byteLength }, file: { url, ...keys } };
+            client
+              .sendMessage(id, msgtype === MsgType.Image ? { ...common, msgtype } : { ...common, msgtype })
+              .catch(() => undefined);
+          } catch {
+            upload.failed = true;
+          }
+          changes.changed();
+        },
+      };
+      uploads.set(id, [...(uploads.get(id) ?? []), upload]);
+      void upload.run();
+      return "started";
+    },
+    async openFile(id, messageId) {
+      const room = client.getRoom(id);
+      const event = room
+        ?.getLiveTimeline()
+        .getEvents()
+        .find((e) => e.getId() === messageId);
+      if (room == null || event === undefined) return null;
+      const [message] = toMessages([event], me, "");
+      const content = event.getContent();
+      const file = fileOf(content);
+      const mxc = /^mxc:\/\/([A-Za-z0-9.:-]+)\/([A-Za-z0-9_-]+)$/u.exec(file?.url ?? "");
+      if (message?.kind !== "file" || file === null || mxc === null) return null;
+      try {
+        const data = await client.http.authedRequest<Blob>(
+          Method.Get,
+          `/download/${mxc[1]}/${mxc[2]}`,
+          undefined,
+          undefined,
+          { prefix: "/_matrix/client/v1/media", rawResponseBody: true },
+        );
+        if (data.size > ATTACHMENT_MAX) return null;
+        const plain = await decryptFile(new Uint8Array(await data.arrayBuffer()), file);
+        return new Blob([plain], { type: inlineType(content) ?? "application/octet-stream" });
+      } catch {
+        return null;
+      }
+    },
     retry(id, messageId) {
+      const upload = uploads.get(id)?.find((u) => u.id === messageId && u.failed);
+      if (upload !== undefined) {
+        void upload.run();
+        return Promise.resolve(true);
+      }
       const room = client.getRoom(id);
       const event = room
         ?.getLiveTimeline()
@@ -593,6 +713,18 @@ export function createConversations(
     },
   };
 }
+
+/** An upload under way or failed; `run` (re)starts it with the bytes it holds. */
+type Upload = {
+  readonly id: string;
+  readonly name: string;
+  readonly image: boolean;
+  readonly size: number;
+  readonly at: number;
+  progress: number;
+  failed: boolean;
+  readonly run: () => Promise<void>;
+};
 
 /** A message here that the homeserver has (a `$` id), not deleted: the only kind a reply, reaction or deletion takes. */
 const sentMessage = (room: Room, partner: string, messageId: string): Message | undefined =>

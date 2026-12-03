@@ -46,7 +46,8 @@ export function loadChatPage(dir: string, production: boolean, webOrigin: string
 
 /**
  * The page's CSP, ADR 0099's value: scripts, styles and fonts from /assets/ only, WebAssembly compilation for the key
- * store ('wasm-unsafe-eval'), fetches to its own origin only, and the one Trusted Types policy Svelte creates. `framer`
+ * store ('wasm-unsafe-eval'), fetches to its own origin only, and the one Trusted Types policy Svelte creates. Images
+ * also from blob: URLs, which the page makes of the pictures it decrypts (apps/chat attachment.svelte). `framer`
  * is unset.sh's origin, given only for the chat box at `/?dock` (ADR 0115); otherwise nothing may frame it.
  */
 export const pageCsp = (origin: string, framer?: string): string =>
@@ -55,7 +56,7 @@ export const pageCsp = (origin: string, framer?: string): string =>
     `script-src ${origin}${ASSETS} 'wasm-unsafe-eval'`,
     `style-src ${origin}${ASSETS}`,
     `font-src ${origin}${ASSETS}`,
-    "img-src 'self'",
+    "img-src 'self' blob:",
     "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",

@@ -17,6 +17,8 @@
     "check": "bun run typecheck && bun run lint && bun run test && bun run build"
   },
   "dependencies": {
+    "@matrix-org/matrix-sdk-crypto-wasm": "18.9.2",
+    "@unset-sh/picture-metadata": "workspace:*",
     "matrix-js-sdk": "catalog:"
   },
   "devDependencies": {

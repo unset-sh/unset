@@ -62,8 +62,21 @@ export const isQuickReaction = (key: unknown): key is QuickReaction =>
 export type Reaction = { readonly key: QuickReaction; readonly mine: boolean; readonly others: readonly string[] };
 
 /**
- * A line of the conversation: text, a message this browser cannot read, or one its sender deleted. Text is never
- * markup. `replyTo` is the id of the message it answers; that message shows only once it is loaded here.
+ * An attached file, end-to-end encrypted like the text: `name` is its file name, also an image's alt text; `image`
+ * is a picture this page shows inline (INLINE_TYPES), anything else is a download; `progress` is the upload's share
+ * sent, 0 to 1, until this member's upload is done (0 again once it failed), else null.
+ */
+export type Attachment = {
+  readonly kind: "file";
+  readonly name: string;
+  readonly size: number | null;
+  readonly image: boolean;
+  readonly progress: number | null;
+};
+
+/**
+ * A line of the conversation: text, a file, a message this browser cannot read, or one its sender deleted. Text is
+ * never markup. `replyTo` is the id of the message it answers; that message shows only once it is loaded here.
  */
 export type Message = {
   readonly id: string;
@@ -72,7 +85,42 @@ export type Message = {
   readonly delivery: Delivery;
   readonly reactions: readonly Reaction[];
   readonly replyTo: string | null;
-} & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "unreadable" } | { readonly kind: "deleted" });
+} & (
+  | { readonly kind: "text"; readonly text: string }
+  | Attachment
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "deleted" }
+);
+
+/** The largest file a message carries: Synapse's max_upload_size (deploy/services/synapse/homeserver.yaml), 25 MiB. */
+export const ATTACHMENT_MAX = 25 * 1024 * 1024;
+
+/**
+ * The pictures shown inline: the formats packages/picture-metadata strips before sending, read from the bytes. Never
+ * SVG, which can carry script; every other file is only downloaded.
+ */
+export const INLINE_TYPES: readonly string[] = ["image/jpeg", "image/png", "image/webp", "image/avif"];
+
+/**
+ * Why a file was not sent: past ATTACHMENT_MAX; a picture whose metadata cannot be stripped (a moving one, or one
+ * whose structure does not parse), which is never sent with it; or the upload or the send itself failed.
+ */
+export type SendFileOutcome = "started" | "too_large" | "picture_refused" | "failed";
+
+/** A file name as the conversation shows it: no format or control characters, at most 200 characters, never empty. */
+export const shownName = (name: string): string =>
+  name
+    .replace(/[\p{Cf}\p{Cc}]/gu, "")
+    .trim()
+    .slice(0, 200) || "file";
+
+/** "1.2 MB" for a file's size, in decimal units as browsers show downloads. */
+export const sizeLabel = (bytes: number): string =>
+  new Intl.NumberFormat("en", {
+    style: "unit",
+    unit: bytes < 1e6 ? "kilobyte" : "megabyte",
+    maximumFractionDigits: 1,
+  }).format(bytes < 1e6 ? Math.max(1, Math.round(bytes / 1e3)) : bytes / 1e6);
 
 /**
  * - request: this member is invited; accept or decline first, and only the intro shows before that;
@@ -222,6 +270,18 @@ export type Conversations = {
   readonly react: (id: ConversationId, messageId: string, key: QuickReaction) => Promise<boolean>;
   /** Deletes one of this member's own sent messages, for both people; only while on. */
   readonly remove: (id: ConversationId, messageId: string) => Promise<boolean>;
+  /**
+   * Strips a picture's metadata (packages/picture-metadata), encrypts the file in this browser, uploads the ciphertext
+   * and sends it as an encrypted m.image or m.file, only while the composer is on. The upload shows as this member's
+   * message with its progress, then its delivery; a failed upload is retried with `retry`.
+   */
+  readonly sendFile: (id: ConversationId, file: File) => Promise<SendFileOutcome>;
+  /**
+   * A file message's content: downloaded, decrypted in this browser and checked against its SHA-256 hash. An inline
+   * picture comes with its image type; any other file as application/octet-stream, so nothing renders it. Null when
+   * it cannot be read, or its hash does not match.
+   */
+  readonly openFile: (id: ConversationId, messageId: string) => Promise<Blob | null>;
   /** Sends a "failed" message of this member's again; false when there is no such message or it could not start. */
   readonly retry: (id: ConversationId, messageId: string) => Promise<boolean>;
   readonly older: (id: ConversationId) => Promise<void>;
@@ -265,6 +325,7 @@ export function historyFile(
             from: m.mine ? "me" : "them",
             kind: m.kind,
             ...(m.kind === "text" ? { text: m.text } : {}),
+            ...(m.kind === "file" ? { file: m.name } : {}),
             replyTo: m.replyTo,
             reactions: m.reactions.map((r) => ({ key: r.key, mine: r.mine, others: r.others.length })),
           })),

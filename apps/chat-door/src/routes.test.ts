@@ -1102,7 +1102,7 @@ describe("what the public listener serves", () => {
     const page = await app.handle(new Request(`${ORIGIN}/`));
     expect(page.headers.get("content-security-policy")).toBe(
       "default-src 'none'; script-src https://unset.cc/assets/ 'wasm-unsafe-eval'; style-src https://unset.cc/assets/; " +
-        "font-src https://unset.cc/assets/; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
+        "font-src https://unset.cc/assets/; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
         "form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types svelte-trusted-html",
     );
     expect(page.headers.get("x-frame-options")).toBe("DENY");

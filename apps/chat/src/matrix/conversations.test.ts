@@ -259,6 +259,37 @@ test("a message this browser cannot decrypt is shown as unreadable, other events
   ]);
 });
 
+test("an encrypted file is shown, an image inline only by its type; a bare url or plaintext file never", () => {
+  const file = {
+    url: "mxc://unset.cc/abc",
+    key: { alg: "A256CTR", kty: "oct", k: "k", key_ops: ["decrypt"], ext: true },
+    iv: "iv",
+    hashes: { sha256: "h" },
+    v: "v2",
+  };
+  const image = { msgtype: "m.image", body: "beach\u202e.jpg", info: { mimetype: "image/jpeg", size: 2048 }, file };
+  const svg = { msgtype: "m.image", body: "a.svg", info: { mimetype: "image/svg+xml" }, file };
+  const events = [
+    event({ id: "$1", sender: THEM, content: image }),
+    event({ id: "$2", sender: THEM, content: svg }),
+    event({ id: "$3", sender: THEM, content: { msgtype: "m.image", body: "x.jpg", url: "mxc://unset.cc/abc" } }),
+    event({ id: "$4", sender: THEM, content: image, plaintext: true }),
+  ];
+  const base = {
+    mine: false,
+    at: 1,
+    delivery: "sent",
+    reactions: [],
+    replyTo: null,
+    kind: "file",
+    progress: null,
+  } as const;
+  expect(toMessages(events, ME, THEM)).toEqual([
+    { ...base, id: "$1", name: "beach.jpg", size: 2048, image: true },
+    { ...base, id: "$2", name: "a.svg", size: null, image: false },
+  ]);
+});
+
 test("a plaintext message the homeserver serves is not shown, under any sender", () => {
   const events = [
     event({ id: "$1", sender: THEM, body: "in the clear", plaintext: true }),

@@ -20,6 +20,8 @@
   reply quotes its original's sender and start, and the quote moves focus to the original while it is loaded here.
   Blocking and reporting (the window's options, or "Report" under a message) show above the composer as verification
   does. A report sends only what the member picks: the message and up to 5 before it, as this browser decrypted them.
+  Files: the composer's Attach button, or a drop on the conversation, sends each file encrypted (attachment.svelte
+  shows it); a picture goes without its metadata, and nothing past 25 MB goes.
 -->
 <script lang="ts">
   import type { SvelteMap } from "svelte/reactivity";
@@ -39,6 +41,7 @@
     REPORT_REASONS,
     type ReportReason,
     type Safety,
+    type SendFileOutcome,
   } from "../../../core/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -47,6 +50,7 @@
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import { RequestCard } from "@unset-sh/ui/components/request-card/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
+  import AttachmentView from "./attachment.svelte";
   import PersonName from "./person-name.svelte";
 
   let {
@@ -169,6 +173,34 @@
     if (!started && !drafts.has(id)) drafts.set(id, text);
   }
 
+  const FILE_PROBLEMS: Record<Exclude<SendFileOutcome, "started">, string> = {
+    too_large: "That file is over 25 MB. Send one up to 25 MB.",
+    picture_refused:
+      "That picture can't be sent: its details, like where it was taken, couldn't be removed. Moving pictures can't be sent yet.",
+    failed: "Your file was not sent. Try again.",
+  };
+  let picker: HTMLInputElement | undefined = $state();
+
+  async function sendFiles(files: FileList | null | undefined) {
+    if (files == null || files.length === 0) return;
+    atBottom = true;
+    problem = null;
+    for (const file of files) {
+      const outcome = await conversations.sendFile(id, file);
+      if (outcome !== "started") problem = `${file.name}: ${FILE_PROBLEMS[outcome]}`;
+    }
+  }
+
+  /** A file dropped on the conversation goes as Attach sends it, only while the composer is on. */
+  function dragOver(event: DragEvent) {
+    if (view?.composer === "on" && event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  }
+  function drop(event: DragEvent) {
+    if (view?.composer !== "on") return;
+    event.preventDefault();
+    void sendFiles(event.dataTransfer?.files);
+  }
+
   async function retry(messageId: string) {
     problem = (await conversations.retry(id, messageId)) ? null : "Your message was not sent. Try again.";
   }
@@ -225,9 +257,11 @@
   <span class="line-clamp-2 wrap-anywhere"
     >{original.kind === "text"
       ? original.text
-      : original.kind === "deleted"
-        ? "Message deleted"
-        : "A message that cannot be read in this browser"}</span
+      : original.kind === "file"
+        ? original.name
+        : original.kind === "deleted"
+          ? "Message deleted"
+          : "A message that cannot be read in this browser"}</span
   >
 {/snippet}
 
@@ -253,7 +287,14 @@
     {/if}
   </div>
 {:else}
-  <div bind:this={scroller} onscroll={scrolled} class="min-h-0 flex-1 overflow-y-auto p-4">
+  <div
+    bind:this={scroller}
+    onscroll={scrolled}
+    ondragover={dragOver}
+    ondrop={drop}
+    role="presentation"
+    class="min-h-0 flex-1 overflow-y-auto p-4"
+  >
     {#if view.hasOlder}
       <Button variant="ghost" size="sm" class="mb-3 self-center" onclick={() => conversations.older(id)}>
         Load older messages
@@ -298,6 +339,8 @@
                         rel="noopener noreferrer nofollow">{part.text}</a
                       >{/if}{/each}
                 </p>
+              {:else if message.kind === "file"}
+                <AttachmentView {conversations} {id} messageId={message.id} file={message} />
               {:else if message.kind === "deleted"}
                 <p><em>Message deleted</em></p>
               {:else}
@@ -542,7 +585,12 @@
       {NOTES[view.composer]}
     </p>
   {:else}
-    <form class="flex shrink-0 flex-wrap items-end gap-2 border-t bg-card px-3 py-4" onsubmit={send}>
+    <form
+      class="flex shrink-0 flex-wrap items-end gap-2 border-t bg-card px-3 py-4"
+      onsubmit={send}
+      ondragover={dragOver}
+      ondrop={drop}
+    >
       {#if replying !== null}
         <div class="flex basis-full items-start gap-2 border-l-2 pl-2 text-xs text-muted-foreground">
           <p class="min-w-0 flex-1">
@@ -553,6 +601,24 @@
           </Button>
         </div>
       {/if}
+      <input
+        bind:this={picker}
+        type="file"
+        multiple
+        hidden
+        onchange={(event) => {
+          void sendFiles(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
+      />
+      <Button
+        variant="ghost"
+        size="icon"
+        class="size-11 shrink-0 pointer-coarse:size-12"
+        onclick={() => picker?.click()}
+      >
+        <Icon name="tabler:paperclip" size={20} label="Attach a file" />
+      </Button>
       <Label for="composer" class="sr-only">Message</Label>
       <Textarea
         id="composer"

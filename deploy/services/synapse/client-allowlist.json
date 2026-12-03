@@ -1,252 +1,187 @@
 [
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/versions$",
     "example": "/_matrix/client/versions",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/capabilities$",
     "example": "/_matrix/client/v3/capabilities",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/pushrules/$",
     "example": "/_matrix/client/v3/pushrules/",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/unstable/org\\.matrix\\.msc4143/rtc/transports$",
     "example": "/_matrix/client/unstable/org.matrix.msc4143/rtc/transports",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/sync$",
     "example": "/_matrix/client/v3/sync",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/user/[^/]+/filter$",
     "example": "/_matrix/client/v3/user/@u:unset.test/filter",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/user/[^/]+/filter/[^/]+$",
     "example": "/_matrix/client/v3/user/@u:unset.test/filter/0",
     "source": "browser e2e: the SDK keeps its filter id in localStorage and reads it back on the next load"
   },
   {
-    "methods": [
-      "GET",
-      "PUT"
-    ],
+    "methods": ["GET", "PUT"],
     "path": "^/_matrix/client/v3/user/[^/]+/account_data/(m\\.cross_signing\\.(master|self_signing|user_signing)|m\\.megolm_backup\\.v1|m\\.secret_storage\\.default_key|m\\.secret_storage\\.key\\.[A-Za-z0-9]+)$",
     "example": "/_matrix/client/v3/user/@u:unset.test/account_data/m.secret_storage.key.AbC123",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/user/[^/]+/account_data/sh\\.unset\\.chat\\.archived_vaults$",
     "example": "/_matrix/client/v3/user/@u:unset.test/account_data/sh.unset.chat.archived_vaults",
     "source": "apps/chat matrix/recovery.ts unlockArchived"
   },
   {
-    "methods": [
-      "PUT"
-    ],
+    "methods": ["PUT"],
     "path": "^/_matrix/client/v3/user/[^/]+/account_data/m\\.direct$",
     "example": "/_matrix/client/v3/user/@u:unset.test/account_data/m.direct",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/keys/(upload|query|claim)$",
     "example": "/_matrix/client/v3/keys/query",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/keys/device_signing/upload$",
     "example": "/_matrix/client/v3/keys/device_signing/upload",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/keys/signatures/upload$",
     "example": "/_matrix/client/v3/keys/signatures/upload",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET",
-      "POST"
-    ],
+    "methods": ["GET", "POST"],
     "path": "^/_matrix/client/v3/room_keys/version$",
     "example": "/_matrix/client/v3/room_keys/version",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/room_keys/version/[^/]+$",
     "example": "/_matrix/client/v3/room_keys/version/3",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET",
-      "PUT"
-    ],
+    "methods": ["GET", "PUT"],
     "path": "^/_matrix/client/v3/room_keys/keys$",
     "example": "/_matrix/client/v3/room_keys/keys",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/room_keys/keys/[^/]+/[^/]+$",
     "example": "/_matrix/client/v3/room_keys/keys/!r:unset.test/c2Vzc2lvbg",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/createRoom$",
     "example": "/_matrix/client/v3/createRoom",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/join/[^/]+$",
     "example": "/_matrix/client/v3/join/!r:unset.test",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/leave$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/leave",
     "source": "code: apps/chat/src/matrix/conversations.ts decline (client.leave)"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/members$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/members",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/messages$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/messages",
     "source": "code: apps/chat/src/matrix/conversations.ts older (client.scrollback)"
   },
   {
-    "methods": [
-      "PUT"
-    ],
+    "methods": ["PUT"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/send/m\\.room\\.encrypted/[^/]+$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/send/m.room.encrypted/m1",
     "source": "e2e"
   },
   {
-    "methods": [
-      "PUT"
-    ],
+    "methods": ["PUT"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/send/m\\.reaction/[^/]+$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/send/m.reaction/m1.2",
     "source": "e2e"
   },
   {
-    "methods": [
-      "PUT"
-    ],
+    "methods": ["PUT"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/redact/[^/]+/[^/]+$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/redact/$e/m1.3",
     "source": "e2e"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/receipt/m\\.read/[^/]+$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/receipt/m.read/$e",
     "source": "e2e"
   },
   {
-    "methods": [
-      "PUT"
-    ],
+    "methods": ["PUT"],
     "path": "^/_matrix/client/v3/sendToDevice/(m\\.room\\.encrypted|m\\.room_key\\.withheld)/[^/]+$",
     "example": "/_matrix/client/v3/sendToDevice/m.room.encrypted/m1",
     "source": "e2e"
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_synapse/client/unset/intro$",
     "example": "/_synapse/client/unset/intro",
     "source": "code: apps/chat/src/matrix/conversations.ts introOf (the room policy module's intro)"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/client/v3/pushers/set$",
     "example": "/_matrix/client/v3/pushers/set",
     "source": "code: apps/chat/src/matrix/client.ts registerPusher (client.setPusher)"
   },
   {
-    "methods": [
-      "POST"
-    ],
+    "methods": ["POST"],
     "path": "^/_matrix/media/v3/upload$",
     "example": "/_matrix/media/v3/upload",
     "source": "code: apps/chat/src/matrix/attachments.ts send (client.uploadContent, the only upload path Synapse 1.165.0 has: rest/media/upload_resource.py)",
     "maxBodyBytes": 26214400
   },
   {
-    "methods": [
-      "GET"
-    ],
+    "methods": ["GET"],
     "path": "^/_matrix/client/v1/media/download/[^/]+/[^/]+$",
     "example": "/_matrix/client/v1/media/download/unset.test/AbCdEf",
     "source": "code: apps/chat/src/matrix/attachments.ts open (authenticated media)"

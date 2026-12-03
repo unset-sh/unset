@@ -67,6 +67,8 @@
       "name": "@unset-sh/chat",
       "version": "0.0.0",
       "dependencies": {
+        "@matrix-org/matrix-sdk-crypto-wasm": "18.9.2",
+        "@unset-sh/picture-metadata": "workspace:*",
         "matrix-js-sdk": "catalog:",
       },
       "devDependencies": {
