@@ -133,6 +133,8 @@ services:
         aliases:
           - pds.local.unset.sh
           - plc.local.unset.sh
+          # Ozone's labeler address in its DID document: the PDS forwards members' reports there.
+          - ozone.local.unset.sh
           - tester-01.pds.local.unset.sh
           - tester-02.pds.local.unset.sh
           - tester-03.pds.local.unset.sh

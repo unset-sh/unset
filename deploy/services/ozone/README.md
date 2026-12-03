@@ -16,7 +16,11 @@ only. Community moderators work in unset itself; Ozone is for unset's own modera
    `PDS_MOD_SERVICE_DID` and `PDS_MOD_SERVICE_URL` (set from `OZONE_SERVER_DID` in `compose.yaml`).
 
 Clients call it directly at `http://ozone:3000` on the `pds` network, with service auth from their PDS
-(`com.atproto.server.getServiceAuth`, `aud` the moderation DID).
+(`com.atproto.server.getServiceAuth`, `aud` the moderation DID). Members' reports (`POST /reports` in the API) go
+through their PDS, which forwards them to the labeler address in the DID document, `https://ozone.local.unset.sh`:
+`pds-tls` routes that name to Ozone, with a certificate that names it. A `secrets/pds-tls.crt` made before that name
+was added lacks it; delete the file, run `new-secrets.sh` again and restart `pds-tls`, or the PDS answers reports
+with an upstream failure.
 
 The API checks every picture against it (apps/api adapters/ozone): set `OZONE_URL=http://ozone:3000` and
 `OZONE_DID` to `OZONE_SERVER_DID`. It reads labels with the public `com.atproto.label.queryLabels`, so it needs no

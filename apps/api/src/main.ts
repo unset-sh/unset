@@ -585,7 +585,7 @@ serve(
     report:
       config.MODERATION_SERVICE_DID === undefined
         ? undefined
-        : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did),
+        : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
     chat,
     authorizer,
     webOrigin: config.WEB_ORIGIN,

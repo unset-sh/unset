@@ -75,7 +75,7 @@ pds_ca() {
 }
 create pds-ca.crt pds_ca
 pds_tls() {
-  local names="DNS:pds.local.unset.sh,DNS:plc.local.unset.sh"
+  local names="DNS:pds.local.unset.sh,DNS:plc.local.unset.sh,DNS:ozone.local.unset.sh"
   for n in 1 2 3 4 5; do names="$names,DNS:tester-0$n.pds.local.unset.sh"; done
   openssl req -new -key secrets/pds-tls.key -subj "/CN=pds.local.unset.sh" |
     openssl x509 -req -sha256 -CA secrets/pds-ca.crt -CAkey secrets/pds-ca.key -set_serial "0x$(openssl rand -hex 16)" \

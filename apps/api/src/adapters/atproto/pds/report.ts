@@ -5,6 +5,7 @@ import type { Did } from "../../../domains/identity/index.ts";
 import type { Reason, ReportPort } from "../../../modules/reports/service.ts";
 import type { PdsResult } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";
+import type { Logger } from "../../../shared/log/index.ts";
 
 /** Each reason as com.atproto.moderation.defs names it, which every Ozone release accepts. */
 const REASON_TYPES: Record<Reason, string> = {
@@ -25,7 +26,7 @@ const failureOf = (result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
         ? "scope_missing"
         : "failed";
 
-export function createAccountReports(pdsCall: PdsCall, moderationDid: Did): NonNullable<ReportPort> {
+export function createAccountReports(pdsCall: PdsCall, moderationDid: Did, log: Logger): NonNullable<ReportPort> {
   return async (did, subject, reason, details) => {
     const deadline = AbortSignal.timeout(15_000);
     const result = await pdsCall(
@@ -40,6 +41,12 @@ export function createAccountReports(pdsCall: PdsCall, moderationDid: Did): NonN
       // A second report of the same thing is a duplicate in the moderators' queue, so a failure is not retried.
       { idempotent: false },
     );
-    return result.kind === "ok" ? { ok: true as const } : { ok: false as const, failure: failureOf(result) };
+    if (result.kind === "ok") return { ok: true as const };
+    log.warn("report.failed", {
+      kind: result.kind,
+      ...(result.kind === "transient" ? { reason: result.code } : {}),
+      ...(result.kind === "rejected" ? { reason: result.xrpcError, status: result.status } : {}),
+    });
+    return { ok: false as const, failure: failureOf(result) };
   };
 }

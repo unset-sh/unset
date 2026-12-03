@@ -1,4 +1,4 @@
-# The PLC directory by its name; every other name (the PDS and its handles) to the PDS.
+# The PLC directory and Ozone (deploy/services/ozone, when its profile runs) by their names; every other name (the PDS and its handles) to the PDS.
 tls:
   certificates:
     - certFile: /run/secrets/pds_tls_cert
@@ -14,6 +14,10 @@ http:
       rule: "Host(`plc.local.unset.sh`)"
       entryPoints: [websecure]
       service: plc
+    ozone:
+      rule: "Host(`ozone.local.unset.sh`)"
+      entryPoints: [websecure]
+      service: ozone
     pds:
       rule: "PathPrefix(`/`)"
       priority: 1
@@ -24,6 +28,10 @@ http:
       loadBalancer:
         servers:
           - url: "http://plc:2582"
+    ozone:
+      loadBalancer:
+        servers:
+          - url: "http://ozone:3000"
     pds:
       loadBalancer:
         passHostHeader: true
