@@ -3,6 +3,7 @@ import { t } from "elysia";
 import { LOCALPART } from "../../domains/chat/account.ts";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/problem.ts";
+import { REASONS } from "../reports/service.ts";
 import { closed } from "../../server/schema.ts";
 
 /**
@@ -58,3 +59,27 @@ export const ChatPasskeys = closed({
 });
 export const ChatPasskeyForbidden = Problem(403, ["untrusted_origin", "passkey_required"]);
 export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);
+
+/** What the reporter's browser decrypted; the composer holds 4000 characters. */
+const ReportedLine = closed({
+  mine: t.Boolean(),
+  at: t.Integer({ minimum: 0 }),
+  text: t.String({ minLength: 1, maxLength: 4000 }),
+});
+/** The door's `report` envelope, and beside it what the reporter chose to send: one message, up to 5 before it. */
+export const DoorReport = closed({
+  envelope: t.String({ minLength: 1, maxLength: 4096 }),
+  reason: t.UnionEnum(REASONS),
+  message: t.Optional(ReportedLine),
+  earlier: t.Array(ReportedLine, { maxItems: 5 }),
+});
+export const Blocked = closed({ on: t.Literal(true) });
+export const DoorSafetyRefused = {
+  400: Problem(400, ["invalid_request", "self"]),
+  401: Problem(401, ["door_refused", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "scope_missing"]),
+  404: NoContact,
+  409: Problem(409, ["inbox_missing"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["chat_unavailable", "pds_unreachable", "reports_unavailable"]),
+};

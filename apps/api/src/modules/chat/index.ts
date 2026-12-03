@@ -7,13 +7,16 @@
 // of that member when its browser logs out: only the API's ticket can sign in on the homeserver to end it.
 import { Elysia, t } from "elysia";
 import { type Authorizer, ownProfile, type Principal, principalOf } from "../../domains/authz/index.ts";
+import { chatReportComment } from "../../domains/chat/report.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
+import type { Failure } from "../../domains/graph/graph.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   ActorDidParam,
+  Blocked,
   ChatServerUnavailable,
   ChatUnavailable,
   Contact,
@@ -21,6 +24,8 @@ import {
   DeviceEnded,
   DoorEnvelope,
   DoorRefused,
+  DoorReport,
+  DoorSafetyRefused,
   DoorUnavailable,
   NoContact,
   NoDecision,
@@ -37,7 +42,10 @@ import {
   TicketForbidden,
   TicketRequest,
 } from "./model.ts";
+import type { GraphPort } from "../graph/service.ts";
 import type { PublicProfilesPort } from "../profile/service.ts";
+import { ReportedBody } from "../reports/model.ts";
+import type { ReportPort } from "../reports/service.ts";
 import type { ChatPort } from "./service.ts";
 
 export type ChatDeps = {
@@ -45,9 +53,36 @@ export type ChatDeps = {
   readonly chat: ChatPort;
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
+  readonly graph: Pick<GraphPort, "block">;
+  readonly report: ReportPort;
 };
 
-export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatDeps) {
+const FAILURE_STATUS = {
+  self: 400,
+  session_ended: 401,
+  scope_missing: 403,
+  inbox_missing: 409,
+  failed: 502,
+  pds_unreachable: 503,
+} as const satisfies Record<Failure, number>;
+
+/** The answer for a block or report that failed, by the one status each failure has (as graph's `refusal`). */
+function refusal<S extends (code: never, body: never) => unknown>(status: S, failure: Failure) {
+  const send = status as unknown as (code: number, body: unknown) => never;
+  return send(FAILURE_STATUS[failure], problem(FAILURE_STATUS[failure], failure));
+}
+const safetyRefusals = {
+  ...ALWAYS,
+  400: DoorSafetyRefused[400],
+  401: DoorSafetyRefused[401],
+  403: DoorSafetyRefused[403],
+  404: DoorSafetyRefused[404],
+  409: DoorSafetyRefused[409],
+  502: DoorSafetyRefused[502],
+  503: DoorSafetyRefused[503],
+};
+
+export function chatRoutes({ sessions, chat, authorizer, publicProfiles, graph, report }: ChatDeps) {
   /**
    * What `viewer` may learn of `did`: `found` only when they may read their profile, by the same rule as their page.
    * The page's level on their PDS decides: a public page (or none saved yet) is open to all; only a narrower level
@@ -63,6 +98,14 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
     return decision === "allow" ? found() : null;
   };
   const contactFor = (viewer: Principal, did: Did) => readable(viewer, did, () => chat.contact(did));
+  /** The door's `block` or `report` ask, as its viewer and the chat partner it names. */
+  const partnerOf = async (cmd: "block" | "report", envelope: string) => {
+    const ask = await chat.doorAsk(cmd, envelope);
+    if (ask === "unavailable" || ask === null) return ask;
+    if (ask.cmd !== cmd || !("localpart" in ask)) return null;
+    const partner = await chat.owner(ask.localpart);
+    return { viewer: ask.viewer, partner };
+  };
 
   return new Elysia({ name: "chat" })
     .use(authz({ sessions, authorizer }))
@@ -272,6 +315,60 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
         const recorded = await chat.doorSetup(body.envelope);
         if (recorded === null) return status(401, problem(401, "door_refused"));
         return recorded === true ? { recorded: true as const } : status(503, problem(503, "chat_unavailable"));
+      },
+    )
+    .post(
+      "/chat-door/blocks",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: Blocked, ...safetyRefusals },
+        detail: {
+          summary: "Blocks a chat partner, asked by the chat door for the member its browser signed in as",
+          description:
+            "The envelope's fields are exactly `cmd: block`, `viewer`, `sessionRef` (one of `viewer`'s live unset.sh " +
+            "sessions) and `localpart`. The block is the one `PUT /users/:actor/block` makes, chat side included. A " +
+            "localpart with no ready chat account is `not_found`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const found = await partnerOf("block", body.envelope);
+        if (found === "unavailable") return status(503, problem(503, "chat_unavailable"));
+        if (found === null) return status(401, problem(401, "door_refused"));
+        if (found.partner === null) return status(404, problem(404, "not_found"));
+        const done = await graph.block(found.viewer, found.partner);
+        return done.ok ? { on: true as const } : refusal(status, done.failure);
+      },
+    )
+    .post(
+      "/chat-door/reports",
+      {
+        public: true,
+        parse: "json",
+        body: DoorReport,
+        response: { 201: ReportedBody, ...safetyRefusals },
+        detail: {
+          summary: "Reports a chat partner to unset's moderators, asked by the chat door",
+          description:
+            "The envelope's fields are exactly `cmd: report`, `viewer`, `sessionRef` (as for blocks) and `localpart`. " +
+            "Beside it, the reason and what the reporter's browser decrypted: the reported message and up to 5 " +
+            "before it. The report is the one `POST /reports` files, with the messages in its comment labelled as " +
+            "the reporter's, cut to createReport's 2000 graphemes.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const found = await partnerOf("report", body.envelope);
+        if (found === "unavailable") return status(503, problem(503, "chat_unavailable"));
+        if (found === null) return status(401, problem(401, "door_refused"));
+        if (found.partner === null) return status(404, problem(404, "not_found"));
+        if (found.partner === found.viewer) return status(400, problem(400, "self"));
+        if (report === undefined) return status(503, problem(503, "reports_unavailable"));
+        const comment = chatReportComment(body.reason, body.message, body.earlier);
+        const sent = await report(found.viewer, found.partner, body.reason, comment);
+        return sent.ok ? status(201, { reported: true as const }) : refusal(status, sent.failure);
       },
     )
     .get(

@@ -105,7 +105,7 @@ import {
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
-import { createChatAccountMaker } from "./domains/chat/account.ts";
+import { createChatAccountMaker, createChatBlocks } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
 import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/service.ts";
@@ -432,6 +432,7 @@ const graph = createGraph({
       { reason, topic },
     );
   },
+  chat: (me, other, on) => chatBlocks(me, other, on),
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
@@ -477,6 +478,7 @@ const sessionEnds =
     : undefined;
 const chatAccounts = createChatAccountStore(pool);
 // Without the homeserver no row is drawn at sign-up (drawChatAccount above), and nothing is made.
+const chatBlocks = createChatBlocks(chatAccounts, chatServer);
 const chatAccountMaker = chatServer ? createChatAccountMaker(chatAccounts, chatServer) : undefined;
 // Account deletion's chat side: the homeserver deactivates and erases the Matrix user, and the door deletes the
 // browsers, lock keys and passkeys it keeps for them (on its count listener, signed with the ticket key). Without

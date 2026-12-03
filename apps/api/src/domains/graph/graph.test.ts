@@ -7,11 +7,12 @@ const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const C = "did:plc:cccccccccccccccccccccccc" as Did;
 
-function world(open = false) {
+function world(open = false, chatKeeps = true) {
   const own = new Map<string, unknown>(); // did collection rkey
   const spaces = new Map<string, unknown>(); // space writer collection rkey
   const lists = new Map<string, Set<string>>(); // did type
   const told: string[] = [];
+  const chat: string[] = [];
   let clock = 0;
   let key = 0;
   const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
@@ -64,10 +65,11 @@ function world(open = false) {
     followsOpen: async () => open,
     isMember: async () => true,
     tell: async (to, reason, about) => void told.push(`${reason} ${about} -> ${to}`),
+    chat: async (me, other, on) => (chat.push(`${me} ${on ? "ignores" : "unignores"} ${other}`), chatKeeps),
     newKey: () => `k${key++}`,
     now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
   };
-  return { graph: createGraph(ports), list, own, told };
+  return { graph: createGraph(ports), list, own, told, chat };
 }
 
 describe("follows", () => {
@@ -161,6 +163,17 @@ describe("blocks and mutes", () => {
     await graph.unblock(A, B);
     expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: false, muted: false } });
     expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
+  });
+
+  test("a block is kept on the chat side and an unblock clears it; a chat side not kept fails, to be repeated", async () => {
+    const { graph, chat } = world();
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect(await graph.unblock(A, B)).toEqual({ ok: true, value: undefined });
+    expect(chat).toEqual([`${A} ignores ${B}`, `${A} unignores ${B}`]);
+    const down = world(false, false);
+    expect(await down.graph.block(A, B)).toEqual({ ok: false, failure: "failed" });
+    expect(await down.graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
+    expect(await down.graph.unblock(A, B)).toEqual({ ok: false, failure: "failed" });
   });
 
   test("a muted account's requests are not listed, yet an open account still takes its follow", async () => {

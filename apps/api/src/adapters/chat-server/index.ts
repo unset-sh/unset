@@ -11,7 +11,7 @@
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { type Field, Secret } from "@unset-sh/server-kit";
-import { ARCHIVE_TYPE, type ChatServer, type Localpart } from "../../domains/chat/account.ts";
+import { ARCHIVE_TYPE, type ChatServer, IGNORED_TYPE, type Localpart } from "../../domains/chat/account.ts";
 import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import type { Fetch } from "../egress/index.ts";
 
@@ -153,6 +153,26 @@ export function createChatServer(options: {
       }),
     forceResetTicket: async (localpart) =>
       options.signErase === undefined ? null : ticket(options.signErase, localpart, { cmd: "force_reset" }),
+    // Read, changed and written back with the member's own sign-in: the module refuses invites from whoever is listed.
+    ignore: (localpart, other, on) =>
+      signedIn(localpart, serverDevice(), async (token) => {
+        const changed = await (async () => {
+          const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+          if (typeof userId !== "string") return false;
+          const path = `/user/${encodeURIComponent(userId)}/account_data/${IGNORED_TYPE}`;
+          const read = await call(path, undefined, token);
+          if (read.status !== 200 && read.status !== 404) return false;
+          const listed = read.body.ignored_users;
+          const users: Record<string, unknown> = {
+            ...(typeof listed === "object" && listed !== null && !Array.isArray(listed) ? listed : {}),
+          };
+          const otherId = `@${other}${userId.slice(userId.indexOf(":"))}`;
+          if (on) users[otherId] = {};
+          else delete users[otherId];
+          return (await call(path, { ignored_users: users }, token, "PUT")).status === 200;
+        })();
+        return (await logOut(token)) && changed;
+      }),
     // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
     // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
     deleteHistory: (localpart) =>

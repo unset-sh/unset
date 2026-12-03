@@ -5,6 +5,7 @@ import {
   type ChatAccountStore,
   type ChatServer,
   createChatAccountMaker,
+  createChatBlocks,
   ensureAccount,
   LOCALPART,
   type Localpart,
@@ -233,5 +234,32 @@ describe("the ticket body", () => {
     expect(ref).toBe(await sessionRef(id));
     expect(ref).not.toContain(id);
     expect(await sessionRef("00000000-0000-4000-8000-000000000002")).not.toBe(ref);
+  });
+});
+
+describe("createChatBlocks", () => {
+  const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+  const rows = new Map<string, ChatAccount>([
+    [DID, { localpart: "a".repeat(24) as Localpart, state: "ready" }],
+    [OTHER, { localpart: "b".repeat(24) as Localpart, state: "pending" }],
+  ]);
+  const find = async (did: Did) => rows.get(did) ?? null;
+
+  test("the blocker ignores the blocked member's chat account, and stops on unblock", async () => {
+    const calls: string[] = [];
+    const blocks = createChatBlocks(
+      { find },
+      { ignore: async (me, other, on) => (calls.push(`${me} ${other} ${on}`), true) },
+    );
+    expect(await blocks(DID, OTHER, true)).toBe(true);
+    expect(await blocks(DID, OTHER, false)).toBe(true);
+    expect(calls).toEqual([`${"a".repeat(24)} ${"b".repeat(24)} true`, `${"a".repeat(24)} ${"b".repeat(24)} false`]);
+  });
+
+  test("nothing to do without chat or a chat account on either side; a homeserver that did not keep it is false", async () => {
+    const never = { ignore: async () => expect.unreachable() };
+    expect(await createChatBlocks({ find }, undefined)(DID, OTHER, true)).toBe(true);
+    expect(await createChatBlocks({ find }, never)(DID, "did:plc:cccccccccccccccccccccccc" as Did, true)).toBe(true);
+    expect(await createChatBlocks({ find }, { ignore: async () => false })(DID, OTHER, true)).toBe(false);
   });
 });

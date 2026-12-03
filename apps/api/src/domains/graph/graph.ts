@@ -6,7 +6,7 @@
 // - who may read a page for followers, friends or the people chosen: the member list of that space, which the space
 //   host enforces.
 // - blocks and mutes: `block` and `mute` records in the member's private space, keyed by the other account's DID; a
-//   blocked account is also barred from the inbox (lexicons/sh/unset/graph/block.json).
+//   blocked account is also barred from the inbox (lexicons/sh/unset/graph/block.json) and ignored in chat.
 // Nothing here is stored by unset: the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 import type { Did } from "../identity/index.ts";
@@ -102,6 +102,8 @@ export type GraphPorts = {
    * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it.
    */
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
+  /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
+  readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
   readonly newKey: () => string;
   readonly now: () => string;
 };
@@ -317,6 +319,7 @@ export function createGraph(ports: GraphPorts) {
       if (me === other) return fail("self");
       const kept = await own.put(me, BLOCK, other, { $type: BLOCK, subject: other, createdAt: now() });
       if (!kept.ok) return fail(kept.failure);
+      if ((await ports.chat?.(me, other, true)) === false) return fail("failed");
       const barred = await members.bar(me, [other]);
       if (!barred.ok) return fail(barred.failure);
       for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
@@ -357,7 +360,8 @@ export function createGraph(ports: GraphPorts) {
       const opened = await members.remove(me, INBOX, [other]);
       if (!opened.ok) return fail(opened.failure);
       const removed = await own.remove(me, BLOCK, other);
-      return removed.ok ? OK : fail(removed.failure);
+      if (!removed.ok) return fail(removed.failure);
+      return (await ports.chat?.(me, other, false)) === false ? fail("failed") : OK;
     },
 
     /** Mutes `other` (`on`) or unmutes them: only what unset shows the member changes. */

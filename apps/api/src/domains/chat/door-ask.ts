@@ -8,7 +8,8 @@
 // of the member when their browser logs out; it is signed the same way, and the module answers it without the
 // live-session check (modules/chat/service.ts). `passkeys` tells the API whether the member has an unset.cc chat
 // passkey at the door (`has`: yes or no), which decides the ticket's gate (modules/chat/service.ts). `setup` reports
-// where the member's chat setup stands (`state`: key_saved or needs_attention), for unset.sh's reminders.
+// where the member's chat setup stands (`state`: key_saved or needs_attention), for unset.sh's reminders. `block` and
+// `report` name a chat partner by `localpart`: the member blocks or reports them as they would from their profile.
 import { type Did, parseDid } from "../identity/index.ts";
 import { type ChatSetupReport, LOCALPART, type Localpart } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
@@ -19,7 +20,7 @@ export const DOOR_KID = "door";
 type Viewer = { readonly viewer: Did; readonly sessionRef: string };
 export type DoorAsk =
   | (Viewer & { readonly cmd: "contact"; readonly did: Did })
-  | (Viewer & { readonly cmd: "name"; readonly localpart: Localpart })
+  | (Viewer & { readonly cmd: "name" | "block" | "report"; readonly localpart: Localpart })
   | (Viewer & { readonly cmd: "end_device"; readonly deviceId: string })
   | (Viewer & { readonly cmd: "passkeys"; readonly has: boolean })
   | (Viewer & { readonly cmd: "setup"; readonly state: ChatSetupReport });
@@ -30,7 +31,15 @@ export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
 /** Verifies a door envelope for `cmd` and burns its jti: the question, or null for any refusal. */
 export type ReadDoorAsk = (cmd: DoorAsk["cmd"], token: string) => Promise<DoorAsk | null>;
 
-const FIELDS = { contact: "did", name: "localpart", end_device: "deviceId", passkeys: "has", setup: "state" } as const;
+const FIELDS = {
+  contact: "did",
+  name: "localpart",
+  block: "localpart",
+  report: "localpart",
+  end_device: "deviceId",
+  passkeys: "has",
+  setup: "state",
+} as const;
 const SESSION_REF = /^[A-Za-z0-9_-]{43}$/;
 /** A device id as the door draws one (apps/chat-door domain/browser.ts). */
 const DEVICE_ID = /^[A-Z0-9]{16}$/;

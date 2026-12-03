@@ -1672,6 +1672,8 @@ describe("route access", () => {
     "POST /chat-door/devices/end": { envelope: "a.b" },
     "POST /chat-door/passkeys": { envelope: "a.b" },
     "POST /chat-door/setup": { envelope: "a.b" },
+    "POST /chat-door/blocks": { envelope: "a.b" },
+    "POST /chat-door/reports": { envelope: "a.b", reason: "spam", earlier: [] },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];

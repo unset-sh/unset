@@ -205,6 +205,32 @@ describe("createChatServer", () => {
     ]);
   });
 
+  test("ignoring adds the partner to the member's ignored users and keeps the rest; un-ignoring takes them off", async () => {
+    const OTHER_LOCAL = "f".repeat(24) as Localpart;
+    const written: unknown[] = [];
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === "PUT") written.push(JSON.parse(String(init.body)));
+        return signsIn((p) => {
+          if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
+          if (p.endsWith("/m.ignored_user_list") && init?.method !== "PUT")
+            return Response.json({ ignored_users: { "@someone:unset.test": {} } });
+          return Response.json({});
+        })(path);
+      },
+    });
+    expect(await chat.ignore(LOCAL, OTHER_LOCAL, true)).toBe(true);
+    expect(await chat.ignore(LOCAL, OTHER_LOCAL, false)).toBe(true);
+    expect(written).toEqual([
+      { ignored_users: { "@someone:unset.test": {}, [`@${OTHER_LOCAL}:unset.test`]: {} } },
+      { ignored_users: { "@someone:unset.test": {} } },
+    ]);
+  });
+
   test("deleting history stops at a version it could not delete, and keeps the archive for the retry", async () => {
     const methods: string[] = [];
     const chat = createChatServer({

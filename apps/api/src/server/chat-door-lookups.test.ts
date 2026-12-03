@@ -273,3 +273,99 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     expect(reported.get(VIEWER)).toBe("key_saved");
   });
 });
+
+describe("block and report from chat, POST /chat-door/blocks and /chat-door/reports", () => {
+  const setup = async () => {
+    const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
+    const blocked: string[] = [];
+    const reports: { reporter: string; subject: string; reason: string; comment: string | undefined }[] = [];
+    const chat = createChat({
+      viewerOf: async () => null,
+      stepUp: async () => "no_session",
+      accounts: memoryStore(new Map([[OTHER, { localpart: LOCAL, state: "ready" }]])),
+      count: async () => null,
+      doorAsk: {
+        read: createDoorAskReader({ keys: new Map([["door", door.publicKey]]), burn: async () => true }),
+        liveSessions: async (did) => (did === VIEWER ? [VIEWER_SESSION] : []),
+      },
+    });
+    const app = internalApi(
+      testDeps({
+        chat,
+        graph: {
+          ...testDeps().graph,
+          block: async (me, other) => (blocked.push(`${me} ${other}`), { ok: true, value: undefined }),
+        },
+        report: async (reporter, subject, reason, comment) => {
+          reports.push({ reporter, subject, reason, comment });
+          return { ok: true };
+        },
+      }),
+    );
+    const envelope = (fields: Record<string, string>) =>
+      signEnvelope(door.privateKey, "door", {
+        aud: "api",
+        jti: crypto.randomUUID().replaceAll("-", ""),
+        exp: Math.floor(Date.now() / 1000) + 30,
+        ...fields,
+      });
+    const post = async (path: string, body: object) => {
+      const response = await app.handle(
+        new Request(`http://backend/chat-door/${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+    return { blocked, reports, envelope, post };
+  };
+
+  test("a block names the partner by localpart and blocks them as the viewer", async () => {
+    const { blocked, envelope, post } = await setup();
+    const token = await envelope({ cmd: "block", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    expect(await post("blocks", { envelope: token })).toEqual({ status: 200, body: { on: true } });
+    expect(blocked).toEqual([`${VIEWER} ${OTHER}`]);
+    const unknown = await envelope({ cmd: "block", viewer: VIEWER, sessionRef: REF, localpart: "z".repeat(24) });
+    expect((await post("blocks", { envelope: unknown })).status).toBe(404);
+    const report = await envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    expect((await post("blocks", { envelope: report })).status).toBe(401);
+    expect(blocked).toHaveLength(1);
+  });
+
+  test("a report files the reported DID with the decrypted text in the comment, labelled as the reporter's", async () => {
+    const { reports, envelope, post } = await setup();
+    const token = await envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    const answer = await post("reports", {
+      envelope: token,
+      reason: "harassment",
+      message: { mine: false, at: 0, text: "the reported words" },
+      earlier: [{ mine: true, at: 0, text: "hello" }],
+    });
+    expect(answer).toEqual({ status: 201, body: { reported: true } });
+    expect(reports).toHaveLength(1);
+    const [sent] = reports;
+    expect(sent).toMatchObject({ reporter: VIEWER, subject: OTHER, reason: "harassment" });
+    expect(sent?.comment).toBe(
+      "Reported from chat: harassment.\n" +
+        "Supplied by the reporter: their browser decrypted these messages; the server cannot confirm them.\n" +
+        "Reported message (1970-01-01T00:00:00.000Z, reported member): the reported words\n" +
+        "Earlier (1970-01-01T00:00:00.000Z, reporter): hello",
+    );
+  });
+
+  test("a report cut to createReport's 2000 graphemes ends with the marker, and more than 5 earlier is refused", async () => {
+    const { reports, envelope, post } = await setup();
+    const line = { mine: false, at: 0, text: "👋🏽".repeat(1000) };
+    const sign = () => envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    expect(
+      (await post("reports", { envelope: await sign(), reason: "spam", message: line, earlier: [line] })).status,
+    ).toBe(201);
+    const comment = reports[0]?.comment ?? "";
+    expect([...new Intl.Segmenter().segment(comment)]).toHaveLength(2000);
+    expect(comment.endsWith("… [cut to fit]")).toBe(true);
+    const six = Array.from({ length: 6 }, () => ({ mine: true, at: 0, text: "x" }));
+    expect((await post("reports", { envelope: await sign(), reason: "spam", earlier: six })).status).toBe(422);
+  });
+});
