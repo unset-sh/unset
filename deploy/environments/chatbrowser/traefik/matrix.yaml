@@ -98,6 +98,6 @@ http:
       service: synapse
   middlewares:
     matrix-30-in-flight:
-      inFlightReq: { amount: 2 }
+      inFlightReq: { amount: 2, sourceCriterion: { ipStrategy: {} } }
   services:
     synapse: { loadBalancer: { servers: [{ url: "http://synapse:8008" }] } }

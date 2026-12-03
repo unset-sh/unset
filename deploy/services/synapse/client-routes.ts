@@ -50,7 +50,7 @@ export function traefikRoutes(host: string | null): string {
       ? []
       : [
           `    matrix-${String(index + 1).padStart(2, "0")}-in-flight:`,
-          `      inFlightReq: { amount: ${entry.inFlightPerClient} }`,
+          `      inFlightReq: { amount: ${entry.inFlightPerClient}, sourceCriterion: { ipStrategy: {} } }`,
         ],
   );
   return [
