@@ -38,6 +38,10 @@ import {
   ChatPasskeys,
   HistoryForbidden,
   SetupState,
+  DoorSpaceCopy,
+  SpaceCopyFileBody,
+  SpaceCopySaved,
+  SpaceCopyStatus,
   Ticket,
   TicketForbidden,
   TicketRequest,
@@ -351,6 +355,76 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         return sent.ok ? status(201, { reported: true as const }) : refusal(status, sent.failure);
       },
     )
+    .post(
+      "/chat-door/space-copies/status",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: SpaceCopyStatus, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Whether a member's own atproto space keeps their encrypted chat key copy, asked by the chat door",
+          description:
+            "The envelope is signed as for contacts; its fields are exactly `cmd: space_copy`, `viewer`, `sessionRef` " +
+            "(one of `viewer`'s live unset.sh sessions) and `op: status`. `available` is whether the member's grant " +
+            "reaches their private space (`sh.unset.space.private`): a PDS without spaces, or a grant without them, " +
+            "is false. `savedAt` is when the copy there (`sh.unset.chat.keyBackup`) was made, or null with none. " +
+            "Their PDS not answering is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const answer = await chat.spaceCopyStatus(body.envelope);
+        if (answer === null) return status(401, problem(401, "door_refused"));
+        return answer === "unavailable" ? status(503, problem(503, "chat_unavailable")) : answer;
+      },
+    )
+    .post(
+      "/chat-door/space-copies",
+      {
+        public: true,
+        parse: "json",
+        body: DoorSpaceCopy,
+        response: { 200: SpaceCopySaved, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Writes a member's encrypted chat key copy into their own atproto space, asked by the chat door",
+          description:
+            "The envelope is as for the status, with `op: save`; beside it, `file`, the copy the member's browser " +
+            "encrypted (base64url, at most 5 MiB), which only their recovery key opens. It is uploaded to their PDS " +
+            "as a blob and named by their `sh.unset.chat.keyBackup` record, replacing the last one, with their own " +
+            "grant. Their PDS refusing or not answering is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const saved = await chat.saveSpaceCopy(body.envelope, new Uint8Array(Buffer.from(body.file, "base64url")));
+        if (saved === null) return status(401, problem(401, "door_refused"));
+        return saved === true ? { saved: true as const } : status(503, problem(503, "chat_unavailable"));
+      },
+    )
+    .post(
+      "/chat-door/space-copies/read",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: SpaceCopyFileBody, 401: DoorRefused, 404: NoContact, 503: ChatServerUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Reads a member's encrypted chat key copy from their own atproto space, asked by the chat door",
+          description:
+            "The envelope is as for the status, with `op: read`. The file their record names, base64url, only when " +
+            "its bytes match the record's CID; none is `not_found`; their PDS not answering is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const file = await chat.readSpaceCopy(body.envelope);
+        if (file === null) return status(401, problem(401, "door_refused"));
+        if (file === "not_found") return status(404, problem(404, "not_found"));
+        if (file === "unavailable") return status(503, problem(503, "chat_unavailable"));
+        return { file: Buffer.from(file).toString("base64url") };
+      },
+    )
     .get(
       "/me/chat/setup",
       {
@@ -434,7 +508,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
           summary: "Deletes the chat history the caller's key resets kept",
           description:
             "Every key backup version a chat reset archived, and the archive with its old vaults, are deleted on the " +
-            "homeserver; the current backup stays. Messages only those held can no longer be read by anyone, an old " +
+            "homeserver, and the encrypted key copy in the caller's own atproto space goes too; the current backup stays. Messages only those held can no longer be read by anyone, an old " +
             "recovery key included. The session must have asserted an unset.sh passkey in the last five minutes " +
             "(`POST /me/passkey-assertions`), and no other confirmation method counts: else `passkey_required`, " +
             "or `passkey_missing` with none. No chat account is `not_found`. It writes a `chat_history_deleted` " +

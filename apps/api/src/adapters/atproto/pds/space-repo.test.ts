@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
-import { createSpaceCardRepo } from "./space-repo.ts";
+import { createChatKeyCopies, createSpaceCardRepo } from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const SPACE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
@@ -96,5 +96,113 @@ describe("a member's private space", () => {
     });
     expect(state.records.size).toBe(1);
     expect(state.created).toBe(1);
+  });
+});
+
+/** A raw-codec sha256 CIDv1 (https://atproto.com/specs/blob), as a PDS names an uploaded file. */
+async function cidOf(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+  const all = [0x01, 0x55, 0x12, 0x20, ...digest];
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+  let bits = 0;
+  let value = 0;
+  let out = "b";
+  for (const byte of all) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return bits > 0 ? out + alphabet[(value << (5 - bits)) & 31] : out;
+}
+
+describe("a member's chat key copy in their private space", () => {
+  /** uploadBlob, then the space's record and blob calls, as @atproto/pds 0.6.0 answers them. */
+  function keyPds(spaces = true) {
+    const state = {
+      space: null as string | null,
+      record: null as Record<string, unknown> | null,
+      blobs: new Map<string, Uint8Array>(),
+      tamper: false,
+      uploadedAs: "",
+    };
+    const json = (body: unknown, status = 200) => Response.json(body, { status });
+    const fetchHandler = async (path: string, init: RequestInit) => {
+      const url = new URL(path, "https://pds.example");
+      const nsid = url.pathname.slice("/xrpc/".length);
+      if (!spaces && nsid.startsWith("com.atproto.space."))
+        return json({ error: "MethodNotImplemented", message: "Method Not Implemented" }, 501);
+      switch (nsid) {
+        case "com.atproto.repo.uploadBlob": {
+          const bytes = init.body as Uint8Array;
+          const cid = await cidOf(bytes);
+          state.blobs.set(cid, bytes);
+          state.uploadedAs = new Headers(init.headers).get("content-type") ?? "";
+          return json({ blob: { $type: "blob", ref: { $link: cid }, mimeType: state.uploadedAs, size: bytes.length } });
+        }
+        case "com.atproto.space.listSpaces":
+          return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+        case "com.atproto.space.createSpace":
+          state.space = SPACE;
+          return json({ space: SPACE });
+        case "com.atproto.space.putRecord":
+          state.record = (JSON.parse(String(init.body)) as { record: Record<string, unknown> }).record;
+          return json({ uri: `${SPACE}/x`, cid: "bafyreicid" });
+        case "com.atproto.space.getRecord":
+          return state.record === null
+            ? json({ error: "RecordNotFound", message: "no record" }, 400)
+            : json({ value: state.record, cid: "bafyreicid" });
+        case "com.atproto.space.getBlob": {
+          const bytes = state.blobs.get(url.searchParams.get("cid") ?? "");
+          if (bytes === undefined) return json({ error: "BlobNotFound" }, 400);
+          return new Response(state.tamper ? new Uint8Array([...bytes, 0]) : bytes);
+        }
+        case "com.atproto.space.deleteRecord":
+          state.record = null;
+          return json({});
+        default:
+          return json({ error: "MethodNotImplemented" }, 501);
+      }
+    };
+    const agent = { fetchHandler } as unknown as Agent;
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => {
+      try {
+        return { kind: "ok", value: await op(agent) };
+      } catch {
+        return { kind: "rejected" };
+      }
+    }) as never;
+    return { state, copies: createChatKeyCopies(pdsCall) };
+  }
+  const file = new TextEncoder().encode('{"v":1,"roomKeys":"ciphertext"}');
+  const NOW = new Date("2026-12-03T12:00:00.000Z");
+
+  test("a copy is a blob the record names, read back only when its bytes match; a new one replaces it", async () => {
+    const { state, copies } = keyPds();
+    expect(await copies.status(DID)).toEqual({ available: true, savedAt: null });
+    expect(await copies.read(DID)).toBeNull();
+    expect(await copies.save(DID, file, NOW)).toBe(true);
+    expect(state.uploadedAs).toBe("application/json");
+    expect(state.record).toMatchObject({ $type: "sh.unset.chat.keyBackup", version: 1, createdAt: NOW.toISOString() });
+    expect(await copies.status(DID)).toEqual({ available: true, savedAt: NOW.toISOString() });
+    expect(await copies.read(DID)).toEqual(file);
+    state.tamper = true;
+    expect(await copies.read(DID)).toBe("unavailable");
+    state.tamper = false;
+    const next = new TextEncoder().encode('{"v":1,"roomKeys":"newer"}');
+    expect(await copies.save(DID, next, new Date(NOW.getTime() + 3_600_000))).toBe(true);
+    expect(await copies.read(DID)).toEqual(next);
+    expect(await copies.remove(DID)).toBe(true);
+    expect(state.record).toBeNull();
+    expect(await copies.read(DID)).toBeNull();
+  });
+
+  test("a PDS without spaces keeps no copy: not available, and nothing to delete", async () => {
+    const { copies } = keyPds(false);
+    expect(await copies.status(DID)).toEqual({ available: false, savedAt: null });
+    expect(await copies.save(DID, file, NOW)).toBe(false);
+    expect(await copies.remove(DID)).toBe(true);
   });
 });

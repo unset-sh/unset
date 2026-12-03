@@ -191,6 +191,9 @@ export function testDeps(
     deleteHistory: unused("chat.deleteHistory"),
     name: unused("chat.name"),
     endDevice: unused("chat.endDevice"),
+    spaceCopyStatus: unused("chat.spaceCopyStatus"),
+    saveSpaceCopy: unused("chat.saveSpaceCopy"),
+    readSpaceCopy: unused("chat.readSpaceCopy"),
     ...overrides.chat,
   };
   const authorizer: Authorizer = {

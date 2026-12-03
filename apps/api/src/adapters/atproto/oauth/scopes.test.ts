@@ -44,11 +44,13 @@ describe("scopes", () => {
     });
   });
 
-  test("only_the_collections_written_today_png_and_webp_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
+  test("only_the_collections_written_today_png_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
-        `blob:image/webp repo:sh.unset.embed.image ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ${REPORT_SCOPE}`,
+        `blob:image/webp repo:sh.unset.embed.image blob:application/json ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
+        REPORT_SCOPE,
     );
+    expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);
   });
 
   test("the_report_scope_allows_createReport_to_any_service_and_no_other_call", () => {

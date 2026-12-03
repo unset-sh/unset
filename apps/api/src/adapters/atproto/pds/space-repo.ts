@@ -5,7 +5,7 @@
 // own fetch handler (its OAuth session and DPoP), and a failure is thrown in the shape pds-errors.ts reads.
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
-import { blobCid, recordCid } from "@unset-sh/lexicons";
+import { blobCid, bytesMatchCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
 import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/profile/card-repo.ts";
@@ -536,6 +536,7 @@ export const UNSET_RECORD_COLLECTIONS = [
   "sh.unset.actor.preferences",
   "sh.unset.actor.profile",
   "sh.unset.card",
+  "sh.unset.chat.keyBackup",
   "sh.unset.embed.image",
   "sh.unset.gallery",
   "sh.unset.graph.answer",
@@ -633,4 +634,96 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
     if (result.kind === "ok") return "ok";
     return result.kind === "auth_dead" ? "session_ended" : "failed";
   };
+}
+const KEY_COPY = { collection: "sh.unset.chat.keyBackup", rkey: "self" } as const;
+
+/**
+ * The member's encrypted copy of their chat keys (lexicons/sh/unset/chat/keyBackup.json) in their personal space, with
+ * their own grant: one record that names the file, replaced by each new copy. The file is ciphertext the chat page made
+ * (apps/chat matrix/recovery.ts spaceCopy); nothing here can read it. `status` says whether the grant reaches the
+ * space (a PDS without spaces, or a grant without them, does not) and when the copy was made.
+ */
+export function createChatKeyCopies(pdsCall: PdsCall) {
+  return {
+    async status(did: Did): Promise<{ readonly available: boolean; readonly savedAt: string | null } | "unavailable"> {
+      const result = await pdsCall(
+        context(),
+        did,
+        (agent) => getRecord(agent, did, KEY_COPY.collection, KEY_COPY.rkey),
+        {
+          idempotent: true,
+        },
+      );
+      if (result.kind === "transient") return "unavailable";
+      if (result.kind !== "ok") return { available: false, savedAt: null };
+      const parsed = result.value === null ? null : sh.unset.chat.keyBackup.$safeParse(fromJson(result.value.value));
+      return { available: true, savedAt: parsed?.success === true ? parsed.value.createdAt : null };
+    },
+    /** Uploads the file as a blob, then points the record at it; the PDS drops the last copy's file it no longer names. */
+    async save(did: Did, file: Uint8Array, now: Date): Promise<boolean> {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const uploaded = await agent.fetchHandler("/xrpc/com.atproto.repo.uploadBlob", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: file,
+          });
+          const answer = (await uploaded.json().catch(() => ({}))) as Json;
+          if (!uploaded.ok || typeof answer.blob !== "object" || answer.blob === null)
+            throw uploadRefused(uploaded, answer);
+          const record = { $type: KEY_COPY.collection, backup: answer.blob, version: 1, createdAt: now.toISOString() };
+          if (!sh.unset.chat.keyBackup.$safeParse(fromJson(record)).success) throw new Error("key copy record");
+          const space = await ensureSpace(agent, did);
+          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, ...KEY_COPY, record } });
+        },
+        { idempotent: true },
+      );
+      return result.kind === "ok";
+    },
+    /** The file the record names, only when its bytes are the ones its CID names; null when there is no copy. */
+    async read(did: Did): Promise<Uint8Array | null | "unavailable"> {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const space = await findSpace(agent, did);
+          if (space === undefined) return null;
+          const record = await getRecord(agent, did, KEY_COPY.collection, KEY_COPY.rkey);
+          if (record === null) return null;
+          const parsed = sh.unset.chat.keyBackup.$safeParse(fromJson(record.value));
+          if (!parsed.success) return null;
+          const cid = blobCid(parsed.value.backup);
+          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid })}`;
+          const response = await agent.fetchHandler(path, { method: "GET" });
+          if (!response.ok) throw new Error("key copy file unreadable");
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (!(await bytesMatchCid(cid, bytes))) throw new Error("key copy file does not match its record");
+          return bytes;
+        },
+        { idempotent: true },
+      );
+      return result.kind === "ok" ? result.value : "unavailable";
+    },
+    /**
+     * Deletes the copy; true when it is gone, or the PDS or the grant never had a space to hold one (refused for good).
+     * False while the PDS cannot be reached or the member's grant ended, so the caller can try again.
+     */
+    async remove(did: Did): Promise<boolean> {
+      const result = await createPrivateRecords(pdsCall).remove(did, KEY_COPY.collection, KEY_COPY.rkey);
+      return result.ok || result.failure === "scope_missing" || result.failure === "failed";
+    },
+  };
+}
+
+/** An uploadBlob refusal in the shape pds-errors.ts reads, as xrpc() throws one. */
+function uploadRefused(response: Response, body: Json): Error {
+  const error = typeof body.error === "string" ? body.error : "";
+  return Object.assign(new Error("com.atproto.repo.uploadBlob"), {
+    name: error === "" ? "Error" : error,
+    error,
+    status: response.status,
+    headers: response.headers,
+  });
 }

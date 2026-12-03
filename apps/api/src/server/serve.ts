@@ -1,6 +1,7 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
 import { Elysia } from "elysia";
+import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
@@ -21,18 +22,19 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
 export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
 
 /**
- * The one route that takes a larger body: a picture upload (modules/images), up to MAX_UPLOAD_BYTES. Bun's socket cap
- * is that size so the upload can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.
+ * The two routes that take a larger body: a picture upload (modules/images), up to MAX_UPLOAD_BYTES, and the chat
+ * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the larger, so
+ * each can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.
  */
-const UPLOAD_ROUTE = { method: "POST", path: "/me/images" } as const;
+const LARGE_BODIES: Readonly<Record<string, number>> = {
+  "POST /me/images": MAX_UPLOAD_BYTES,
+  "POST /chat-door/space-copies": SPACE_COPY_FILE_LENGTH + 8192,
+};
 const SOCKET_BODY_BYTES = MAX_UPLOAD_BYTES;
 
 /** The largest body this request's route takes. */
 function bodyCap(request: Request): number {
-  const { pathname } = new URL(request.url);
-  return request.method === UPLOAD_ROUTE.method && pathname === UPLOAD_ROUTE.path
-    ? MAX_UPLOAD_BYTES
-    : MAX_REQUEST_BODY_BYTES;
+  return LARGE_BODIES[`${request.method} ${new URL(request.url).pathname}`] ?? MAX_REQUEST_BODY_BYTES;
 }
 
 /** The body's declared size, or infinity when the header is present but not a decimal byte count. */

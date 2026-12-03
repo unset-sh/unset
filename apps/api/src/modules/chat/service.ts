@@ -10,7 +10,13 @@ import {
   type Localpart,
   setupState,
 } from "../../domains/chat/account.ts";
-import { askedAsSignedIn, type DoorAsk, type LiveSessions, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
+import {
+  askedAsSignedIn,
+  type DoorAsk,
+  type LiveSessions,
+  type ReadDoorAsk,
+  type SpaceCopyOp,
+} from "../../domains/chat/door-ask.ts";
 import {
   type DoorState,
   sessionRef,
@@ -35,6 +41,18 @@ export type DoorPasskeysPort = {
   list(localpart: Localpart): Promise<ListedChatPasskey[] | "unavailable">;
   /** Deletes one of the member's passkeys and its wrapped key: how many are left, or not_found when not theirs. */
   forget(localpart: Localpart, id: string): Promise<{ readonly left: number } | "not_found" | "unavailable">;
+};
+
+/**
+ * The member's encrypted key copy in their own atproto space (adapters/atproto/pds/space-repo.ts createChatKeyCopies),
+ * read and written with their own grant. The file is ciphertext only their recovery key opens.
+ */
+export type SpaceCopyPort = {
+  status(did: Did): Promise<{ readonly available: boolean; readonly savedAt: string | null } | "unavailable">;
+  save(did: Did, file: Uint8Array, now: Date): Promise<boolean>;
+  read(did: Did): Promise<Uint8Array | null | "unavailable">;
+  /** True once there is no copy left, or no space that could hold one. */
+  remove(did: Did): Promise<boolean>;
 };
 
 /** The door's count of conversations with new messages for a member, or null when it has none to give. */
@@ -95,6 +113,15 @@ export type ChatPort = {
   deleteHistory(
     headers: Headers,
   ): Promise<"deleted" | "no_session" | "passkey_missing" | "passkey_required" | "not_found" | "unavailable">;
+  /**
+   * The door's `space_copy` ask for `op`, as the member a live unset.sh session of theirs signed in: whether their space
+   * keeps a copy and when it was made, a new copy, or the one kept. Null when the envelope is refused.
+   */
+  spaceCopyStatus(
+    token: string,
+  ): Promise<{ readonly available: boolean; readonly savedAt: string | null } | null | "unavailable">;
+  saveSpaceCopy(token: string, file: Uint8Array): Promise<true | null | "unavailable">;
+  readSpaceCopy(token: string): Promise<Uint8Array | "not_found" | null | "unavailable">;
 };
 
 /** What the chat tells a member's notification inbox (domains/notifications REASONS), with the time as its topic. */
@@ -146,11 +173,22 @@ export function createChat(deps: {
   readonly setups?: ChatSetups;
   /** The door's passkey list and delete; absent, the list is empty and nothing can be deleted. */
   readonly doorPasskeyList?: DoorPasskeysPort;
+  /** Absent, no member's space keeps a key copy. */
+  readonly spaceCopies?: SpaceCopyPort;
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
   /** The time a notice names: minutes, UTC, as its 64-character topic holds it. */
   const when = () => `${now().toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  /** The member a `space_copy` ask for `op` speaks for, or null when it is refused. */
+  const copyAsker = async (op: SpaceCopyOp, token: string) => {
+    if (deps.doorAsk === undefined) return "unavailable" as const;
+    const ask = await deps.doorAsk.read("space_copy", token);
+    // Only the live session that signed the browser in, as for the lookups: it writes and reads the member's PDS.
+    if (ask?.cmd !== "space_copy" || ask.op !== op || !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask)))
+      return null;
+    return { did: ask.viewer };
+  };
   const forceReset = async (viewer: ChatViewer): Promise<TicketOutcome> => {
     if (deps.server === undefined) return { ok: false, reason: "unavailable" };
     const account = await ensureAccount(deps.accounts, viewer.did);
@@ -250,9 +288,27 @@ export function createChat(deps: {
       if (stepUp !== "fresh") return stepUp;
       const account = await deps.accounts.find(viewer.did);
       if (account === null || account.state === "deleted") return "not_found";
+      // The copy in the member's space holds the old keys too, so it goes first; a later copy holds only what remains.
+      if ((await deps.spaceCopies?.remove(viewer.did)) === false) return "unavailable";
       if (deps.server === undefined || !(await deps.server.deleteHistory(account.localpart))) return "unavailable";
       await deps.tell?.(viewer.did, "chat_history_deleted", when());
       return "deleted";
+    },
+    async spaceCopyStatus(token) {
+      const asker = await copyAsker("status", token);
+      if (asker === null || asker === "unavailable") return asker;
+      return deps.spaceCopies === undefined ? { available: false, savedAt: null } : deps.spaceCopies.status(asker.did);
+    },
+    async saveSpaceCopy(token, file) {
+      const asker = await copyAsker("save", token);
+      if (asker === null || asker === "unavailable") return asker;
+      return (await deps.spaceCopies?.save(asker.did, file, now())) === true ? true : "unavailable";
+    },
+    async readSpaceCopy(token) {
+      const asker = await copyAsker("read", token);
+      if (asker === null || asker === "unavailable") return asker;
+      const file = deps.spaceCopies === undefined ? null : await deps.spaceCopies.read(asker.did);
+      return file ?? "not_found";
     },
     async doorSetup(token) {
       if (deps.doorAsk === undefined || deps.setups === undefined) return "unavailable";

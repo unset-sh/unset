@@ -10,6 +10,7 @@ import { createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import {
+  createChatKeyCopies,
   createPrivateImages,
   createPrivatePages,
   createForeignSpaceWrites,
@@ -475,6 +476,7 @@ const sessionEnds =
       )
     : undefined;
 const chatAccounts = createChatAccountStore(pool);
+const chatKeyCopies = createChatKeyCopies(pdsCall);
 // Without the homeserver no row is drawn at sign-up (drawChatAccount above), and nothing is made.
 const chatBlocks = createChatBlocks(chatAccounts, chatServer);
 const chatAccountMaker = chatServer ? createChatAccountMaker(chatAccounts, chatServer) : undefined;
@@ -487,6 +489,8 @@ const chatLifecycle =
         chatAccounts,
         chatServer,
         createEraseAtDoor({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+        Bun.sleep,
+        (did) => chatKeyCopies.remove(did),
       )
     : undefined;
 const chat = createChat({
@@ -521,6 +525,7 @@ const chat = createChat({
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
         setups: createChatSetups(pool),
+        spaceCopies: chatKeyCopies,
         // A list can hold many credential ids, so it gets more room than the count's 1 KiB.
         ...(doorCount && ticketSigner
           ? {

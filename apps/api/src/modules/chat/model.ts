@@ -82,3 +82,15 @@ export const DoorSafetyRefused = {
   502: Problem(502, ["failed"]),
   503: Problem(503, ["chat_unavailable", "pds_unreachable", "reports_unavailable"]),
 };
+
+/** A key copy's file is at most 5 MiB (lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */
+export const SPACE_COPY_FILE_LENGTH = Math.ceil((5 * 1024 * 1024 * 4) / 3);
+const SpaceCopyFile = t.String({ pattern: "^[A-Za-z0-9_-]+$", minLength: 1, maxLength: SPACE_COPY_FILE_LENGTH });
+/** The door's `space_copy` ask to save, and beside it the file the member's browser encrypted. */
+export const DoorSpaceCopy = closed({ envelope: t.String({ minLength: 1, maxLength: 4096 }), file: SpaceCopyFile });
+export const SpaceCopyStatus = closed({
+  available: t.Boolean(),
+  savedAt: t.Nullable(t.String({ format: "date-time" })),
+});
+export const SpaceCopySaved = closed({ saved: t.Literal(true) });
+export const SpaceCopyFileBody = closed({ file: SpaceCopyFile });

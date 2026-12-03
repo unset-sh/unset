@@ -37,7 +37,9 @@ beforeAll(async () => {
     req.on("data", (chunk: Buffer) => {
       received += chunk.length;
     });
-    req.on("end", () => res.end("ok"));
+    // `?answer=<n>` answers n bytes, for the response caps.
+    const answer = Number(new URL(req.url ?? "/", "https://x").searchParams.get("answer") ?? Number.NaN);
+    req.on("end", () => res.end(Number.isInteger(answer) ? Buffer.alloc(answer) : "ok"));
   };
   http = await httpServer(count);
   https = await httpsServer(tls, count);
@@ -121,6 +123,22 @@ describe("request body caps", () => {
     expect(await post("/xrpc/com.atproto.repo.createRecord", MiB + 1)).toBe("egress.too_large");
     expect(await post(`${UPLOAD}/extra`, MiB + 1)).toBe("egress.too_large");
     expect(await post(`/x${UPLOAD}`, MiB + 1)).toBe("egress.too_large");
+  });
+
+  test("caps.space_blob: a space's getBlob answers up to 5 MiB; any other atproto answer keeps 1 MiB", async () => {
+    const fetch = libraryFetch(guardOn(https.port));
+    const get = async (path: string, bytes: number) => {
+      try {
+        const res = await fetch(`https://bsky.social${path}?answer=${bytes}`, { method: "GET" });
+        return (await res.arrayBuffer()).byteLength === bytes ? "read" : `status ${res.status}`;
+      } catch (error) {
+        return error instanceof NetGuardError ? error.code : String(error);
+      }
+    };
+    const BLOB = "/xrpc/com.atproto.space.getBlob";
+    expect(await get(BLOB, 5 * MiB)).toBe("read");
+    expect(await get(BLOB, 5 * MiB + 1)).toBe("egress.too_large");
+    expect(await get("/xrpc/com.atproto.space.getRecord", MiB + 1)).toBe("egress.too_large");
   });
 
   test("caps.ceiling: no policy may name more than 66 MiB, however it is built", async () => {

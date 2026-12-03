@@ -1,6 +1,6 @@
 // The chat side of the unset.sh account's lifecycle (domains/chat/account.ts has the states): lock, unlock and erase,
 // through the homeserver's client API (adapters/chat-server), never an admin credential, and for erase the chat door
-// too (adapters/chat-door), which keeps the member's browsers, lock keys and passkeys.
+// too (adapters/chat-door), which keeps the member's browsers, lock keys and passkeys, and the key copy in their space.
 import type { Did } from "../identity/index.ts";
 import type { ChatAccountStore, ChatServer, Localpart } from "./account.ts";
 import { TICKET_LIFETIME_S } from "./ticket.ts";
@@ -32,12 +32,17 @@ export function createChatAccountLifecycle(
   server: Pick<ChatServer, "deactivate" | "endDevices">,
   eraseAtDoor: EraseAtDoor,
   sleep: (ms: number) => Promise<unknown> = Bun.sleep,
+  /** Deletes the encrypted key copy in the member's own space; absent, none is kept. */
+  forgetSpaceCopy?: (did: Did) => Promise<boolean>,
 ): ChatAccountLifecycle {
   return {
     async erase(did) {
       const account = await store.find(did);
       if (account === null) return true;
       await store.close(did, "deleted");
+      // Tried, not required: the copy is ciphertext in the member's own PDS, useless once the Matrix user is erased,
+      // and a PDS that never answers must not keep the member from deleting their unset.sh account.
+      await forgetSpaceCopy?.(did).catch(() => false);
       const [deactivated, erased] = await Promise.all([
         server.deactivate(account.localpart),
         eraseAtDoor(account.localpart),

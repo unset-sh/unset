@@ -424,7 +424,10 @@ describe("the caller's chat passkeys, GET /me/chat/passkeys and DELETE /me/chat/
 });
 
 describe("the lost-everything reset and its history", () => {
-  const world = (stepUp: (passkeyOnly: boolean) => "fresh" | "passkey_required" | "passkey_missing") => {
+  const world = (
+    stepUp: (passkeyOnly: boolean) => "fresh" | "passkey_required" | "passkey_missing",
+    copyGoes = true,
+  ) => {
     const told: string[] = [];
     const deleted: string[] = [];
     const bound = new Set([STATE]);
@@ -442,6 +445,12 @@ describe("the lost-everything reset and its history", () => {
       tell: async (did, notice, topic, requester) =>
         void told.push(`${did} ${notice} ${topic}${requester === undefined ? "" : ` from ${requester}`}`),
       count: async () => null,
+      spaceCopies: {
+        status: async () => expect.unreachable(),
+        save: async () => expect.unreachable(),
+        read: async () => expect.unreachable(),
+        remove: async (did) => (deleted.push(`copy ${did}`), copyGoes),
+      },
       now: () => new Date("2026-12-03T03:15:42.000Z"),
     });
     const app = internalApi(testDeps({ sessions: signedIn, chat }));
@@ -492,7 +501,14 @@ describe("the lost-everything reset and its history", () => {
     expect([...otherMethod.deleted, ...noPasskey.deleted, ...otherMethod.told]).toEqual([]);
     const withPasskey = world(() => "fresh");
     expect(await withPasskey.deleteHistory()).toEqual({ status: 204, code: null });
-    expect(withPasskey.deleted).toEqual([LOCAL]);
+    expect(withPasskey.deleted).toEqual([`copy ${ME}`, LOCAL]);
     expect(withPasskey.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC`]);
+  });
+
+  test("the key copy in the member's space goes first; while their PDS keeps it, nothing else is deleted", async () => {
+    const pdsDown = world(() => "fresh", false);
+    expect(await pdsDown.deleteHistory()).toEqual({ status: 503, code: "chat_unavailable" });
+    expect(pdsDown.deleted).toEqual([`copy ${ME}`]);
+    expect(pdsDown.told).toEqual([]);
   });
 });

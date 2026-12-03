@@ -210,6 +210,25 @@ describe("the account lifecycle", () => {
     expect(rows.row()?.state).toBe("deleted");
   });
 
+  test("erase deletes the key copy in the member's space too, and a PDS that does not answer does not stop it", async () => {
+    const rows = store({ localpart: LOCAL, state: "ready" });
+    const synapse = server();
+    const copies: string[] = [];
+    const life = createChatAccountLifecycle(rows.port, synapse.port, doorUp, noWait, async (did) =>
+      Boolean(copies.push(did)),
+    );
+    expect(await life.erase(DID)).toBe(true);
+    expect(copies).toEqual([DID]);
+    const pdsDown = createChatAccountLifecycle(
+      store({ localpart: LOCAL, state: "ready" }).port,
+      server().port,
+      doorUp,
+      noWait,
+      async () => Promise.reject(new Error("pds down")),
+    );
+    expect(await pdsDown.erase(DID)).toBe(true);
+  });
+
   test("the homeserver down is false, with tickets already refused, so the caller can repeat it", async () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
     const life = createChatAccountLifecycle(rows.port, server(false).port, doorUp, noWait);

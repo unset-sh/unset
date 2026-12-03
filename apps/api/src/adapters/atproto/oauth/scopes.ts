@@ -28,6 +28,13 @@ export const AVATAR_BLOB_SCOPE = "blob:image/png";
  */
 export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
 
+/**
+ * The member's encrypted chat key copy (adapters/atproto/pds/space-repo.ts createChatKeyCopies): a JSON file of
+ * ciphertext, uploaded as a blob and named by a record in their private space. Asked for, not part of REQUIRED_GRANT: a
+ * member signed in before it was asked for keeps their session, and no copy is written until they sign in again.
+ */
+export const KEY_COPY_BLOB_SCOPE = "blob:application/json";
+
 /** The space type that holds a member's private cards and their private page (adapters/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
@@ -65,6 +72,7 @@ export const SCOPE = [
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
   AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
+  KEY_COPY_BLOB_SCOPE,
   SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,

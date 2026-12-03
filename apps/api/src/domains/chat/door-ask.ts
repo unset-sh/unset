@@ -10,6 +10,7 @@
 // passkey at the door (`has`: yes or no), which decides the ticket's gate (modules/chat/service.ts). `setup` reports
 // where the member's chat setup stands (`state`: key_saved or needs_attention), for unset.sh's reminders. `block` and
 // `report` name a chat partner by `localpart`: the member blocks or reports them as they would from their profile.
+// `space_copy` reads or writes the member's encrypted key copy in their own space (`op`: status, save or read).
 import { type Did, parseDid } from "../identity/index.ts";
 import { type ChatSetupReport, LOCALPART, type Localpart } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
@@ -23,7 +24,10 @@ export type DoorAsk =
   | (Viewer & { readonly cmd: "name" | "block" | "report"; readonly localpart: Localpart })
   | (Viewer & { readonly cmd: "end_device"; readonly deviceId: string })
   | (Viewer & { readonly cmd: "passkeys"; readonly has: boolean })
-  | (Viewer & { readonly cmd: "setup"; readonly state: ChatSetupReport });
+  | (Viewer & { readonly cmd: "setup"; readonly state: ChatSetupReport })
+  | (Viewer & { readonly cmd: "space_copy"; readonly op: SpaceCopyOp });
+
+export type SpaceCopyOp = "status" | "save" | "read";
 
 /** Records `jti` until `exp` (epoch seconds); false when it was already recorded. */
 export type BurnJti = (jti: string, exp: number) => Promise<boolean>;
@@ -39,6 +43,7 @@ const FIELDS = {
   end_device: "deviceId",
   passkeys: "has",
   setup: "state",
+  space_copy: "op",
 } as const;
 const SESSION_REF = /^[A-Za-z0-9_-]{43}$/;
 /** A device id as the door draws one (apps/chat-door domain/browser.ts). */
@@ -66,6 +71,10 @@ export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cm
   if (cmd === "setup") {
     const state = body.state;
     return state === "key_saved" || state === "needs_attention" ? { cmd, viewer, sessionRef: ref, state } : null;
+  }
+  if (cmd === "space_copy") {
+    const op = body.op;
+    return op === "status" || op === "save" || op === "read" ? { cmd, viewer, sessionRef: ref, op } : null;
   }
   const localpart = String(body.localpart);
   return LOCALPART.test(localpart) ? { cmd, viewer, sessionRef: ref, localpart: localpart as Localpart } : null;
