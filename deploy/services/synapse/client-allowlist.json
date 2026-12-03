@@ -178,7 +178,7 @@
     "path": "^/_matrix/media/v3/upload$",
     "example": "/_matrix/media/v3/upload",
     "source": "code: apps/chat/src/matrix/attachments.ts send (client.uploadContent, the only upload path Synapse 1.165.0 has: rest/media/upload_resource.py)",
-    "maxBodyBytes": 26214400
+    "inFlightPerClient": 2
   },
   {
     "methods": ["GET"],

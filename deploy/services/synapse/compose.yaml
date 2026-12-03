@@ -46,9 +46,11 @@ services:
       AWS_CONFIG_FILE: /dev/null
       AWS_EC2_METADATA_DISABLED: "true"
     read_only: true
-    # The local media cache, at most 1 GiB: MediaCache (apps/chat-server-policy) deletes what is ten minutes old, and
-    # the bucket holds every file. Full, an upload fails until the next sweep; nothing stored is lost.
-    tmpfs: [/tmp, "/data/media:size=1g,uid=991,gid=991,mode=0700"]
+    # The local media cache, at most 1 GiB: MediaCache (apps/chat-server-policy) deletes what is a minute old, and the
+    # bucket holds every file. Full, an upload fails until the next sweep; nothing stored is lost. /tmp holds each
+    # request body Twisted spools before Synapse checks its token, so it is capped too: a full one refuses uploads, not
+    # the host's memory.
+    tmpfs: ["/tmp:size=256m", "/data/media:size=1g,uid=991,gid=991,mode=0700"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:

@@ -15,7 +15,7 @@ type Router = { rule?: unknown; service?: unknown; priority?: unknown; middlewar
 type Dynamic = {
   http?: {
     routers?: Record<string, Router>;
-    middlewares?: Record<string, { buffering?: { maxRequestBodyBytes?: unknown } }>;
+    middlewares?: Record<string, { inFlightReq?: { amount?: unknown }; buffering?: unknown }>;
     services?: Record<string, { loadBalancer?: { servers?: { url?: unknown }[] } }>;
   };
 };
@@ -208,16 +208,17 @@ async function publishedSynapse(): Promise<string[]> {
   return found;
 }
 
-test("the edge caps an upload's body at 25 MiB, Synapse's max_upload_size, and no other route", async () => {
+test("the edge holds no body in memory and lets one address have two uploads open, on that route alone", async () => {
   const UPLOAD = "/_matrix/media/v3/upload";
   for (const { file } of GENERATED) {
     const { http } = (await parse(file)) as Dynamic;
+    expect(Object.values(http?.middlewares ?? {}).filter((m) => m.buffering !== undefined)).toEqual([]);
     const limits = Object.entries(http?.routers ?? {}).map(([, router]) => {
       const [middleware] = Array.isArray(router.middlewares) ? (router.middlewares as string[]) : [];
-      const bytes = middleware === undefined ? null : http?.middlewares?.[middleware]?.buffering?.maxRequestBodyBytes;
-      return { upload: matcher(String(router.rule))({ host: "local.unset.cc", method: "POST", path: UPLOAD }), bytes };
+      const amount = middleware === undefined ? null : http?.middlewares?.[middleware]?.inFlightReq?.amount;
+      return { upload: matcher(String(router.rule))({ host: "local.unset.cc", method: "POST", path: UPLOAD }), amount };
     });
-    expect(limits.filter((l) => l.bytes !== null)).toEqual([{ upload: true, bytes: 25 * 1024 * 1024 }]);
+    expect(limits.filter((l) => l.amount !== null)).toEqual([{ upload: true, amount: 2 }]);
   }
 });
 

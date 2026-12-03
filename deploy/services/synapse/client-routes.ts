@@ -7,15 +7,16 @@
 import list from "./client-allowlist.json";
 
 /**
- * `source`: "e2e" when apps/chat/test saw the page make it, else the page code that makes it. `maxBodyBytes`: the
- * largest request body the edge passes on that route; other routes keep Traefik's default.
+ * `source`: "e2e" when apps/chat/test saw the page make it, else the page code that makes it. `inFlightPerClient`: how
+ * many of that route's requests one client address may have open at once (Traefik's inFlightReq, by remote address).
+ * The edge never buffers a body: Synapse caps each one itself (max_upload_size, synapse/http/site.py).
  */
 type Entry = {
   readonly methods: readonly string[];
   readonly path: string;
   readonly example: string;
   readonly source: string;
-  readonly maxBodyBytes?: number;
+  readonly inFlightPerClient?: number;
 };
 export const ALLOWLIST: readonly Entry[] = list;
 
@@ -41,16 +42,15 @@ export function traefikRoutes(host: string | null): string {
     // double-quoted otherwise, as `bun run format` writes it.
     const quoted = rule.includes("\\") ? `'${rule}'` : `"${rule}"`;
     const name = `matrix-${String(index + 1).padStart(2, "0")}`;
-    const limit = entry.maxBodyBytes === undefined ? "" : `      middlewares: [${name}-body]\n`;
+    const limit = entry.inFlightPerClient === undefined ? "" : `      middlewares: [${name}-in-flight]\n`;
     return `    ${name}:\n      rule: ${quoted}\n${limit}      service: synapse\n`;
   });
-  // Held in memory up to the limit (memRequestBodyBytes), since the edge's root is read-only.
   const limits = ALLOWLIST.flatMap((entry, index) =>
-    entry.maxBodyBytes === undefined
+    entry.inFlightPerClient === undefined
       ? []
       : [
-          `    matrix-${String(index + 1).padStart(2, "0")}-body:`,
-          `      buffering: { maxRequestBodyBytes: ${entry.maxBodyBytes}, memRequestBodyBytes: ${entry.maxBodyBytes} }`,
+          `    matrix-${String(index + 1).padStart(2, "0")}-in-flight:`,
+          `      inFlightReq: { amount: ${entry.inFlightPerClient} }`,
         ],
   );
   return [
