@@ -211,7 +211,6 @@ export type CardLevel = Visibility;
 
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
-type Person = { readonly did: string; readonly handle?: string; readonly displayName?: string };
 export type Inbox = {
   readonly requests: readonly (Person & { readonly kind: "follow" | "friend"; readonly createdAt: string })[];
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
