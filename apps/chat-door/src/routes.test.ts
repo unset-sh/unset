@@ -403,7 +403,8 @@ describe("chat passkeys", () => {
     const gated = await ticket({ gate: "door" });
     const bare = await post("/sign-in/redeem", { ticket: gated }, { [STATE_COOKIE]: STATE });
     expect([bare.status, await bare.json()]).toEqual([401, { code: "passkey_refused" }]);
-    // The refusal came before the ticket was spent: with the assertion the same ticket redeems.
+    // The refusal came before the ticket and the one-time value were spent: with the assertion the same ticket redeems.
+    expect(bare.headers.get("set-cookie") ?? "").not.toContain(STATE_COOKIE);
     const assertion = key.get(PAGE, signInChallenge(jtiOf(gated)), SALT).response;
     const opened = await post("/sign-in/redeem", { ticket: gated, assertion }, { [STATE_COOKIE]: STATE });
     expect(opened.status).toBe(200);
@@ -417,6 +418,29 @@ describe("chat passkeys", () => {
       },
     );
     expect(other.status).toBe(401);
+  });
+
+  test("a door-gated ticket redeems without a passkey on a browser this member signed in on before", async () => {
+    const { browser } = await withPasskey();
+    const known = await post(
+      "/sign-in/redeem",
+      { ticket: await ticket({ gate: "door" }) },
+      { ...browser, [STATE_COOKIE]: STATE },
+    );
+    expect(known.status).toBe(200);
+    // No passkey was asked, so no wrapped key leaves: the browser's own device already holds the keys.
+    expect((await known.json()) as { wrappedKey: unknown; newDevice: unknown }).toMatchObject({
+      wrappedKey: null,
+      newDevice: false,
+    });
+    // A cookie that names no row of this member's is a new browser.
+    const stranger = { [BROWSER_COOKIE]: "a".repeat(43) };
+    const unknown = await post(
+      "/sign-in/redeem",
+      { ticket: await ticket({ gate: "door" }) },
+      { ...stranger, [STATE_COOKIE]: STATE },
+    );
+    expect([unknown.status, await unknown.json()]).toEqual([401, { code: "passkey_refused" }]);
   });
 
   test("a registration needs the sign-in's challenge, once; forget tells the API before the passkeys go", async () => {

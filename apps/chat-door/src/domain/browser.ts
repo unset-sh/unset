@@ -120,7 +120,7 @@ export async function redeem(
     readonly ticket: Ticket | null;
     readonly state: string | null;
     readonly browserHash: Uint8Array;
-    /** An assertion of an unset.cc chat passkey over signInChallenge(ticket.jti); a `door` ticket needs one. */
+    /** An assertion of an unset.cc chat passkey over signInChallenge(ticket.jti); a `door` ticket needs one on a new browser. */
     readonly assertion: AuthenticationResponseJSON | null;
   },
 ): Promise<RedeemOutcome> {
@@ -129,7 +129,11 @@ export async function redeem(
   // The gate. `passkey`: the API verified a fresh unset.sh passkey step-up. `door`: the API checked only the session,
   // and this member's chat passkey, verified here, is the gate. Either way the PRF output alone decrypts.
   let wrappedKey: Uint8Array | null = null;
-  if (ticket.gate === "door") {
+  // A browser this member signed in on before is its own device and redeems without one: only a new browser is asked
+  // for the passkey (Alex). Log out, unset.sh's sign-out and erasure remove the row, so after them it is asked again.
+  const known =
+    ticket.gate === "door" && assertion === null ? await ports.browsers.find(browserHash, ticket.did) : null;
+  if (ticket.gate === "door" && known?.localpart !== ticket.localpart) {
     const passed = assertion === null ? null : await verifySignIn(ports, ticket, assertion);
     if (passed === null) return { kind: "passkey_refused" };
     wrappedKey = passed.wrappedKey;

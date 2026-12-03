@@ -244,8 +244,6 @@ export function createDoor(deps: DoorDeps) {
           const by = held ?? state;
           if (!redeemLimit(by === null ? "none" : hex(browserHashOf(by)))) return status(429, limited);
           const back = cookie[RETURN_COOKIE]?.value;
-          cookie[STATE_COOKIE]?.set({ value: "", ...cookieFor(dock, 0, "lax") });
-          if (!dock) cookie[RETURN_COOKIE]?.set({ value: "", ...cookieFor(false, 0, "lax") });
           const browser = held ?? newValue();
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
           const outcome = await redeem(deps, {
@@ -255,6 +253,11 @@ export function createDoor(deps: DoorDeps) {
             browserHash: browserHashOf(browser),
             assertion: body.assertion ?? null,
           });
+          // A new browser's first try carries no passkey: its one-time value stays for the try that does.
+          if (outcome.kind !== "passkey_refused" || body.assertion !== undefined) {
+            cookie[STATE_COOKIE]?.set({ value: "", ...cookieFor(dock, 0, "lax") });
+            if (!dock) cookie[RETURN_COOKIE]?.set({ value: "", ...cookieFor(false, 0, "lax") });
+          }
           if (outcome.kind === "refused") return status(401, { code: "ticket_refused" });
           if (outcome.kind === "passkey_refused") return status(401, { code: "passkey_refused" });
           if (outcome.kind === "busy") return status(409, { code: "busy" });
