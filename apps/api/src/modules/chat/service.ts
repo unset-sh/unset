@@ -178,12 +178,8 @@ export function createChat(deps: {
   readonly sign?: TicketSigner;
   /** The homeserver's client API; absent where chat is not configured. */
   readonly server?: Pick<ChatServer, "endDevice" | "forceResetTicket" | "deleteHistory">;
-  /**
-   * Deletes the member's files from the homeserver and the media bucket. Absent, no bucket keeps any: one file's
-   * deletion answers unavailable, and a history deletion goes on and tells `mediaUnconfigured`.
-   */
+  /** Deletes the member's files from the homeserver and the media bucket; absent, that answers unavailable. */
   readonly deleteMedia?: DeleteChatMedia;
-  readonly mediaUnconfigured?: () => void;
   /** Adds the member's blocks to their ignored users on the homeserver again; absent, nothing is synced. */
   readonly syncBlocks?: (did: Did) => Promise<unknown>;
   /** Writes a notice to the member's inbox, which `requesterSessionId`'s session cannot hide; absent, none is written. */
@@ -328,8 +324,7 @@ export function createChat(deps: {
       // The copy in the member's space holds the old keys too, so it goes first; a later copy holds only what remains.
       if ((await deps.spaceCopies?.remove(viewer.did)) === false) return "unavailable";
       if (deps.server === undefined || !(await deps.server.deleteHistory(account.localpart))) return "unavailable";
-      if (deps.deleteMedia === undefined) deps.mediaUnconfigured?.();
-      else if ((await deps.deleteMedia(account.localpart, "all")) !== "deleted") return "unavailable";
+      if ((await deps.deleteMedia?.(account.localpart, "all")) !== "deleted") return "unavailable";
       await deps.tell?.(viewer.did, "chat_history_deleted", when());
       return "deleted";
     },

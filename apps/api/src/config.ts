@@ -114,10 +114,10 @@ const chatHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_SERVER_URL, config.CHAT_TICKET_SIGNING_KEY, config.CHAT_DOOR_PUBLIC_KEY];
   return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
 };
-/** The chat media bucket's address and the API's delete-only key to it: all three or none. */
+/** The chat media bucket's address and the API's delete-only key to it: all three with chat, since Synapse always keeps files there, or none without. */
 const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
-  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
+  return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
 };
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
@@ -154,8 +154,8 @@ const chatFields = {
   CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
    * RustFS holding Synapse's synapse-media bucket (http://rustfs:9000), and the API's `synapse-media-deleter` key to it,
-   * which only deletes (deploy/services/synapse/media-deleter-policy.json). Unset, no bucket keeps files: deleting a
-   * message with a file answers unavailable, and "Delete my message history" and erasure go on without them.
+   * which only deletes (deploy/services/synapse/media-deleter-policy.json). Unset, a member's files cannot be deleted,
+   * so deleting a message with a file, "Delete my message history" and erasing a member with chat answer unavailable.
    */
   CHAT_MEDIA_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatMediaHolds),
   CHAT_MEDIA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), chatMediaHolds),

@@ -524,11 +524,7 @@ const chatLifecycle =
   chatServer && doorCount && doorFetch && ticketSigner
     ? createChatAccountLifecycle(
         chatAccounts,
-        {
-          ...chatServer,
-          ...(deleteChatMedia ? { deleteMedia: deleteChatMedia } : {}),
-          mediaUnconfigured: () => log.info("chat.media_delete_skipped", {}),
-        },
+        { ...chatServer, deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const) },
         createEraseAtDoor({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
         Bun.sleep,
         {
@@ -558,7 +554,6 @@ const chat = createChat({
   },
   ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
   ...(deleteChatMedia ? { deleteMedia: deleteChatMedia } : {}),
-  mediaUnconfigured: () => log.info("chat.media_delete_skipped", {}),
   syncBlocks: async (did) => {
     const hidden = await graph.hidden(did);
     if (hidden.ok) await chatBlocks.sync(did, hidden.value.blocked);

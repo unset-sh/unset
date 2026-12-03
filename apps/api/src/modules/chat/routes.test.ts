@@ -428,7 +428,7 @@ describe("the lost-everything reset and its history", () => {
   const world = (
     stepUp: (passkeyOnly: boolean) => "fresh" | "passkey_required" | "passkey_missing",
     copyGoes = true,
-    media: MediaDeletion | "unconfigured" = "deleted",
+    media: MediaDeletion = "deleted",
   ) => {
     const told: string[] = [];
     const deleted: string[] = [];
@@ -444,10 +444,7 @@ describe("the lost-everything reset and its history", () => {
         forceResetTicket: async (localpart) => `force-reset-${localpart}`,
         deleteHistory: async (localpart) => Boolean(deleted.push(localpart)),
       },
-      ...(media === "unconfigured"
-        ? {}
-        : { deleteMedia: async (localpart, which) => (deleted.push(`media ${localpart} ${which}`), media) }),
-      mediaUnconfigured: () => void deleted.push("media unconfigured"),
+      deleteMedia: async (localpart, which) => (deleted.push(`media ${localpart} ${which}`), media),
       tell: async (did, notice, topic, requester) =>
         void told.push(`${did} ${notice} ${topic}${requester === undefined ? "" : ` from ${requester}`}`),
       count: async () => null,
@@ -525,13 +522,6 @@ describe("the lost-everything reset and its history", () => {
     expect(await bucketDown.deleteHistory()).toEqual({ status: 503, code: "chat_unavailable" });
     expect(bucketDown.deleted.at(-1)).toBe(`media ${LOCAL} all`);
     expect(bucketDown.told).toEqual([]);
-  });
-
-  test("without a media bucket configured, no file was kept: the history deletion goes on and says so", async () => {
-    const noBucket = world(() => "fresh", true, "unconfigured");
-    expect(await noBucket.deleteHistory()).toEqual({ status: 204, code: null });
-    expect(noBucket.deleted.at(-1)).toBe("media unconfigured");
-    expect(noBucket.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC`]);
   });
 
   test("the key copy in the member's space goes first; while their PDS keeps it, nothing else is deleted", async () => {

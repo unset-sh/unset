@@ -539,7 +539,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
           summary: "Deletes the chat history the caller's key resets kept",
           description:
             "Every key backup version a chat reset archived, and the archive with its old vaults, are deleted on the " +
-            "homeserver, and the encrypted key copy in the caller's own atproto space goes too; the current backup stays. Every file the caller sent goes from the homeserver and the media bucket too, where the bucket is configured. Messages only those held can no longer be read by anyone, an old " +
+            "homeserver, and the encrypted key copy in the caller's own atproto space goes too; the current backup stays. Every file the caller sent goes from the homeserver and the media bucket too. Messages only those held can no longer be read by anyone, an old " +
             "recovery key included. The session must have asserted an unset.sh passkey in the last five minutes " +
             "(`POST /me/passkey-assertions`), and no other confirmation method counts: else `passkey_required`, " +
             "or `passkey_missing` with none. No chat account is `not_found`. It writes a `chat_history_deleted` " +

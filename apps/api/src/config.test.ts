@@ -131,4 +131,17 @@ describe("chat settings", () => {
   test("the homeserver on the internal network with both keys is chat on", () => {
     expect(refusedChat({ UNSET_ENV: "prod", CHAT_SERVER_URL: "http://synapse:8008/", ...keys })).toEqual([]);
   });
+  test("chat needs the media bucket too, since Synapse always keeps files there", () => {
+    const MEDIA: string[] = ["CHAT_MEDIA_URL", "CHAT_MEDIA_ACCESS_KEY", "CHAT_MEDIA_SECRET_KEY"];
+    const refusedMedia = (config: Record<string, unknown>) =>
+      backendConfig.rules
+        .filter((rule) => MEDIA.includes(rule.key) && !rule.holds(config as never))
+        .map((rule): string => rule.key);
+    const chat = { UNSET_ENV: "prod", CHAT_SERVER_URL: "http://synapse:8008/", ...keys };
+    const media = { CHAT_MEDIA_URL: "http://rustfs:9000/", CHAT_MEDIA_ACCESS_KEY: pem, CHAT_MEDIA_SECRET_KEY: pem };
+    expect(refusedMedia(chat)).toEqual(MEDIA);
+    expect(refusedMedia({ ...chat, ...media })).toEqual([]);
+    expect(refusedMedia({ UNSET_ENV: "prod" })).toEqual([]);
+    expect(refusedMedia({ UNSET_ENV: "prod", ...media })).toEqual(MEDIA);
+  });
 });
