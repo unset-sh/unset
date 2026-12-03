@@ -13,8 +13,9 @@ export const STATIC_CSP = "default-src 'none'; frame-ancestors 'none'";
 /** The header for the groups that run no script, by group. `app` is SvelteKit's own; this is its fallback. */
 export function zeroScriptCsp(origin: string): Readonly<Record<PageGroup, string>> {
   const build = `${origin}/_app/`;
+  // The shell on a public page (a 404, a refusal) shows a member's avatar from /avatars/.
   return Object.freeze({
-    public: `default-src 'none'; img-src ${build}; style-src ${build}; font-src ${build}; ${LOCKED}; object-src 'none'; manifest-src 'self'`,
+    public: `default-src 'none'; img-src ${build} ${origin}/avatars/; style-src ${build}; font-src ${build}; ${LOCKED}; object-src 'none'; manifest-src 'self'`,
     static: STATIC_CSP,
     app: STATIC_CSP,
   });

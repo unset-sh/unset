@@ -1,6 +1,6 @@
 import { lex } from "svelte-streamdown";
 import { describe, expect, test } from "vitest";
-import { displayMarkdown, hidePictureAddresses, httpHref, plainFootnotes } from "./display-markdown.ts";
+import { displayMarkdown, emptyLines, hidePictureAddresses, httpHref, plainFootnotes } from "./display-markdown.ts";
 
 /** Whether Streamdown's lexer reads a token of `type` anywhere in `markdown`, footnote bodies included. */
 function reads(markdown: string, type: string): boolean {
@@ -17,6 +17,12 @@ function reads(markdown: string, type: string): boolean {
 const readsPicture = (markdown: string): boolean => reads(markdown, "image");
 
 describe("display markdown", () => {
+  test("an empty line the editor kept reads as an empty line, not as <br />", () => {
+    expect(emptyLines("One\n\n<br />\n\nTwo")).toBe("One\n\n&nbsp;\n\nTwo");
+    expect(reads(emptyLines("One\n\n<br />\n\nTwo"), "html")).toBe(false);
+    expect(emptyLines("```html\n<br />\n```\n\n`<br />`")).toBe("```html\n<br />\n```\n\n`<br />`");
+  });
+
   test("a picture is its description and a fenced sample keeps the address", () => {
     const shown = hidePictureAddresses(
       "![Shore](at://did:plc:abc/sh.unset.embed.image/one)\n\n```md\n![Keep](at://did:plc:abc/x)\n```",

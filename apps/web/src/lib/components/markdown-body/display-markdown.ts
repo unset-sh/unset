@@ -139,9 +139,29 @@ export function plainFootnotes(markdown: string): string {
   );
 }
 
-/** Stored page text as the display shows it: footnotes as plain text, then every picture as its description. */
+/**
+ * Stored page text as the display shows it: kept empty lines, footnotes as plain text, then every picture as its
+ * description.
+ */
 export function displayMarkdown(markdown: string): string {
-  return hidePictureAddresses(plainFootnotes(markdown));
+  return hidePictureAddresses(plainFootnotes(emptyLines(markdown)));
+}
+
+/** What the editor writes for an empty line it keeps (@milkdown/preset-commonmark 7.23.0 `EMPTY_LINE_PLACEHOLDER`). */
+const EMPTY_LINE = "<br />";
+
+/**
+ * The editor keeps an empty line as an HTML `<br />` block, and the display shows raw HTML as text, so each such
+ * block is a non-breaking space instead: the line stays and reads as empty. Found with the lexer, so code is left alone.
+ */
+export function emptyLines(markdown: string): string {
+  const cuts: Cut[] = [];
+  eachLeaf(markdown, (token, place) => {
+    if (token.type !== "html" || place === undefined || String(token.raw).trim() !== EMPTY_LINE) return;
+    const at = markdown.indexOf(EMPTY_LINE, place.at);
+    cuts.push({ at, end: at + EMPTY_LINE.length, text: "&nbsp;" });
+  });
+  return applyCuts(markdown, cuts);
 }
 
 /**
