@@ -10,7 +10,16 @@
 // session. There is no "sign out everywhere".
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { messageOf, withErrorParam } from "#lib/errors/index.ts";
-import { passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
+import {
+  authFinish,
+  authRemove,
+  authStart,
+  backupNew,
+  emailRemove,
+  emailStart,
+  emailVerify,
+} from "#lib/server/confirm-methods.ts";
+import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { ERROR_CODES } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -61,10 +70,11 @@ function answerOf(form: FormData): Record<string, unknown> | null {
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
-  const [read, browsers, chat] = await Promise.all([
+  const [read, browsers, chat, confirm] = await Promise.all([
     services().accounts.passkeys(member.token, locals.deadline),
     services().accounts.devices(member.token, locals.deadline),
     services().accounts.chatPasskeys(member.token, locals.deadline),
+    confirmMethods(locals),
   ]);
   const chatPasskeys = chat.ok
     ? { chatPasskeys: chat.passkeys, chatError: null }
@@ -80,14 +90,24 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
         devicesError: shown(browsers, cookies),
         deviceSignInAgain: browsers.code === "devices.sign_in_again",
       };
-  if (!read.ok) return { passkeys: null, error: shown(read, cookies), ...devices, ...chatPasskeys };
-  return { passkeys: read.passkeys, error: null, ...devices, ...chatPasskeys };
+  if (!read.ok) return { passkeys: null, error: shown(read, cookies), ...devices, ...chatPasskeys, confirm };
+  return { passkeys: read.passkeys, error: null, ...devices, ...chatPasskeys, confirm };
 };
 
 export const actions: Actions = {
   // The passkey step adding a second passkey and removing any need first (lib/server/passkey-check.ts).
   passkeyOptions,
   passkeyCheck,
+  confirmCodeSend,
+  codeCheck,
+  // The other ways to confirm (lib/server/confirm-methods.ts).
+  authStart,
+  authFinish,
+  authRemove,
+  backupNew,
+  emailStart,
+  emailVerify,
+  emailRemove,
 
   /** Starts adding a passkey: the options go to the page's script, the ceremony into this browser's cookie only. */
   start: async ({ locals, cookies }) => {

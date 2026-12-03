@@ -5,7 +5,7 @@
   // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3
   // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
   // the answer back. Renaming and removing are plain forms that work with no script. Adding a second passkey and
-  // removing one first need a passkey assertion: on `stepUp` the page runs it (#lib/passkey/confirm.ts) and sends the
+  // removing one first need a confirmation: on `stepUp` the page runs it (#lib/components/confirm) and sends the
   // same form once more.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -15,7 +15,8 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import { confirmPasskey } from "#lib/passkey/confirm.ts";
+  import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
+  import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
@@ -23,6 +24,8 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  let confirmDialog = $state<ConfirmDialog>();
+  const ask = async () => (await confirmDialog?.ask()) ?? null;
 
   /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
   let supported = $state(false);
@@ -54,7 +57,7 @@
       return false;
     }
     stepping = true;
-    const problem = await confirmPasskey();
+    const problem = await ask();
     busy = false;
     if (problem !== null) {
       show(problem);
@@ -150,6 +153,7 @@
 
 <svelte:head><title>Security · Unset</title></svelte:head>
 
+<ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <h1 class="sr-only">Security</h1>
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">
   <Card.Header>
@@ -246,6 +250,8 @@
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
   </Card.Footer>
 </Card.Root>
+
+<ConfirmMethods methods={data.confirm} {ask} />
 
 {#if data.shell.chat !== null}
   <Card.Root class="w-full" role="region" aria-labelledby="chat-passkeys-title">

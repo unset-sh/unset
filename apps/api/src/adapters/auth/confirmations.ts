@@ -30,10 +30,14 @@ const EMAIL_CODE_S = 10 * 60;
 const EMAIL_CODE_TRIES = 5;
 const MAIL_DEADLINE_MS = 10_000;
 
-
 type Context = Awaited<Auth["$context"]>;
 type TwoFactorRow = { readonly id: string; readonly verified: boolean | null };
-type EmailCode = { readonly hash: string; readonly tries: number; readonly purpose: "setup" | "confirm"; readonly email: string };
+type EmailCode = {
+  readonly hash: string;
+  readonly tries: number;
+  readonly purpose: "setup" | "confirm";
+  readonly email: string;
+};
 
 const sessionOf = (auth: Auth, headers: Headers) =>
   auth.api.getSession({ headers, query: { disableCookieCache: true } });
@@ -55,10 +59,7 @@ async function hasMethod(context: Context, found: Found): Promise<boolean> {
  * predates the other methods): the member has no way to confirm at all. `passkey_required`: they have one and
  * confirmed none in the last five minutes.
  */
-export async function confirmationState(
-  auth: Auth,
-  headers: Headers,
-): Promise<{ state: StepUp; found: Found | null }> {
+export async function confirmationState(auth: Auth, headers: Headers): Promise<{ state: StepUp; found: Found | null }> {
   const found = await sessionOf(auth, headers);
   if (found === null) return { state: "no_session", found };
   const context = await auth.$context;
@@ -214,7 +215,10 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
         ? ((await auth.api.viewBackupCodes({ body: { userId: found.user.id } })) as { backupCodes: string[] })
             .backupCodes.length
         : 0;
-      const passkeys = await ctx.adapter.count({ model: "passkey", where: [{ field: "userId", value: found.user.id }] });
+      const passkeys = await ctx.adapter.count({
+        model: "passkey",
+        where: [{ field: "userId", value: found.user.id }],
+      });
       return { ok: true, methods: { passkeys, authenticator, backupCodes: codes, email: verifiedEmailOf(found) } };
     },
 
@@ -250,7 +254,9 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
     async removeAuthenticator(headers) {
       return gated(headers, async (found) => {
         // Not the plugin's `disableTwoFactor`, which swaps the session (two-factor/index.mjs).
-        const removed = await (await context).adapter.deleteMany({
+        const removed = await (
+          await context
+        ).adapter.deleteMany({
           model: "twoFactor",
           where: [{ field: "userId", value: found.user.id }],
         });
@@ -282,7 +288,9 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
         return true;
       });
       if (result !== "ok" || proven === null) return result === "ok" ? "code_expired" : result;
-      await (await context).internalAdapter.updateUser(found.user.id, {
+      await (
+        await context
+      ).internalAdapter.updateUser(found.user.id, {
         securityEmail: proven,
         securityEmailVerifiedAt: new Date(),
       });
@@ -292,7 +300,9 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
     async removeEmail(headers) {
       return gated(headers, async (found) => {
         if (verifiedEmailOf(found) === null) return "not_found" as const;
-        await (await context).internalAdapter.updateUser(found.user.id, {
+        await (
+          await context
+        ).internalAdapter.updateUser(found.user.id, {
           securityEmail: null,
           securityEmailVerifiedAt: null,
         });

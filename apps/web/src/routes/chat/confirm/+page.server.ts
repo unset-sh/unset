@@ -4,11 +4,11 @@
 // the checked `state`, never taken from the query whole.
 import { error } from "@sveltejs/kit";
 import { readErrorParam } from "#lib/errors/index.ts";
-import { checkPasskey, passkeyOptions } from "#lib/server/passkey-check.ts";
+import { checkCode, checkPasskey, confirmCodeSend, confirmMethods, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { CHAT_STATE } from "#lib/server/sign-in/cookies.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = ({ url, setHeaders }) => {
+export const load: PageServerLoad = async ({ url, setHeaders, locals }) => {
   const states = url.searchParams.getAll("state");
   const state = states.length === 1 ? (states[0] ?? "") : "";
   if (!CHAT_STATE.test(state)) error(400, "http.bad_request");
@@ -24,6 +24,7 @@ export const load: PageServerLoad = ({ url, setHeaders }) => {
     dock,
     hop: `/chat/sign-in?${new URLSearchParams({ state, ...flags })}`,
     chatReset: "reset" in flags ? state : null,
+    confirm: await confirmMethods(locals),
   };
 };
 
@@ -31,4 +32,6 @@ export const actions: Actions = {
   passkeyOptions,
   // A reset hop's assertion is made for its value: the API signs its reset ticket with nothing else.
   passkeyCheck: (event) => checkPasskey(event, true),
+  confirmCodeSend,
+  codeCheck: (event) => checkCode(event, true),
 };

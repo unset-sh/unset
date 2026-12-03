@@ -38,10 +38,7 @@ export type ConfirmationsPort = {
   startAuthenticator(
     headers: Headers,
     label: string,
-  ): Promise<
-    | { ok: true; uri: string; backupCodes: string[] }
-    | { ok: false; reason: Gate | "already_set" }
-  >;
+  ): Promise<{ ok: true; uri: string; backupCodes: string[] } | { ok: false; reason: Gate | "already_set" }>;
   /** Proves the app with its code; until then it confirms nothing. `not_started`: no app was started. */
   finishAuthenticator(headers: Headers, code: string): Promise<"ok" | Gate | CodeRefusal | "not_started">;
   removeAuthenticator(headers: Headers): Promise<"ok" | Gate | "not_found">;

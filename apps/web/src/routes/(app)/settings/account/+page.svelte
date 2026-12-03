@@ -6,7 +6,7 @@
   // `stepUp` the page runs that step (#lib/passkey/confirm.ts) and sends the same form once more.
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
-  import { confirmPasskey } from "#lib/passkey/confirm.ts";
+  import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import { confirmationOf } from "#lib/account/confirm-delete.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -17,6 +17,7 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  let confirmDialog = $state<ConfirmDialog>();
 
   const confirmation = $derived(data.account === null ? null : confirmationOf(data.account));
   /** Set by the passkey step when it did not finish; the server's own refusal otherwise. */
@@ -33,7 +34,7 @@
         return update();
       }
       stepping = true;
-      const problem = await confirmPasskey();
+      const problem = (await confirmDialog?.ask()) ?? null;
       if (problem !== null) {
         prompt = problem;
         stepping = false;
@@ -51,6 +52,7 @@
 
 <svelte:head><title>Account · Unset</title></svelte:head>
 
+<ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <h1 class="sr-only">Account</h1>
 <Card.Root>
   <Card.Header><Card.Title><h2>Your account</h2></Card.Title></Card.Header>

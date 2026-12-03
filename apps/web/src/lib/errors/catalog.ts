@@ -88,6 +88,14 @@ export const ERROR_CODES = {
   /** Adding, removing a passkey or opening chat needs a passkey assertion from the last five minutes. */
   "security.passkey_required": { status: 403, public: true },
   "security.passkey_missing": { status: 403, public: true },
+  // Other ways to confirm: an authenticator app, codes by email, backup codes (Settings › Security).
+  "security.code_refused": { status: 400, public: true },
+  "security.code_expired": { status: 400, public: true },
+  "security.locked": { status: 429, public: true },
+  "security.already_set": { status: 409, public: true },
+  "security.method_missing": { status: 403, public: true },
+  "security.mail_unavailable": { status: 503, public: true },
+  "security.mail_failed": { status: 503, public: true },
   // Chat on unset.cc, opened from unset.sh (POST /me/chat/tickets).
   "chat.closed": { status: 403, public: true },
   "chat.unavailable": { status: 503, public: true },

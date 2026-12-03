@@ -11,7 +11,7 @@
 // No WebAuthn is verified here; no Better Auth type leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
-import type { PasskeySummary, PasskeysPort, StepUp } from "../../modules/passkey/service.ts";
+import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/service.ts";
 import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import { changeGate, confirmationState, keepConfirmation } from "./confirmations.ts";
 

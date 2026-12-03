@@ -9,18 +9,19 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { messageOf } from "#lib/errors/index.ts";
-  import { confirmPasskey } from "#lib/passkey/confirm.ts";
+  import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
 
   let busy = $state(false);
+  let confirmDialog = $state<ConfirmDialog>();
   let problem = $state<string | null>(null);
 
   async function confirm() {
     busy = true;
-    problem = await confirmPasskey(data.chatReset);
+    problem = (await confirmDialog?.ask()) ?? null;
     // A full navigation, so the hop's redirect, and the ticket in it, never pass through this page's script.
     if (problem === null) location.replace(data.hop);
     else busy = false;
@@ -31,6 +32,8 @@
 
 <svelte:head><title>Open chat · Unset</title></svelte:head>
 
+<ConfirmDialog bind:this={confirmDialog} methods={data.confirm} chatReset={data.chatReset} />
+
 <main class="mx-auto flex min-h-svh w-full max-w-md items-center p-4">
   <Card.Root class="w-full">
     {#if data.code === "security.passkey_required"}
@@ -38,30 +41,32 @@
         <Card.Title><h1>Confirm it's you</h1></Card.Title>
         <Card.Description>
           {#if data.chatReset === null}
-            Chat opens on a new browser only after you confirm with one of your passkeys. This keeps your messages
-            locked to you, even if someone else gets into your unset.sh account.
+            Chat opens on a new browser only after you confirm it's you. This keeps your messages locked to you, even if
+            someone else gets into your unset.sh account.
           {:else}
-            Starting your messages setup again replaces its unfinished signing keys. Confirm with one of your passkeys
-            first, so no one else can do this for you.
+            Starting your messages setup again replaces its unfinished signing keys. Confirm it's you first, so no one
+            else can do this for you.
           {/if}
         </Card.Description>
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">
-        <Button onclick={confirm} disabled={busy}><Icon name="private" size={16} />Confirm with a passkey</Button>
+        <Button onclick={confirm} disabled={busy}><Icon name="private" size={16} />Confirm it's you</Button>
         <!-- Always on the page, so a change of its text is read out. -->
         <p role="status" class="m-0 text-sm empty:hidden">{problem ?? ""}</p>
-        <noscript><p class="m-0 text-sm text-muted-foreground">Confirming with a passkey needs JavaScript.</p></noscript
-        >
+        <noscript><p class="m-0 text-sm text-muted-foreground">Confirming needs JavaScript.</p></noscript>
       </Card.Footer>
     {:else if data.code === "security.passkey_missing"}
       <Card.Header>
-        <Card.Title><h1>Add a passkey first</h1></Card.Title>
+        <Card.Title><h1>Add a way to confirm first</h1></Card.Title>
         <Card.Description>
-          Chat asks for a passkey each time it opens on a new browser, so add one to your account, then open chat again.
+          Chat asks you to confirm it's you each time it opens on a new browser. Add a passkey, an authenticator app or
+          an email for codes, then open chat again.
         </Card.Description>
       </Card.Header>
       <Card.Footer>
-        <Button href={resolve("/(app)/settings/security")} {...away}><Icon name="add" size={16} />Add a passkey</Button>
+        <Button href={resolve("/(app)/settings/security")} {...away}
+          ><Icon name="add" size={16} />Add a way to confirm</Button
+        >
       </Card.Footer>
     {:else if data.code === "login.session_ended"}
       <Card.Header>

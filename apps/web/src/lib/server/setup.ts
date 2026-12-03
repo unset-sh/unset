@@ -1,5 +1,5 @@
-// What the setup roadmap (#lib/setup/steps.ts) reads for a member: their profile record and their passkeys, side by
-// side. A gone session sends them to sign in again; any other refusal is the code the page shows.
+// What the setup roadmap (#lib/setup/steps.ts) reads for a member: their profile record and their ways to confirm
+// (a passkey, an authenticator app or an email for codes), side by side. A gone session sends them to sign in again; any other refusal is the code the page shows.
 import { type Cookies, redirect } from "@sveltejs/kit";
 import { withErrorParam, type ErrorCode } from "#lib/errors/index.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
@@ -19,7 +19,7 @@ export async function savedSetup(
   const accounts = services().accounts;
   const [profile, passkeys, chatSetup, page] = await Promise.all([
     accounts.profile(member.token, locals.deadline),
-    accounts.passkeys(member.token, locals.deadline),
+    accounts.confirmMethods(member.token, locals.deadline),
     // Optional: chat not answering leaves Messages optional rather than failing the roadmap.
     config.CHAT_ORIGIN === undefined ? null : accounts.chatSetup(member.token, locals.deadline).catch(() => null),
     // Optional too: a page that cannot be read leaves the privacy choice as done rather than asking again.
@@ -40,7 +40,9 @@ export async function savedSetup(
         agreed || (member.legal?.terms === AGREED_VERSIONS.terms && member.legal.privacy === AGREED_VERSIONS.privacy),
       profile: profile.ok && profile.profile.displayName !== undefined,
       privacy: page?.ok !== true || page.chosen !== false,
-      passkey: passkeys.ok && passkeys.passkeys.length > 0,
+      passkey:
+        passkeys.ok &&
+        (passkeys.methods.passkeys > 0 || passkeys.methods.authenticator || passkeys.methods.email !== null),
       chat: config.CHAT_ORIGIN !== undefined,
       chatSetup,
     },

@@ -79,8 +79,16 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.not_found": "That passkey is not on your account any more. Reload to see your passkeys.",
   "security.forbidden": "Your account is not allowed to change its passkeys.",
   "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
-  "security.passkey_required": "Confirm it's you with one of your passkeys first.",
-  "security.passkey_missing": "You need a passkey for this. Add one in Settings, under Security, then try again.",
+  "security.passkey_required": "Confirm it's you first.",
+  "security.passkey_missing":
+    "You need a way to confirm it's you for this. Add one in Settings, under Security, then try again.",
+  "security.code_refused": "That code didn't work. Check it and try again.",
+  "security.code_expired": "That code has run out. Send another code, or use the newest one.",
+  "security.locked": "Too many codes didn't work. Wait 15 minutes, then try again.",
+  "security.already_set": "You already have an authenticator app. Remove it first to connect another.",
+  "security.method_missing": "That way to confirm isn't set up on your account.",
+  "security.mail_unavailable": "Unset can't send email right now. Use another way to confirm.",
+  "security.mail_failed": "The code couldn't be sent. Check the address, or try again in a minute.",
   "chat.closed": "Chat is closed for your account.",
   "chat.unavailable": "Chat isn't answering right now. Try again in a moment.",
   "devices.sign_in_again":

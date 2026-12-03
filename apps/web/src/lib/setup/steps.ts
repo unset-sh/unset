@@ -28,7 +28,7 @@ const STEPS: readonly Omit<Step, "state">[] = [
   // The email check needs no step of its own: the gate sends a member whose email is unconfirmed to /setup/email.
   { id: "account", title: "Account", hint: "Terms and email", href: "/setup/terms" },
   { id: "profile", title: "Profile", hint: "Your name, picture and privacy", href: "/setup/profile" },
-  { id: "confirmations", title: "Confirmations", hint: "A passkey to confirm actions", href: "/setup/passkey" },
+  { id: "confirmations", title: "Confirmations", hint: "A way to confirm actions", href: "/setup/passkey" },
   { id: "messages", title: "Messages", hint: "Set up encrypted chat", href: "/setup/messages" },
 ];
 

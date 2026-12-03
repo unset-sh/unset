@@ -8,7 +8,7 @@ import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete
 import { ERROR_CODES, type ErrorCode, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
+import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
@@ -40,15 +40,17 @@ async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): 
 }
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
-  const account = await accountOf(memberOf(locals), locals, cookies);
-  if (typeof account === "string") return { account: null, error: messageOf(account) };
-  return { account, error: null };
+  const [account, confirm] = await Promise.all([accountOf(memberOf(locals), locals, cookies), confirmMethods(locals)]);
+  if (typeof account === "string") return { account: null, error: messageOf(account), confirm };
+  return { account, error: null, confirm };
 };
 
 export const actions: Actions = {
   // The passkey step deleting needs first (lib/server/passkey-check.ts).
   passkeyOptions,
   passkeyCheck,
+  confirmCodeSend,
+  codeCheck,
 
   /** Deletes the member's unset.sh account, once the typed confirmation names it. */
   delete: async ({ request, locals, cookies, setHeaders }) => {

@@ -40,7 +40,8 @@ const MANAGE = { resource: "account", action: "manage_security" } as const;
 const GATE =
   "`passkey_required`: the member has a way to confirm and used none in the last five minutes; `sign_in_again`: " +
   "they have none yet and signed in more than ten minutes ago.";
-const CODES = "`code_refused`: wrong. `code_expired`: none was sent, it ran out, or it had five wrong tries. `locked`: " +
+const CODES =
+  "`code_refused`: wrong. `code_expired`: none was sent, it ran out, or it had five wrong tries. `locked`: " +
   "ten wrong codes in a row, of any method; codes are refused for fifteen minutes.";
 
 export function confirmationRoutes({ sessions, confirmations, profiles, authorizer }: ConfirmationDeps) {
@@ -68,7 +69,14 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       "/me/authenticator-registrations",
       {
         authz: MANAGE,
-        response: { 201: AuthenticatorStarted, 401: ChangeRefused[401], 403: ChangeRefused[403], 503: ChangeRefused[503], 409: AlreadySet, ...ALWAYS },
+        response: {
+          201: AuthenticatorStarted,
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
+          409: AlreadySet,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Start adding an authenticator app",
           description:
@@ -104,7 +112,15 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
         authz: MANAGE,
         parse: "json",
         body: CodeAnswer,
-        response: { 204: t.Undefined(), 401: ChangeRefused[401], 403: ChangeRefused[403], 503: ChangeRefused[503], 429: Locked, ...ALWAYS, 400: CodeRefused },
+        response: {
+          204: t.Undefined(),
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
+          429: Locked,
+          ...ALWAYS,
+          400: CodeRefused,
+        },
         detail: {
           summary: "Prove the started authenticator app with its code",
           description:
@@ -137,7 +153,14 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       "/me/authenticator",
       {
         authz: MANAGE,
-        response: { 204: t.Undefined(), 401: ChangeRefused[401], 403: ChangeRefused[403], 503: ChangeRefused[503], 404: NotFound, ...ALWAYS },
+        response: {
+          204: t.Undefined(),
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
+          404: NotFound,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Remove the authenticator app and its backup codes",
           description: `Deletes the plugin's row; never its \`disableTwoFactor\`, which would swap the session. ${GATE}`,
@@ -164,7 +187,14 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       "/me/backup-codes",
       {
         authz: MANAGE,
-        response: { 201: BackupCodes, 401: ChangeRefused[401], 403: ChangeRefused[403], 503: ChangeRefused[503], 404: NotFound, ...ALWAYS },
+        response: {
+          201: BackupCodes,
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
+          404: NotFound,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Replace the backup codes",
           description:
@@ -229,7 +259,15 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
         authz: MANAGE,
         parse: "json",
         body: CodeAnswer,
-        response: { 204: t.Undefined(), 401: ReadRefused[401], 403: ReadRefused[403], 503: ReadRefused[503], 429: Locked, ...ALWAYS, 400: CodeRefused },
+        response: {
+          204: t.Undefined(),
+          401: ReadRefused[401],
+          403: ReadRefused[403],
+          503: ReadRefused[503],
+          429: Locked,
+          ...ALWAYS,
+          400: CodeRefused,
+        },
         detail: {
           summary: "Prove the new address with its code",
           description: `The address becomes the one codes go to. Proving it confirms nothing by itself. ${CODES}`,
@@ -256,7 +294,14 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       "/me/security-email",
       {
         authz: MANAGE,
-        response: { 204: t.Undefined(), 401: ChangeRefused[401], 403: ChangeRefused[403], 503: ChangeRefused[503], 404: NotFound, ...ALWAYS },
+        response: {
+          204: t.Undefined(),
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
+          404: NotFound,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Stop sending confirmation codes by email",
           description: `Forgets the address. ${GATE}`,
@@ -314,7 +359,15 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
         authz: MANAGE,
         parse: "json",
         body: ConfirmAnswer,
-        response: { 204: t.Undefined(), 401: ReadRefused[401], 403: MethodMissing, 503: ReadRefused[503], 429: Locked, ...ALWAYS, 400: CodeRefused },
+        response: {
+          204: t.Undefined(),
+          401: ReadRefused[401],
+          403: MethodMissing,
+          503: ReadRefused[503],
+          429: Locked,
+          ...ALWAYS,
+          400: CodeRefused,
+        },
         detail: {
           summary: "Confirm with a code: this session may do a sensitive action for five minutes",
           description:

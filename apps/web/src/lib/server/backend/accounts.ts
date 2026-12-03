@@ -74,6 +74,17 @@ type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>
   | CodesOf<Api["me"]["passkey-assertions"]["options"]["post"]>
   | CodesOf<Api["me"]["passkey-assertions"]["post"]>;
+type ConfirmCodes =
+  | CodesOf<Api["me"]["confirmation-methods"]["get"]>
+  | CodesOf<Api["me"]["authenticator-registrations"]["post"]>
+  | CodesOf<Api["me"]["authenticator"]["put"]>
+  | CodesOf<Api["me"]["authenticator"]["delete"]>
+  | CodesOf<Api["me"]["backup-codes"]["post"]>
+  | CodesOf<Api["me"]["security-email-registrations"]["post"]>
+  | CodesOf<Api["me"]["security-email"]["put"]>
+  | CodesOf<Api["me"]["security-email"]["delete"]>
+  | CodesOf<Api["me"]["confirmation-codes"]["post"]>
+  | CodesOf<Api["me"]["confirmations"]["post"]>;
 type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
 type ChatPasskeyCodes =
   CodesOf<Api["me"]["chat"]["passkeys"]["get"]> | CodesOf<Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
@@ -327,6 +338,23 @@ const PASSKEY = {
   passkey_required: "security.passkey_required",
   passkey_missing: "security.passkey_missing",
 } as const satisfies Record<PasskeyCodes, ErrorCode>;
+const CONFIRM = {
+  no_session: "login.session_ended",
+  forbidden: "security.forbidden",
+  authorization_unavailable: "security.unavailable",
+  sign_in_again: "security.sign_in_again",
+  passkey_required: "security.passkey_required",
+  invalid_request: "security.code_refused",
+  code_refused: "security.code_refused",
+  code_expired: "security.code_expired",
+  locked: "security.locked",
+  not_found: "security.not_found",
+  already_set: "security.already_set",
+  method_missing: "security.method_missing",
+  mail_unavailable: "security.mail_unavailable",
+  mail_failed: "security.mail_failed",
+  failed: "security.unavailable",
+} as const satisfies Record<ConfirmCodes, ErrorCode>;
 const CHAT_TICKET = {
   no_session: "login.session_ended",
   passkey_required: "security.passkey_required",
@@ -896,6 +924,76 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me["passkey-assertions"].post(answer, as(token, deadline));
         if (result.error) return mapped(result.error, PASSKEY);
+        return { ok: true };
+      }),
+
+    confirmMethods: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["confirmation-methods"].get(as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true, methods: result.data };
+      }),
+
+    startAuthenticator: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["authenticator-registrations"].post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true, ...result.data };
+      }),
+
+    finishAuthenticator: (token, code, deadline) =>
+      call(async () => {
+        const result = await api.me.authenticator.put({ code }, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    removeAuthenticator: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.authenticator.delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    newBackupCodes: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["backup-codes"].post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true, backupCodes: result.data.backupCodes };
+      }),
+
+    startSecurityEmail: (token, email, deadline) =>
+      call(async () => {
+        const result = await api.me["security-email-registrations"].post({ email }, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    verifySecurityEmail: (token, code, deadline) =>
+      call(async () => {
+        const result = await api.me["security-email"].put({ code }, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    removeSecurityEmail: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["security-email"].delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    sendConfirmCode: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["confirmation-codes"].post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    checkCode: (token, answer, deadline) =>
+      call(async () => {
+        const result = await api.me.confirmations.post(answer, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
         return { ok: true };
       }),
 

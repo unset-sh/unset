@@ -74,9 +74,14 @@ describe("methods", () => {
   });
 
   test("no mail server is 503 mail_unavailable; an address with a space is 422", async () => {
-    const response = await call({ startEmail: async () => "mail_unavailable" }, "POST", "/me/security-email-registrations", {
-      email: "me@example.com",
-    });
+    const response = await call(
+      { startEmail: async () => "mail_unavailable" },
+      "POST",
+      "/me/security-email-registrations",
+      {
+        email: "me@example.com",
+      },
+    );
     expect(response.status).toBe(503);
     expect(await codeOf(response)).toBe("mail_unavailable");
     const bad = await call({}, "POST", "/me/security-email-registrations", { email: "me @example.com" });

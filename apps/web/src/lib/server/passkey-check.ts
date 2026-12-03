@@ -6,7 +6,7 @@
 // since the chat box's frame cannot follow one to the sign-in page.
 import { type Action, type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "../errors/index.ts";
-import type { Refusal } from "./accounts/index.ts";
+import type { CodeMethod, ConfirmMethods, Refusal } from "./accounts/index.ts";
 import { services } from "./compose.ts";
 import { CHAT_STATE, cookieValue, dropCookie, putCookie } from "./sign-in/cookies.ts";
 import { single } from "./sign-in/sign-in.ts";
@@ -59,3 +59,43 @@ export const checkPasskey = async ({ request, locals, cookies }: Parameters<Acti
   return checked.ok ? { checked: true } : refused(checked, cookies);
 };
 export const passkeyCheck: Action = (event) => checkPasskey(event, false);
+
+// The same step with a code instead of a passkey (an authenticator app, an email, a backup code), for a member who has
+// one of those (`confirmMethods`). The API keeps either kind of confirmation the same way.
+
+/** The member's ways to confirm, for the page's confirm dialog; null when they could not be read. */
+export async function confirmMethods(locals: App.Locals): Promise<ConfirmMethods | null> {
+  if (locals.member === undefined) return null;
+  const read = await services().accounts.confirmMethods(locals.member.token, locals.deadline);
+  return read.ok ? read.methods : null;
+}
+
+/** Emails a confirmation code to the member's proven address. */
+export const confirmCodeSend: Action = async ({ locals, cookies }) => {
+  if (locals.member === undefined) return signedOut();
+  const sent = await services().accounts.sendConfirmCode(locals.member.token, locals.deadline);
+  return sent.ok ? { sent: true } : refused(sent, cookies);
+};
+
+const METHODS: readonly CodeMethod[] = ["authenticator", "email", "backup"];
+/** Six digits, or a backup code (`xxxxx-xxxxx`); spaces the member typed are dropped. */
+const CODE = /^(?:[0-9]{6}|[A-Za-z0-9]{5}-[A-Za-z0-9]{5})$/;
+
+/** Confirms with a code; `forChatReset` as for `checkPasskey`. */
+export const checkCode = async ({ request, locals, cookies }: Parameters<Action>[0], forChatReset: boolean) => {
+  if (locals.member === undefined) return signedOut();
+  const form = await request.formData();
+  const method = single(form, "method") as CodeMethod | null;
+  const code = (single(form, "code") ?? "").replace(/\s+/g, "");
+  const chatReset = forChatReset ? (single(form, "chatReset") ?? "") : "";
+  if (method === null || !METHODS.includes(method) || !CODE.test(code)) {
+    return fail(400, { error: messageOf("security.code_refused") });
+  }
+  const checked = await services().accounts.checkCode(
+    locals.member.token,
+    { method, code, ...(CHAT_STATE.test(chatReset) ? { chatReset } : {}) },
+    locals.deadline,
+  );
+  return checked.ok ? { checked: true } : refused(checked, cookies);
+};
+export const codeCheck: Action = (event) => checkCode(event, false);

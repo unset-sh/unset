@@ -242,6 +242,9 @@ function answer(method: string, path: string, token: string | undefined, body: R
     ...state.preferences,
   });
   if (method === "GET" && path === "/me/passkeys") return json(200, { data: state.passkeys });
+  if (method === "GET" && path === "/me/confirmation-methods") {
+    return json(200, { passkeys: state.passkeys.length, authenticator: false, backupCodes: 0, email: null });
+  }
   if (method === "GET" && path === "/me/preferences") return json(200, preferences());
   if (method === "PATCH" && path === "/me/preferences") {
     state.preferences = { ...state.preferences, ...(body as object) };
@@ -1542,7 +1545,7 @@ describe("chat", () => {
     const browser = await signedIn();
     const page = await browser.call(confirm("security.passkey_required", true));
     expect(page.status).toBe(200);
-    expect(page.body).toContain("Confirm with a passkey");
+    expect(page.body).toContain("Confirm it's you");
     expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
     expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
     // Every other page still refuses any frame.

@@ -55,3 +55,33 @@ export async function confirmPasskey(chatReset: string | null = null): Promise<s
     return PASSKEY_TEXT.failed;
   }
 }
+
+/** The member's ways to confirm, as the page's load reads them (lib/server/passkey-check.ts `confirmMethods`). */
+export type ConfirmMethods = {
+  readonly passkeys: number;
+  readonly authenticator: boolean;
+  readonly backupCodes: number;
+  readonly email: string | null;
+};
+export type CodeMethod = "authenticator" | "email" | "backup";
+
+/** Emails a code to the member's proven address (`?/confirmCodeSend`). Null once sent; otherwise the text to show. */
+export async function sendConfirmCode(): Promise<string | null> {
+  try {
+    const sent = await post("confirmCodeSend");
+    return sent.type === "success" ? null : textOf(sent);
+  } catch {
+    return PASSKEY_TEXT.failed;
+  }
+}
+
+/** Confirms with a code (`?/codeCheck`). Null once this session is stepped up; otherwise the text to show. */
+export async function confirmCode(method: CodeMethod, code: string, chatReset: string | null = null) {
+  try {
+    const fields = { method, code, ...(chatReset === null ? {} : { chatReset }) };
+    const checked = await post("codeCheck", fields);
+    return checked.type === "success" ? null : textOf(checked);
+  } catch {
+    return PASSKEY_TEXT.failed;
+  }
+}

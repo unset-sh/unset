@@ -1,7 +1,7 @@
 <script lang="ts">
   // Setup › Confirmations: add an Unset passkey, used to confirm sensitive actions. The browser's own prompt runs it
   // (the same steps as Settings › Security); cancelling there keeps the member on this page with a note and focus on
-  // it. Passkeys are the only method for now; an email code and an authenticator app come later.
+  // it. "Use another method" offers an authenticator app or an email code instead (/setup/confirm).
   import SetupPage from "#lib/components/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -48,7 +48,7 @@
         // NotAllowedError: the member closed the prompt or it timed out; anything else is the browser refusing.
         prompt =
           cause instanceof DOMException && cause.name === "NotAllowedError"
-            ? "No passkey was added. Try again when you're ready."
+            ? "No passkey was added. Try again or choose another method."
             : "This browser couldn't add a passkey here. Try another browser or device.";
         busy = false;
       }
@@ -69,9 +69,9 @@
   description="Use a passkey to confirm sensitive actions on Unset. Your device checks it's you with your face, fingerprint or screen lock."
 >
   {#if data.added}
-    <p role="status" class="m-0">You already have a passkey. You can manage it in Settings › Security.</p>
+    <p role="status" class="m-0">You already have a way to confirm. You can manage it in Settings › Security.</p>
   {:else}
-    <p class="m-0 text-sm text-muted-foreground">You can manage your passkeys in Settings › Security.</p>
+    <p class="m-0 text-sm text-muted-foreground">You can manage your confirmation methods in Security settings.</p>
     {#if !supported}
       <Alert.Root
         ><Alert.Description>Adding a passkey needs a browser that supports passkeys.</Alert.Description></Alert.Root
@@ -94,7 +94,10 @@
         <Button type="submit" class="h-12" disabled={!supported || busy}>Add an Unset passkey</Button>
       </form>
     {/if}
-    {#if !data.added}<Button href={data.skip} variant="outline" class="h-12">Skip for now</Button>{/if}
+    {#if !data.added}
+      <Button href={resolve("/setup/confirm")} variant="ghost" class="h-12">Use another method</Button>
+      <Button href={data.skip} variant="outline" class="h-12">Skip for now</Button>
+    {/if}
     <Button href={resolve("/setup/privacy")} variant="ghost" class="h-12">Back</Button>
   {/snippet}
 </SetupPage>

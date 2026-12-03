@@ -130,6 +130,18 @@ export type Passkey = {
   readonly createdAt: string;
 };
 
+/** The member's ways to confirm a sensitive action (GET /me/confirmation-methods). */
+export type ConfirmMethods = {
+  readonly passkeys: number;
+  readonly authenticator: boolean;
+  readonly backupCodes: number;
+  /** The proven address codes go to. */
+  readonly email: string | null;
+};
+
+/** A one-time code the member types to confirm: from their authenticator app, an email, or a backup code. */
+export type CodeMethod = "authenticator" | "email" | "backup";
+
 /** One of the member's chat passkeys on unset.cc, as Settings › Security lists it. */
 export type ChatPasskey = {
   readonly id: string;
@@ -457,6 +469,27 @@ export type Accounts = {
   checkPasskey(
     token: string,
     answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly chatReset?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  confirmMethods(token: string, deadline: AbortSignal): Promise<{ ok: true; methods: ConfirmMethods } | Refusal>;
+  /** Starts an authenticator app: its `otpauth:` URI and backup codes, shown once. */
+  startAuthenticator(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; uri: string; backupCodes: readonly string[] } | Refusal>;
+  finishAuthenticator(token: string, code: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  removeAuthenticator(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  newBackupCodes(token: string, deadline: AbortSignal): Promise<{ ok: true; backupCodes: readonly string[] } | Refusal>;
+  /** Mails a code to `email`, which becomes the member's address once `verifySecurityEmail` takes it. */
+  startSecurityEmail(token: string, email: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  verifySecurityEmail(token: string, code: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  removeSecurityEmail(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Mails a confirmation code to the member's proven address. */
+  sendConfirmCode(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Confirms with a code: this session may change passkeys, open chat or delete the account for 5 min. */
+  checkCode(
+    token: string,
+    answer: { readonly method: CodeMethod; readonly code: string; readonly chatReset?: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /**
