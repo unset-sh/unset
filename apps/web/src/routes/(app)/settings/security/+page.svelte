@@ -408,7 +408,10 @@
   </Card.Content>
 </Card.Root>
 
-<AlertDialog.Root open={removing !== null && !confirming} onOpenChange={(open) => !open && !sending && (removing = null)}>
+<AlertDialog.Root
+  open={removing !== null && !confirming}
+  onOpenChange={(open) => !open && !sending && (removing = null)}
+>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
