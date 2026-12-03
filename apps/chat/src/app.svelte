@@ -242,6 +242,11 @@
     />
     {#if !dock}
       <footer class="mx-auto flex w-full max-w-3xl justify-end p-4">
+        {#if view.copySignIn}
+          <p class="mr-auto self-center text-sm text-muted-foreground" role="status">
+            Sign out of unset.sh and sign in again to keep a copy of your message keys in your own space.
+          </p>
+        {/if}
         {#if view.fromSpace !== undefined}
           <Button
             variant="ghost"

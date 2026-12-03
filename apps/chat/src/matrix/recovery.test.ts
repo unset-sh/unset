@@ -94,8 +94,10 @@ async function unlockedBrowser(roomKeys: string) {
 test("the space copy opens with the recovery key alone and gives back the exported room keys", async () => {
   const exported = JSON.stringify([{ room_id: "!r:unset.cc", session_id: "s", session_key: "k" }]);
   const { keys, imported, typed } = await unlockedBrowser(exported);
-  const file = await spaceCopy(keys, "@a:unset.cc");
-  if (file === null) throw new Error("no copy");
+  const copy = await spaceCopy(keys, "@a:unset.cc");
+  if (copy === null) throw new Error("no copy");
+  const { file, keyCount } = copy;
+  expect(keyCount).toBe(1);
   expect(new TextDecoder().decode(file)).not.toContain("session_key");
   expect(await restoreSpaceCopy(keys, file, typed)).toBe("unlocked");
   expect(imported).toEqual([exported]);
@@ -103,13 +105,13 @@ test("the space copy opens with the recovery key alone and gives back the export
 
 test("another recovery key, a broken file or one past the upload limit reads nothing", async () => {
   const { keys, imported } = await unlockedBrowser("[]");
-  const file = await spaceCopy(keys, "@a:unset.cc");
-  if (file === null) throw new Error("no copy");
+  const file = (await spaceCopy(keys, "@a:unset.cc"))?.file;
+  if (file === undefined) throw new Error("no copy");
   const other = encodeRecoveryKey(crypto.getRandomValues(new Uint8Array(32))) ?? "";
   expect(await restoreSpaceCopy(keys, file, other)).toBe("wrong_key");
   expect(await restoreSpaceCopy(keys, file, "not a key")).toBe("wrong_key");
   expect(await restoreSpaceCopy(keys, new TextEncoder().encode("{"), other)).toBe("failed");
   expect(imported).toEqual([]);
-  const huge = await unlockedBrowser("x".repeat(SPACE_COPY_MAX_BYTES));
+  const huge = await unlockedBrowser(JSON.stringify(["x".repeat(SPACE_COPY_MAX_BYTES)]));
   expect(await spaceCopy(huge.keys, "@a:unset.cc")).toBeNull();
 });

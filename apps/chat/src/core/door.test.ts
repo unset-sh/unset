@@ -7,7 +7,9 @@ import {
   redeem,
   releaseOnHide,
   releaseSetup,
+  saveSpaceCopy,
   shownName,
+  spaceCopyStatus,
 } from "./door.ts";
 
 const LOCAL = "abcdefghijklmnopqrstuvwx";
@@ -171,4 +173,22 @@ test("a shown name has no bidi or control characters and at most 64 graphemes", 
   expect(shownName("‏")).toBeNull();
   expect(shownName(42)).toBeNull();
   expect([...new Intl.Segmenter().segment(shownName("👍".repeat(80)) ?? "")]).toHaveLength(64);
+});
+
+test("a key copy's status takes a PDS's future time as now, and a save names its device in the query", async () => {
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+  const status = await spaceCopyStatus(
+    answer(200, { available: true, writable: true, savedAt: future, keyCount: 4 }),
+    "D",
+  );
+  expect(status?.savedAt).toBeLessThanOrEqual(Date.now());
+  expect(status).toMatchObject({ writable: true, keyCount: 4 });
+  expect(await spaceCopyStatus(answer(200, { available: false }), "D")).toBeNull();
+  const sent: { url: string; body: unknown }[] = [];
+  const fetchFn: Fetch = (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body as string) });
+    return Promise.resolve(Response.json({ saved: true }));
+  };
+  expect(await saveSpaceCopy(fetchFn, "ABCDEFGHIJKLMNOP", new Uint8Array([1, 2]), 2)).toBe(true);
+  expect(sent).toEqual([{ url: "/space-copy?deviceId=ABCDEFGHIJKLMNOP", body: { file: "AQI", keyCount: 2 } }]);
 });

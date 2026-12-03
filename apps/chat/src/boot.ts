@@ -198,7 +198,7 @@ async function run(
       report: (chatId, report) => reportPartner(door, session.deviceId, chatId, report),
       spaceCopy: {
         status: () => spaceCopyStatus(door, session.deviceId),
-        save: (file) => saveSpaceCopy(door, session.deviceId, file),
+        save: (file, keyCount) => saveSpaceCopy(door, session.deviceId, file, keyCount),
         read: () => readSpaceCopy(door, session.deviceId),
       },
     },

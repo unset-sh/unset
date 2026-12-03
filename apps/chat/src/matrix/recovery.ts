@@ -428,11 +428,15 @@ export const SPACE_COPY_MAX_BYTES = 5 * 1024 * 1024;
  * own secret storage format (m.secret_storage.v1.aes-hmac-sha2): the room keys (`exportRoomKeysAsJson`) under the
  * backup key this browser holds since its unlock, then beside them the vault's own copy of that backup key, which only
  * the recovery key opens, and that key's description to check a typed key against. So the file alone, with the
- * recovery key, reads the history even when the chat server lost the vault and the backup. Null when this browser
- * holds no backup key, or one the current backup does not take (another browser made a new key), or the file would
- * pass the limit. shortcut: a history past 5 MiB of keys is not copied; split it over records when one shows.
+ * recovery key, reads the history even when the chat server lost the vault and the backup. `keyCount` is how many room
+ * keys it holds. Null when this browser holds no backup key, or one the current backup does not take (another browser
+ * made a new key), or the file would pass the limit.
+ * shortcut: a history past 5 MiB of keys is not copied; split it over records when one shows.
  */
-export async function spaceCopy({ client, crypto }: Keys, userId: string): Promise<Uint8Array | null> {
+export async function spaceCopy(
+  { client, crypto }: Keys,
+  userId: string,
+): Promise<{ readonly file: Uint8Array; readonly keyCount: number } | null> {
   const [backupKey, info, stored] = await Promise.all([
     crypto.getSessionBackupPrivateKey(),
     crypto.getKeyBackupInfo(),
@@ -450,13 +454,11 @@ export async function spaceCopy({ client, crypto }: Keys, userId: string): Promi
   ]);
   const wrapped = (vaulted?.encrypted as Record<string, unknown> | undefined)?.[keyId];
   if (key == null || wrapped === undefined) return null;
-  const roomKeys = await encryptAESSecretStorageItem(
-    await crypto.exportRoomKeysAsJson(),
-    new Uint8Array(backupKey),
-    SPACE_COPY,
-  );
+  const exported = await crypto.exportRoomKeysAsJson();
+  const keyCount = (JSON.parse(exported) as unknown[]).length;
+  const roomKeys = await encryptAESSecretStorageItem(exported, new Uint8Array(backupKey), SPACE_COPY);
   const file = new TextEncoder().encode(JSON.stringify({ v: 1, keyId, key, backupKey: wrapped, roomKeys }));
-  return file.byteLength <= SPACE_COPY_MAX_BYTES ? file : null;
+  return file.byteLength <= SPACE_COPY_MAX_BYTES ? { file, keyCount } : null;
 }
 
 /**

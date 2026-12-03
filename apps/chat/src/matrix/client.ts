@@ -24,7 +24,7 @@ import { RustBackupManager } from "matrix-js-sdk/lib/rust-crypto/backup.js";
 import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
 import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
 import type { SafetyDoor } from "../core/conversations.ts";
-import type { ClaimOutcome, PushTarget } from "../core/door.ts";
+import type { ClaimOutcome, PushTarget, SpaceCopyStatus } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
 import {
   createKeyHolder,
@@ -92,8 +92,8 @@ export type ChatOptions = {
     readonly names: (chatId: string) => Promise<string | null>;
     /** The encrypted key copy in the member's own space; `status` is null where their PDS keeps none. */
     readonly spaceCopy?: {
-      readonly status: () => Promise<{ readonly savedAt: number | null } | null>;
-      readonly save: (file: Uint8Array) => Promise<boolean>;
+      readonly status: () => Promise<SpaceCopyStatus | null>;
+      readonly save: (file: Uint8Array, keyCount: number) => Promise<boolean>;
       readonly read: () => Promise<Uint8Array | null>;
     };
   } & SafetyDoor;
@@ -233,21 +233,29 @@ export async function openChat(
   // The last copy in the member's space as the door last said, null where their PDS keeps none. Copies run one at a
   // time, so one asked for while another runs sees the time that one saved.
   let spaceSaved: number | null = null;
+  /** The door said this session may not write a copy: the grant lacks its scope, or history was deleted since. */
+  let copyBlocked = false;
   let copies = Promise.resolve();
+  /** An unlock's restore from the server's backup: a copy waits for it, so it holds every key the backup gave. */
+  let restored: Promise<unknown> = Promise.resolve();
   const copyToSpace = (force: boolean) => {
     const door = options.door.spaceCopy;
     if (door === undefined) return copies;
     copies = copies
+      .then(() => restored)
       .then(async () => {
-        const offered = spaceSaved !== null;
+        const [offered, blocked] = [spaceSaved !== null, copyBlocked];
         const status = await door.status();
         spaceSaved = status?.savedAt ?? null;
+        copyBlocked = status?.writable === false;
         const due = force || spaceSaved === null || Date.now() - spaceSaved >= SPACE_COPY_MS;
-        if (status !== null && due && !stopped) {
-          const file = await spaceCopy(keys, session.userId).catch(() => null);
-          if (file !== null && (await door.save(file))) spaceSaved = Date.now();
+        if (status?.writable === true && due && !stopped) {
+          const copy = await spaceCopy(keys, session.userId).catch(() => null);
+          // A browser holding fewer keys never replaces a fuller copy, unless a new key made that one unreadable.
+          const fuller = force || status.keyCount === null || (copy !== null && copy.keyCount >= status.keyCount);
+          if (copy !== null && fuller && (await door.save(copy.file, copy.keyCount))) spaceSaved = Date.now();
         }
-        if ((spaceSaved !== null) !== offered) await report();
+        if ((spaceSaved !== null) !== offered || copyBlocked !== blocked) await report();
       })
       .catch(() => undefined);
     return copies;
@@ -294,6 +302,7 @@ export async function openChat(
       newKey: () => void setUp(facts, true),
       oldKey: (typed) => unlockArchived(keys, session.userId, typed),
       ...(spaceSaved === null ? {} : { fromSpace }),
+      ...(copyBlocked ? { copySignIn: true as const } : {}),
     });
   };
   const tryKey = async (typed: string): Promise<UnlockOutcome> => {
@@ -301,7 +310,7 @@ export async function openChat(
     const outcome = await unlock(keys, session.userId, typed).finally(() => (busy = false));
     if (outcome !== "unlocked") return outcome;
     // History that arrived while locked: read it from the backup, as Element does after an unlock.
-    void crypto.restoreKeyBackup().catch(() => undefined);
+    restored = crypto.restoreKeyBackup().catch(() => undefined);
     await withKey(typed, false);
     await report();
     return outcome;

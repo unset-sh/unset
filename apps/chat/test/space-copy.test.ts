@@ -36,7 +36,12 @@ const newMember = (): Member => {
 };
 
 /** What alice's space holds, and how often her pages wrote it. */
-const space = { file: null as Uint8Array | null, savedAt: null as number | null, saves: 0 };
+const space = {
+  file: null as Uint8Array | null,
+  savedAt: null as number | null,
+  keyCount: null as number | null,
+  saves: 0,
+};
 
 async function until<T>(what: string, read: () => T | undefined | Promise<T | undefined>, ms = STEP_MS): Promise<T> {
   const deadline = Date.now() + ms;
@@ -82,9 +87,9 @@ async function browser(member: Member, withSpace: boolean) {
         ...(withSpace
           ? {
               spaceCopy: {
-                status: () => Promise.resolve({ savedAt: space.savedAt }),
-                save: (file: Uint8Array) => {
-                  Object.assign(space, { file, savedAt: Date.now(), saves: space.saves + 1 });
+                status: () => Promise.resolve({ writable: true, savedAt: space.savedAt, keyCount: space.keyCount }),
+                save: (file: Uint8Array, keyCount: number) => {
+                  Object.assign(space, { file, keyCount, savedAt: Date.now(), saves: space.saves + 1 });
                   return Promise.resolve(true);
                 },
                 read: () => Promise.resolve(space.file),

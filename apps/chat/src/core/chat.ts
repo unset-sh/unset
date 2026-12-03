@@ -75,6 +75,8 @@ export type ChatState =
       readonly oldKey: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
       /** Present once the member's own space holds a copy of their keys: it reads that copy with a recovery key. */
       readonly fromSpace?: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
+      /** Their space could keep a copy, but this sign-in may not write one: signing in to unset.sh again lets it. */
+      readonly copySignIn?: true;
     }
   | { readonly kind: "open_elsewhere"; readonly useHere: () => void }
   | { readonly kind: "error"; readonly code: ErrorCode };

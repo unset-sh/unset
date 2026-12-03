@@ -256,29 +256,40 @@ export async function reportPartner(
 /** How long a copy may take to reach or come back from the member's own PDS, through the door and the API. */
 const SPACE_COPY_DEADLINE_MS = 60_000;
 
+/** What the door says of the member's key copy: whether this session may write one, and the last one's time and keys. */
+export type SpaceCopyStatus = {
+  readonly writable: boolean;
+  readonly savedAt: number | null;
+  readonly keyCount: number | null;
+};
+
 /**
  * POST /space-copy/status: whether the member's PDS keeps their encrypted key copy (it has spaces and the grant
- * reaches them), and when the last one was made; null when it does not, or nobody answered.
+ * reaches them), whether this session may write one, and when the last one was made with how many keys; null when it
+ * keeps none, or nobody answered.
  */
-export async function spaceCopyStatus(
-  fetchFn: Fetch,
-  deviceId: string,
-): Promise<{ readonly savedAt: number | null } | null> {
+export async function spaceCopyStatus(fetchFn: Fetch, deviceId: string): Promise<SpaceCopyStatus | null> {
   const body = (await post(fetchFn, "/space-copy/status", { deviceId }))?.body;
   if (body?.available !== true) return null;
   const savedAt = typeof body.savedAt === "string" ? Date.parse(body.savedAt) : Number.NaN;
-  return { savedAt: Number.isNaN(savedAt) ? null : savedAt };
+  return {
+    writable: body.writable === true,
+    // The time comes from the member's PDS: one in the future would stop every copy, so it counts as now.
+    savedAt: Number.isNaN(savedAt) ? null : Math.min(savedAt, Date.now()),
+    keyCount: Number.isSafeInteger(body.keyCount) ? (body.keyCount as number) : null,
+  };
 }
 
 /** POST /space-copy: the encrypted copy into the member's space, replacing the last; true once written. */
-export async function saveSpaceCopy(fetchFn: Fetch, deviceId: string, file: Uint8Array): Promise<boolean> {
-  const answer = await post(
-    fetchFn,
-    "/space-copy",
-    { deviceId, file: toBase64url(file) },
-    false,
-    SPACE_COPY_DEADLINE_MS,
-  );
+export async function saveSpaceCopy(
+  fetchFn: Fetch,
+  deviceId: string,
+  file: Uint8Array,
+  keyCount: number,
+): Promise<boolean> {
+  // The device rides in the query: the door checks it before it reads this body.
+  const path = `/space-copy?${new URLSearchParams({ deviceId })}`;
+  const answer = await post(fetchFn, path, { file: toBase64url(file), keyCount }, false, SPACE_COPY_DEADLINE_MS);
   return answer?.body.saved === true;
 }
 

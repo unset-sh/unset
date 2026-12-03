@@ -3,10 +3,10 @@
 // class, checked by instance.
 import { describe, expect, jest, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { OnlySignedDevicesIsolationMode } from "matrix-js-sdk/lib/crypto-api/index.js";
+import { encodeRecoveryKey, OnlySignedDevicesIsolationMode } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { ClientEvent, type MatrixClient, MatrixError, SyncState } from "matrix-js-sdk/lib/matrix.js";
 import type { ChatSession, ChatState } from "../core/chat.ts";
-import type { ClaimOutcome } from "../core/door.ts";
+import type { ClaimOutcome, SpaceCopyStatus } from "../core/door.ts";
 import { type ChatOptions, openChat } from "./client.ts";
 
 const ME = "@aaaaaaaaaaaaaaaaaaaaaaaa:unset.cc";
@@ -527,5 +527,74 @@ describe("setup and unlock states", () => {
     await tick();
     expect(run.calls.some((c) => c.name === "bootstrapSecretStorage")).toBe(false);
     expect(run.states.at(-1)).toEqual({ kind: "error", code: "setup_failed" });
+  });
+});
+
+describe("the key copy in the member's space", () => {
+  /** A ready or locked browser whose store holds `held` room keys, and a door whose space says `status`. */
+  function copying(account: Account, held: number, status: Partial<SpaceCopyStatus>) {
+    const { client, calls } = standIn(account);
+    const crypto = client.getCrypto() as unknown as Record<string, unknown>;
+    let restoring: () => void = () => undefined;
+    Object.assign(crypto, {
+      getSessionBackupPrivateKey: () => Promise.resolve(new Uint8Array(32).fill(1)),
+      getBackupDecryptor: () => Promise.resolve({ free: () => undefined }),
+      exportRoomKeysAsJson: () => (
+        calls.push({ name: "export", args: [] }),
+        Promise.resolve(JSON.stringify(Array(held).fill({})))
+      ),
+      // The unlock's restore from the server's backup, held open until the test lets it finish.
+      restoreKeyBackup: () => new Promise((resolve) => (restoring = () => resolve({}))),
+      getUserDeviceInfo: () => Promise.resolve(new Map()),
+      loadSessionBackupPrivateKeyFromSecretStorage: () => Promise.resolve(),
+      checkKeyBackupAndEnable: () => Promise.resolve((account.crossSigned = true)),
+    });
+    Object.assign(client, {
+      secretStorage: { getKey: () => Promise.resolve(["K", {}]), checkKey: () => Promise.resolve(true) },
+    });
+    const saved: number[] = [];
+    const states: ChatState[] = [];
+    const door = {
+      spaceCopy: {
+        status: () => Promise.resolve({ writable: true, savedAt: null, keyCount: null, ...status }),
+        save: (_file: Uint8Array, keyCount: number) => Promise.resolve(Boolean(saved.push(keyCount))),
+        read: () => Promise.resolve(null),
+      },
+    };
+    return { client, calls, states, saved, door, restore: () => restoring() };
+  }
+  const exported = (calls: { name: string }[]) => calls.filter((c) => c.name === "export").length;
+
+  test("a session that may not write one exports nothing and asks the member to sign in again", async () => {
+    const run = copying(signed, 3, { writable: false });
+    await openChat(session, options(run.states, run.door), () => run.client);
+    await tick();
+    expect([exported(run.calls), run.saved.length]).toEqual([0, 0]);
+    expect(run.states.at(-1)).toMatchObject({ kind: "ready", copySignIn: true });
+  });
+
+  test("a browser holding fewer keys than the copy in the space leaves it; as many or more replaces it", async () => {
+    const fewer = copying(signed, 2, { keyCount: 5 });
+    await openChat(session, options(fewer.states, fewer.door), () => fewer.client);
+    await tick();
+    expect([exported(fewer.calls), fewer.saved]).toEqual([1, []]);
+    const more = copying(signed, 5, { keyCount: 5 });
+    await openChat(session, options(more.states, more.door), () => more.client);
+    await tick();
+    expect(more.saved).toEqual([5]);
+  });
+
+  test("the first copy after an unlock waits for the restore from the server's backup", async () => {
+    const run = copying({ ...signed, crossSigned: false }, 4, {});
+    await openChat(session, options(run.states, run.door), () => run.client);
+    const locked = run.states.at(-1);
+    if (locked?.kind !== "locked") throw new Error("not locked");
+    expect(await locked.unlock(encodeRecoveryKey(new Uint8Array(32).fill(2)) ?? "")).toBe("unlocked");
+    await tick();
+    expect(run.states.at(-1)?.kind).toBe("ready");
+    expect(exported(run.calls)).toBe(0);
+    run.restore();
+    await tick();
+    expect(run.saved).toEqual([4]);
   });
 });
