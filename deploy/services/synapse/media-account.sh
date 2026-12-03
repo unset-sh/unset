@@ -1,10 +1,11 @@
 #!/bin/sh
-# Makes Synapse's RustFS key: a service account of the root key whose inline policy is media-policy.json, reads, writes
-# and lists of the synapse-media bucket only, through the admin API's add-service-accounts as
-# .agents/tools/rustfs/provision.py does. Run before Synapse starts (compose.yaml synapse-media-account). A key that
-# exists keeps its secret and gets its policy file again (update-service-account, answered 204 by RustFS 1.0.7), so a
-# tightened policy reaches an existing deployment. The root key reaches curl through a netrc file and the new key
-# through stdin, never argv.
+# Makes the two RustFS keys to the synapse-media bucket, each a service account of the root key with an inline policy,
+# through the admin API's add-service-accounts as .agents/tools/rustfs/provision.py does: Synapse's own
+# (media-policy.json: reads, writes and lists, no delete) and the API's `synapse-media-deleter`
+# (media-deleter-policy.json: deletes under local_content/ and nothing else). Run before Synapse starts (compose.yaml
+# synapse-media-account). A key that exists keeps its secret and gets its policy file again (update-service-account,
+# answered 204 by RustFS 1.0.7), so a tightened policy reaches an existing deployment. The root key reaches curl
+# through a netrc file and the new keys through stdin, never argv.
 set -eu
 read_key() { IFS= read -r value < "$1" || :; printf '%s' "$value" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 netrc=$(mktemp)
@@ -32,3 +33,5 @@ account() {
 }
 account synapse-media /run/secrets/synapse_media_access_key /run/secrets/synapse_media_secret_key \
   /etc/synapse/media-policy.json
+account synapse-media-deleter /run/secrets/synapse_media_deleter_access_key \
+  /run/secrets/synapse_media_deleter_secret_key /etc/synapse/media-deleter-policy.json

@@ -92,6 +92,8 @@ import { createVerifications } from "./verification.ts";
 const ARRIVAL_MS = 30_000;
 const OLDER_PAGE = 30;
 const INTRO_PREFIX = "/_synapse/client/unset";
+/** This homeserver's upload (Synapse's random_string(24) media id), the only kind the door deletes. */
+const MEDIA_URL = /^mxc:\/\/[A-Za-z0-9.:-]+\/([A-Za-z]{24})$/u;
 // shortcut: an intro sent after the last try shows only after a reload, raise INTRO_TRIES if inviters retry late.
 /** How often, and how many times, a request's missing intro is looked for again. */
 const INTRO_RETRY_MS = 3_000;
@@ -561,6 +563,10 @@ export function createConversations(
       const found = await facts(id);
       if (found?.composer !== "on" || sentMessage(found.room, found.conversation.with, messageId)?.mine !== true)
         return false;
+      // The file goes from the server first: a failure leaves the message for a retry, never a file nobody can delete.
+      const event = found.room.findEventById(messageId);
+      const mediaId = MEDIA_URL.exec(fileOf(event?.getContent() ?? {})?.url ?? "")?.[1];
+      if (mediaId !== undefined && !(await safety.deleteMedia(mediaId))) return false;
       try {
         await client.redactEvent(id, messageId);
         return true;

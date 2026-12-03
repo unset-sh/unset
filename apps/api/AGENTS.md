@@ -82,7 +82,8 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
 - Chat runs on Matrix through the chat door (apps/chat-door) and Synapse (apps/chat-server-policy); the API signs
   tickets and answers the door's envelopes (domains/chat). Preserve device keys, messaging origins and session
   isolation.
-- No product feature stores files yet. The first one adds an object-store port and its S3 adapter, with tests
+- The API stores no files. It deletes chat's from Synapse's bucket with a delete-only key (adapters/media-bucket,
+  domains/chat/media.ts); a feature that stores files adds its own object-store port and S3 adapter, with tests
   against RustFS (deploy/services/rustfs) or the provider chosen by then.
 - Expired OAuth cleanup, the notification sweep and the expired-session sweep (server/cleanup.ts) at API
   startup/hourly are the accepted narrow housekeeping exceptions; reads enforce each expiry without them. Other independent

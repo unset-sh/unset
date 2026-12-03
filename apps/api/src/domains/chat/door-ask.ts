@@ -11,9 +11,10 @@
 // where the member's chat setup stands (`state`: key_saved or needs_attention), for unset.sh's reminders. `block` and
 // `report` name a chat partner by `localpart`: the member blocks or reports them as they would from their profile.
 // `space_copy` reads or writes the member's encrypted key copy in their own space (`op`: status, save or read).
+// `delete_media` deletes one file the member sent (`mediaId`), after their page deleted its message.
 import { DEVICE_ID, VALUE_43 as SESSION_REF } from "@unset-sh/chat-envelope";
 import { type Did, parseDid } from "../identity/index.ts";
-import { type ChatSetupReport, LOCALPART, type Localpart } from "./account.ts";
+import { type ChatSetupReport, LOCALPART, type Localpart, MEDIA_ID, type MediaId } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
 
 export const DOOR_ASK_AUDIENCE = "api";
@@ -26,7 +27,8 @@ export type DoorAsk =
   | (Viewer & { readonly cmd: "end_device"; readonly deviceId: string })
   | (Viewer & { readonly cmd: "passkeys"; readonly has: boolean })
   | (Viewer & { readonly cmd: "setup"; readonly state: ChatSetupReport })
-  | (Viewer & { readonly cmd: "space_copy"; readonly op: SpaceCopyOp });
+  | (Viewer & { readonly cmd: "space_copy"; readonly op: SpaceCopyOp })
+  | (Viewer & { readonly cmd: "delete_media"; readonly mediaId: MediaId });
 
 export type SpaceCopyOp = "status" | "save" | "read";
 
@@ -45,6 +47,7 @@ const FIELDS = {
   passkeys: "has",
   setup: "state",
   space_copy: "op",
+  delete_media: "mediaId",
 } as const;
 
 /** A verified body's question, if its signer is the door and its fields are exactly `cmd`'s; otherwise null. */
@@ -73,6 +76,10 @@ export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cm
   if (cmd === "space_copy") {
     const op = body.op;
     return op === "status" || op === "save" || op === "read" ? { cmd, viewer, sessionRef: ref, op } : null;
+  }
+  if (cmd === "delete_media") {
+    const mediaId = String(body.mediaId);
+    return MEDIA_ID.test(mediaId) ? { cmd, viewer, sessionRef: ref, mediaId: mediaId as MediaId } : null;
   }
   const localpart = String(body.localpart);
   return LOCALPART.test(localpart) ? { cmd, viewer, sessionRef: ref, localpart: localpart as Localpart } : null;

@@ -186,6 +186,11 @@ export async function archiveVault(fetchFn: Fetch, deviceId: string): Promise<bo
   return (await post(fetchFn, "/vault/archive", { deviceId }))?.body.archived === true;
 }
 
+/** POST /media/delete: a file this member sent goes from the server; true once it has (or was already gone). */
+export async function deleteMedia(fetchFn: Fetch, deviceId: string, mediaId: string): Promise<boolean> {
+  return (await post(fetchFn, "/media/delete", { deviceId, mediaId }))?.body.deleted === true;
+}
+
 /** POST /setup/interrupted: this account's setup stopped half-way where no browser can finish it. */
 export async function setupInterrupted(fetchFn: Fetch, deviceId: string): Promise<void> {
   await post(fetchFn, "/setup/interrupted", { deviceId });

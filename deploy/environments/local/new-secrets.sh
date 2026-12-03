@@ -64,6 +64,9 @@ synapse_media_credentials() {
     "$(cat secrets/synapse-media-access-key)" "$(cat secrets/synapse-media-secret-key)"
 }
 create synapse-media-credentials synapse_media_credentials
+# The API's key to the same bucket, which deletes a member's files and nothing else (media-deleter-policy.json).
+create synapse-media-deleter-access-key bash -c 'printf "deleter%s" "$(openssl rand -hex 8)"'
+create synapse-media-deleter-secret-key random
 
 # The PDS reads these through its entrypoint (deploy/services/pds/compose.yaml). The rotation key is a secp256k1
 # private key as 32 bytes of hex, made the way bluesky-social/pds installer.sh makes it.

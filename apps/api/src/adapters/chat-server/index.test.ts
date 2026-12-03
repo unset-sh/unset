@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
 import type { Did } from "../../domains/identity/index.ts";
-import type { Localpart } from "../../domains/chat/account.ts";
+import type { Localpart, MediaId } from "../../domains/chat/account.ts";
 import { parseDoorState, ticketBody } from "../../domains/chat/ticket.ts";
 import { createChatServer, createTicketSigner, ERASE_KID, ed25519KeyFile, importSigningKey } from "./index.ts";
 
@@ -256,6 +256,47 @@ describe("createChatServer", () => {
       expect(await chat.ignore(LOCAL, ["f".repeat(24) as Localpart], true)).toBe(false);
       expect(paths.at(-1)).toBe("/_matrix/client/v3/logout");
     }
+  });
+
+  test("the member's uploads are listed and deleted with the erase key's media tickets, never a sign-in", async () => {
+    const erase = await pair();
+    const sent: { path: string; ticket: string }[] = [];
+    const ID = "AbCdEfGhIjKlMnOpQrStUvWx";
+    let answer = () =>
+      Response.json({ media: [{ media_id: ID, key: `local_content/Ab/Cd/${ID.slice(4)}` }], deleted: [ID] });
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      signErase: createTicketSigner(erase.privateKey, ERASE_KID),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        sent.push({ path: new URL(String(url)).pathname, ticket: JSON.parse(String(init?.body)).ticket });
+        return answer();
+      },
+    });
+    expect(await chat.listMedia(LOCAL, "all")).toEqual([
+      { mediaId: ID as MediaId, key: `local_content/Ab/Cd/${ID.slice(4)}` },
+    ]);
+    expect(await chat.forgetMedia(LOCAL, [ID as MediaId])).toBe(true);
+    expect(sent.map((s) => s.path)).toEqual(Array(2).fill("/_synapse/client/unset/media/delete"));
+    const keys = new Map([["erase", erase.publicKey]]);
+    const [listed, forgot] = await Promise.all(sent.map((s) => verifyEnvelope(keys, s.ticket, "chat-server", NOW)));
+    expect(listed).toMatchObject({ kid: "erase", localpart: LOCAL, cmd: "list_media", media: "*" });
+    expect(forgot).toMatchObject({ kid: "erase", localpart: LOCAL, cmd: "delete_media", media: ID });
+    // A key that is not the provider's form is no answer: the API never deletes a key Synapse made up.
+    answer = () => Response.json({ media: [{ media_id: ID, key: "local_content/../../unset/x" }] });
+    expect(await chat.listMedia(LOCAL, "all")).toBeNull();
+    // Refused for a named id is another member's upload; for "all" it is no answer.
+    answer = () => Response.json({ errcode: "M_FORBIDDEN" }, { status: 403 });
+    expect(await chat.listMedia(LOCAL, [ID as MediaId])).toBe("not_yours");
+    expect(await chat.listMedia(LOCAL, "all")).toBeNull();
+    expect(await chat.forgetMedia(LOCAL, [ID as MediaId])).toBe(false);
+    // Without the erase key nothing is asked.
+    const keyless = await server(() => expect.unreachable());
+    expect([
+      await keyless.chat.listMedia(LOCAL, "all"),
+      await keyless.chat.forgetMedia(LOCAL, [ID as MediaId]),
+    ]).toEqual([null, false]);
   });
 
   test("deleting history stops at a version it could not delete, and keeps the archive for the retry", async () => {

@@ -150,6 +150,8 @@ const REFUSED: readonly [string, string][] = [
   // Only the API writes it, beside the block record, so a chat token cannot undo a block.
   ["PUT", `${C}/user/@u:unset.test/account_data/m.ignored_user_list`],
   ["POST", "/_synapse/client/unset/archive-vault"],
+  // Only the API deletes a member's uploads, with its erase key.
+  ["POST", "/_synapse/client/unset/media/delete"],
   ["PUT", `${C}/sendToDevice/m.secret.send/m1`],
   ["GET", "/_matrix/client/r0/sync"],
   ["GET", "/_matrix/federation/v1/version"],

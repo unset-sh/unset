@@ -253,8 +253,8 @@ describe("guardedRequest", () => {
     expect(await codeOf(bad.guard.request(policy, { url: "http://pds-admin:8080/" }))).toBe("egress.private_address");
   });
 
-  test("put_only_on_internal_policy", async () => {
-    // The object store takes PUT (objects and tags); every other policy keeps GET and POST alone.
+  test("put_and_delete_only_on_internal_policy", async () => {
+    // The object store takes PUT and DELETE (objects and tags); every other policy keeps GET and POST alone.
     let seen = "";
     handler = (req, res) => {
       const chunks: Buffer[] = [];
@@ -272,10 +272,10 @@ describe("guardedRequest", () => {
     const pub = guardFor({ "bsky.social": [PUBLIC], "plc.directory": [PUBLIC] });
     await expect(pub.guard.request(atproto, { ...put, url: "https://bsky.social/" })).rejects.toThrow(TypeError);
     await expect(pub.guard.request(plc, { ...put, url: "https://plc.directory/" })).rejects.toThrow(TypeError);
-    const del = { url: "http://objects:8333/b/k", method: "DELETE" } as unknown as Parameters<
-      typeof ok.guard.request
-    >[1];
-    await expect(ok.guard.request(policy, del)).rejects.toThrow(TypeError);
+    const del = { url: "http://objects:8333/b/k", method: "DELETE" } as const;
+    expect((await ok.guard.request(policy, del)).status).toBe(200);
+    expect(seen).toBe("DELETE ");
+    await expect(pub.guard.request(atproto, { ...del, url: "https://bsky.social/" })).rejects.toThrow(TypeError);
     expect(pub.dialled).toEqual([]);
   });
 

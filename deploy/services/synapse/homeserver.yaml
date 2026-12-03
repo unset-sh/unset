@@ -141,6 +141,8 @@ modules:
     config: {}
   - module: unset_chat_policy.MediaCache
     config: { path: /data/media }
+  - module: unset_chat_policy.MediaDelete
+    config: { path: /data/media, erase_public_key_path: /config/chat_erase_public_key }
   - module: unset_chat_policy.TicketLogin
     config:
       api_public_key_path: /config/chat_ticket_public_key

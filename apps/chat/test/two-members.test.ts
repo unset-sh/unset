@@ -143,6 +143,7 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
+        deleteMedia: () => Promise.resolve(true),
         // The door's block and report stand in for apps/api's: the block is made as the API makes it, the report kept here.
         block: (chatId) => {
           blocked.push(`${member.userId} ${chatId}`);

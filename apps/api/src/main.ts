@@ -66,6 +66,7 @@ import {
 } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
+import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -97,6 +98,7 @@ import { backendConfig, oauthRedirectUri } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
+import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import {
@@ -493,6 +495,23 @@ const sessionEnds =
         createEndDoorSessions({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
       )
     : undefined;
+// The chat media bucket with the API's delete-only key; a member's files go from it and from the homeserver together.
+const deleteChatMedia =
+  chatServer && config.CHAT_MEDIA_URL && config.CHAT_MEDIA_ACCESS_KEY && config.CHAT_MEDIA_SECRET_KEY
+    ? createDeleteChatMedia(
+        chatServer,
+        createMediaBucket({
+          endpoint: new URL(config.CHAT_MEDIA_URL).origin,
+          accessKeyId: config.CHAT_MEDIA_ACCESS_KEY,
+          secretAccessKey: config.CHAT_MEDIA_SECRET_KEY,
+          fetch: guardedFetch(guard, internalPolicy("chat-media", [new URL(config.CHAT_MEDIA_URL).origin]), {
+            timeoutMs: 5_000,
+            maxBytes: 64 * 1024,
+          }),
+        }),
+      )
+    : undefined;
+if (chatServer && deleteChatMedia === undefined) log.warn("chat.media_unconfigured", {});
 const chatAccounts = createChatAccountStore(pool);
 const chatKeyCopies = createChatKeyCopies(pdsCall);
 // Without the homeserver no row is drawn at sign-up (drawChatAccount above), and nothing is made.
@@ -505,7 +524,7 @@ const chatLifecycle =
   chatServer && doorCount && doorFetch && ticketSigner
     ? createChatAccountLifecycle(
         chatAccounts,
-        chatServer,
+        { ...chatServer, deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const) },
         createEraseAtDoor({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
         Bun.sleep,
         {
@@ -534,6 +553,7 @@ const chat = createChat({
     if (sent !== "sent") log.warn("chat.notice_mail_failed", { reason });
   },
   ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
+  ...(deleteChatMedia ? { deleteMedia: deleteChatMedia } : {}),
   syncBlocks: async (did) => {
     const hidden = await graph.hidden(did);
     if (hidden.ok) await chatBlocks.sync(did, hidden.value.blocked);

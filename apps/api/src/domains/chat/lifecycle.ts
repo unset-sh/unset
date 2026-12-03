@@ -3,6 +3,7 @@
 // too (adapters/chat-door), which keeps the member's browsers, lock keys and passkeys, and the key copy in their space.
 import type { Did } from "../identity/index.ts";
 import type { ChatAccountStore, ChatServer, Localpart } from "./account.ts";
+import type { DeleteChatMedia } from "./media.ts";
 import { TICKET_LIFETIME_S } from "./ticket.ts";
 
 /**
@@ -11,8 +12,9 @@ import { TICKET_LIFETIME_S } from "./ticket.ts";
  */
 export type ChatAccountLifecycle = {
   /**
-   * Deleted for good: tickets refused, the Matrix user deactivated and erased (Synapse then refuses its sign-in), and
-   * every row the door keeps for them deleted. Until both confirm, the account is only locked.
+   * Deleted for good: tickets refused, the Matrix user deactivated and erased (Synapse then refuses its sign-in), every
+   * file they sent deleted from the homeserver and the media bucket, and every row the door keeps for them deleted.
+   * Until all confirm, the account is only locked, and deleting the unset.sh account again finishes it.
    */
   erase(did: Did): Promise<boolean>;
   /** Tickets refused and every device ended; the account, its rooms and its keys stay for unlock. */
@@ -29,7 +31,7 @@ const LAST_TICKET_MS = (TICKET_LIFETIME_S + 5) * 1000;
 
 export function createChatAccountLifecycle(
   store: ChatAccountStore,
-  server: Pick<ChatServer, "deactivate" | "endDevices">,
+  server: Pick<ChatServer, "deactivate" | "endDevices"> & { readonly deleteMedia: DeleteChatMedia },
   eraseAtDoor: EraseAtDoor,
   sleep: (ms: number) => Promise<unknown> = Bun.sleep,
   /** Deletes the key copy in the member's own space (true once gone) and reports one left; absent, none is kept. */
@@ -42,8 +44,11 @@ export function createChatAccountLifecycle(
       // Locked while the homeserver and the door work: no ticket is signed, and a deletion that stops here leaves an
       // account the member can still unlock. Deleted only once both confirmed.
       await store.close(did, "locked");
+      // The files after the deactivation, which ends every token, so no upload can slip in after the list.
       const [deactivated, erased] = await Promise.all([
-        server.deactivate(account.localpart),
+        server
+          .deactivate(account.localpart)
+          .then(async (done) => done && (await server.deleteMedia(account.localpart, "all")) === "deleted"),
         eraseAtDoor(account.localpart),
       ]);
       // After the door's rows, so no open tab copies the keys back. Tried, not required: a PDS that never answers must

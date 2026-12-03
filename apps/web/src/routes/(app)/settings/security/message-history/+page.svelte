@@ -55,13 +55,15 @@
   <Card.Content class="flex flex-col gap-4">
     {#if form?.deleted}
       <p role="status" class="m-0">
-        The copies kept for old recovery keys were deleted. Messages your current key opens are still here.
+        The copies kept for old recovery keys and every photo and file you sent were deleted. Text your current key
+        opens is still here.
       </p>
     {:else}
       <ul class="m-0 list-disc ps-5 text-sm text-muted-foreground">
         <li>This permanently deletes the old messages kept for your old recovery keys.</li>
         <li>After this, no old recovery key can open them, for you or anyone.</li>
-        <li>Messages your current recovery key opens stay.</li>
+        <li>Every photo and file you sent is deleted too, in every conversation.</li>
+        <li>Text messages your current recovery key opens stay.</li>
       </ul>
       <p class="m-0 text-sm text-muted-foreground">This cannot be undone. You'll confirm with your passkey.</p>
       {#if error !== null}

@@ -4,14 +4,23 @@
 // `localpart`), which apps/chat-server-policy ticket_login.py trades at `/_synapse/client/unset/server-login` for an
 // `m.login.token`: a sign-in that passes no user-interactive auth, so this key cannot reset a member's cross-signing.
 // Deleting an account is the one request behind that auth, and passes it only with the separate erase key (kid
-// `erase`), which the module accepts for `/account/deactivate` alone. Synapse is one fixed, configured origin on the
+// `erase`), which the module accepts for `/account/deactivate`, and, in its own ticket form, for listing and deleting
+// the member's uploads (media_delete.py, `/_synapse/client/unset/media/delete`). Synapse is one fixed, configured origin on the
 // internal network `chat`, reached through the egress guard. No admin API, no admin token: ending a device is a
 // sign-in on it and `/logout`, and ending them all is that for each device. Each token lives only for the call that
 // uses it. Nothing here logs a localpart, DID or token.
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { type Field, Secret } from "@unset-sh/server-kit";
-import { ARCHIVE_TYPE, type ChatServer, IGNORED_TYPE, type Localpart } from "../../domains/chat/account.ts";
+import {
+  ARCHIVE_TYPE,
+  type ChatServer,
+  type ChatUpload,
+  IGNORED_TYPE,
+  type Localpart,
+  MEDIA_ID,
+  type MediaId,
+} from "../../domains/chat/account.ts";
 import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import type { Fetch } from "../egress/index.ts";
 
@@ -57,6 +66,18 @@ export const createTicketSigner =
   (body: EnvelopeBody): Promise<string> =>
     signEnvelope(key, kid, body);
 
+const MEDIA_PATH = "/_synapse/client/unset/media/delete";
+/** Where synapse-s3-storage-provider keeps an upload: its path under media_store_path (media_delete.py key_of). */
+const MEDIA_KEY = /^local_content\/[A-Za-z]{2}\/[A-Za-z]{2}\/[A-Za-z]{20}$/;
+const isUpload = (item: unknown): item is { media_id: MediaId; key: string } =>
+  typeof item === "object" &&
+  item !== null &&
+  "media_id" in item &&
+  "key" in item &&
+  typeof item.media_id === "string" &&
+  MEDIA_ID.test(item.media_id) &&
+  typeof item.key === "string" &&
+  MEDIA_KEY.test(item.key);
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 const done = async () => true;
 /** A device id of the door's form (16 of A-Z0-9) for the API's own short sign-in. */
@@ -144,11 +165,6 @@ export function createChatServer(options: {
     },
     // erase: true also forgets what the member sent, for anyone who joins later (Matrix spec, account deactivation).
     // Asked once for its user-interactive auth session, then again with an erase ticket for that session.
-    // shortcut: the member's uploaded files stay in the synapse-media bucket as ciphertext, which only their partner
-    // holds keys to: Synapse 1.165.0's client API deletes no media and its module API reaches none (MSC3911 is not in
-    // it), only the admin API (DELETE /_synapse/admin/v1/media/...), which drops the record but never the bucket's
-    // object (synapse/media/storage_provider.py has no delete). Erase them once the API has a scoped admin path to list
-    // the member's media and a key that deletes those objects, or Synapse ships client media deletion.
     deactivate: (localpart) =>
       signedIn(localpart, serverDevice(), async (token) => {
         const asked = await call("/account/deactivate", { erase: true }, token);
@@ -187,7 +203,6 @@ export function createChatServer(options: {
         }
         return (await call(path, { ignored_users: users }, token, "PUT")).status === 200;
       }),
-    // shortcut: files sent with the deleted history stay in the bucket, as deactivate's comment says.
     // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
     // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
     deleteHistory: (localpart) =>
@@ -205,6 +220,23 @@ export function createChatServer(options: {
         const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
         return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
       }),
+    // No sign-in: the erase key's media ticket names the member, so this works for a deactivated account too.
+    async listMedia(localpart, media) {
+      if (options.signErase === undefined) return null;
+      const named = media === "all" ? "*" : media.join(" ");
+      const signed = await ticket(options.signErase, localpart, { cmd: "list_media", media: named });
+      const answer = await call(MEDIA_PATH, { ticket: signed }).catch(() => null);
+      if (answer?.status === 403 && media !== "all") return "not_yours";
+      const listed = answer?.status === 200 ? answer.body.media : null;
+      if (!Array.isArray(listed) || !listed.every(isUpload)) return null;
+      return listed.map((item): ChatUpload => ({ mediaId: item.media_id, key: item.key }));
+    },
+    async forgetMedia(localpart, media) {
+      if (options.signErase === undefined) return false;
+      if (media.length === 0) return true;
+      const signed = await ticket(options.signErase, localpart, { cmd: "delete_media", media: media.join(" ") });
+      return (await call(MEDIA_PATH, { ticket: signed }).catch(() => null))?.status === 200;
+    },
   };
 }
 

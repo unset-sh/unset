@@ -13,6 +13,7 @@ import {
   blockPartner,
   chatIdFor,
   claimSetup,
+  deleteMedia,
   dockState,
   forgetPasskeys,
   keepPasskey,
@@ -194,6 +195,7 @@ async function run(
       pushKey: () => pushKey(door, session.deviceId),
       logOut: () => logOutDevice(door, session.deviceId),
       names: publicNames(door, session.deviceId),
+      deleteMedia: (mediaId) => deleteMedia(door, session.deviceId, mediaId),
       block: (chatId) => blockPartner(door, session.deviceId, chatId),
       report: (chatId, report) => reportPartner(door, session.deviceId, chatId, report),
       spaceCopy: {

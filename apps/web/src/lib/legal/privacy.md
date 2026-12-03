@@ -28,7 +28,7 @@ Chat messages are end-to-end encrypted: your browser locks each message before i
 - **What leaves your device readable:** only a report. When you report someone in chat, your browser sends the reason and the messages you choose to include, as it decrypted them, to our moderators.
 - **Where it is kept:** on our chat server at unset.cc. If you keep a copy of your message keys in your own space, that copy, still locked with your recovery key, is also on your sign-in server.
 - **How long:** a browser's chat session ends 24 hours after it signs in. Your message history stays until you delete it.
-- **Deleting it:** you can delete a message you sent, for both of you. Settings › Security › Delete my message history deletes the messages kept for old recovery keys. Deleting your unset.sh account erases your chat account. The person you wrote to keeps their own copy of the conversation.
+- **Deleting it:** you can delete a message you sent, for both of you. Deleting a message with a photo or file deletes the file from our server too. Settings › Security › Delete my message history deletes the messages kept for old recovery keys and every photo and file you sent. Deleting your unset.sh account erases your chat account and every file you sent. The person you wrote to keeps their own copy of the conversation.
 - **Third parties:** none. Chat uses no outside service, and its server is ours.
 
 You can download your messages from the chat page (Download my messages). Your browser decrypts them and saves the file itself: it never passes through our servers.

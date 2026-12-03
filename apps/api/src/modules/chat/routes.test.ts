@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import type { ChatAccount, ChatAccountStore, Localpart } from "../../domains/chat/account.ts";
+import type { MediaDeletion } from "../../domains/chat/media.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
@@ -427,6 +428,7 @@ describe("the lost-everything reset and its history", () => {
   const world = (
     stepUp: (passkeyOnly: boolean) => "fresh" | "passkey_required" | "passkey_missing",
     copyGoes = true,
+    media: MediaDeletion = "deleted",
   ) => {
     const told: string[] = [];
     const deleted: string[] = [];
@@ -442,6 +444,7 @@ describe("the lost-everything reset and its history", () => {
         forceResetTicket: async (localpart) => `force-reset-${localpart}`,
         deleteHistory: async (localpart) => Boolean(deleted.push(localpart)),
       },
+      deleteMedia: async (localpart, which) => (deleted.push(`media ${localpart} ${which}`), media),
       tell: async (did, notice, topic, requester) =>
         void told.push(`${did} ${notice} ${topic}${requester === undefined ? "" : ` from ${requester}`}`),
       count: async () => null,
@@ -505,8 +508,20 @@ describe("the lost-everything reset and its history", () => {
     expect([...otherMethod.deleted, ...noPasskey.deleted, ...otherMethod.told]).toEqual([]);
     const withPasskey = world(() => "fresh");
     expect(await withPasskey.deleteHistory()).toEqual({ status: 204, code: null });
-    expect(withPasskey.deleted).toEqual([`mark ${ME} 2026-12-03T03:15:42.000Z`, `copy ${ME}`, LOCAL]);
+    expect(withPasskey.deleted).toEqual([
+      `mark ${ME} 2026-12-03T03:15:42.000Z`,
+      `copy ${ME}`,
+      LOCAL,
+      `media ${LOCAL} all`,
+    ]);
     expect(withPasskey.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC`]);
+  });
+
+  test("files the bucket did not delete answer 503 and tell nothing, so the member tries again", async () => {
+    const bucketDown = world(() => "fresh", true, "unavailable");
+    expect(await bucketDown.deleteHistory()).toEqual({ status: 503, code: "chat_unavailable" });
+    expect(bucketDown.deleted.at(-1)).toBe(`media ${LOCAL} all`);
+    expect(bucketDown.told).toEqual([]);
   });
 
   test("the key copy in the member's space goes first; while their PDS keeps it, nothing else is deleted", async () => {

@@ -49,6 +49,8 @@ export type Lookups = {
   spaceCopyStatus(viewer: Viewer): Promise<SpaceCopyStatus | null>;
   saveSpaceCopy(viewer: Viewer, file: string, keyCount: number): Promise<boolean>;
   readSpaceCopy(viewer: Viewer): Promise<Lookup>;
+  /** Deletes a file the viewer sent, after their page deleted its message (POST /chat-door/media/delete). */
+  deleteMedia(viewer: Viewer, mediaId: string): Promise<SafetyOutcome>;
   /** The viewer blocks or reports a chat partner (POST /chat-door/blocks, /chat-door/reports). */
   block(viewer: Viewer, localpart: string): Promise<SafetyOutcome>;
   report(viewer: Viewer, localpart: string, report: ChatReport): Promise<SafetyOutcome>;
@@ -451,6 +453,25 @@ export function createDoor(deps: DoorDeps) {
         return outcome === "signed_out" ? { signedOut: true } : status(503, { code: "unavailable" });
       })
       // `takeOver`: "Set up here instead", over another browser's live claim.
+      // A file the member sent goes from the homeserver and the bucket, once their page deletes its message.
+      .post(
+        "/media/delete",
+        {
+          body: t.Object(
+            { deviceId: t.String({ pattern: DEVICE_ID.source }), mediaId: t.String({ pattern: "^[A-Za-z]{24}$" }) },
+            { additionalProperties: false },
+          ),
+        },
+        async ({ body, browserHash, status }) => {
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!deviceLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const outcome = await deps.lookups.deleteMedia(row, body.mediaId);
+          if (outcome === "not_found") return status(404, { code: "not_found" });
+          return outcome === "done" ? { deleted: true } : status(503, { code: "unavailable" });
+        },
+      )
       // Before a new recovery key overwrites the vault: the module appends it to the archive (ticket_login.py).
       .post("/vault/archive", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });

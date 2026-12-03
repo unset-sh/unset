@@ -52,6 +52,7 @@ function door() {
       endDevice: () => Promise.resolve(false),
       passkeys: () => Promise.resolve(true),
       setup: () => Promise.resolve(true),
+      deleteMedia: () => Promise.resolve("unavailable"),
       block: () => Promise.resolve("unavailable"),
       report: () => Promise.resolve("unavailable"),
       spaceCopyStatus: () => Promise.resolve(null),

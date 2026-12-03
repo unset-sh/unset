@@ -23,6 +23,7 @@ import {
   Contact,
   Count,
   DeviceEnded,
+  MediaDeleted,
   DoorEnvelope,
   DoorRefused,
   DoorReport,
@@ -250,6 +251,31 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         const ended = await chat.endDevice(body.envelope);
         if (ended === null) return status(401, problem(401, "door_refused"));
         return ended === true ? { ended: true as const } : status(503, problem(503, "chat_unavailable"));
+      },
+    )
+    .post(
+      "/chat-door/media/delete",
+      {
+        public: true,
+        parse: "json",
+        body: DoorEnvelope,
+        response: { 200: MediaDeleted, 401: DoorRefused, 404: NoContact, 503: ChatServerUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Deletes one file a member sent, asked by the chat door after their page deleted its message",
+          description:
+            "The envelope's fields are exactly `cmd: delete_media`, `viewer`, `sessionRef` (one of `viewer`'s live " +
+            "unset.sh sessions) and `mediaId`, the homeserver's id of the upload. The homeserver's record and local copy " +
+            "and the object in the media bucket go; a file already gone is deleted too. A file another member sent " +
+            "is `not_found`; a refused envelope is `door_refused`; the homeserver or the bucket not answering, or " +
+            "either not configured, is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const deleted = await chat.deleteMedia(body.envelope);
+        if (deleted === null) return status(401, problem(401, "door_refused"));
+        if (deleted === "not_found") return status(404, problem(404, "not_found"));
+        return deleted === true ? { deleted: true as const } : status(503, problem(503, "chat_unavailable"));
       },
     )
     .post(
@@ -513,7 +539,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
           summary: "Deletes the chat history the caller's key resets kept",
           description:
             "Every key backup version a chat reset archived, and the archive with its old vaults, are deleted on the " +
-            "homeserver, and the encrypted key copy in the caller's own atproto space goes too; the current backup stays. Messages only those held can no longer be read by anyone, an old " +
+            "homeserver, and the encrypted key copy in the caller's own atproto space goes too; the current backup stays. Every file the caller sent goes from the homeserver and the media bucket too. Messages only those held can no longer be read by anyone, an old " +
             "recovery key included. The session must have asserted an unset.sh passkey in the last five minutes " +
             "(`POST /me/passkey-assertions`), and no other confirmation method counts: else `passkey_required`, " +
             "or `passkey_missing` with none. No chat account is `not_found`. It writes a `chat_history_deleted` " +

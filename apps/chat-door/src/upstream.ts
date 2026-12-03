@@ -154,7 +154,7 @@ export function createSignIn(
   };
 }
 
-/** The API's answer to a block or report: done, its 404 (no such chat partner), or anything else. */
+/** The API's answer to a block, report or file deletion: done, its 404 (no such partner or file), or anything else. */
 async function safety(response: Response | null): Promise<SafetyOutcome> {
   await response?.body?.cancel();
   if (response?.status === 404) return "not_found";
@@ -195,6 +195,15 @@ export function createLookups(options: Caller): Lookups {
       await response?.body?.cancel();
       return response?.status === 200;
     },
+    deleteMedia: async (viewer, mediaId) =>
+      safety(
+        await post("/chat-door/media/delete", {
+          cmd: "delete_media",
+          viewer: viewer.did,
+          sessionRef: viewer.sessionRef,
+          mediaId,
+        }),
+      ),
     block: async (viewer, localpart) =>
       safety(
         await post("/chat-door/blocks", { cmd: "block", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart }),

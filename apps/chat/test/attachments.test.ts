@@ -1,13 +1,21 @@
 // Photos and files, end to end, headless against Synapse and RustFS from the root compose.yaml's `chat` profile
 // (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and matrix-js-sdk's real Rust crypto,
 // its store in memory as in two-members.test.ts. A sends a photo and a PDF; B downloads, decrypts and checks both;
-// the bucket holds only ciphertext, read with Synapse's own key, which reaches nothing else. Needs SYNAPSE_URL and
-// RUSTFS_URL; it fails, not skips, without them. Not part of `bun run check`.
+// the bucket holds only ciphertext, read with Synapse's own key. Deleting a message, or the whole history, deletes the
+// objects through the API's own adapters (the door's deleteMedia stands in for apps/chat-door, which asks the API).
+// Each key reaches only what its policy names. Needs SYNAPSE_URL and RUSTFS_URL; it fails, not skips, without them.
+// Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import { S3Client } from "bun";
+import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/adapters/chat-server/index.ts";
+import { createMediaBucket } from "../../api/src/adapters/media-bucket/index.ts";
+import type { Localpart, MediaId } from "../../api/src/domains/chat/account.ts";
+import { createDeleteChatMedia } from "../../api/src/domains/chat/media.ts";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import {
+  API_KEY,
   doorArchive,
+  ERASE_KEY,
   newDeviceId,
   newLocalpart,
   signIn as ticketSignIn,
@@ -33,6 +41,32 @@ const bucket = new S3Client({
   secretAccessKey: "local-only-synapse-media-secret",
 });
 
+const S3 = { endpoint: RUSTFS, region: "us-east-1" } as const;
+// The API's delete-only key in the root compose.yaml, and the RustFS root key, which made both.
+const DELETER = {
+  accessKeyId: "local-only-synapse-media-deleter",
+  secretAccessKey: "local-only-synapse-media-deleter-secret",
+};
+const secret = (value: string) =>
+  ({ reveal: () => value }) as unknown as Parameters<typeof createMediaBucket>[0]["accessKeyId"];
+// What the API does for the door's delete_media ask and for "Delete my message history" (apps/api modules/chat).
+const deleteChatMedia = createDeleteChatMedia(
+  createChatServer({
+    origin: SYNAPSE,
+    fetch: (input, init) => fetch(input, init),
+    sign: createTicketSigner(API_KEY),
+    signErase: createTicketSigner(ERASE_KEY, ERASE_KID),
+  }),
+  createMediaBucket({
+    endpoint: RUSTFS,
+    accessKeyId: secret(DELETER.accessKeyId),
+    secretAccessKey: secret(DELETER.secretAccessKey),
+    fetch: (input, init) => fetch(input, init),
+  }),
+);
+const keyOf = (media: string) => `local_content/${media.slice(0, 2)}/${media.slice(2, 4)}/${media.slice(4)}`;
+const localOf = (userId: string) => userId.slice(1, userId.indexOf(":")) as Localpart;
+
 // eslint-disable-next-line no-console -- the SDK and the Rust crypto log every request and room key at these levels.
 console.debug = console.info = () => undefined;
 
@@ -53,7 +87,7 @@ async function until<T>(what: string, read: () => T | undefined | Promise<T | un
 
 /** A new member's first browser, set up with a generated recovery key; its conversations and its access token. */
 async function member() {
-  const localpart = newLocalpart();
+  const localpart = newLocalpart() as Localpart;
   const userId = `@${localpart}:${SERVER}`;
   const signedIn = await ticketSignIn(SYNAPSE, localpart, newDeviceId());
   let state: ChatState = { kind: "signing_in" };
@@ -82,6 +116,7 @@ async function member() {
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
+        deleteMedia: async (mediaId) => (await deleteChatMedia(localpart, mediaId as MediaId)) === "deleted",
         block: () => Promise.resolve(false),
         report: () => Promise.resolve("failed"),
       },
@@ -110,7 +145,7 @@ async function member() {
   (await reached("save_key")).save();
   const ready = await reached("ready");
   if (client === undefined) throw new Error("no client");
-  return { userId, client, conversations: ready.conversations };
+  return { userId, localpart, client, conversations: ready.conversations };
 }
 
 async function viewUntil(
@@ -232,7 +267,72 @@ test("A sends a photo and a PDF; B decrypts and checks both; the bucket holds on
   expect(await bob.conversations.openFile(id, fileNamed("plan.pdf").id)).toBeNull();
 }, 180_000);
 
-test("Synapse's RustFS key writes and reads its bucket, and deletes nothing, reaches no other bucket and no admin", async () => {
+/** Two members in an accepted conversation. */
+async function talking() {
+  const alice = await member();
+  const bob = await member();
+  const id = await alice.conversations.start(bob.userId);
+  if (id === null) throw new Error("start returned null");
+  await until("B sees the request", () => bob.conversations.accept(id).then((ok) => ok || undefined));
+  await viewUntil(alice.conversations, id, "A can write", (v) => v.composer === "on");
+  return { alice, bob, id };
+}
+
+/** `name`'s message in `who`'s view once it is sent, with its upload's media id. */
+async function sentFile(who: Awaited<ReturnType<typeof member>>, id: ConversationId, name: string) {
+  const view = await viewUntil(who.conversations, id, `${name} is sent`, (v) =>
+    v.messages.some((m) => m.kind === "file" && m.name === name && m.id.startsWith("$")),
+  );
+  const message = view.messages.find((m) => m.kind === "file" && m.name === name && m.id.startsWith("$"));
+  if (message === undefined) throw new Error(`no ${name}`);
+  const event = who.client
+    .getRoom(id)
+    ?.getLiveTimeline()
+    .getEvents()
+    .find((e) => e.getId() === message.id);
+  const media = /^mxc:\/\/[^/]+\/(.+)$/u.exec(fileOf(event?.getContent() ?? {})?.url ?? "")?.[1] ?? "";
+  return { messageId: message.id, media };
+}
+
+test("A deletes a message with a photo: its object leaves the bucket and B can no longer download it", async () => {
+  const { alice, bob, id } = await talking();
+  expect(await alice.conversations.sendFile(id, new File([photo], "beach.png", { type: "image/png" }))).toBe("started");
+  const sent = await sentFile(alice, id, "beach.png");
+  const seen = await sentFile(bob, id, "beach.png");
+  expect(await bucket.file(keyOf(sent.media)).exists()).toBe(true);
+  expect(await bob.conversations.openFile(id, seen.messageId)).not.toBeNull();
+  // B cannot delete A's file: the module refuses another member's upload, and the object stays.
+  expect(await deleteChatMedia(bob.localpart, sent.media as MediaId)).toBe("not_yours");
+  expect(await bucket.file(keyOf(sent.media)).exists()).toBe(true);
+
+  expect(await alice.conversations.remove(id, sent.messageId)).toBe(true);
+  expect(await bucket.file(keyOf(sent.media)).exists()).toBe(false);
+  const download = await fetch(`${SYNAPSE}/_matrix/client/v1/media/download/${SERVER}/${sent.media}`, {
+    headers: { authorization: `Bearer ${bob.client.getAccessToken()}` },
+  });
+  expect(download.status).toBe(404);
+  await download.body?.cancel();
+}, 180_000);
+
+test("Delete my message history deletes every file A sent, and none of B's", async () => {
+  const { alice, bob, id } = await talking();
+  for (const name of ["one.pdf", "two.pdf"]) {
+    expect(await alice.conversations.sendFile(id, new File([pdf], name))).toBe("started");
+  }
+  expect(await bob.conversations.sendFile(id, new File([pdf], "bobs.pdf"))).toBe("started");
+  const mine = [await sentFile(alice, id, "one.pdf"), await sentFile(alice, id, "two.pdf")];
+  const theirs = await sentFile(bob, id, "bobs.pdf");
+  for (const { media } of [...mine, theirs]) expect(await bucket.file(keyOf(media)).exists()).toBe(true);
+
+  expect(await deleteChatMedia(alice.localpart, "all")).toBe("deleted");
+  for (const { media } of mine) expect(await bucket.file(keyOf(media)).exists()).toBe(false);
+  expect(await bucket.file(keyOf(theirs.media)).exists()).toBe(true);
+  // Again: nothing left, and nothing else touched.
+  expect(await deleteChatMedia(alice.localpart, "all")).toBe("deleted");
+  expect(await bucket.file(keyOf(theirs.media)).exists()).toBe(true);
+}, 180_000);
+
+test("each RustFS key reaches only what its policy names", async () => {
   const status = async (client: S3Client, key: string, method: "GET" | "PUT" | "DELETE") => {
     const response = await fetch(client.presign(key, { method, expiresIn: 60 }), {
       method,
@@ -243,26 +343,46 @@ test("Synapse's RustFS key writes and reads its bucket, and deletes nothing, rea
   };
   const synapse = (name: string) =>
     new S3Client({
-      endpoint: RUSTFS,
-      region: "us-east-1",
+      ...S3,
       bucket: name,
       accessKeyId: "local-only-synapse-media",
       secretAccessKey: "local-only-synapse-media-secret",
     });
+  const deleter = (name: string) => new S3Client({ ...S3, bucket: name, ...DELETER });
   const key = `local_content/zz/zz/${crypto.randomUUID().replaceAll("-", "")}`;
+  // Synapse's: writes and reads its bucket, deletes nothing, and never another bucket.
   expect(await status(synapse("synapse-media"), key, "PUT")).toBe(200);
   expect(await status(synapse("synapse-media"), key, "GET")).toBe(200);
   expect(await status(synapse("synapse-media"), key, "DELETE")).toBe(403);
   expect(await status(synapse("unset"), "probe", "GET")).toBe(403);
   expect(await status(synapse("unset"), "probe", "PUT")).toBe(403);
-  const admin = Bun.spawnSync(
-    ["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--aws-sigv4", "aws:amz:us-east-1:s3"].concat([
+  // The API's: deletes under local_content/ and nothing else.
+  expect(await status(deleter("synapse-media"), key, "GET")).toBe(403);
+  expect(await status(deleter("synapse-media"), `${key}-new`, "PUT")).toBe(403);
+  expect(await status(deleter("synapse-media"), "elsewhere/probe", "DELETE")).toBe(403);
+  expect(await status(deleter("unset"), key, "DELETE")).toBe(403);
+  expect(await status(deleter("synapse-media"), key, "DELETE")).toBe(204);
+  expect(await status(synapse("synapse-media"), key, "GET")).toBe(404);
+  // Neither is an admin.
+  for (const [user, password] of [
+    ["local-only-synapse-media", "local-only-synapse-media-secret"],
+    [DELETER.accessKeyId, DELETER.secretAccessKey],
+  ]) {
+    const admin = Bun.spawnSync([
+      "curl",
+      "-sS",
+      "-o",
+      "/dev/null",
+      "-w",
+      "%{http_code}",
       "--user",
-      "local-only-synapse-media:local-only-synapse-media-secret",
+      `${user}:${password}`,
+      "--aws-sigv4",
+      "aws:amz:us-east-1:s3",
       `${RUSTFS}/rustfs/admin/v3/list-users`,
-    ]),
-  );
-  expect(admin.stdout.toString()).toBe("403");
+    ]);
+    expect(admin.stdout.toString()).toBe("403");
+  }
 });
 
 // Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).

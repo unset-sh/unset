@@ -55,11 +55,13 @@ services:
       - { source: rustfs_secret_key, target: /run/secrets/rustfs_secret_key }
       - { source: synapse_media_access_key, target: /run/secrets/synapse_media_access_key }
       - { source: synapse_media_secret_key, target: /run/secrets/synapse_media_secret_key }
+      - { source: synapse_media_deleter_access_key, target: /run/secrets/synapse_media_deleter_access_key }
+      - { source: synapse_media_deleter_secret_key, target: /run/secrets/synapse_media_deleter_secret_key }
     secrets: !reset []
     read_only: false
     networks: !reset [default]
   # Synapse's media store, its data in memory. Published for apps/chat/test, which reads the stored objects with
-  # Synapse's own key to check they are ciphertext: RUSTFS_URL=http://127.0.0.1:9100
+  # Synapse's own key to check they are ciphertext, and deletes them with the API's: RUSTFS_URL=http://127.0.0.1:9100
   rustfs:
     extends: { file: deploy/services/rustfs/compose.yaml, service: rustfs }
     profiles: [chat]
@@ -128,6 +130,10 @@ configs:
     content: local-only-synapse-media
   synapse_media_secret_key:
     content: local-only-synapse-media-secret
+  synapse_media_deleter_access_key:
+    content: local-only-synapse-media-deleter
+  synapse_media_deleter_secret_key:
+    content: local-only-synapse-media-deleter-secret
   synapse_media_credentials:
     content: |
       [default]

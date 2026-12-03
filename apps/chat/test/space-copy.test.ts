@@ -82,6 +82,7 @@ async function browser(member: Member, withSpace: boolean) {
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
+        deleteMedia: () => Promise.resolve(true),
         block: () => Promise.resolve(false),
         report: () => Promise.resolve("failed"),
         ...(withSpace

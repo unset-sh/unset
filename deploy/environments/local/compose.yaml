@@ -110,3 +110,7 @@ secrets:
     file: ./secrets/synapse-media-secret-key
   synapse_media_credentials:
     file: ./secrets/synapse-media-credentials
+  synapse_media_deleter_access_key:
+    file: ./secrets/synapse-media-deleter-access-key
+  synapse_media_deleter_secret_key:
+    file: ./secrets/synapse-media-deleter-secret-key

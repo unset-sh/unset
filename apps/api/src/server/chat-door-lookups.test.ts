@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { signEnvelope } from "@unset-sh/chat-envelope";
 import { createDoorAskReader } from "../adapters/chat-server/index.ts";
 import type { ChatAccount, ChatAccountStore, Localpart } from "../domains/chat/account.ts";
+import type { MediaDeletion } from "../domains/chat/media.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { sessionRef } from "../domains/chat/ticket.ts";
 import { createChat } from "../modules/chat/service.ts";
@@ -261,6 +262,66 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const passkeyWord = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: REF, has: "yes" });
     expect((await post("setup", passkeyWord)).status).toBe(401);
     expect(reported.get(VIEWER)).toBe("key_saved");
+  });
+});
+
+describe("a file the member's page deleted the message of, POST /chat-door/media/delete", () => {
+  const MEDIA = "AbCdEfGhIjKlMnOpQrStUvWx";
+  const setup = async (answer: MediaDeletion = "deleted") => {
+    const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
+    const deleted: string[] = [];
+    const chat = createChat({
+      viewerOf: async () => null,
+      stepUp: async () => "no_session",
+      accounts: memoryStore(new Map([[VIEWER, { localpart: LOCAL, state: "ready" }]])),
+      count: async () => null,
+      deleteMedia: async (localpart, media) => (deleted.push(`${localpart} ${media}`), answer),
+      doorAsk: {
+        read: createDoorAskReader({ keys: new Map([["door", door.publicKey]]), burn: async () => true }),
+        liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
+      },
+    });
+    const app = internalApi(testDeps({ sessions: { current: async () => null }, chat }));
+    const post = async (fields: Record<string, string>) => {
+      const envelope = await signEnvelope(door.privateKey, "door", {
+        aud: "api",
+        jti: crypto.randomUUID().replaceAll("-", ""),
+        exp: Math.floor(Date.now() / 1000) + 30,
+        cmd: "delete_media",
+        sessionRef: REF,
+        mediaId: MEDIA,
+        viewer: VIEWER,
+        ...fields,
+      });
+      const response = await app.handle(
+        new Request("http://backend/chat-door/media/delete", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ envelope }),
+        }),
+      );
+      return { status: response.status, code: ((await response.json()) as { code?: string }).code ?? null };
+    };
+    return { deleted, post };
+  };
+
+  test("the member's own file goes, asked from their live session", async () => {
+    const { deleted, post } = await setup();
+    expect(await post({})).toEqual({ status: 200, code: null });
+    expect(deleted).toEqual([`${LOCAL} ${MEDIA}`]);
+  });
+
+  test("another session, another member or a malformed id is door_refused, with nothing deleted", async () => {
+    const { deleted, post } = await setup();
+    for (const fields of [{ viewer: OTHER }, { sessionRef: "x".repeat(43) }, { mediaId: "../../etc/passwd" }]) {
+      expect(await post(fields)).toEqual({ status: 401, code: "door_refused" });
+    }
+    expect(deleted).toEqual([]);
+  });
+
+  test("another member's file is not_found, and the homeserver or bucket down is chat_unavailable", async () => {
+    expect(await (await setup("not_yours")).post({})).toEqual({ status: 404, code: "not_found" });
+    expect(await (await setup("unavailable")).post({})).toEqual({ status: 503, code: "chat_unavailable" });
   });
 });
 

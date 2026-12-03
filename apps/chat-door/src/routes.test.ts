@@ -137,6 +137,10 @@ function memory() {
       asked.push(`setup ${viewer.did} ${state}`);
       return done(true);
     },
+    deleteMedia: (viewer, mediaId) => {
+      asked.push(`delete media ${viewer.did} ${viewer.sessionRef} ${mediaId}`);
+      return done(mediaId.startsWith("Z") ? ("not_found" as const) : ("done" as const));
+    },
     block: (viewer, localpart) => {
       asked.push(`block ${viewer.did} ${localpart}`);
       return done("done" as const);
@@ -714,6 +718,19 @@ describe("the routes behind the browser cookie", () => {
     const as = `${DID} ${SESSION_REF}`;
     expect(world.asked).toEqual([`contact ${as} ${OTHER}`, `contact ${as} ${DID}`, `name ${as} ${LOCAL}`]);
     expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
+  });
+
+  test("a sent file's deletion goes to the API as this browser's member; an id of another form is never asked", async () => {
+    const { browser, deviceId } = await signedIn();
+    const mediaId = "AbCdEfGhIjKlMnOpQrStUvWx";
+    expect(await (await post("/media/delete", { deviceId, mediaId }, browser)).json()).toEqual({ deleted: true });
+    expect((await post("/media/delete", { deviceId, mediaId: "Z".repeat(24) }, browser)).status).toBe(404);
+    expect((await post("/media/delete", { deviceId, mediaId: "../../x" }, browser)).status).toBe(400);
+    expect((await post("/media/delete", { deviceId, mediaId }, {})).status).toBe(401);
+    expect(world.asked).toEqual([
+      `delete media ${DID} ${SESSION_REF} ${mediaId}`,
+      `delete media ${DID} ${SESSION_REF} ${"Z".repeat(24)}`,
+    ]);
   });
 
   test("a block and a report go to the API as this browser's member, at most 10 a minute", async () => {

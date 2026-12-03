@@ -220,6 +220,8 @@ export type ReportOutcome = "reported" | "rate_limited" | "failed";
 
 /** The door's block and report of a chat partner, which apps/api makes as from their profile. */
 export type SafetyDoor = {
+  /** Deletes a file this member sent from the server (the door's POST /media/delete); true once gone. */
+  readonly deleteMedia: (mediaId: string) => Promise<boolean>;
   readonly block: (chatId: string) => Promise<boolean>;
   readonly report: (chatId: string, report: ChatReport) => Promise<ReportOutcome>;
 };

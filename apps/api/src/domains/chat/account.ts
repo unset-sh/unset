@@ -112,7 +112,22 @@ export type ChatServer = {
   deleteHistory(localpart: Localpart): Promise<boolean>;
   /** Adds `others` to the member's ignored users (`on`) or takes them off; true once the homeserver kept it. */
   ignore(localpart: Localpart, others: readonly Localpart[], on: boolean): Promise<boolean>;
+  /**
+   * The member's uploads: `media` named (an id no upload has is left out), or a batch of their oldest for "all", each
+   * with its object's key in the media bucket. "not_yours" when one named is someone else's; null when unanswered.
+   */
+  listMedia(
+    localpart: Localpart,
+    media: "all" | readonly MediaId[],
+  ): Promise<readonly ChatUpload[] | "not_yours" | null>;
+  /** Deletes the homeserver's records and local copies of these uploads of the member; true once done. */
+  forgetMedia(localpart: Localpart, media: readonly MediaId[]): Promise<boolean>;
 };
+
+/** A homeserver media id (Synapse's random_string(24), ASCII letters), the last part of an mxc:// URI. */
+export type MediaId = string & { readonly __brand: "MediaId" };
+export const MEDIA_ID = /^[A-Za-z]{24}$/;
+export type ChatUpload = { readonly mediaId: MediaId; readonly key: string };
 
 /** Matrix's ignored users (spec v1.18 "Ignoring Users"): Synapse hides the invites and events of anyone listed. */
 export const IGNORED_TYPE = "m.ignored_user_list";

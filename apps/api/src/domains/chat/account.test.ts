@@ -12,6 +12,7 @@ import {
   newLocalpart,
 } from "./account.ts";
 import { createChatAccountLifecycle } from "./lifecycle.ts";
+import type { DeleteChatMedia, MediaDeletion } from "./media.ts";
 import { parseDoorState, sessionRef, TICKET_LIFETIME_S, ticketBody } from "./ticket.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -154,13 +155,16 @@ describe("making the Matrix users of accounts drawn at sign-up", () => {
 
 describe("the account lifecycle", () => {
   const LOCAL = "b".repeat(24) as Localpart;
-  function server(answer = true) {
+  function server(answer = true, media: MediaDeletion = "deleted") {
     const asked: string[] = [];
-    const port: Pick<ChatServer, "create" | "endDevice" | "endDevices" | "deactivate"> = {
+    const port: Pick<ChatServer, "create" | "endDevice" | "endDevices" | "deactivate"> & {
+      deleteMedia: DeleteChatMedia;
+    } = {
       create: async () => expect.unreachable(),
       endDevice: async () => expect.unreachable(),
       endDevices: async (localpart) => (asked.push(`endDevices ${localpart}`), answer),
       deactivate: async (localpart) => (asked.push(`deactivate ${localpart}`), answer),
+      deleteMedia: async (localpart, which) => (asked.push(`deleteMedia ${localpart} ${which}`), media),
     };
     return { port, asked };
   }
@@ -188,14 +192,14 @@ describe("the account lifecycle", () => {
     expect(await ensureAccount(rows.port, DID)).toEqual({ ok: true, localpart: LOCAL });
   });
 
-  test("erase closes the account for good, deactivates the Matrix user and erases the door's rows", async () => {
+  test("erase closes the account for good, deactivates the Matrix user, deletes their files and erases the door's rows", async () => {
     const rows = store({ localpart: LOCAL, state: "locked" });
     const synapse = server();
     erasedAtDoor.length = 0;
     const life = createChatAccountLifecycle(rows.port, synapse.port, doorUp, noWait);
     expect(await life.erase(DID)).toBe(true);
     expect(rows.row()?.state).toBe("deleted");
-    expect(synapse.asked).toEqual([`deactivate ${LOCAL}`]);
+    expect(synapse.asked).toEqual([`deactivate ${LOCAL}`, `deleteMedia ${LOCAL} all`]);
     expect(erasedAtDoor).toEqual([LOCAL]);
     // The door down is false too, so the caller repeats it; the homeserver is still asked.
     const doorDown = createChatAccountLifecycle(
@@ -249,6 +253,16 @@ describe("the account lifecycle", () => {
     const locked = store({ localpart: LOCAL, state: "ready" });
     expect(await createChatAccountLifecycle(locked.port, server(false).port, doorUp, noWait).lock(DID)).toBe(false);
     expect(locked.row()?.state).toBe("locked");
+  });
+
+  test("files left in the bucket keep the account locked, not deleted, until a retry deletes them", async () => {
+    const rows = store({ localpart: LOCAL, state: "ready" });
+    expect(
+      await createChatAccountLifecycle(rows.port, server(true, "unavailable").port, doorUp, noWait).erase(DID),
+    ).toBe(false);
+    expect(rows.row()?.state).toBe("locked");
+    expect(await createChatAccountLifecycle(rows.port, server().port, doorUp, noWait).erase(DID)).toBe(true);
+    expect(rows.row()?.state).toBe("deleted");
   });
 
   test("a member without a chat account has nothing to erase or lock", async () => {

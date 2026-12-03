@@ -108,18 +108,40 @@ so nothing changes there: a file goes once both people have joined, as text does
 plaintext `m.image` with a `url` is refused like any plaintext message. The page shows no attachment in an intro.
 
 - Authenticated media only (`enable_authenticated_media`): a download needs a chat token, and the legacy
-  `/_matrix/media/*/download` serves nothing uploaded since. At most 25 MiB a file (`max_upload_size`) and 1 GiB a
-  member a day (`media_upload_limits`); no thumbnails, no URL previews, no remote media (federation is off).
+  `/_matrix/media/*/download` serves nothing uploaded since. At most 25 MiB a file (`max_upload_size`, which Synapse
+  enforces itself; the edge holds no body) and, per member, 100 MiB in ten minutes and 1 GiB a day
+  (`media_upload_limits`, which count bytes, not files); no thumbnails, no URL previews, no remote media (federation is
+  off). The edge lets one client address hold two uploads open (`inFlightReq`), and Synapse's `/tmp`, where Twisted
+  spools a body before the token is checked, is a 256 MiB tmpfs.
+- The page refuses a HEIC/HEIF, TIFF, GIF, MP4 or QuickTime file by its first bytes ("This file type can carry your
+  location. Convert it to JPEG or PNG first."): `packages/picture-metadata` strips JPEG, PNG, WebP and AVIF only. A
+  received picture shows inline only when its bytes are the type its message claims.
 - Every file is stored in RustFS's `synapse-media` bucket by synapse-s3-storage-provider 1.7.0 before the upload
   answers (`store_synchronous`). Synapse's key is its own: a RustFS service account that `media-account.sh` makes
-  with the root key before Synapse starts, whose policy (`media-policy.json`) reads, writes and lists that bucket and
-  nothing else (no delete, no admin; checked by hand against RustFS 1.0.7). Synapse reads it from boto3's shared
+  with the root key before Synapse starts, and gives its policy again on every start, whose policy
+  (`media-policy.json`) reads, writes and lists that bucket and nothing else. Synapse reads it from boto3's shared
   credentials file. RustFS is reached on network `synapse-media`, which holds only the two.
 - The provider uploads from Synapse's local media folder, so that folder is a 1 GiB tmpfs that the module's
-  `MediaCache` empties of files older than ten minutes; a download of an evicted file streams from the bucket.
-- The server holds only ciphertext (`apps/chat/test/attachments.test.ts` reads the stored objects).
-- Not erased: Synapse 1.165.0's client API deletes no media, so an erased account's files, and those of a deleted
-  history, stay in the bucket as ciphertext (`shortcut:` in `apps/api/src/adapters/chat-server/index.ts`).
+  `MediaCache` empties of files older than a minute; a download of an evicted file streams from the bucket.
+- The server holds only ciphertext, and each key reaches only what its policy names: Synapse's cannot delete, reach
+  another bucket or the admin API (`apps/chat/test/attachments.test.ts`).
+- Deleted for real: a file goes from Synapse's records, its local folder and the bucket when the member deletes its
+  message, at "Delete my message history" (every file they sent) and when their account is erased (after the
+  deactivation, so no upload slips in; the account stays locked, not deleted, until every file is gone). Synapse's
+  key cannot delete, so the API does it with its own `synapse-media-deleter` key (`media-deleter-policy.json`:
+  `s3:DeleteObject` under `local_content/` and nothing else), made by `media-account.sh` beside Synapse's. The module's
+  `POST /_synapse/client/unset/media/delete` (`media_delete.py`) takes the API's erase key in its own ticket form
+  (`cmd` `list_media` or `delete_media`, `media` `*` or up to 100 ids): it lists a member's own uploads with their
+  object keys, and deletes their rows and local files; one of another member's ids refuses the whole ticket. The API
+  lists, deletes the objects (a key already gone counts), then deletes the rows, so a failure at any step leaves the
+  rows and the next try finishes; a single file comes from the page through the door (`/media/delete`, then the
+  API's `/chat-door/media/delete`, the member's live unset.sh session required), and the page deletes the file before
+  the message, so a failure keeps the message for a retry. A history deletion that cannot delete them answers 503.
+- shortcut: our own media deletion until Synapse implements MSC3911 (linking media to events, https://github.com/matrix-org/matrix-spec-proposals/pull/3911); switch to it then.
+- Not bounded: an upload that never became a message (a send that failed and was never retried) stays until its
+  member's history deletion or erasure. Synapse cannot tell which uploads a message names, since the event is
+  end-to-end encrypted. Total storage is bounded only by the per-member limits times the number of members; give
+  production a dedicated RustFS for chat with a bucket quota.
 
 ### Blocks
 
@@ -151,7 +173,8 @@ The edge lets through to Synapse only the client-server calls the chat page make
 path pattern in [`client-allowlist.json`](client-allowlist.json), and refuses everything else: it falls through to
 the chat door, which answers 404. A chat token reaches no other part of Synapse's client API. Refused among the rest:
 
-- `/login` and every `/_synapse/*` path but the module's `GET /_synapse/client/unset/intro`, admin included: only
+- `/login` and every `/_synapse/*` path but the module's `GET /_synapse/client/unset/intro`, admin and the media
+  deletion included: only
   the chat door and the API sign in, from network `chat`, and the chat page never logs in, so a public `/login` would
   only let anyone fill a member's login buckets;
 - every `DELETE` under `room_keys`, and `PUT` of a backup version: Synapse lets any of a member's tokens delete a key
@@ -160,7 +183,7 @@ the chat door, which answers 404. A chat token reaches no other part of Synapse'
   archives their vaults;
 - deactivation, `delete_devices` and device changes, password and 3PID changes, the user and room directories,
   `publicRooms`, every media call but the upload (`POST /_matrix/media/v3/upload`, the only upload path Synapse
-  1.165.0 has, with a 25 MiB body limit at the edge) and the authenticated download, `logout`, state events, a plain `m.room.message`, invites outside `createRoom`, and account
+  1.165.0 has, two open per client address at the edge) and the authenticated download, `logout`, state events, a plain `m.room.message`, invites outside `createRoom`, and account
   data other than the vault's and `m.direct`, any write of `m.ignored_user_list` (only the API keeps it), and any write of `sh.unset.chat.archived_vaults` (the page only reads it).
 
 The chat door and the API reach Synapse inside network `chat`, so the edge does not limit them.

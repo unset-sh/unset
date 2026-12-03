@@ -49,10 +49,10 @@ services:
     extends: { file: ../../services/synapse/compose.yaml, service: synapse-db }
   synapse-media-account:
     extends: { file: ../../services/synapse/compose.yaml, service: synapse-media-account }
-  # Synapse's media store only.
+  # Synapse's media store only; the API reaches it on media-delete to delete a member's files.
   rustfs:
     extends: { file: ../../services/rustfs/compose.yaml, service: rustfs }
-    networks: !override [synapse-media]
+    networks: !override [synapse-media, media-delete]
 
   migrate:
     image: unset-chatbrowser-api:dev
@@ -101,6 +101,9 @@ services:
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
+      CHAT_MEDIA_URL: http://rustfs:9000
+      CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
+      CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
       # Each run's members take tester-01 to -03 from the last run's (apps/web/e2e/members.ts).
       HANDLE_VERIFY_TTL_S: "1"
       HANDLE_INVALID_TTL_S: "1"
@@ -121,7 +124,9 @@ services:
       - pds_ca_cert
       - chat_ticket_signing_key
       - chat_erase_signing_key
-    networks: [app, data, pds, chat]
+      - synapse_media_deleter_access_key
+      - synapse_media_deleter_secret_key
+    networks: [app, data, pds, chat, media-delete]
     depends_on:
       migrate: { condition: service_completed_successfully }
       openfga: { condition: service_started }
@@ -262,6 +267,7 @@ networks:
   plc: { internal: true }
   synapse-db: { internal: true }
   synapse-media: { internal: true }
+  media-delete: { internal: true }
   chat:
     internal: true
     # As in ../../services/synapse/compose.yaml, which `extends` does not bring: the door's 10.250.38.19 stays free.
@@ -298,6 +304,8 @@ secrets:
   synapse_media_access_key: { file: ../local/secrets/synapse-media-access-key }
   synapse_media_secret_key: { file: ../local/secrets/synapse-media-secret-key }
   synapse_media_credentials: { file: ../local/secrets/synapse-media-credentials }
+  synapse_media_deleter_access_key: { file: ../local/secrets/synapse-media-deleter-access-key }
+  synapse_media_deleter_secret_key: { file: ../local/secrets/synapse-media-deleter-secret-key }
   rustfs_access_key: { file: ../local/secrets/rustfs-access-key }
   rustfs_secret_key: { file: ../local/secrets/rustfs-secret-key }
   chat_ticket_signing_key: { file: ../local/secrets/chat-ticket-signing-key }

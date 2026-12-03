@@ -5660,6 +5660,76 @@ declare function routes(): {
                 };
             };
         };
+        media: {
+            delete: {
+                post: {
+                    body: {
+                        envelope: string;
+                    };
+                    params: {};
+                    query: {};
+                    headers: {};
+                    response: {
+                        200: {
+                            deleted: true;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        401: {
+                            type: "about:blank";
+                            title: "Unauthorized";
+                            status: 401;
+                            code: "door_refused";
+                        };
+                        403: {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        404: {
+                            type: "about:blank";
+                            title: "Not Found";
+                            status: 404;
+                            code: "not_found";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "chat_unavailable";
+                        };
+                    };
+                    error: never;
+                };
+            };
+        };
         names: {
             post: {
                 body: {

@@ -26,6 +26,7 @@ import {
   type TicketSigner,
   ticketBody,
 } from "../../domains/chat/ticket.ts";
+import type { DeleteChatMedia } from "../../domains/chat/media.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { StepUp, StepUpOptions } from "../passkey/service.ts";
 
@@ -121,7 +122,8 @@ export type ChatPort = {
   ): Promise<"forgotten" | "no_session" | "passkey_required" | "not_found" | "unavailable">;
   /**
    * Deletes the history the member's chat resets kept (ChatServer deleteHistory): old messages become unreadable for
-   * good. Only after a fresh unset.sh passkey assertion: no other confirmation method counts.
+   * good, and every file the member sent is deleted from the homeserver and the media bucket. Only after a fresh
+   * unset.sh passkey assertion: no other confirmation method counts.
    */
   deleteHistory(
     headers: Headers,
@@ -131,6 +133,11 @@ export type ChatPort = {
    * keeps a copy and when it was made, a new copy, or the one kept. Null when the envelope is refused.
    */
   spaceCopyStatus(token: string): Promise<SpaceCopyStatus | null | "unavailable">;
+  /**
+   * The door's `delete_media` ask, after the member's page deleted the message: the file goes from the homeserver and
+   * the media bucket. Null when the envelope is refused; not_found for a file that is not the member's.
+   */
+  deleteMedia(token: string): Promise<true | null | "not_found" | "unavailable">;
   /** Null too for a session that began before the member's last history deletion, or an erased account. */
   saveSpaceCopy(token: string, file: Uint8Array, keyCount: number): Promise<true | null | "unavailable">;
   readSpaceCopy(token: string): Promise<Uint8Array | "not_found" | null | "unavailable">;
@@ -154,8 +161,9 @@ export function chatNoticeMail(to: string, notice: ChatNotice, time: string, web
         to,
         subject: "Your old unset.sh messages were deleted",
         text:
-          `The old messages kept for your old recovery keys were deleted on ${time}. No old recovery key can open ` +
-          `them any more. Messages your current key opens are untouched.\n\nNot you? Review Security now: ${security}\n`,
+          `The old messages kept for your old recovery keys and every photo and file you sent were deleted on ` +
+          `${time}. No old recovery key can open them any more. Text your current key opens is untouched.\n\n` +
+          `Not you? Review Security now: ${security}\n`,
       };
 }
 
@@ -170,6 +178,8 @@ export function createChat(deps: {
   readonly sign?: TicketSigner;
   /** The homeserver's client API; absent where chat is not configured. */
   readonly server?: Pick<ChatServer, "endDevice" | "forceResetTicket" | "deleteHistory">;
+  /** Deletes the member's files from the homeserver and the media bucket; absent, that answers unavailable. */
+  readonly deleteMedia?: DeleteChatMedia;
   /** Adds the member's blocks to their ignored users on the homeserver again; absent, nothing is synced. */
   readonly syncBlocks?: (did: Did) => Promise<unknown>;
   /** Writes a notice to the member's inbox, which `requesterSessionId`'s session cannot hide; absent, none is written. */
@@ -314,6 +324,7 @@ export function createChat(deps: {
       // The copy in the member's space holds the old keys too, so it goes first; a later copy holds only what remains.
       if ((await deps.spaceCopies?.remove(viewer.did)) === false) return "unavailable";
       if (deps.server === undefined || !(await deps.server.deleteHistory(account.localpart))) return "unavailable";
+      if ((await deps.deleteMedia?.(account.localpart, "all")) !== "deleted") return "unavailable";
       await deps.tell?.(viewer.did, "chat_history_deleted", when());
       return "deleted";
     },
@@ -335,6 +346,16 @@ export function createChat(deps: {
       if (asker === null || asker === "unavailable") return asker;
       const file = deps.spaceCopies === undefined ? null : await deps.spaceCopies.read(asker.did);
       return file ?? "not_found";
+    },
+    async deleteMedia(token) {
+      if (deps.doorAsk === undefined || deps.deleteMedia === undefined) return "unavailable";
+      const ask = await deps.doorAsk.read("delete_media", token);
+      // Only the live session that signed the browser in, as for the lookups: it deletes for good.
+      if (ask?.cmd !== "delete_media" || !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
+      const account = await deps.accounts.find(ask.viewer);
+      if (account === null || account.state === "deleted") return "not_found";
+      const deleted = await deps.deleteMedia(account.localpart, ask.mediaId);
+      return deleted === "deleted" ? true : deleted === "not_yours" ? "not_found" : "unavailable";
     },
     async doorSetup(token) {
       if (deps.doorAsk === undefined || deps.setups === undefined) return "unavailable";

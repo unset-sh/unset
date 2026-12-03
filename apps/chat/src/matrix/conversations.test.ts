@@ -39,6 +39,9 @@ const event = (fields: {
     getContent: () => fields.content ?? { msgtype: "m.text", body: fields.body },
   }) as unknown as MatrixEvent;
 
+/** Whether the door deletes a file this member sent. */
+let mediaDeletes = true;
+
 /** `trust`: how this member's browser holds the other person's identity. */
 type Trust = "tofu" | "changed" | "verified" | "verified_changed";
 
@@ -66,6 +69,7 @@ function standIn(
     })[type];
   const room = {
     roomId: ROOM,
+    myUserId: ME,
     getMyMembership: () => mine,
     getDMInviter: () => THEM,
     getMember: (id: string) => ({ membership: id === THEM ? other : mine }),
@@ -88,6 +92,12 @@ function standIn(
     }),
     oldState: { paginationToken: empty ? "older" : null },
     hasUserReadEvent: () => true,
+    findEventById(id: string) {
+      return room
+        .getLiveTimeline()
+        .getEvents()
+        .find((e) => e.getId() === id);
+    },
   };
   const client = Object.assign(emitter, {
     getAccountData: () => undefined,
@@ -127,6 +137,7 @@ function standIn(
     withdrawVerificationRequirement: (userId: string) => (withdrawn.push(userId), (now = "tofu"), Promise.resolve()),
   } as unknown as CryptoApi;
   const safety = {
+    deleteMedia: (mediaId: string) => (door.push(`delete ${mediaId}`), Promise.resolve(mediaDeletes)),
     // As apps/api does: the block lands in the member's ignored users, which sync brings.
     block: (chatId: string) => (door.push(`block ${chatId}`), blocks && ignored.push(chatId), Promise.resolve(blocks)),
     report: (chatId: string, report: unknown) => (door.push({ chatId, report }), Promise.resolve("reported" as const)),
@@ -468,4 +479,31 @@ test("a report carries the chosen message's decrypted text and the readable mess
     { chatId: THEM, report: { reason: "spam", message: line(false, "the bad one"), earlier: [] } },
     { chatId: THEM, report: { reason: "other", earlier: [] } },
   ]);
+});
+
+test("deleting a message with a file deletes the file at the door first; while it stays, the message stays", async () => {
+  const MEDIA = "AbCdEfGhIjKlMnOpQrStUvWx";
+  const file = {
+    url: `mxc://unset.cc/${MEDIA}`,
+    key: { k: "k", alg: "A256CTR", kty: "oct", key_ops: ["encrypt", "decrypt"], ext: true },
+    iv: "iv",
+    v: "v2",
+    hashes: { sha256: "h" },
+  };
+  const photo = event({ id: "$5", sender: ME, content: { msgtype: "m.file", body: "a.pdf", file } });
+  const id = ROOM as ConversationId;
+  mediaDeletes = false;
+  const kept = standIn("join", "join", "tofu", true, false, [photo]);
+  expect(await kept.conversations.remove(id, "$5")).toBe(false);
+  expect(kept.door).toEqual([`delete ${MEDIA}`]);
+  expect(kept.sent).toEqual([]);
+  mediaDeletes = true;
+  const gone = standIn("join", "join", "tofu", true, false, [photo]);
+  expect(await gone.conversations.remove(id, "$5")).toBe(true);
+  expect(gone.door).toEqual([`delete ${MEDIA}`]);
+  expect(gone.sent).toEqual([[ROOM, "$5"]]);
+  // A text message has no file to delete.
+  const text = standIn("join", "join");
+  expect(await text.conversations.remove(id, "$2")).toBe(true);
+  expect(text.door).toEqual([]);
 });

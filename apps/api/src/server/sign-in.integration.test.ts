@@ -183,6 +183,7 @@ beforeAll(async () => {
                 deactivated.push(localpart);
                 return true;
               },
+              deleteMedia: async () => (chatDown ? "unavailable" : "deleted"),
             },
             async () => !chatDown,
           ).erase,

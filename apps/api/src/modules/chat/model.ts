@@ -42,6 +42,7 @@ export const PartnerName = closed({ name: t.String({ minLength: 1, maxLength: 64
 export const DoorRefused = Problem(401, ["door_refused"]);
 export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_unavailable"]);
 export const DeviceEnded = closed({ ended: t.Literal(true) });
+export const MediaDeleted = closed({ deleted: t.Literal(true) });
 export const PasskeysRecorded = closed({ recorded: t.Literal(true) });
 export const SetupRecorded = closed({ recorded: t.Literal(true) });
 /** A chat passkey's credential id, as the door keeps it. */

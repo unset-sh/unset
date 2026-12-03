@@ -8,8 +8,9 @@
 # (the `database:` section, holding that password: libpq takes a passfile only with mode 0600, which bind-mounted
 # secrets do not keep), and for media in RustFS (homeserver.yaml media_storage_providers): synapse_media_access_key and
 # synapse_media_secret_key, Synapse's own key to the synapse-media bucket, as boto3's shared credentials file
-# synapse_media_credentials too, and the RustFS root key (rustfs_access_key, rustfs_secret_key), with which
-# synapse-media-account makes it. The environment runs RustFS (../rustfs) on network synapse-media.
+# synapse_media_credentials too, the API's delete-only key (synapse_media_deleter_access_key,
+# synapse_media_deleter_secret_key), and the RustFS root key (rustfs_access_key, rustfs_secret_key), with which
+# synapse-media-account makes both. The environment runs RustFS (../rustfs) on network synapse-media.
 services:
   synapse:
     build: ../../../apps/chat-server-policy
@@ -58,7 +59,8 @@ services:
       synapse-media-account: { condition: service_completed_successfully }
     networks: [chat, synapse-db, synapse-media]
 
-  # One-shot: Synapse's key to the synapse-media bucket (media-account.sh), in the RustFS image, which has curl.
+  # One-shot: Synapse's key to the synapse-media bucket and the API's delete-only one (media-account.sh), in the RustFS
+  # image, which has curl.
   synapse-media-account:
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     entrypoint: ["/bin/sh", "/etc/synapse/media-account.sh"]
@@ -67,10 +69,17 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    secrets: [rustfs_access_key, rustfs_secret_key, synapse_media_access_key, synapse_media_secret_key]
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+      - synapse_media_access_key
+      - synapse_media_secret_key
+      - synapse_media_deleter_access_key
+      - synapse_media_deleter_secret_key
     volumes:
       - ./media-account.sh:/etc/synapse/media-account.sh:ro
       - ./media-policy.json:/etc/synapse/media-policy.json:ro
+      - ./media-deleter-policy.json:/etc/synapse/media-deleter-policy.json:ro
     depends_on:
       rustfs: { condition: service_healthy }
     networks: [synapse-media]

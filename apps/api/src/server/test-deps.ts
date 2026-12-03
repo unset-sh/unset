@@ -191,6 +191,7 @@ export function testDeps(
     deleteHistory: unused("chat.deleteHistory"),
     name: unused("chat.name"),
     endDevice: unused("chat.endDevice"),
+    deleteMedia: unused("chat.deleteMedia"),
     spaceCopyStatus: unused("chat.spaceCopyStatus"),
     saveSpaceCopy: unused("chat.saveSpaceCopy"),
     readSpaceCopy: unused("chat.readSpaceCopy"),
