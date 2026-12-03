@@ -137,6 +137,14 @@ function memory() {
       asked.push(`setup ${viewer.did} ${state}`);
       return done(true);
     },
+    block: (viewer, localpart) => {
+      asked.push(`block ${viewer.did} ${localpart}`);
+      return done("done" as const);
+    },
+    report: (viewer, localpart, report) => {
+      asked.push(`report ${viewer.did} ${localpart} ${JSON.stringify(report)}`);
+      return done(localpart === LOCAL ? ("done" as const) : ("not_found" as const));
+    },
   };
   const kept = new Map<string, StoredPasskey>();
   const challenges = new Map<string, Uint8Array>();
@@ -673,6 +681,26 @@ describe("the routes behind the browser cookie", () => {
     const as = `${DID} ${SESSION_REF}`;
     expect(world.asked).toEqual([`contact ${as} ${OTHER}`, `contact ${as} ${DID}`, `name ${as} ${LOCAL}`]);
     expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
+  });
+
+  test("a block and a report go to the API as this browser's member, at most 10 a minute", async () => {
+    const { browser, deviceId } = await signedIn();
+    const chatId = `@${LOCAL}:unset.cc`;
+    expect(await (await post("/block", { deviceId, chatId }, browser)).json()).toEqual({ done: true });
+    const report = { reason: "spam", earlier: [], message: { mine: false, at: 1, text: "buy now" } };
+    expect((await post("/report", { deviceId, chatId, ...report }, browser)).status).toBe(200);
+    expect(
+      (await post("/report", { deviceId, chatId: `@${"z".repeat(24)}:unset.cc`, ...report }, browser)).status,
+    ).toBe(404);
+    expect((await post("/block", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
+    expect(world.asked).toEqual([
+      `block ${DID} ${LOCAL}`,
+      `report ${DID} ${LOCAL} ${JSON.stringify(report)}`,
+      `report ${DID} ${"z".repeat(24)} ${JSON.stringify(report)}`,
+    ]);
+    for (let i = 0; i < 6; i++) await post("/block", { deviceId, chatId }, browser);
+    expect((await post("/block", { deviceId, chatId }, browser)).status).toBe(429);
+    expect((await post("/report", { deviceId, chatId, ...report }, browser)).status).toBe(429);
   });
 
   test("a pushkey is counted; a key the door never issued is rejected", async () => {

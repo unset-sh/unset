@@ -42,7 +42,13 @@ export type Lookups = {
   passkeys(viewer: Viewer, has: boolean): Promise<boolean>;
   /** Tells the API where the viewer's setup stands (POST /chat-door/setup); true once it kept it. */
   setup(viewer: Viewer, state: SetupReport): Promise<boolean>;
+  /** The viewer blocks or reports a chat partner (POST /chat-door/blocks, /chat-door/reports). */
+  block(viewer: Viewer, localpart: string): Promise<SafetyOutcome>;
+  report(viewer: Viewer, localpart: string, report: ChatReport): Promise<SafetyOutcome>;
 };
+export type SafetyOutcome = "done" | "not_found" | "unavailable";
+type Line = { readonly mine: boolean; readonly at: number; readonly text: string };
+export type ChatReport = { readonly reason: string; readonly message?: Line; readonly earlier: readonly Line[] };
 
 export type DoorDeps = {
   /** PUBLIC_ORIGIN, the door's own origin: the CSP's and the POST origin check's. */
@@ -94,6 +100,8 @@ const MAX_DID = 2048;
 /** Per browser and minute: contact and name lookups (a list of chats asks a name each), and sign-in redeems. */
 const LOOKUPS_PER_MINUTE = 120;
 const REDEEMS_PER_MINUTE = 10;
+/** Per browser and minute: blocks and reports, each a write on the member's PDS or to the moderators. */
+const SAFETY_PER_MINUTE = 10;
 
 const Device = t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }, { additionalProperties: false });
 const SetupClaim = t.Object(
@@ -102,6 +110,23 @@ const SetupClaim = t.Object(
 );
 const SetupRelease = t.Object(
   { deviceId: t.String({ pattern: DEVICE_ID.source }), saved: t.Optional(t.Literal(true)) },
+  { additionalProperties: false },
+);
+
+const ChatId = t.String({ maxLength: 256 });
+/** What the reporter's browser decrypted; apps/api checks the reason and the rest again. */
+const ReportedLine = t.Object(
+  { mine: t.Boolean(), at: t.Integer({ minimum: 0 }), text: t.String({ minLength: 1, maxLength: 4000 }) },
+  { additionalProperties: false },
+);
+const Report = t.Object(
+  {
+    deviceId: t.String({ pattern: DEVICE_ID.source }),
+    chatId: ChatId,
+    reason: t.String({ maxLength: 32 }),
+    message: t.Optional(ReportedLine),
+    earlier: t.Array(ReportedLine, { maxItems: 5 }),
+  },
   { additionalProperties: false },
 );
 
@@ -160,6 +185,19 @@ export function createDoor(deps: DoorDeps) {
   const lookupLimit = createLimit(LOOKUPS_PER_MINUTE, () => deps.now().getTime());
   const redeemLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
   const passkeyLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
+  const safetyLimit = createLimit(SAFETY_PER_MINUTE, () => deps.now().getTime());
+  /** A chat id on this server as its localpart, or null. */
+  const localOf = (chatId: string) => {
+    const suffix = `:${serverName}`;
+    const local = chatId.startsWith("@") && chatId.endsWith(suffix) ? chatId.slice(1, -suffix.length) : "";
+    return LOCALPART.test(local) ? local : null;
+  };
+  const safetyAnswer = (outcome: SafetyOutcome, status: (code: 404 | 503, body: object) => unknown) =>
+    outcome === "done"
+      ? { done: true }
+      : outcome === "not_found"
+        ? status(404, { code: "not_found" })
+        : status(503, { code: "unavailable" });
   const passkeyPorts = { ...deps, tellPasskeys: (row: Viewer, has: boolean) => deps.lookups.passkeys(row, has) };
   const setupPorts = { ...deps, tellSetup: (row: Viewer, state: SetupReport) => deps.lookups.setup(row, state) };
   const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
@@ -423,7 +461,7 @@ export function createDoor(deps: DoorDeps) {
         "/chat-name",
         {
           body: t.Object(
-            { deviceId: t.String({ pattern: DEVICE_ID.source }), chatId: t.String({ maxLength: 256 }) },
+            { deviceId: t.String({ pattern: DEVICE_ID.source }), chatId: ChatId },
             { additionalProperties: false },
           ),
         },
@@ -432,12 +470,47 @@ export function createDoor(deps: DoorDeps) {
           if (!lookupLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
           if (row === null) return status(401, { code: "no_session" });
-          const suffix = `:${serverName}`;
-          const local = body.chatId.endsWith(suffix) ? body.chatId.slice(1, -suffix.length) : "";
-          if (!body.chatId.startsWith("@") || !LOCALPART.test(local)) return status(404, { code: "not_found" });
+          const local = localOf(body.chatId);
+          if (local === null) return status(404, { code: "not_found" });
           const name = await deps.lookups.name(row, local);
           if (name === "unavailable") return status(503, { code: "unavailable" });
           return name === null ? status(404, { code: "not_found" }) : { name: name.value };
+        },
+      )
+      // Block or report a chat partner as this browser's member, as from their profile on unset.sh.
+      .post(
+        "/block",
+        {
+          body: t.Object(
+            { deviceId: t.String({ pattern: DEVICE_ID.source }), chatId: ChatId },
+            { additionalProperties: false },
+          ),
+        },
+        async ({ body, browserHash, status }) => {
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!safetyLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const local = localOf(body.chatId);
+          if (local === null) return status(404, { code: "not_found" });
+          return safetyAnswer(await deps.lookups.block(row, local), status);
+        },
+      )
+      .post(
+        "/report",
+        {
+          body: Report,
+        },
+        async ({ body, browserHash, status }) => {
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!safetyLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const local = localOf(body.chatId);
+          if (local === null) return status(404, { code: "not_found" });
+          const { reason, message, earlier } = body;
+          const report = { reason, earlier, ...(message === undefined ? {} : { message }) };
+          return safetyAnswer(await deps.lookups.report(row, local, report), status);
         },
       )
   );

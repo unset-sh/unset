@@ -42,7 +42,10 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   only within the call that minted it.
 - The page is served at `/`, at `/dm/<did>` (a Message link) and at `/setup` (onboarding's setup tab), with `WEB_ORIGIN` written into its
   `unset-web-origin` meta at start, the one origin the box talks to.
-- `/chat-id` and `/chat-name` (120 a minute together) and `/sign-in/redeem` (10) are limited per browser in memory
+- `/block` and `/report` ask the API to block or report a chat partner as the row's member (`block` and `report`
+  envelopes naming the partner's localpart; a report's reason and the text the page decrypted ride beside it).
+- `/chat-id` and `/chat-name` (120 a minute together), `/block` and `/report` (10 together) and `/sign-in/redeem`
+  (10) are limited per browser in memory
   (`src/domain/limit.ts`); past the limit the answer is 429 `rate_limited`.
 - Every POST must carry this origin. `/?dock` is the one answer unset.sh may frame; every other answer has
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.

@@ -52,6 +52,8 @@ function door() {
       endDevice: () => Promise.resolve(false),
       passkeys: () => Promise.resolve(true),
       setup: () => Promise.resolve(true),
+      block: () => Promise.resolve("unavailable"),
+      report: () => Promise.resolve("unavailable"),
     },
     rp: { origin: ORIGIN, rpId: new URL(ORIGIN).hostname },
     random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),

@@ -1,13 +1,14 @@
 // The door's two internal callers, each signing with the door's Ed25519 key (kid `door`): Synapse's ticket login
 // (apps/chat-server-policy ticket_login.py, `org.unset.door`, the browser's ticket inside the door's envelope),
 // `/logout` and a reset's vault check on its client listener, and the API's lookups and device ends for the member a browser signed in as
-// (apps/api `POST /chat-door/contacts`, `/chat-door/names`, `/chat-door/devices/end`, `/chat-door/passkeys` and `/chat-door/setup`). Both are fixed, configured
+// (apps/api `POST /chat-door/contacts`, `/chat-door/names`, `/chat-door/devices/end`, `/chat-door/passkeys`, `/chat-door/setup`,
+// `/chat-door/blocks` and `/chat-door/reports`). Both are fixed, configured
 // origins on internal networks, the API's over mutual TLS outside dev and test, each call capped at 5 s. No token,
 // localpart or DID is logged here.
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, signEnvelope } from "@unset-sh/chat-envelope";
 import type { ChatServer, Minted } from "./domain/browser.ts";
-import type { Lookup, Lookups } from "./routes.ts";
+import type { Lookup, Lookups, SafetyOutcome } from "./routes.ts";
 
 const KID = "door";
 const LIFETIME_S = 60;
@@ -151,8 +152,17 @@ export function createSignIn(
   };
 }
 
+/** The API's answer to a block or report: done, its 404 (no such chat partner), or anything else. */
+async function safety(response: Response | null): Promise<SafetyOutcome> {
+  await response?.body?.cancel();
+  if (response?.status === 404) return "not_found";
+  return response !== null && response.status >= 200 && response.status < 300 ? "done" : "unavailable";
+}
+
 export function createLookups(options: Caller): Lookups {
   const post = caller(options, "api");
+  const seal = sealer(options, "api");
+  const send = poster(options);
   const ask = async (path: string, fields: Record<string, string>, field: string): Promise<Lookup> => {
     const response = await post(path, fields);
     if (response?.status === 404) return null;
@@ -179,6 +189,14 @@ export function createLookups(options: Caller): Lookups {
       const response = await post("/chat-door/passkeys", fields);
       await response?.body?.cancel();
       return response?.status === 200;
+    },
+    block: async (viewer, localpart) =>
+      safety(
+        await post("/chat-door/blocks", { cmd: "block", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart }),
+      ),
+    async report(viewer, localpart, report) {
+      const fields = { cmd: "report", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart };
+      return safety(await send("/chat-door/reports", { envelope: await seal(fields), ...report }));
     },
     async setup(viewer, state) {
       const fields = { cmd: "setup", viewer: viewer.did, sessionRef: viewer.sessionRef, state };

@@ -142,4 +142,23 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   expect(sent.at(-1)?.url).toBe("http://backend:8080/chat-door/setup");
   status = 503;
   expect(await lookups.setup(viewer, "needs_attention")).toBe(false);
+
+  status = 200;
+  const local = "c".repeat(24);
+  expect(await lookups.block(viewer, local)).toBe("done");
+  const block = await verifyEnvelope(keys, sent.at(-1)?.envelope ?? "", "api", new Date());
+  expect(Object.keys(block).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "localpart", "sessionRef", "viewer"]);
+  expect(block).toMatchObject({ cmd: "block", viewer: viewer.did, localpart: local });
+  expect(sent.at(-1)?.url).toBe("http://backend:8080/chat-door/blocks");
+  const report = { reason: "spam", earlier: [{ mine: false, at: 1, text: "hi" }] };
+  status = 201;
+  expect(await lookups.report(viewer, local, report)).toBe("done");
+  const reported = await verifyEnvelope(keys, sent.at(-1)?.envelope ?? "", "api", new Date());
+  expect(reported).toMatchObject({ cmd: "report", viewer: viewer.did, localpart: local });
+  expect(sent.at(-1)?.body).toMatchObject(report);
+  expect(sent.at(-1)?.url).toBe("http://backend:8080/chat-door/reports");
+  status = 404;
+  expect(await lookups.block(viewer, local)).toBe("not_found");
+  status = 502;
+  expect(await lookups.report(viewer, local, report)).toBe("unavailable");
 });
