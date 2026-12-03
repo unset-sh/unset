@@ -13,7 +13,7 @@ import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
-import { drain, exitOnSignals, hostAllowed, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
+import { drain, exitOnSignals, hostAllowed, loopbackAlias, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
 import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/note.ts";
 import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
@@ -213,6 +213,11 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
     if (host === undefined || !hostAllowed(host, config.HTTP_ALLOWED_HOSTS)) {
       res.writeHead(host === undefined ? 400 : 421, { "content-type": "text/plain; charset=utf-8" });
       res.end(host === undefined ? "http.bad_request\n" : "http.misdirected\n");
+      return;
+    }
+    const alias = loopbackAlias(host, config.PUBLIC_ORIGIN, req.url ?? "/");
+    if (alias !== undefined) {
+      res.writeHead(307, { location: alias }).end();
       return;
     }
   }

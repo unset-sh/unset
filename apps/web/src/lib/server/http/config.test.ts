@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { defineConfig, loadConfig, oneOf } from "@unset-sh/server-kit";
-import { hostAllowed, httpKitConfig } from "./config.ts";
+import { hostAllowed, httpKitConfig, loopbackAlias } from "./config.ts";
 
 const ENV = {
   UNSET_ENV: "prod",
@@ -122,5 +122,19 @@ describe("httpKitConfig", () => {
       ]);
     }
     expect(problems({ ...ENV, TRUSTED_PROXY_HOPS: "2" })).toEqual([]);
+  });
+});
+
+describe("loopbackAlias", () => {
+  test("127.0.0.1 forwards to the same path on a localhost site, and nothing else moves", () => {
+    const site = "http://localhost:3000";
+    expect(loopbackAlias("127.0.0.1", site, "/auth/callback?code=a&state=b")).toBe(
+      "http://localhost:3000/auth/callback?code=a&state=b",
+    );
+    expect(loopbackAlias("127.0.0.1", site, "//evil.example/x")).toBe("http://localhost:3000/");
+    expect(loopbackAlias("127.0.0.1", site, "http://evil.example/x")).toBe("http://localhost:3000/");
+    expect(loopbackAlias("localhost", site, "/")).toBeUndefined();
+    expect(loopbackAlias("127.0.0.1", "http://127.0.0.1:3000", "/")).toBeUndefined();
+    expect(loopbackAlias("127.0.0.1", "https://unset.sh", "/")).toBeUndefined();
   });
 });

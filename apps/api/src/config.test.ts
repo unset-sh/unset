@@ -1,7 +1,7 @@
 // config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "bun:test";
-import { backendConfig } from "./config.ts";
+import { backendConfig, oauthRedirectUri } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
@@ -61,9 +61,16 @@ describe("OAuth deployment settings", () => {
     const answer = (origin: string) => holds({ UNSET_ENV: "dev", WEB_ORIGIN: origin } as never);
     expect(answer("http://127.0.0.1:5173")).toBe(true);
     expect(answer("http://127.0.0.1:1")).toBe(true);
-    expect(answer("http://localhost:5173")).toBe(false);
+    expect(answer("http://localhost:5173")).toBe(true);
+    expect(answer("http://unset.localhost:5173")).toBe(false);
     expect(answer("http://127.0.0.1")).toBe(false);
     expect(answer("https://unset.example")).toBe(false);
+  });
+
+  test("a_localhost_web_is_called_back_on_127.0.0.1", () => {
+    expect(oauthRedirectUri("http://localhost:3000")).toBe("http://127.0.0.1:3000/auth/callback");
+    expect(oauthRedirectUri("http://127.0.0.1:3000")).toBe("http://127.0.0.1:3000/auth/callback");
+    expect(oauthRedirectUri("https://unset.sh")).toBe("https://unset.sh/auth/callback");
   });
 
   test("https_requires_a_signing_key_and_prod_refuses_loopback", () => {
@@ -73,6 +80,7 @@ describe("OAuth deployment settings", () => {
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example", ...signed } as never)).toBe(true);
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example" } as never)).toBe(false);
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "http://127.0.0.1:8080" } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "http://localhost:8080" } as never)).toBe(false);
     expect(holds({ UNSET_ENV: "test", WEB_ORIGIN: "http://127.0.0.1:8080", ...signed } as never)).toBe(false);
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example:8443", ...signed } as never)).toBe(false);
   });

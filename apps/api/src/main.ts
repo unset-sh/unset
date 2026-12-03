@@ -84,7 +84,7 @@ import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
 import { createWebSearch } from "./adapters/searxng/index.ts";
 import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
-import { backendConfig } from "./config.ts";
+import { backendConfig, oauthRedirectUri } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
@@ -158,7 +158,7 @@ const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
 // set in place and a last sign-out cannot race it (sign-in-lock.ts).
 const signInLock = createSignInLock({ store: sessionStore, lock: createRequestLock({ pool: lockPool, log }) });
 const { client, metadata: oauthClientMetadata } = await createOAuthClient({
-  redirectUri: `${config.WEB_ORIGIN}/auth/callback`,
+  redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
   ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
   stateStore,
   sessionStore: signInLock.tokenSets,

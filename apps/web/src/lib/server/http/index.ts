@@ -2,7 +2,7 @@
 // rate-limit primitive, the client address behind a trusted proxy and the drain.
 
 export type { ClientIp } from "./client-ip.ts";
-export { type HttpKitConfig, hostAllowed, httpKitConfig } from "./config.ts";
+export { type HttpKitConfig, hostAllowed, httpKitConfig, loopbackAlias } from "./config.ts";
 export { type HeaderSet, SECURITY_HEADERS } from "./headers.ts";
 export { createHealth, type HealthState, type Readiness } from "./health.ts";
 export { definePolicies, type Policy, type PolicyEntry, type PolicyName, type PolicyTable } from "./limits/policy.ts";

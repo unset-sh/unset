@@ -54,7 +54,7 @@ uses them joins the `pds` network and runs with `UNSET_ENV=dev`, `PLC_URL=https:
 `INTERNAL_HOSTS` set to those names and the handle names in `deploy/services/pds/compose.yaml`, and
 `NODE_EXTRA_CA_CERTS` pointing at the CA.
 
-The testers' stack (`unset-local-*`: the API, web and the indexer on `127.0.0.1:3000`) is not part of this compose
+The testers' stack (`unset-local-*`: the API, web and the indexer, web on `http://localhost:3000`) is not part of this compose
 project. `deploy/environments/local/swap-app.sh [--migrate]` rebuilds its API and web from the committed HEAD and
 swaps them in, keeping each old container stopped as `<name>-before-<tag>`; Postgres, Tap and the indexer keep
 running. It mounts the secret files from `~/.unset/local` read-only and never reads them, and joins the API to
@@ -65,13 +65,16 @@ running. It mounts the secret files from `~/.unset/local` read-only and never re
 Web binds to `127.0.0.1` by default. For local server development, build web and use its direct loopback URL:
 
 ```sh
-UNSET_ENV=dev PUBLIC_ORIGIN=http://127.0.0.1:3000 HTTP_ALLOWED_HOSTS=127.0.0.1 LISTEN_PORT=3000 \
+UNSET_ENV=dev PUBLIC_ORIGIN=http://localhost:3000 HTTP_ALLOWED_HOSTS=localhost,127.0.0.1 LISTEN_PORT=3000 \
 TRUSTED_PROXY_MODE=socket \
 bun apps/web/server.ts   # plus web's other settings (apps/web/docs/site/running.md)
 ```
 
-Set the API's `WEB_ORIGIN` to the same `http://127.0.0.1:3000`. Its current OAuth client accepts only an HTTP
-`127.0.0.1` origin; `localhost` and HTTPS origins are not supported (`apps/api/src/config.ts`). This HTTP setup is
+Set the API's `WEB_ORIGIN` to the same `http://localhost:3000`. Use `localhost`, not `127.0.0.1`: a passkey's relying
+party must be a domain, and browsers refuse an IP address. In dev the API's OAuth client is atproto's loopback client,
+whose callback may not name `localhost`, so the API registers `http://127.0.0.1:3000/auth/callback` and web sends any
+request on `127.0.0.1` on to the same path on `localhost` (`apps/api/src/config.ts` `oauthRedirectUri`, web's
+`loopbackAlias`). An HTTPS origin needs a signing keyset and a public client metadata address. This HTTP setup is
 for development only. Web keeps its `Secure`, `__Host-` cookies: sign-in and cookie-backed settings depend on the
 browser allowing secure cookies on HTTP loopback, which is not portable across browsers. Do not remove those
 cookie protections to make a browser accept this setup.

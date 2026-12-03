@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Rebuilds unset-local's API (backend) and web from this checkout's HEAD and swaps them in, the way they run today
 # (flags read from `docker inspect` on 2026-12-02). Postgres, Tap, the indexer and the image worker keep running.
+# Web is http://localhost:3000, a domain a passkey can use; 127.0.0.1:3000 forwards there, and atproto's loopback OAuth
+# calls back on it (apps/web/src/lib/server/http/config.ts loopbackAlias).
 # Each old container is stopped and kept as <name>-before-<new tag>, so a swap can be undone by hand:
 #   docker rm -f unset-local-backend-1 && docker rename unset-local-backend-1-before-<tag> unset-local-backend-1 &&
 #   docker start unset-local-backend-1   (the same for web)
@@ -92,7 +94,7 @@ healthy() {
 retire unset-local-backend-1
 docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp \
   --network=unset-local_internal --network-alias=backend "${hardened[@]}" "${pg[@]}" \
-  --env=UNSET_SERVICE=backend --env=LISTEN_PORT=8080 --env=WEB_ORIGIN=http://127.0.0.1:3000 \
+  --env=UNSET_SERVICE=backend --env=LISTEN_PORT=8080 --env=WEB_ORIGIN=http://localhost:3000 \
   --env=PG_USER=backend --env=PG_POOL_MAX=5 \
   --env=PG_PASSWORD_FILE=/run/secrets/pg_backend_password \
   --env=PG_AUTH_PASSWORD_FILE=/run/secrets/pg_backend_auth_password \
@@ -129,7 +131,7 @@ retire unset-local-web-1
 docker create --name unset-local-web-1 --restart=unless-stopped --tmpfs=/tmp \
   --network=unset-local_internal --publish=127.0.0.1:3000:3000 "${hardened[@]}" \
   --env=UNSET_SERVICE=web --env=LISTEN_HOST=0.0.0.0 --env=LISTEN_PORT=3000 \
-  --env=PUBLIC_ORIGIN=http://127.0.0.1:3000 --env=HTTP_ALLOWED_HOSTS=127.0.0.1 --env=TRUSTED_PROXY_MODE=socket \
+  --env=PUBLIC_ORIGIN=http://localhost:3000 --env=HTTP_ALLOWED_HOSTS=localhost,127.0.0.1 --env=TRUSTED_PROXY_MODE=socket \
   --env=BACKEND_URL=https://backend:8080 --env=BACKEND_TLS_CERT_FILE=/run/secrets/web_tls_cert \
   --env=BACKEND_TLS_KEY_FILE=/run/secrets/web_tls_key --env=BACKEND_TLS_CA_FILE=/run/secrets/web_tls_ca \
   "$(mount "$secrets/web.crt" web_tls_cert)" \
@@ -139,4 +141,4 @@ docker create --name unset-local-web-1 --restart=unless-stopped --tmpfs=/tmp \
 docker network connect unset-local_published unset-local-web-1
 docker start unset-local-web-1 > /dev/null
 healthy unset-local-web-1
-echo "unset-local runs $tag on http://127.0.0.1:3000"
+echo "unset-local runs $tag on http://localhost:3000"

@@ -26,8 +26,18 @@ const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =
   config.UNSET_ENV === "test" ||
   (config.INTERNAL_HOSTS as readonly string[]).length === 0;
 
-/** Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. */
-const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/;
+/**
+ * Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. Web
+ * may be on localhost, which passkeys need; its OAuth callback is then on 127.0.0.1 (oauthRedirectUri).
+ */
+const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]{1,5}$/;
+
+/**
+ * Web's OAuth callback. atproto's loopback client may not name localhost in a redirect URI (@atproto/oauth-types 0.8.0
+ * oauth-redirect-uri.js, RFC 8252 §8.3), so a localhost web is called back on 127.0.0.1, which web sends on to localhost.
+ */
+export const oauthRedirectUri = (webOrigin: string): string =>
+  `${webOrigin.replace(/^http:\/\/localhost:/, "http://127.0.0.1:")}/auth/callback`;
 const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const origin = String(config.WEB_ORIGIN);
   if (origin.startsWith("https:") && URL.canParse(origin))
