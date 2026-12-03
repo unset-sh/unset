@@ -4,7 +4,11 @@
 // shortcut: per process, so N door replicas allow N times the limit; move to a shared store before running two.
 
 const WINDOW_MS = 60_000;
-/** Past this many keys in one window, new keys share one bucket, so forged cookies cannot grow the map without end. */
+/**
+ * Past this many keys in one window, a new key takes the place of the oldest one, so forged keys cannot grow the map
+ * without end. They gain nothing by it: a forged key already starts with a fresh count. One shared overflow bucket
+ * would instead let anyone who filled the map refuse every new browser for the rest of the window.
+ */
 const MAX_KEYS = 100_000;
 
 /** True while `key` has calls left in the current window; each call spends one. */
@@ -19,9 +23,12 @@ export function createLimit(perWindow: number, now: () => number, windowMs = WIN
       windowStart = at;
       spent = new Map();
     }
-    const bucket = spent.has(key) || spent.size < MAX_KEYS ? key : "overflow";
-    const count = (spent.get(bucket) ?? 0) + 1;
-    spent.set(bucket, count);
+    if (!spent.has(key) && spent.size >= MAX_KEYS) {
+      const oldest = spent.keys().next().value;
+      if (oldest !== undefined) spent.delete(oldest);
+    }
+    const count = (spent.get(key) ?? 0) + 1;
+    spent.set(key, count);
     return count <= perWindow;
   };
 }

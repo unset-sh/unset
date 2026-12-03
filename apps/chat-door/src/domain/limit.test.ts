@@ -20,3 +20,11 @@ test("a named window holds its calls until it ends", () => {
   now = 3_600_000;
   expect(hourly("a")).toBe(true);
 });
+
+test("a full window makes room for a new key by dropping the oldest, never refusing the newcomer", () => {
+  const limit = createLimit(1, () => 0);
+  for (let at = 0; at < 100_000; at++) limit(`forged-${at}`);
+  expect(limit("real")).toBe(true);
+  expect(limit("real")).toBe(false);
+  expect(limit("another")).toBe(true);
+});
