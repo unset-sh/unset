@@ -37,7 +37,7 @@ export type EgressEvent = {
 
 export type GuardedRequest = {
   url: string;
-  /** PUT and DELETE only on an `internal` policy (the object store's objects, the homeserver's key backups); GET and POST on any. */
+  /** PUT only on an `internal` policy, DELETE only on one that `deletes`; GET and POST on any. */
   method?: "GET" | "POST" | "PUT" | "DELETE";
   /** Sent with keys lowercased. A `host` header is refused; `user-agent` and `accept-encoding` are always ours. */
   headers?: Record<string, string>;
@@ -75,7 +75,8 @@ type Target = { host: string; allow: "public" | "private"; loopbackOnly: boolean
 /** Method and limits: a bad value is the caller's programming error, not an egress failure. */
 function checkRequest(policy: Policy, req: GuardedRequest): Limits {
   const method: string = req.method ?? "GET";
-  const allowed = policy.kind === "internal" ? ["GET", "POST", "PUT", "DELETE"] : ["GET", "POST"];
+  const allowed =
+    policy.kind === "internal" ? ["GET", "POST", "PUT", ...(policy.deletes ? ["DELETE"] : [])] : ["GET", "POST"];
   if (!allowed.includes(method)) throw new TypeError(`net-guard does not send ${method} on ${policy.kind} policies`);
   const timeoutMs = req.timeoutMs ?? 10_000;
   const maxBytes = req.maxBytes ?? 1024 * 1024;

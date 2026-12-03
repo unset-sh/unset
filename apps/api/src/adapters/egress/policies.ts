@@ -14,6 +14,8 @@ type Caps = {
   readonly name: string;
   /** Largest request body this policy sends; absent means DEFAULT_REQUEST_BYTES. */
   readonly requestBytes?: number;
+  /** An `internal` policy may send DELETE only when it says so: the homeserver's key backups and the media bucket. */
+  readonly deletes?: true;
 };
 
 export type Policy =

@@ -460,11 +460,15 @@ const chatServerClient =
   chatServerOrigin && ticketSigner
     ? createChatServer({
         origin: chatServerOrigin,
-        fetch: guardedFetch(guard, internalPolicy("chat-server", [chatServerOrigin]), {
-          timeoutMs: 5_000,
-          maxBytes: 64 * 1024,
-          accept: ["application/json"],
-        }),
+        fetch: guardedFetch(
+          guard,
+          { ...internalPolicy("chat-server", [chatServerOrigin]), deletes: true },
+          {
+            timeoutMs: 5_000,
+            maxBytes: 64 * 1024,
+            accept: ["application/json"],
+          },
+        ),
         sign: ticketSigner,
         ...(eraseSigner ? { signErase: eraseSigner } : {}),
       })
@@ -504,10 +508,14 @@ const deleteChatMedia =
           endpoint: new URL(config.CHAT_MEDIA_URL).origin,
           accessKeyId: config.CHAT_MEDIA_ACCESS_KEY,
           secretAccessKey: config.CHAT_MEDIA_SECRET_KEY,
-          fetch: guardedFetch(guard, internalPolicy("chat-media", [new URL(config.CHAT_MEDIA_URL).origin]), {
-            timeoutMs: 5_000,
-            maxBytes: 64 * 1024,
-          }),
+          fetch: guardedFetch(
+            guard,
+            { ...internalPolicy("chat-media", [new URL(config.CHAT_MEDIA_URL).origin]), deletes: true },
+            {
+              timeoutMs: 5_000,
+              maxBytes: 64 * 1024,
+            },
+          ),
         }),
       )
     : undefined;
