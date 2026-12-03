@@ -6,7 +6,7 @@ import type { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
-import { createChatKeyCopies, createSpaceCardRepo } from "./space-repo.ts";
+import { createChatKeyCopies, createMemberRecordsCleanup, createSpaceCardRepo } from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const SPACE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
@@ -245,5 +245,69 @@ describe("a member's chat key copy in their private space", () => {
     state.refuseDelete = true;
     expect(await copies.remove(DID)).toBe(false);
     expect(state.record).not.toBeNull();
+  });
+});
+
+describe("erasing a member's records", () => {
+  test("their requests and notices in the inboxes of the people they dealt with go first", async () => {
+    const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const CAT = "did:plc:cccccccccccccccccccccccc";
+    const GONE = "did:plc:dddddddddddddddddddddddd";
+    const inbox = (did: string) => `at:space/${did}/sh.unset.space.inbox/self`;
+    const own = (type: string) => `at:space/${DID}/${type}/self`;
+    // What the member wrote, by space and collection.
+    const written = new Map<string, string[]>([
+      [`${own("sh.unset.space.private")} sh.unset.graph.follow`, [BOB]],
+      [`${own("sh.unset.space.private")} sh.unset.graph.answer`, [`friend:${GONE}`]],
+      [`${inbox(BOB)} sh.unset.graph.followRequest`, ["self"]],
+      [`${inbox(BOB)} sh.unset.graph.notice`, ["3n1", "3n2"]],
+      [`${inbox(CAT)} sh.unset.graph.notice`, ["3n3"]],
+    ]);
+    const deleted: string[] = [];
+    const json = (body: unknown, status = 200) => Response.json(body, { status });
+    const fetchHandler = async (path: string, init: RequestInit) => {
+      const url = new URL(path, "https://pds.example");
+      const nsid = url.pathname.slice("/xrpc/".length);
+      const query = (name: string) => url.searchParams.get(name) ?? "";
+      switch (nsid) {
+        case "com.atproto.space.listSpaces":
+          return json({ spaces: [{ space: own(query("spaceType")) }] });
+        case "com.atproto.memberspace.listMembers":
+          return json({
+            members: query("space") === own("sh.unset.space.followers") ? [{ did: CAT, read: true }] : [],
+          });
+        case "com.atproto.space.listRecords": {
+          if (query("space") === inbox(GONE)) return json({ error: "RepoNotFound", message: "gone" }, 400);
+          const keys = written.get(`${query("space")} ${query("collection")}`) ?? [];
+          return json({ records: query("cursor") === "" ? keys.map((rkey) => ({ rkey })) : [], cursor: "end" });
+        }
+        case "com.atproto.space.deleteRecord": {
+          const body = JSON.parse(String(init.body)) as Record<string, string>;
+          deleted.push(`${body.space} ${body.collection}/${body.rkey}`);
+          return json({});
+        }
+        case "com.atproto.space.applyWrites":
+          return json({ results: [] });
+        default:
+          return json({ error: "MethodNotImplemented" }, 501);
+      }
+    };
+    const agent = {
+      fetchHandler,
+      com: { atproto: { repo: { describeRepo: async () => ({ data: { collections: [] } }) } } },
+    } as unknown as Agent;
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+      kind: "ok",
+      value: await op(agent),
+    })) as never;
+    expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
+    expect(deleted.sort()).toEqual(
+      [
+        `${inbox(BOB)} sh.unset.graph.followRequest/self`,
+        `${inbox(BOB)} sh.unset.graph.notice/3n1`,
+        `${inbox(BOB)} sh.unset.graph.notice/3n2`,
+        `${inbox(CAT)} sh.unset.graph.notice/3n3`,
+      ].sort(),
+    );
   });
 });

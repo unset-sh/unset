@@ -11,8 +11,8 @@ import type { Did } from "../../domains/identity/index.ts";
 export type DeleteOutcome = "ok" | "no_session" | "sign_in_again" | "failed";
 
 /**
- * Deletes every record Unset wrote on the member's own PDS (adapters/atproto/pds/space-repo.ts
- * `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
+ * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
+ * (adapters/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
  */
 export type MemberRecordsPort = (did: Did) => Promise<"ok" | "session_ended" | "failed">;
 

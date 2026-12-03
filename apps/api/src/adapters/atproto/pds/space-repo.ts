@@ -19,6 +19,7 @@ import {
 } from "../../../domains/profile/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
+import { INBOX, spaceOf } from "../../../domains/graph/graph.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
@@ -593,11 +594,79 @@ async function repoKeys(agent: Agent, did: Did, collection: string): Promise<str
   return keys;
 }
 
+/** What a member writes into another account's inbox: requests and notices (domains/graph/graph.ts). */
+const INBOX_WRITES = ["sh.unset.graph.notice", "sh.unset.graph.followRequest", "sh.unset.graph.friendRequest"] as const;
+/** The member's own graph records, each keyed by the other account's DID (an answer by `kind:did`). */
+const GRAPH_SIDES = [
+  "sh.unset.graph.follow",
+  "sh.unset.graph.friend",
+  "sh.unset.graph.answer",
+  "sh.unset.graph.block",
+  "sh.unset.graph.mute",
+] as const;
+
 /**
- * Deletes every record Unset wrote on the member's PDS: each sh.unset.* collection of their public repo, and their own
- * records in each of their spaces. Records others left in their inbox are the writers' own and stay. Pictures go with
- * the records: a blob no record names is the PDS's to drop. Safe to run again; a run that stopped part-way leaves only
- * what it did not reach.
+ * Every account the member may have written into the inbox of: those their own graph records name, and those on any
+ * of their list spaces (followers, friends, the people chosen, and the inbox's barred accounts).
+ */
+async function correspondents(agent: Agent, did: Did): Promise<Set<string>> {
+  const found = new Set<string>();
+  const own = await findSpace(agent, did);
+  if (own !== undefined) {
+    for (const collection of GRAPH_SIDES) {
+      for (const rkey of await spaceKeys(agent, did, own, collection)) {
+        const at = rkey.indexOf("did:");
+        if (at !== -1) found.add(rkey.slice(at));
+      }
+    }
+  }
+  for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+    if (type === PRIVATE_SPACE) continue;
+    const space = await findSpace(agent, did, type);
+    if (space === undefined) continue;
+    let cursor: string | undefined;
+    do {
+      const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
+        query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+      });
+      const members = Array.isArray(listed.members) ? (listed.members as { did?: unknown }[]) : [];
+      for (const member of members) if (typeof member.did === "string") found.add(member.did);
+      cursor = members.length > 0 && typeof listed.cursor === "string" ? listed.cursor : undefined;
+    } while (cursor !== undefined);
+  }
+  found.delete(did);
+  return found;
+}
+
+/** Deletes the member's requests and notices from `other`'s inbox; an inbox that is gone holds nothing of theirs. */
+async function clearInboxWrites(agent: Agent, did: Did, other: string) {
+  const space = spaceOf(other, INBOX);
+  for (const collection of INBOX_WRITES) {
+    let keys: string[];
+    try {
+      keys = await spaceKeys(agent, did, space, collection);
+    } catch (error) {
+      if (isNotFound(error)) return;
+      throw error;
+    }
+    for (const rkey of keys) {
+      try {
+        await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+      }
+    }
+  }
+}
+
+/**
+ * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
+ * (found through their own graph records and list spaces, so these go first), each sh.unset.* collection of their
+ * public repo, and their own records in each of their spaces. Records others left in their inbox are the writers' own
+ * and stay. Pictures go with the records: a blob no record names is the PDS's to drop. Safe to run again; a run that
+ * stopped part-way leaves only what it did not reach.
+ * unverified: that the member's PDS lists their own records in another account's space (com.atproto.space.listRecords
+ * with `repo` the member) has not been tried against a running PDS; space-repo.test.ts covers the calls made.
  */
 export function createMemberRecordsCleanup(pdsCall: PdsCall) {
   return async (did: Did): Promise<"ok" | "session_ended" | "failed"> => {
@@ -605,6 +674,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
       context(CLEANUP_MS),
       did,
       async (agent) => {
+        for (const other of await correspondents(agent, did)) await clearInboxWrites(agent, did, other);
         const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
         for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
           for (const keys of chunks(await repoKeys(agent, did, collection))) {
