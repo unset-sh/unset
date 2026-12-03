@@ -307,8 +307,14 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await boxB.getByLabel("Message", { exact: true }).fill("Hello A, request accepted.");
   await boxB.getByRole("button", { name: "Send" }).click();
   await expect(boxA.getByRole("list", { name: "Messages" })).toContainText("Hello A, request accepted.");
-  await boxA.getByLabel("Message", { exact: true }).fill("Hello B, nice to meet you.");
-  await boxA.getByRole("button", { name: "Send" }).click();
+  // Shift+Enter starts a new line and Enter sends.
+  const composerA = boxA.getByLabel("Message", { exact: true });
+  await composerA.fill("Hello B,");
+  await composerA.press("Shift+Enter");
+  await composerA.pressSequentially("nice to meet you.");
+  await expect(composerA).toHaveValue("Hello B,\nnice to meet you.");
+  await composerA.press("Enter");
+  await expect(composerA).toHaveValue("");
   await expect(boxB.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
   await shot(b.page, "3-b-conversation");
 

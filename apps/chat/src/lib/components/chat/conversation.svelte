@@ -34,9 +34,9 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Bubble from "@unset-sh/ui/components/ui/bubble/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
-  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import { RequestCard } from "@unset-sh/ui/components/request-card/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import PersonName from "./person-name.svelte";
 
   let {
@@ -150,6 +150,13 @@
   }
 
   const focusOnMount = (node: HTMLElement) => node.focus();
+
+  /** Enter sends and Shift+Enter starts a new line, as in most chat apps; an IME's Enter only ends its composition. */
+  function sendOnEnter(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  }
 </script>
 
 {#if view === null}
@@ -322,13 +329,15 @@
       {NOTES[view.composer]}
     </p>
   {:else}
-    <form class="flex shrink-0 items-center gap-2 border-t bg-card px-3 py-4" onsubmit={send}>
+    <form class="flex shrink-0 items-end gap-2 border-t bg-card px-3 py-4" onsubmit={send}>
       <Label for="composer" class="sr-only">Message</Label>
-      <Input
+      <Textarea
         id="composer"
-        class="h-11 flex-1"
+        class="max-h-40 min-h-11 flex-1 resize-none"
+        rows={1}
         autocomplete="off"
         placeholder="Write a message…"
+        onkeydown={sendOnEnter}
         maxlength={4000}
         bind:value={() => drafts.get(id) ?? "", (text: string) => drafts.set(id, text)}
         {@attach focusOnMount}
