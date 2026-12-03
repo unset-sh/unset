@@ -152,14 +152,15 @@ const EMPTY_LINE = "<br />";
 
 /**
  * The editor keeps an empty line as an HTML `<br />` block, and the display shows raw HTML as text, so each such
- * block is a non-breaking space instead: the line stays and reads as empty. Found with the lexer, so code is left alone.
+ * block is a non-breaking space character instead (the display shows the `&nbsp;` entity as text too): the line
+ * stays and reads as empty. Found with the lexer, so code is left alone.
  */
 export function emptyLines(markdown: string): string {
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {
     if (token.type !== "html" || place === undefined || String(token.raw).trim() !== EMPTY_LINE) return;
     const at = markdown.indexOf(EMPTY_LINE, place.at);
-    cuts.push({ at, end: at + EMPTY_LINE.length, text: "&nbsp;" });
+    cuts.push({ at, end: at + EMPTY_LINE.length, text: "\u00a0" });
   });
   return applyCuts(markdown, cuts);
 }

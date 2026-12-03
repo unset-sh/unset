@@ -9,6 +9,13 @@ const html = (content: string) =>
   render(MarkdownDocument, { props: { content } }).body.replaceAll(/<!--[\s\S]*?-->/g, "");
 
 describe("MarkdownDocument", () => {
+  test("an empty line the editor kept shows as an empty line, not as markup", () => {
+    const out = html("One\n\n<br />\n\nTwo");
+    expect(out).not.toContain("&amp;nbsp;");
+    expect(out).not.toContain("&lt;br");
+    expect(out).toMatch(/<p[^>]*>\u00a0<\/p>|<p[^>]*>&nbsp;<\/p>/);
+  });
+
   test("raw HTML stays text", () => {
     const out = html("See <script>alert(1)</script> and <img src=x onerror=alert(1)> here.");
     expect(out).not.toContain("<script");

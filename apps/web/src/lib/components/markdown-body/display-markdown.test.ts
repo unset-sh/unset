@@ -18,7 +18,7 @@ const readsPicture = (markdown: string): boolean => reads(markdown, "image");
 
 describe("display markdown", () => {
   test("an empty line the editor kept reads as an empty line, not as <br />", () => {
-    expect(emptyLines("One\n\n<br />\n\nTwo")).toBe("One\n\n&nbsp;\n\nTwo");
+    expect(emptyLines("One\n\n<br />\n\nTwo")).toBe("One\n\n\u00a0\n\nTwo");
     expect(reads(emptyLines("One\n\n<br />\n\nTwo"), "html")).toBe(false);
     expect(emptyLines("```html\n<br />\n```\n\n`<br />`")).toBe("```html\n<br />\n```\n\n`<br />`");
   });
