@@ -82,7 +82,7 @@ thumbnail_sizes: []
 # Every file goes to the bucket before the upload answers (store_synchronous). Synapse writes it to media_store_path
 # first: synapse-s3-storage-provider 1.7.0 uploads from there (s3_storage_provider.py store_file), so
 # enable_local_media_storage stays on. That folder is a size-capped tmpfs (compose.yaml) which the module's
-# MediaCache empties of files older than ten minutes; a download of an evicted file streams from the bucket
+# MediaCache empties of files older than a minute; a download of an evicted file streams from the bucket
 # (media/media_storage.py fetch_media). Credentials come from boto3's shared credentials file
 # (AWS_SHARED_CREDENTIALS_FILE in compose.yaml), never this file.
 media_storage_providers:
@@ -94,8 +94,10 @@ media_storage_providers:
       bucket: synapse-media
       endpoint_url: http://rustfs:9000
       region_name: us-east-1
-# A member uploads at most 1 GiB a day, so one account cannot fill the bucket.
+# A member uploads at most 100 MiB in ten minutes, so no one fills the 1 GiB local folder before MediaCache empties it,
+# and 1 GiB a day. The limits count bytes only (config/repository.py MediaUploadLimit); nothing counts files.
 media_upload_limits:
+  - { time_period: 10m, max_size: 100M }
   - { time_period: 1d, max_size: 1G }
 
 # Names and pictures can't be set, per room or at all.
