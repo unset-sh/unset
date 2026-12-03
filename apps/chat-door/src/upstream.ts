@@ -100,7 +100,9 @@ const json = async (response: Response): Promise<Record<string, unknown> | null>
  * Synapse's side of the door's ChatServer: the ticket login and `/logout`. A 403 from the login is a refusal (a ticket
  * spent, too old or for another member, or a deactivated account); anything else unanswered is unavailable.
  */
-export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOut" | "envelope" | "vaultless"> {
+export function createSignIn(
+  options: Caller,
+): Pick<ChatServer, "logIn" | "logOut" | "envelope" | "archive" | "vaultless"> {
   const seal = sealer(options, "chat-server");
   const post = poster(options);
   const get = getter(options);
@@ -126,6 +128,15 @@ export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOu
       return { token, expiresAt: new Date(now().getTime() + ms).toISOString() } satisfies Minted;
     },
     envelope: (ticket) => seal({ ticket }),
+    // The module reads the vault itself and only appends (ticket_login.py archive_vault): no browser writes the archive.
+    async archive(localpart) {
+      const response = await post("/_synapse/client/unset/archive-vault", {
+        envelope: await seal({ localpart, cmd: "archive_vault" }),
+      });
+      await response?.body?.cancel();
+      if (response?.status === 200) return "archived";
+      return response?.status === 409 ? "conflict" : "unavailable";
+    },
     async vaultless(token, userId) {
       const [backup, key] = await Promise.all([
         get("/_matrix/client/v3/room_keys/version", token),

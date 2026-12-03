@@ -173,13 +173,11 @@ describe("createChatServer", () => {
     expect(await keyless.forceResetTicket(LOCAL)).toBeNull();
   });
 
-  test("deleting history deletes each archived backup version but the current one, then empties the archive", async () => {
+  test("deleting history deletes every version below the current one by number, whatever the archive says", async () => {
     const methods: string[] = [];
     const answer = (path: string, method: string) => {
       if (path.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
-      if (path.endsWith("/sh.unset.chat.archived_vaults") && method === "GET")
-        return Response.json({ vaults: [{ backup_version: "1" }, { backup_version: "2" }, { backup_version: "3" }] });
-      if (path.endsWith("/room_keys/version") && method === "GET") return Response.json({ version: "3" });
+      if (path.endsWith("/room_keys/version") && method === "GET") return Response.json({ version: "4" });
       if (path.endsWith("/room_keys/version/2")) return Response.json({ errcode: "M_NOT_FOUND" }, { status: 404 });
       return Response.json({});
     };
@@ -195,15 +193,38 @@ describe("createChatServer", () => {
     });
     expect(await chat.deleteHistory(LOCAL)).toBe(true);
     const archive = `/user/${encodeURIComponent(`@${LOCAL}:unset.test`)}/account_data/sh.unset.chat.archived_vaults`;
+    // The archive is never read, so an emptied or tampered one cannot spare a version.
     expect(methods.filter((m) => !m.includes("login"))).toEqual([
       "GET /account/whoami",
-      `GET ${archive}`,
       "GET /room_keys/version",
       "DELETE /room_keys/version/1",
       "DELETE /room_keys/version/2",
+      "DELETE /room_keys/version/3",
       `PUT ${archive}`,
       "POST /logout",
     ]);
+  });
+
+  test("deleting history stops at a version it could not delete, and keeps the archive for the retry", async () => {
+    const methods: string[] = [];
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        methods.push(`${init?.method} ${path.replace("/_matrix/client/v3", "")}`);
+        return signsIn((p) => {
+          if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
+          if (p.endsWith("/room_keys/version")) return Response.json({ version: "3" });
+          if (p.endsWith("/room_keys/version/1")) return Response.json({}, { status: 502 });
+          return Response.json({});
+        })(path);
+      },
+    });
+    expect(await chat.deleteHistory(LOCAL)).toBe(false);
+    expect(methods.some((m) => m.startsWith("PUT"))).toBe(false);
+    expect(methods).not.toContain("DELETE /room_keys/version/2");
   });
 
   test("an account Synapse deactivated has nothing to end; a refusal, an error or no answer is false", async () => {

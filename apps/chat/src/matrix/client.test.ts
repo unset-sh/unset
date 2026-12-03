@@ -118,6 +118,7 @@ function options(states: ChatState[], door: Partial<ChatOptions["door"]> = {}): 
       claim: () => Promise.resolve<ClaimOutcome>("claimed"),
       release: () => Promise.resolve(),
       interrupted: () => Promise.resolve(),
+      archive: () => Promise.resolve(true),
       restart: () => undefined,
       lost: () => undefined,
       pushKey: () => Promise.resolve(null),
@@ -466,11 +467,16 @@ describe("setup and unlock states", () => {
     expect(states.at(-1)?.kind).toBe("save_key");
   });
 
-  async function ready(account: Account = { ...signed }) {
+  async function ready(account: Account = { ...signed }, archived = true) {
     const states: ChatState[] = [];
     let released = 0;
     const run = standIn(account);
-    await openChat(session, options(states, { release: () => (released++, Promise.resolve()) }), () => run.client);
+    const archive = () => (run.calls.push({ name: "archive", args: [] }), Promise.resolve(archived));
+    await openChat(
+      session,
+      options(states, { release: () => (released++, Promise.resolve()), archive }),
+      () => run.client,
+    );
     const shown = states.at(-1);
     if (shown?.kind !== "ready") throw new Error("not ready");
     shown.newKey();
@@ -497,14 +503,20 @@ describe("setup and unlock states", () => {
     const names = run.calls.map((c) => c.name);
     expect(names.indexOf("restoreKeyBackup")).toBeGreaterThanOrEqual(0);
     expect(names.indexOf("restoreKeyBackup")).toBeLessThan(names.indexOf("bootstrapSecretStorage"));
-    const archived = run.calls.findIndex(
-      (c) => c.name === "authedRequest" && c.args[0] === "PUT" && String(c.args[1]).endsWith("archived_vaults"),
-    );
-    expect(archived).toBeGreaterThanOrEqual(0);
-    expect(archived).toBeLessThan(names.indexOf("bootstrapSecretStorage"));
-    expect(run.calls[archived]?.args[3]).toMatchObject({ vaults: [{ key_id: "K", backup_version: "1" }] });
+    // The door archives; the page never writes the archive itself.
+    expect(names.indexOf("archive")).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf("archive")).toBeLessThan(names.indexOf("bootstrapSecretStorage"));
+    expect(run.calls.some((c) => c.name === "authedRequest" && c.args[0] === "PUT")).toBe(false);
     expect(names).not.toContain("bootstrapCrossSigning");
     expect(run.states.at(-1)?.kind).toBe("ready");
+  });
+
+  test("when the door cannot archive the vault, nothing is replaced", async () => {
+    const run = await ready({ ...signed }, false);
+    run.key.save();
+    await tick();
+    expect(run.calls.some((c) => c.name === "bootstrapSecretStorage")).toBe(false);
+    expect(run.states.at(-1)).toEqual({ kind: "error", code: "setup_failed" });
   });
 
   test("when the history cannot be brought here, nothing is replaced", async () => {

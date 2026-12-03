@@ -45,6 +45,22 @@ test("a sign-in is Synapse's ticket login: the ticket inside the door's envelope
   expect(sent[1]?.headers.get("authorization")).toBe("Bearer t");
 });
 
+test("archiving is the door's archive_vault envelope to the module; 409 is a conflict, anything else unavailable", async () => {
+  const now = new Date("2026-12-02T12:00:00Z");
+  let status = 200;
+  const { sent, fetcher } = recorder(() => Response.json({}, { status }));
+  const server = createSignIn({ origin: "http://synapse:8008", key: door.privateKey, fetcher, now: () => now });
+  expect(await server.archive(USER)).toBe("archived");
+  expect(sent[0]?.url).toBe("http://synapse:8008/_synapse/client/unset/archive-vault");
+  const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "chat-server", now);
+  expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "localpart"]);
+  expect(body).toMatchObject({ kid: "door", localpart: USER, cmd: "archive_vault" });
+  status = 409;
+  expect(await server.archive(USER)).toBe("conflict");
+  status = 403;
+  expect(await server.archive(USER)).toBe("unavailable");
+});
+
 test("an account is vaultless only when its key backup and default key both answer 404, read with its token", async () => {
   const asked: { url: string; auth: string | null }[] = [];
   const answering = (status: (url: string) => number) =>

@@ -39,6 +39,8 @@ export type Redeemed =
       readonly passkey: { readonly challenge: Uint8Array; readonly wrappedKey: string | null };
       /** The door's envelope around the hop's second ticket, for "Start setup again"'s cross-signing reset. */
       readonly resetEnvelope: string | null;
+      /** The door's envelope around the lost hop's erase-key ticket, for `org.unset.force_reset`. */
+      readonly forceResetEnvelope: string | null;
     }
   | { readonly kind: "refused"; readonly code: ErrorCode };
 
@@ -49,7 +51,7 @@ const RETURN_TO = /^\/(?![/\\])/;
 /**
  * POST /sign-in/redeem (with `?dock` for the box): the session the door minted, or a fixed refusal. A ticket whose
  * gate is `door` goes with `assertion`, a chat passkey's answer over its challenge; a reset hop's second ticket with
- * `reset`.
+ * `reset`, a lost hop's with `forceReset`.
  */
 export async function redeem(
   fetchFn: Fetch,
@@ -57,12 +59,14 @@ export async function redeem(
   dock: boolean,
   assertion?: PasskeyAnswer["response"],
   reset?: string | null,
+  forceReset?: string | null,
 ): Promise<Redeemed> {
   const path = dock ? "/sign-in/redeem?dock" : "/sign-in/redeem";
   const answer = await post(fetchFn, path, {
     ticket,
     ...(assertion === undefined ? {} : { assertion }),
     ...(reset == null ? {} : { reset }),
+    ...(forceReset == null ? {} : { forceReset }),
   });
   if (answer?.status === 401 && answer.body.code === "passkey_refused")
     return { kind: "refused", code: "passkey_refused" };
@@ -80,6 +84,7 @@ export async function redeem(
     passkeyChallenge,
     wrappedKey,
     resetEnvelope,
+    forceResetEnvelope,
   } = answer?.body ?? {};
   const expiresAtMs = typeof expiresAt === "string" ? Date.parse(expiresAt) : Number.NaN;
   const storageKey = typeof lockKey === "string" ? fromBase64url(lockKey) : null;
@@ -108,6 +113,7 @@ export async function redeem(
     session: { accessToken: token, userId, deviceId, expiresAtMs, storageKey, newDevice },
     passkey: { challenge, wrappedKey },
     resetEnvelope: typeof resetEnvelope === "string" && resetEnvelope !== "" ? resetEnvelope : null,
+    forceResetEnvelope: typeof forceResetEnvelope === "string" && forceResetEnvelope !== "" ? forceResetEnvelope : null,
   };
 }
 
@@ -159,6 +165,11 @@ export const releaseOnHide = (fetchFn: Fetch, deviceId: string): void =>
   void post(fetchFn, "/setup/release", { deviceId }, true);
 
 /** POST /setup/interrupted: this account's setup stopped half-way where no browser can finish it. */
+/** POST /vault/archive: the module appends the current vault to the archive; true once it has (or there was none). */
+export async function archiveVault(fetchFn: Fetch, deviceId: string): Promise<boolean> {
+  return (await post(fetchFn, "/vault/archive", { deviceId }))?.body.archived === true;
+}
+
 export async function setupInterrupted(fetchFn: Fetch, deviceId: string): Promise<void> {
   await post(fetchFn, "/setup/interrupted", { deviceId });
 }

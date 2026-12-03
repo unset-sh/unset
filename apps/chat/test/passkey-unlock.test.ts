@@ -197,6 +197,7 @@ async function open(
         claim: (takeOver) => claimSetup(browser.fetchFn, session.deviceId, takeOver),
         release: (saved) => releaseSetup(browser.fetchFn, session.deviceId, saved),
         interrupted: () => Promise.resolve(),
+        archive: () => Promise.resolve(true),
         restart: () => undefined,
         lost: () => undefined,
         pushKey: () => Promise.resolve(null),

@@ -12,7 +12,8 @@ import { createChatServer, createTicketSigner } from "../../api/src/adapters/cha
 import type { Localpart } from "../../api/src/domains/chat/account.ts";
 import {
   API_KEY,
-  forceResetTicket,
+  doorArchive,
+  forceResetEnvelope,
   newDeviceId,
   newLocalpart,
   signIn as ticketSignIn,
@@ -53,8 +54,8 @@ async function until<T>(what: string, read: () => T | undefined | Promise<T | un
   }
 }
 
-/** A new browser for `member`, with nothing of an earlier one; `forceResetTicket` as back from the lost hop. */
-async function browser(member: Member, forceResetTicket: string | null = null) {
+/** A new browser for `member`, with nothing of an earlier one; `forceResetEnvelope` as back from the lost hop. */
+async function browser(member: Member, forceResetEnvelope: string | null = null) {
   const signedIn = await ticketSignIn(SYNAPSE, member.localpart, newDeviceId());
   let state: ChatState = { kind: "signing_in" };
   let client: ReturnType<typeof chatClient> | undefined;
@@ -76,6 +77,7 @@ async function browser(member: Member, forceResetTicket: string | null = null) {
         claim: () => Promise.resolve("claimed"),
         release: () => Promise.resolve(),
         interrupted: () => Promise.resolve(),
+        archive: () => doorArchive(SYNAPSE, member.localpart),
         restart: () => undefined,
         lost: () => undefined,
         pushKey: () => Promise.resolve(null),
@@ -83,7 +85,7 @@ async function browser(member: Member, forceResetTicket: string | null = null) {
         names: () => Promise.resolve(null),
       },
       openWith: null,
-      forceResetTicket,
+      forceResetEnvelope,
       seen: () => true,
     },
     (session, baseUrl, own) => {
@@ -106,7 +108,13 @@ async function browser(member: Member, forceResetTicket: string | null = null) {
       },
       ms,
     );
-  return { token: signedIn.token, client, chat, reached };
+  return {
+    token: signedIn.token,
+    client,
+    chat,
+    reached,
+    failed: () => (state.kind === "error" ? state.code : undefined),
+  };
 }
 
 /** Setup as the page runs it: the key shown, saved, then the vault and backup made. */
@@ -137,6 +145,15 @@ async function viewUntil(
 
 const texts = (view: ConversationView) => view.messages.flatMap((m) => (m.kind === "text" ? [m.text] : []));
 const hasAll = (wanted: readonly string[]) => (view: ConversationView) => wanted.every((t) => texts(view).includes(t));
+
+async function post(token: string, path: string, body: object) {
+  const res = await fetch(`${SYNAPSE}/_matrix/client/v3${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
+}
 
 async function api(token: string, path: string) {
   const res = await fetch(`${SYNAPSE}/_matrix/client/v3${path}`, { headers: { authorization: `Bearer ${token}` } });
@@ -191,7 +208,7 @@ async function writeEra(n: number, aliceChat: Conversations) {
 
 /** Alice lost everything: a new browser back from the hop, the click, a fresh key; bob is warned and accepts it. */
 async function loseEverything() {
-  const lost = await browser(alice, await forceResetTicket(alice.localpart));
+  const lost = await browser(alice, await forceResetEnvelope(alice.localpart));
   const confirm = await lost.reached("lost_confirm");
   confirm.reset();
   const { key, conversations } = await setUp(lost);
@@ -220,6 +237,21 @@ test("a member with a vault loses everything twice; every old era stays on the s
   expect(await bobChat.accept(room)).toBe(true);
   await viewUntil(aliceChat, room, "alice's composer is on", (v) => v.composer === "on");
   await writeEra(1, aliceChat);
+
+  // A slow click: the ticket ran out while the member read the screen. The reset fails and changes nothing.
+  const vaultKey = `/user/${encodeURIComponent(alice.userId)}/account_data/m.secret_storage.default_key`;
+  const master = async () =>
+    (await post(current.token, "/keys/query", { device_keys: { [alice.userId]: [] } })).body.master_keys;
+  const [keyBefore, masterBefore] = [await api(current.token, vaultKey), await master()];
+  const short = { exp: Math.floor(Date.now() / 1000) + 2 };
+  const slow = await browser(alice, await forceResetEnvelope(alice.localpart, short));
+  const slowClick = await slow.reached("lost_confirm");
+  await Bun.sleep(3_000);
+  slowClick.reset();
+  expect(await until("the slow reset fails", () => slow.failed())).toBe("setup_failed");
+  expect(await api(current.token, vaultKey)).toEqual(keyBefore);
+  expect(await master()).toEqual(masterBefore);
+  slow.chat.stop();
 
   await writeEra(2, await loseEverything());
   await writeEra(3, await loseEverything());
@@ -260,8 +292,16 @@ test("in a fresh browser each old key alone opens its own era, and then the curr
   await viewUntil(all, room, "every era with the current key alone", hasAll([...ERA(1), ...ERA(2), ...ERA(3)]), 60_000);
 }, 600_000);
 
-test("deleting the history removes every archived backup and the archive; the current one stays", async () => {
+test("deleting the history removes every old backup, even with the archive emptied; the current one stays", async () => {
   const server = createChatServer({ origin: SYNAPSE, fetch, sign: createTicketSigner(API_KEY) });
+  // A stolen token emptied the archive straight at Synapse (the edge refuses it): the versions still go, by number.
+  const archive = `${SYNAPSE}/_matrix/client/v3/user/${encodeURIComponent(alice.userId)}/account_data/sh.unset.chat.archived_vaults`;
+  const emptied = await fetch(archive, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${current.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ vaults: [] }),
+  });
+  expect(emptied.status).toBe(200);
   expect(await server.deleteHistory(alice.localpart as Localpart)).toBe(true);
   for (const version of versions.slice(0, 2))
     expect((await api(current.token, `/room_keys/version/${version}`)).status).toBe(404);

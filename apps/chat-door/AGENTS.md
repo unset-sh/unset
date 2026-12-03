@@ -31,9 +31,11 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   assertion made for this hop), burnt like a sign-in's, comes back as `resetEnvelope` for "Start setup again"'s
   cross-signing reset (`resetAuth`, Synapse's `org.unset.reset`), only in a tab and only while the account's key backup
   and default secret storage key both answer 404 to the token the redeem just minted. A hop's `force-reset` ("Lost
-  your passkey and recovery key?") asks unset.sh for the API's erase-key ticket instead, which the page takes to
-  Synapse itself (`org.unset.force_reset`); the door only forwards the flag. The door
-  keeps no setup state of its own beyond the claim.
+  your passkey and recovery key?") asks unset.sh for the API's erase-key ticket instead; the redeem's `forceReset`
+  brings it back and the door answers `forceResetEnvelope`, its envelope around it, only for the member a step-up
+  ticket (gate `passkey`) just signed in, never in the box. The door holds no erase key: Synapse's
+  `org.unset.force_reset` checks both. `POST /vault/archive` has Synapse's module append the member's current vault to
+  their archive (the door's `archive_vault` envelope). The door keeps no setup state of its own beyond the claim.
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row; a browser's next sign-in for the same
   member reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours). Log out has the API
   end the device (only its ticket can sign in to do that) before the row and its lock key go. The door holds a token

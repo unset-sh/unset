@@ -21,57 +21,60 @@ http:
       rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/filter$`)"
       service: synapse
     matrix-07:
-      rule: 'Host(`local.unset.cc`) && (Method(`GET`) || Method(`PUT`)) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/account_data/(m\.cross_signing\.(master|self_signing|user_signing)|m\.megolm_backup\.v1|m\.secret_storage\.default_key|m\.secret_storage\.key\.[A-Za-z0-9]+|sh\.unset\.chat\.archived_vaults)$`)'
+      rule: 'Host(`local.unset.cc`) && (Method(`GET`) || Method(`PUT`)) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/account_data/(m\.cross_signing\.(master|self_signing|user_signing)|m\.megolm_backup\.v1|m\.secret_storage\.default_key|m\.secret_storage\.key\.[A-Za-z0-9]+)$`)'
       service: synapse
     matrix-08:
-      rule: 'Host(`local.unset.cc`) && Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/account_data/m\.direct$`)'
+      rule: 'Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/account_data/sh\.unset\.chat\.archived_vaults$`)'
       service: synapse
     matrix-09:
-      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/(upload|query|claim)$`)"
+      rule: 'Host(`local.unset.cc`) && Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/account_data/m\.direct$`)'
       service: synapse
     matrix-10:
-      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/device_signing/upload$`)"
+      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/(upload|query|claim)$`)"
       service: synapse
     matrix-11:
-      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/signatures/upload$`)"
+      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/device_signing/upload$`)"
       service: synapse
     matrix-12:
-      rule: "Host(`local.unset.cc`) && (Method(`GET`) || Method(`POST`)) && PathRegexp(`^/_matrix/client/v3/room_keys/version$`)"
+      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/signatures/upload$`)"
       service: synapse
     matrix-13:
-      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/version/[^/]+$`)"
+      rule: "Host(`local.unset.cc`) && (Method(`GET`) || Method(`POST`)) && PathRegexp(`^/_matrix/client/v3/room_keys/version$`)"
       service: synapse
     matrix-14:
-      rule: "Host(`local.unset.cc`) && (Method(`GET`) || Method(`PUT`)) && PathRegexp(`^/_matrix/client/v3/room_keys/keys$`)"
+      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/version/[^/]+$`)"
       service: synapse
     matrix-15:
-      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/keys/[^/]+/[^/]+$`)"
+      rule: "Host(`local.unset.cc`) && (Method(`GET`) || Method(`PUT`)) && PathRegexp(`^/_matrix/client/v3/room_keys/keys$`)"
       service: synapse
     matrix-16:
-      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/createRoom$`)"
+      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/keys/[^/]+/[^/]+$`)"
       service: synapse
     matrix-17:
-      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/join/[^/]+$`)"
+      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/createRoom$`)"
       service: synapse
     matrix-18:
-      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/leave$`)"
+      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/join/[^/]+$`)"
       service: synapse
     matrix-19:
-      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/members$`)"
+      rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/leave$`)"
       service: synapse
     matrix-20:
-      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/messages$`)"
+      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/members$`)"
       service: synapse
     matrix-21:
-      rule: 'Host(`local.unset.cc`) && Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/send/m\.room\.encrypted/[^/]+$`)'
+      rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/messages$`)"
       service: synapse
     matrix-22:
-      rule: 'Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/receipt/m\.read/[^/]+$`)'
+      rule: 'Host(`local.unset.cc`) && Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/send/m\.room\.encrypted/[^/]+$`)'
       service: synapse
     matrix-23:
-      rule: 'Host(`local.unset.cc`) && Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/sendToDevice/(m\.room\.encrypted|m\.room_key\.withheld)/[^/]+$`)'
+      rule: 'Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/receipt/m\.read/[^/]+$`)'
       service: synapse
     matrix-24:
+      rule: 'Host(`local.unset.cc`) && Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/sendToDevice/(m\.room\.encrypted|m\.room_key\.withheld)/[^/]+$`)'
+      service: synapse
+    matrix-25:
       rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/client/v3/pushers/set$`)"
       service: synapse
   services:

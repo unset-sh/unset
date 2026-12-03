@@ -59,6 +59,23 @@ describe("redeem", () => {
     expect(out.kind === "signed_in" && out.resetEnvelope).toBe("e");
   });
 
+  test("a lost hop's erase-key ticket goes along, and the door's envelope around it comes back", async () => {
+    let sent: unknown;
+    const out = await redeem(
+      (_url, init) => (
+        (sent = JSON.parse(init.body as string)),
+        answer(200, { ...signedIn, forceResetEnvelope: "f" })("", init)
+      ),
+      "t",
+      false,
+      undefined,
+      null,
+      "x",
+    );
+    expect(sent).toEqual({ ticket: "t", forceReset: "x" });
+    expect(out.kind === "signed_in" && out.forceResetEnvelope).toBe("f");
+  });
+
   test("the box redeems at ?dock", async () => {
     let path = "";
     await redeem((url) => ((path = url), Promise.resolve(new Response("{}"))), "t", true);

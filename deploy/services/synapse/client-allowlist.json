@@ -37,9 +37,15 @@
   },
   {
     "methods": ["GET", "PUT"],
-    "path": "^/_matrix/client/v3/user/[^/]+/account_data/(m\\.cross_signing\\.(master|self_signing|user_signing)|m\\.megolm_backup\\.v1|m\\.secret_storage\\.default_key|m\\.secret_storage\\.key\\.[A-Za-z0-9]+|sh\\.unset\\.chat\\.archived_vaults)$",
+    "path": "^/_matrix/client/v3/user/[^/]+/account_data/(m\\.cross_signing\\.(master|self_signing|user_signing)|m\\.megolm_backup\\.v1|m\\.secret_storage\\.default_key|m\\.secret_storage\\.key\\.[A-Za-z0-9]+)$",
     "example": "/_matrix/client/v3/user/@u:unset.test/account_data/m.secret_storage.key.AbC123",
     "source": "e2e"
+  },
+  {
+    "methods": ["GET"],
+    "path": "^/_matrix/client/v3/user/[^/]+/account_data/sh\\.unset\\.chat\\.archived_vaults$",
+    "example": "/_matrix/client/v3/user/@u:unset.test/account_data/sh.unset.chat.archived_vaults",
+    "source": "apps/chat matrix/recovery.ts unlockArchived"
   },
   {
     "methods": ["PUT"],

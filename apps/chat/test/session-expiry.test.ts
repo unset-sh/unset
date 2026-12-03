@@ -73,6 +73,7 @@ async function open(browser: Browser): Promise<void> {
         claim: () => Promise.resolve("claimed"),
         release: () => Promise.resolve(),
         interrupted: () => Promise.resolve(),
+        archive: () => Promise.resolve(true),
         restart: () => undefined,
         lost: () => undefined,
         pushKey: () => Promise.resolve(null),

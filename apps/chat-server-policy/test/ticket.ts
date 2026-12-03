@@ -73,13 +73,34 @@ export const resetAuth = async (localpart: string, session: unknown, gate = "res
   envelope: await doorEnvelope(await signInTicket(localpart, { gate })),
   session,
 });
-/** The lost-everything reset's stage: a force_reset ticket, for the UIA session it names. */
-export const forceResetAuth = (localpart: string, session: unknown, ticket: string) => ({
+/** The lost-everything reset's stage: the door's envelope around a force_reset ticket, for the UIA session it names. */
+export const forceResetAuth = async (localpart: string, session: unknown, ticket: string, envelope?: string) => ({
   type: "org.unset.force_reset",
   identifier: identifier(localpart),
-  ticket,
+  envelope: envelope ?? (await doorEnvelope(ticket)),
   session,
 });
+/** The door's `archive_vault` envelope (apps/chat-door upstream.ts archive). */
+export const archiveEnvelope = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
+  signEnvelope(DOOR_KEY, "door", { ...claims("chat-server"), localpart, cmd: "archive_vault", ...fields });
+
+/** The door's envelope around a force_reset ticket, as the page brings it back from the lost hop. */
+export const forceResetEnvelope = async (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
+  doorEnvelope(await forceResetTicket(localpart, fields));
+
+/** The door's archive of `localpart`'s vault (apps/chat-door POST /vault/archive), for the page's `door.archive`. */
+export const doorArchive = async (base: string, localpart: string): Promise<boolean> =>
+  (await archiveVault(base, await archiveEnvelope(localpart))).status === 200;
+
+/** The module's archive resource, as the door calls it. */
+export async function archiveVault(base: string, envelope: string) {
+  const res = await fetch(`${base}/_synapse/client/unset/archive-vault`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ envelope }),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> } as Answer;
+}
 /** A server ticket offered as a login type, as it was before the server-login resource: Synapse refuses it. */
 export const serverAuth = async (localpart: string, ticket?: string) => ({
   type: "org.unset.ticket",

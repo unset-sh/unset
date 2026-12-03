@@ -25,7 +25,6 @@ import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/c
 import type { ClaimOutcome, PushTarget } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
 import {
-  archiveVault,
   createKeyHolder,
   keepHistory,
   type Keys,
@@ -72,6 +71,8 @@ export type ChatOptions = {
     readonly release: (saved: boolean) => Promise<void>;
     /** Reports a setup this browser cannot finish (phase `interrupted`). */
     readonly interrupted: () => Promise<void>;
+    /** The current vault into the archive, before a new key replaces it; true once kept (or none to keep). */
+    readonly archive: () => Promise<boolean>;
     /** "Start setup again": the sign-in hop for a session and a second step-up ticket (`resetEnvelope`). */
     readonly restart: () => void;
     /** "Lost your passkey and recovery key?": the sign-in hop for a session and the erase key's ticket. */
@@ -84,8 +85,8 @@ export type ChatOptions = {
   readonly openWith: string | null;
   /** The door's envelope around the reset hop's second ticket: the one cross-signing reset it allows, used once. */
   readonly resetEnvelope?: string | null;
-  /** The lost-everything hop's second ticket, the API's (`org.unset.force_reset`): one identity reset, used once. */
-  readonly forceResetTicket?: string | null;
+  /** The door's envelope around the lost-everything hop's erase-key ticket (`org.unset.force_reset`), used once. */
+  readonly forceResetEnvelope?: string | null;
   /** Whether the member sees the page now, for read receipts. */
   readonly seen: () => boolean;
   /** The chat box: it never makes a key (setup runs only in a unset.cc tab), so it shows `setup_prompt` instead. */
@@ -176,7 +177,7 @@ export async function openChat(
 
   const keys: Keys = { client, crypto, holder };
   let resetEnvelope = options.resetEnvelope ?? null;
-  let forceResetTicket = options.forceResetTicket ?? null;
+  let forceResetEnvelope = options.forceResetEnvelope ?? null;
   let takeOver = false;
   // Every write a setup makes (the identity, the vault) follows a claim taken just before it, so a browser another one
   // took the setup from is refused before it writes. While claimed, the claim is renewed until it is released.
@@ -221,7 +222,7 @@ export async function openChat(
     if (facts === null) return void fail("unavailable");
     const phase = phaseOf(facts);
     // Back from the lost-everything hop: the reset still waits for the member's click (review 3 M1).
-    if (forceResetTicket !== null && phase !== "setup")
+    if (forceResetEnvelope !== null && phase !== "setup")
       return tell({ kind: "lost_confirm", reset: () => void resetLostKeys(facts) });
     if (phase === "setup") return options.box ? tell({ kind: "setup_prompt" }) : setUp(facts, false);
     if (phase === "interrupted") {
@@ -277,13 +278,13 @@ export async function openChat(
     await report();
   };
   /**
-   * "Lost your passkey and recovery key?", back from its hop: the old vault is archived and the identity replaced
+   * "Lost your passkey and recovery key?", back from its hop: the identity is replaced and the old vault archived
    * (resetLost), then setup runs as for a new account, keeping the old backup. Partners see the key change.
    */
   const resetLostKeys = async (before: KeyFacts) => {
-    const ticket = forceResetTicket;
-    if (ticket === null || busy) return;
-    forceResetTicket = null;
+    const envelope = forceResetEnvelope;
+    if (envelope === null || busy) return;
+    forceResetEnvelope = null;
     busy = true;
     tell({ kind: "setting_up" });
     const claimed = await claim();
@@ -291,7 +292,7 @@ export async function openChat(
     const facts = await readFacts(client, crypto, session.userId).catch(() => null);
     if (facts === null || !sameVault(before, facts)) return fail("setup_failed");
     if (
-      !(await resetLost(keys, session.userId, facts, ticket).then(
+      !(await resetLost(keys, session.userId, envelope, options.door.archive).then(
         () => true,
         () => false,
       ))
@@ -341,14 +342,7 @@ export async function openChat(
     // A new key replaces a working one: history the old backup alone holds comes here first, so the new backup has it,
     // and the old vault is archived for the old key. The old backup version stays on the server either way.
     if (replacing && !(await keepHistory(keys))) return fail("setup_failed");
-    if (
-      replacing &&
-      !(await archiveVault(keys, session.userId, now).then(
-        () => true,
-        () => false,
-      ))
-    )
-      return fail("setup_failed");
+    if (replacing && !(await options.door.archive().catch(() => false))) return fail("setup_failed");
     if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return fail("setup_failed");
     await release(true);
     if (key.encodedPrivateKey !== undefined) await withKey(key.encodedPrivateKey, true);

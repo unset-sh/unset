@@ -153,25 +153,22 @@ export function createChatServer(options: {
       }),
     forceResetTicket: async (localpart) =>
       options.signErase === undefined ? null : ticket(options.signErase, localpart, { cmd: "force_reset" }),
-    // The archive names the old versions (no Matrix route lists them). Each goes before the archive does, so a failure
-    // part-way leaves the rest listed for the next try; the current version is never deleted.
+    // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
+    // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
     deleteHistory: (localpart) =>
       signedIn(localpart, serverDevice(), async (token) => {
         const deleted = await (async () => {
           const userId = (await call("/account/whoami", undefined, token)).body.user_id;
           if (typeof userId !== "string") return false;
-          const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
-          const archive = await call(path, undefined, token);
-          if (archive.status === 404) return true;
-          const vaults = archive.body.vaults;
-          if (archive.status !== 200 || !Array.isArray(vaults)) return false;
-          const current = (await call("/room_keys/version", undefined, token)).body.version;
-          for (const vault of vaults as { backup_version?: unknown }[]) {
-            const version = vault.backup_version;
-            if (typeof version !== "string" || version === current) continue;
-            const gone = await call(`/room_keys/version/${encodeURIComponent(version)}`, undefined, token, "DELETE");
+          const current = await call("/room_keys/version", undefined, token);
+          if (current.status !== 200 && current.status !== 404) return false;
+          const below = current.status === 200 ? Number(current.body.version) : 0;
+          if (!Number.isSafeInteger(below)) return false;
+          for (let version = 1; version < below; version++) {
+            const gone = await call(`/room_keys/version/${version}`, undefined, token, "DELETE");
             if (gone.status !== 200 && gone.status !== 404) return false;
           }
+          const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
           return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
         })();
         return (await logOut(token)) && deleted;

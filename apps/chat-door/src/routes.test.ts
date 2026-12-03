@@ -86,6 +86,10 @@ function memory() {
       return done(!serverDown);
     },
     envelope: (ticket) => done(`envelope:${ticket}`),
+    archive: (localpart) => {
+      calls.push(`archive ${localpart}`);
+      return done(serverDown ? ("unavailable" as const) : ("archived" as const));
+    },
     vaultless: (token, userId) => {
       calls.push(`vaultless ${token} ${userId}`);
       return vaultless();
@@ -486,6 +490,14 @@ describe("the routes behind the browser cookie", () => {
     expect(world.rows).toEqual([]);
   });
 
+  test("archiving the vault asks the module for the member this browser's device signed in as", async () => {
+    const { browser, deviceId } = await signedIn();
+    expect(await (await post("/vault/archive", { deviceId }, browser)).json()).toEqual({ archived: true });
+    expect(world.calls.at(-1)).toBe(`archive ${LOCAL}`);
+    expect((await post("/vault/archive", { deviceId }, { [BROWSER_COOKIE]: "Z".repeat(43) })).status).toBe(401);
+    expect((await post("/vault/archive", { deviceId }, browser, "https://evil.example")).status).toBe(403);
+  });
+
   test("log-out keeps the row when the device could not be ended", async () => {
     const { browser, deviceId } = await signedIn();
     world.down();
@@ -569,6 +581,34 @@ describe("the routes behind the browser cookie", () => {
       expect(body.resetEnvelope).toBeNull();
     }
     expect((await redeemed()).body.resetEnvelope).toBeNull();
+  });
+
+  test("a redeem with the API's force-reset ticket wraps it in the door's envelope, only for the member signed in", async () => {
+    // The door holds no erase key: Synapse checks the inner signature. The fake reads the claims as the door does.
+    const erase = (claims: Record<string, string>) =>
+      `e30.${Buffer.from(JSON.stringify({ aud: "chat-server", localpart: LOCAL, cmd: "force_reset", ...claims })).toString("base64url")}.c2ln`;
+    const redeemWith = async (forceReset: string, signIn?: string, extra: object = {}, path = "/sign-in/redeem") =>
+      (await (
+        await post(path, { ticket: signIn ?? (await ticket()), forceReset, ...extra }, { [STATE_COOKIE]: STATE })
+      ).json()) as Record<string, unknown>;
+    const mine = erase({});
+    expect((await redeemWith(mine)).forceResetEnvelope).toBe(`envelope:${mine}`);
+    for (const refused of [
+      erase({ localpart: "b".repeat(24) }),
+      erase({ cmd: "erase" }),
+      erase({ aud: "chat-door" }),
+      "not-a-ticket",
+    ]) {
+      const body = await redeemWith(refused);
+      expect(body.token).toBeString();
+      expect(body.forceResetEnvelope).toBeNull();
+    }
+    // Only after the unset.sh step-up (gate passkey), never beside a reset, never in the box.
+    expect((await redeemWith(mine, await ticket({ gate: "door" }))).forceResetEnvelope ?? null).toBeNull();
+    expect(
+      (await redeemWith(mine, undefined, { reset: await ticket({ gate: "reset" }) })).forceResetEnvelope,
+    ).toBeNull();
+    expect((await redeemWith(mine, undefined, {}, "/sign-in/redeem?dock")).forceResetEnvelope).toBeNull();
   });
 
   test("a reset envelope only for an account with no key backup and no vault key; an error refuses too", async () => {

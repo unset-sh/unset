@@ -6,6 +6,8 @@ import { describe, expect, test } from "bun:test";
 import { signEnvelope } from "../../../packages/chat-envelope/src/index.ts";
 import {
   API_KEY,
+  archiveEnvelope,
+  archiveVault,
   doorEnvelope,
   doorLogin,
   eraseAuth,
@@ -253,7 +255,23 @@ describe("user-interactive auth", () => {
     const keysPath = `/room_keys/keys/${encodeURIComponent("!room:unset.test")}/s1?version=${version}`;
     expect((await call("PUT", keysPath, roomKey, token)).status).toBe(200);
 
-    const forced = (ticket: string) => attempt(forceResetAuth(me.localpart, session, ticket));
+    const forced = async (ticket: string, envelope?: string) =>
+      attempt(await forceResetAuth(me.localpart, session, ticket, envelope));
+    // The API's ticket alone, outside the door's envelope, or in an envelope another key signed: refused, so a
+    // compromised API cannot replace an identity on its own.
+    const bare = await forceResetTicket(me.localpart);
+    expect(
+      await attempt({
+        type: "org.unset.force_reset",
+        identifier: { type: "m.id.user", user: me.localpart },
+        ticket: bare,
+      }),
+    ).toBe(400);
+    const jti = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+    const forged = await signEnvelope(API_KEY, "door", { aud: "chat-server", jti, exp: now() + 60, ticket: bare });
+    expect(await forced(bare, forged)).toBe(401);
+    // A sign-in ticket inside the door's envelope is no force reset either.
+    expect(await forced(bare, await doorEnvelope(await signInTicket(me.localpart, { gate: "reset" })))).toBe(401);
     // Another member's ticket, the erase key's deletion ticket, or a field more than the form: refused.
     expect(await forced(await forceResetTicket(newLocalpart()))).toBe(401);
     expect(await forced(await eraseTicket(me.localpart))).toBe(401);
@@ -274,7 +292,10 @@ describe("user-interactive auth", () => {
     // Used once: the same ticket for the next reset's session is refused.
     const again = await call("POST", "/keys/device_signing/upload", { master_key: masterKey(me.userId) }, token);
     expect(again.status).toBe(401);
-    const replay = { master_key: masterKey(me.userId), auth: forceResetAuth(me.localpart, again.body.session, ticket) };
+    const replay = {
+      master_key: masterKey(me.userId),
+      auth: await forceResetAuth(me.localpart, again.body.session, ticket),
+    };
     expect((await call("POST", "/keys/device_signing/upload", replay, token)).status).toBe(401);
 
     // Nothing was deleted: the old backup version and its key still answer, and the vault key is still there.
@@ -290,11 +311,11 @@ describe("user-interactive auth", () => {
     const asked = await call("POST", "/account/deactivate", { erase: true }, me.token);
     expect(asked.status).toBe(401);
     const ticket = await forceResetTicket(me.localpart);
-    const auth = forceResetAuth(me.localpart, asked.body.session, ticket);
+    const auth = await forceResetAuth(me.localpart, asked.body.session, ticket);
     expect((await call("POST", "/account/deactivate", { erase: true, auth }, me.token)).status).toBe(401);
     // And a force_reset ticket is no sign-in either, whatever session it names.
     expect(
-      outcome(await login(forceResetAuth(me.localpart, "no-such-session", await forceResetTicket(me.localpart)))),
+      outcome(await login(await forceResetAuth(me.localpart, "no-such-session", await forceResetTicket(me.localpart)))),
     ).toEqual(refused);
     expect((await call("GET", "/account/whoami", undefined, me.token)).status).toBe(200);
   });
@@ -306,5 +327,97 @@ describe("user-interactive auth", () => {
     const asked = await call("POST", "/account/deactivate", { erase: true }, token);
     const auth = { ...(await serverAuth(localpart)), session: asked.body.session };
     expect((await call("POST", "/account/deactivate", { erase: true, auth }, token)).status).toBe(400);
+  });
+});
+
+describe("the vault archive", () => {
+  const ARCHIVE = "sh.unset.chat.archived_vaults";
+  const dataPath = (userId: string, type: string) =>
+    `/user/${encodeURIComponent(userId)}/account_data/${encodeURIComponent(type)}`;
+  const archived = async (me: { userId: string; token: string }) =>
+    ((await call("GET", dataPath(me.userId, ARCHIVE), undefined, me.token)).body.vaults ?? []) as Record<
+      string,
+      unknown
+    >[];
+  /** A vault under key `K`, with three of its four secrets, and a backup version. */
+  const vault = async () => {
+    const me = await signIn(SYNAPSE);
+    const put = (type: string, content: object) => call("PUT", dataPath(me.userId, type), content, me.token);
+    const key = { algorithm: "m.secret_storage.v1.aes-hmac-sha2", iv: "i", mac: "m" };
+    expect((await put("m.secret_storage.key.K", key)).status).toBe(200);
+    for (const name of ["m.cross_signing.master", "m.cross_signing.self_signing", "m.cross_signing.user_signing"])
+      expect((await put(name, { encrypted: { K: { iv: "i", ciphertext: name, mac: "m" } } })).status).toBe(200);
+    expect((await put("m.secret_storage.default_key", { key: "K" })).status).toBe(200);
+    const backup = { algorithm: "m.megolm_backup.v1.curve25519-aes-sha2", auth_data: { public_key: "a".repeat(43) } };
+    const version = String((await call("POST", "/room_keys/version", backup, me.token)).body.version);
+    return { me, put, key, version };
+  };
+
+  test("the door's envelope appends the current vault, once, read by the module itself", async () => {
+    const { me, key, version } = await vault();
+    const envelope = await archiveEnvelope(me.localpart);
+    expect((await archiveVault(SYNAPSE, envelope)).status).toBe(200);
+    const entry = {
+      key_id: "K",
+      key,
+      secrets: {
+        "m.cross_signing.master": { encrypted: { K: { iv: "i", ciphertext: "m.cross_signing.master", mac: "m" } } },
+        "m.cross_signing.self_signing": {
+          encrypted: { K: { iv: "i", ciphertext: "m.cross_signing.self_signing", mac: "m" } },
+        },
+        "m.cross_signing.user_signing": {
+          encrypted: { K: { iv: "i", ciphertext: "m.cross_signing.user_signing", mac: "m" } },
+        },
+        "m.megolm_backup.v1": null,
+      },
+      backup_version: version,
+    };
+    expect(await archived(me)).toEqual([entry]);
+    // Used once; a second envelope for the same vault adds nothing.
+    expect((await archiveVault(SYNAPSE, envelope)).status).toBe(403);
+    expect((await archiveVault(SYNAPSE, await archiveEnvelope(me.localpart))).status).toBe(200);
+    expect(await archived(me)).toEqual([entry]);
+  });
+
+  test("an entry planted under the current key id does not stand in for the real one, and stays", async () => {
+    const { me, put } = await vault();
+    const planted = { key_id: "K", key: {}, secrets: {}, backup_version: null };
+    expect((await put(ARCHIVE, { vaults: [planted] })).status).toBe(200);
+    expect((await archiveVault(SYNAPSE, await archiveEnvelope(me.localpart))).status).toBe(200);
+    const vaults = await archived(me);
+    expect(vaults).toHaveLength(2);
+    expect(vaults[0]).toEqual(planted);
+    expect(vaults[1]).toMatchObject({ key_id: "K", key: { iv: "i" } });
+  });
+
+  test("no vault archives nothing; a default key without its description is refused", async () => {
+    const me = await signIn(SYNAPSE);
+    expect((await archiveVault(SYNAPSE, await archiveEnvelope(me.localpart))).status).toBe(200);
+    expect(await archived(me)).toEqual([]);
+    const put = (type: string, content: object) => call("PUT", dataPath(me.userId, type), content, me.token);
+    expect((await put("m.secret_storage.default_key", { key: "GONE" })).status).toBe(200);
+    expect((await archiveVault(SYNAPSE, await archiveEnvelope(me.localpart))).status).toBe(409);
+    expect(await archived(me)).toEqual([]);
+  });
+
+  test("only the door's archive_vault envelope: no API key, no other form, no browser token", async () => {
+    const { me } = await vault();
+    const jti = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+    const body = { aud: "chat-server", exp: now() + 60, localpart: me.localpart, cmd: "archive_vault" };
+    for (const envelope of [
+      await signEnvelope(API_KEY, "api", { ...body, jti: jti() }),
+      await signEnvelope(API_KEY, "door", { ...body, jti: jti() }),
+      await archiveEnvelope(me.localpart, { cmd: "force_reset" }),
+      await archiveEnvelope(me.localpart, { extra: "x" }),
+      await doorEnvelope(await signInTicket(me.localpart)),
+    ])
+      expect((await archiveVault(SYNAPSE, envelope)).status).toBe(403);
+    const asBrowser = await fetch(`${SYNAPSE}/_synapse/client/unset/archive-vault`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${me.token}` },
+      body: JSON.stringify({}),
+    });
+    expect(asBrowser.status).toBe(403);
+    expect(await archived(me)).toEqual([]);
   });
 });

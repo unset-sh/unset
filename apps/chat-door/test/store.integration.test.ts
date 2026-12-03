@@ -31,6 +31,7 @@ const chat = {
   logOut: () => Promise.resolve(),
   endDevice: (row: { deviceId: string }) => Promise.resolve(Boolean(ended.push(row.deviceId))),
   envelope: () => Promise.resolve("envelope"),
+  archive: () => Promise.resolve("archived" as const),
   vaultless: () => Promise.resolve(true),
 };
 

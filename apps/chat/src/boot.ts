@@ -9,6 +9,7 @@
 import type { ChatSession, ChatState } from "./core/chat.ts";
 import { type BoxMessage, type DockLayout, shellMessage, type Theme, webOriginOf } from "./core/dock.ts";
 import {
+  archiveVault,
   chatIdFor,
   claimSetup,
   dockState,
@@ -125,7 +126,7 @@ async function run(
     if (answer === null) return onState({ kind: "error", code: "passkey_refused" });
     redeemed = null;
   }
-  redeemed ??= await redeem(door, ticket, start.dock, answer?.response, reset);
+  redeemed ??= await redeem(door, ticket, start.dock, answer?.response, reset, forceReset);
   if (redeemed.kind === "refused") return onState({ kind: "error", code: redeemed.code });
   const { session, passkey } = redeemed;
   const { wrappedKey } = passkey;
@@ -181,6 +182,7 @@ async function run(
         return releaseSetup(door, session.deviceId, saved);
       },
       interrupted: () => setupInterrupted(door, session.deviceId),
+      archive: () => archiveVault(door, session.deviceId),
       restart: () => start.renew("reset"),
       lost: () => start.renew("force-reset"),
       pushKey: () => pushKey(door, session.deviceId),
@@ -189,7 +191,7 @@ async function run(
     },
     openWith,
     resetEnvelope: redeemed.resetEnvelope,
-    forceResetTicket: forceReset,
+    forceResetEnvelope: redeemed.forceResetEnvelope,
     seen: start.seen,
     box: start.dock,
     afterKey,

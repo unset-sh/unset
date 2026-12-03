@@ -132,6 +132,9 @@ const REFUSED: readonly [string, string][] = [
   ["PUT", `${C}/rooms/!r:unset.test/state/m.room.name/`],
   ["POST", `${C}/rooms/!r:unset.test/invite`],
   ["PUT", `${C}/user/@u:unset.test/account_data/any.other.type`],
+  // The archive is the only copy of an old key's vault: only the door appends to it (archive-vault), only the API empties it.
+  ["PUT", `${C}/user/@u:unset.test/account_data/sh.unset.chat.archived_vaults`],
+  ["POST", "/_synapse/client/unset/archive-vault"],
   ["PUT", `${C}/sendToDevice/m.secret.send/m1`],
   ["GET", "/_matrix/client/r0/sync"],
   ["GET", "/_matrix/federation/v1/version"],

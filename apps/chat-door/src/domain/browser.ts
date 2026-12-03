@@ -76,8 +76,10 @@ export type ChatServer = {
   logOut(token: string): Promise<void>;
   /** Ends the row's device, through the API: only its ticket signs in on the homeserver for a member. */
   endDevice(row: BrowserRow): Promise<boolean>;
-  /** The door's envelope around `ticket`, which the page offers as the `org.unset.reset` stage of a UIA request. */
+  /** The door's envelope around `ticket`, which the page offers as the `org.unset.reset` or `.force_reset` UIA stage. */
   envelope(ticket: string): Promise<string>;
+  /** Appends the member's current vault to their archive (Synapse's archive-vault, read by the module itself). */
+  archive(localpart: string): Promise<"archived" | "conflict" | "unavailable">;
   /** Whether the account `token` signs in for has no key backup and no default secret storage key: both 404. */
   vaultless(token: string, userId: string): Promise<boolean>;
 };
@@ -205,6 +207,37 @@ export async function resetAuth(
   return (await ports.chat.vaultless(account.token, account.userId).catch(() => false))
     ? ports.chat.envelope(token)
     : null;
+}
+
+/**
+ * The door's envelope around the API's erase-key ticket for `org.unset.force_reset`, or null. The door holds no erase
+ * key, so it reads the claims unverified, only to bind the ticket to the member this step-up redeem signed in.
+ */
+export async function forceResetAuth(
+  ports: { readonly chat: Pick<ChatServer, "envelope"> },
+  signedIn: Ticket,
+  token: string,
+): Promise<string | null> {
+  if (signedIn.gate !== "passkey") return null;
+  let claims: unknown;
+  try {
+    claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  const { aud, cmd, localpart } = (claims ?? {}) as Record<string, unknown>;
+  if (aud !== "chat-server" || cmd !== "force_reset" || localpart !== signedIn.localpart) return null;
+  return ports.chat.envelope(token);
+}
+
+/** The archive of the vault of the member `deviceId` on this browser signed in as; no_session without that row. */
+export async function archiveVault(
+  ports: Pick<DoorPorts, "browsers" | "chat">,
+  browserHash: Uint8Array,
+  deviceId: string,
+): Promise<"archived" | "conflict" | "unavailable" | "no_session"> {
+  const row = await ports.browsers.findDevice(browserHash, deviceId);
+  return row === null ? "no_session" : ports.chat.archive(row.localpart);
 }
 
 async function offer(ports: Pick<DoorPorts, "random"> & Pick<PasskeyPorts, "passkeys">, row: BrowserRow) {

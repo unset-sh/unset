@@ -7,7 +7,16 @@ import { createHash } from "node:crypto";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
-import { type Browsers, type ChatServer, DEVICE_ID, logOut, redeem, resetAuth } from "./domain/browser.ts";
+import {
+  archiveVault,
+  type Browsers,
+  type ChatServer,
+  DEVICE_ID,
+  forceResetAuth,
+  logOut,
+  redeem,
+  resetAuth,
+} from "./domain/browser.ts";
 import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
 import { forgetPasskeys, type Passkeys, registerPasskey, type RelyingParty } from "./domain/passkey.ts";
@@ -251,6 +260,7 @@ export function createDoor(deps: DoorDeps) {
               ticket: t.String({ minLength: 1, maxLength: 4096 }),
               assertion: t.Optional(Assertion),
               reset: t.Optional(t.String({ minLength: 1, maxLength: 4096 })),
+              forceReset: t.Optional(t.String({ minLength: 1, maxLength: 4096 })),
             },
             { additionalProperties: false },
           ),
@@ -294,6 +304,10 @@ export function createDoor(deps: DoorDeps) {
                   token: minted.token,
                   userId: userId(row.localpart),
                 });
+          const forceReset =
+            body.forceReset === undefined || body.reset !== undefined || ticket === null || dock
+              ? null
+              : await forceResetAuth(deps, ticket, body.forceReset);
           return {
             token: minted.token,
             deviceId: row.deviceId,
@@ -305,6 +319,7 @@ export function createDoor(deps: DoorDeps) {
             wrappedKey: wrappedKey === null ? null : base64url(wrappedKey),
             passkeyChallenge: base64url(passkeyChallenge),
             resetEnvelope: reset,
+            forceResetEnvelope: forceReset,
           };
         },
       )
@@ -319,6 +334,14 @@ export function createDoor(deps: DoorDeps) {
         return outcome === "signed_out" ? { signedOut: true } : status(503, { code: "unavailable" });
       })
       // `takeOver`: "Set up here instead", over another browser's live claim.
+      // Before a new recovery key overwrites the vault: the module appends it to the archive (ticket_login.py).
+      .post("/vault/archive", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        const outcome = await archiveVault(deps, browserHash, body.deviceId);
+        if (outcome === "no_session") return status(401, { code: "no_session" });
+        if (outcome === "conflict") return status(409, { code: "vault_incomplete" });
+        return outcome === "archived" ? { archived: true } : status(503, { code: "unavailable" });
+      })
       .post("/setup/claim", { body: SetupClaim }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
         const outcome = await claimSetup(setupPorts, browserHash, body.deviceId, body.takeOver === true);

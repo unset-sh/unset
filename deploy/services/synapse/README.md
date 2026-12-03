@@ -18,11 +18,12 @@ module's (`ticket_login.py`), each taking a ticket the API signed (Ed25519, sing
   `e2e_room_keys_versions` and `account_data` in Synapse's database, with the UIA session from `ui_auth_sessions`).
 - `org.unset.erase`: the API's erase ticket (its own key, kid `erase`), which passes the UIA of `POST
 /account/deactivate` and nothing else: the module reads the UIA session it names from `ui_auth_sessions`.
-- `org.unset.force_reset`: a member who lost both their recovery key and every chat passkey starts over. The API signs
-  it with the erase key (kid `erase`, exactly `localpart` and `cmd` `force_reset`) only with an unset.sh step-up made
-  for that hop, and puts a notice in the member's inbox; it passes the UIA of `POST /keys/device_signing/upload` and
-  nothing else, whatever the vault holds. It replaces the identity only: the old key backup versions and the vault's
-  account data stay on the server.
+- `org.unset.force_reset`: a member who lost both their recovery key and every chat passkey starts over. The door's
+  envelope around the API's ticket signed with the erase key (kid `erase`, exactly `localpart` and `cmd`
+  `force_reset`). The API signs it only with an unset.sh step-up made for that hop and puts a notice in the member's
+  inbox; the door wraps it only for the member whose step-up ticket it just redeemed. It passes the UIA of `POST
+/keys/device_signing/upload` and nothing else, whatever the vault holds. It replaces the identity only: the old key
+  backup versions and the vault's account data stay on the server.
 
 The API's server ticket (kid `api`) is no login type. The API trades it at `POST /_synapse/client/unset/server-login`
 for a two-minute `m.login.token`, which `/login` takes and UIA does not, and signs in with that to make an account or
@@ -31,10 +32,14 @@ end a device (a sign-in on it, then `/logout`; ending every device is that for e
 The UIA rule: a cross-signing reset takes a reset ticket, and only for an account with no vault key and no key
 backup, an identity nothing was ever locked under, or a force_reset ticket; deactivation takes an erase ticket;
 nothing else passes UIA, so a device deletion is refused (the API ends devices with `/logout`). So once a member has a
-vault, only the erase key resets their cross-signing, and the API signs that only after a step-up made for the hop:
-not the API's ticket key, not the door, not a stolen unset.sh session on its own. Nothing in the module deletes a key
-backup. The door checks the same two
+vault, only the erase key inside the door's envelope resets their cross-signing, and the API signs that only after a
+step-up made for the hop: not the API's keys alone, not the door alone. Nothing in the module deletes a key backup. The door checks the same two
 facts with the member's token before it gives the page a reset envelope (apps/chat-door `resetAuth`).
+
+A key reset is instant: a stolen unset.sh session plus one confirmation (a passkey, an authenticator or backup code,
+or an email code) can replace the chat identity at once. Partners are warned of the key change and can verify by
+emoji or numbers. The member hears of it in the inbox of every other session, which the requesting session cannot see
+or dismiss for a day, and by email only at a security address proven at least a day before.
 
 What is left: Synapse itself, or anyone with its database, can still replace a member's keys (deleting the vault rows
 first, as `apps/chat/test/two-members.test.ts` does). The chat page then holds every partner's sending until they
@@ -45,6 +50,11 @@ Each ticket's jti is burnt in the module's table `unset_chat_ticket_jti` in Syna
 keys stay, so the door's next sign-in on the same device finds them. The module reads the API's ticket and erase keys'
 and the door's raw Ed25519 public keys from the configs `chat_ticket_public_key`, `chat_erase_public_key` and
 `chat_door_public_key`.
+
+The vault archive (`sh.unset.chat.archived_vaults`) is the only copy of an old recovery key's vault. The door appends
+to it: `POST /_synapse/client/unset/archive-vault` with its envelope (kid `door`, exactly `localpart` and `cmd`
+`archive_vault`), and the module reads the current vault itself and adds it unless an equal entry is there. Only the
+API empties it, after deleting every backup version below the current one by number ("Delete my message history").
 
 ## The room policy
 
@@ -80,11 +90,11 @@ the chat door, which answers 404. A chat token reaches no other part of Synapse'
   and the chat page never logs in, so a public `/login` would only let anyone fill a member's login buckets;
 - every `DELETE` under `room_keys`, and `PUT` of a backup version: Synapse lets any of a member's tokens delete a key
   backup version, and an old version is the only copy of the history an old recovery key locked. Only the API deletes
-  one ("Delete my message history", on a fresh unset.sh passkey); the chat page keeps old versions and archives their
-  vaults;
+  one ("Delete my message history", on a fresh unset.sh passkey); the chat page keeps old versions, and the door
+  archives their vaults;
 - deactivation, `delete_devices` and device changes, password and 3PID changes, the user and room directories,
   `publicRooms`, media, `logout`, state events, a plain `m.room.message`, invites outside `createRoom`, and account
-  data other than the vault's, `m.direct` and `sh.unset.chat.archived_vaults`.
+  data other than the vault's and `m.direct`, and any write of `sh.unset.chat.archived_vaults` (the page only reads it).
 
 The chat door and the API reach Synapse inside network `chat`, so the edge does not limit them.
 

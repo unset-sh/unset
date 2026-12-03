@@ -18,12 +18,14 @@ element-hq/synapse v1.165.0):
   `m.secret_storage.default_key`, whatever its content): an identity nothing was ever locked under.
 - `org.unset.erase {identifier, ticket, session}`: the API's erase ticket (kid `erase`, its own key, aud
   `chat-server`, exactly `localpart`), which passes only the UIA of `POST /account/deactivate`.
-- `org.unset.force_reset {identifier, ticket, session}`: a member who lost both their recovery key and every chat
-  passkey starts over. The API signs it with the erase key too (kid `erase`, aud `chat-server`, exactly `localpart`
-  and `cmd` `force_reset`), only with an unset.sh step-up made for that hop, and tells the member in their inbox. It
-  passes only the UIA of `POST /keys/device_signing/upload`, and it skips the reset type's vault check: it replaces
-  the cross-signing identity and nothing else. Neither it nor any other path here deletes a key backup or account
-  data; the old backup versions stay readable.
+- `org.unset.force_reset {identifier, envelope, session}`: a member who lost both their recovery key and every chat
+  passkey starts over. The door's envelope (as `org.unset.door`'s) around the API's ticket signed with the erase key
+  (kid `erase`, aud `chat-server`, exactly `localpart` and `cmd` `force_reset`): the API signs it only with an unset.sh
+  step-up made for that hop and tells the member, and the door wraps it only in the redeem whose sign-in ticket names
+  the same member, so neither key alone replaces an identity. It passes only the UIA of `POST
+  /keys/device_signing/upload`, and it skips the reset type's vault check: it replaces the cross-signing identity and
+  nothing else. Neither it nor any other path here deletes a key backup or account data; the old backup versions stay
+  readable.
 
 The API's server ticket (kid `api`, aud `chat-server`, exactly `localpart`) is not a login type, so it passes no UIA:
 an auth checker is told only the user and its declared fields (handlers/auth.py:1332-1361), the same at /login and in
@@ -32,6 +34,12 @@ UIA, so it cannot tell a sign-in from a cross-signing reset. The ticket goes ins
 two-minute `m.login.token` (`create_login_token`); /login takes that type unconditionally (rest/client/login.py:247)
 and it is no UIA stage (handlers/auth.py:398-425, 702-722). The API signs in with it to end a device (`/logout`) or
 to make the user. The edge refuses `/_synapse/*` from the internet.
+
+`POST /_synapse/client/unset/archive-vault {envelope}` (the door's, kid `door`, exactly `localpart` and `cmd`
+`archive_vault`) appends the member's current vault to `sh.unset.chat.archived_vaults`, read by the module itself
+(`ModuleApi.account_data_manager`, and the current backup version read from `e2e_room_keys_versions`), unless an equal
+entry is there. Nothing here removes one. Twisted's DeferredLock (Synapse's own reactor) keeps two appends from
+losing one another.
 
 The erase, reset and force_reset types are told which operation they authorise only through the UIA session they
 name: the documented exceptions to ModuleApi alone are reads of Synapse's `ui_auth_sessions` (schema
@@ -62,6 +70,7 @@ from nacl.exceptions import BadSignatureError
 from nacl.signing import VerifyKey
 from synapse.module_api import DirectServeJsonResource, ModuleApi, SynapseRequest, parse_json_object_from_request
 from synapse.module_api.errors import SynapseError
+from twisted.internet.defer import DeferredLock
 
 DOOR_LOGIN = "org.unset.door"
 RESET_LOGIN = "org.unset.reset"
@@ -70,6 +79,15 @@ FORCE_RESET_LOGIN = "org.unset.force_reset"
 # The door's `session` at /login: never a UIA session id (see the module docstring).
 DOOR_SESSION = "login"
 SERVER_LOGIN_PATH = "/_synapse/client/unset/server-login"
+ARCHIVE_PATH = "/_synapse/client/unset/archive-vault"
+# apps/chat matrix/recovery.ts ARCHIVE_TYPE and VAULT_SECRETS.
+ARCHIVE_TYPE = "sh.unset.chat.archived_vaults"
+VAULT_SECRETS = (
+    "m.cross_signing.master",
+    "m.cross_signing.self_signing",
+    "m.cross_signing.user_signing",
+    "m.megolm_backup.v1",
+)
 LOGIN_TOKEN_MS = 120_000
 # The only request an erase ticket authorises (UIA keeps the session's uri and method fixed: handlers/auth.py:540-552).
 DEACTIVATE = re.compile(r"/_matrix/client/(?:r0|v3)/account/deactivate")
@@ -100,6 +118,7 @@ FORCE_RESET_TICKET = (
     "chat-server",
     {"localpart": LOCALPART, "cmd": re.compile(r"force_reset")},
 )
+ARCHIVE_ENVELOPE = ("door", "chat-server", {"localpart": LOCALPART, "cmd": re.compile(r"archive_vault")})
 Form = tuple[str, str, Mapping[str, re.Pattern[str]]]
 
 JTI_TABLE = "CREATE TABLE IF NOT EXISTS unset_chat_ticket_jti (jti TEXT PRIMARY KEY, expires_at BIGINT NOT NULL)"
@@ -107,6 +126,7 @@ JTI_FORGET = "DELETE FROM unset_chat_ticket_jti WHERE expires_at < ?"
 JTI_BURN = "INSERT INTO unset_chat_ticket_jti (jti, expires_at) VALUES (?, ?) ON CONFLICT (jti) DO NOTHING"
 UIA_SESSION = "SELECT method, uri FROM ui_auth_sessions WHERE session_id = ?"
 LIVE_BACKUP = "SELECT 1 FROM e2e_room_keys_versions WHERE user_id = ? AND deleted = 0 LIMIT 1"
+CURRENT_BACKUP = "SELECT MAX(version) FROM e2e_room_keys_versions WHERE user_id = ? AND deleted = 0"
 DEFAULT_KEY = (
     "SELECT 1 FROM account_data WHERE user_id = ? AND account_data_type = 'm.secret_storage.default_key' LIMIT 1"
 )
@@ -189,6 +209,22 @@ def resets_vaultless(txn: Cursor, session: str, user_id: str) -> bool:
     return txn.fetchone() is None
 
 
+def plain(value: Any) -> Any:
+    """Synapse's frozen account data as plain dicts and lists, to compare and to write back."""
+    if isinstance(value, Mapping):
+        return {key: plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(item) for item in value]
+    return value
+
+
+def current_backup(txn: Cursor, user_id: str) -> str | None:
+    """The user's current key backup version, as the client API names it, or None."""
+    txn.execute(CURRENT_BACKUP, (user_id,))
+    row = txn.fetchone()
+    return None if row is None or row[0] is None else str(row[0])
+
+
 def public_key(path: str) -> VerifyKey:
     with open(path, encoding="ascii") as file:
         raw = file.read().strip()
@@ -207,6 +243,7 @@ class TicketLogin:
             )
         self.api = api
         self.table_ready = False
+        self.archiving = DeferredLock()
         self.keys = {
             "api": public_key(config["api_public_key_path"]),
             "door": public_key(config["door_public_key_path"]),
@@ -217,14 +254,16 @@ class TicketLogin:
                 (DOOR_LOGIN, ("envelope", "session")): self.check_door,
                 (RESET_LOGIN, ("envelope", "session")): self.check_reset,
                 (ERASE_LOGIN, ("ticket", "session")): self.check_erase,
-                (FORCE_RESET_LOGIN, ("ticket", "session")): self.check_force_reset,
+                (FORCE_RESET_LOGIN, ("envelope", "session")): self.check_force_reset,
             }
         )
         api.register_web_resource(SERVER_LOGIN_PATH, ServerLogin(self))
+        api.register_web_resource(ARCHIVE_PATH, ArchiveVault(self))
 
-    def door_ticket(self, login_dict: dict[str, Any], now: int) -> dict[str, Any] | None:
+    def door_ticket(self, login_dict: dict[str, Any], now: int, inner: Form = SIGN_IN_TICKET) -> dict[str, Any] | None:
+        """The ticket inside the door's envelope, read as `inner`; else None."""
         envelope = read_token(self.keys, login_dict.get("envelope"), DOOR_ENVELOPE, now)
-        return None if envelope is None else read_token(self.keys, envelope["ticket"], SIGN_IN_TICKET, now)
+        return None if envelope is None else read_token(self.keys, envelope["ticket"], inner, now)
 
     async def check_door(self, username: str, login_type: str, login_dict: dict[str, Any]) -> LoginResult:
         now = int(time.time())
@@ -258,7 +297,7 @@ class TicketLogin:
 
     async def check_force_reset(self, username: str, login_type: str, login_dict: dict[str, Any]) -> LoginResult:
         now = int(time.time())
-        ticket = read_token(self.keys, login_dict.get("ticket"), FORCE_RESET_TICKET, now)
+        ticket = self.door_ticket(login_dict, now, FORCE_RESET_TICKET)
         session = login_dict.get("session")
         if ticket is None or not isinstance(session, str) or len(session) > 64:
             return None
@@ -277,6 +316,40 @@ class TicketLogin:
             return None
         signed_in = await self.sign_in(ticket["localpart"], ticket, now)
         return None if signed_in is None else await self.api.create_login_token(signed_in[0], LOGIN_TOKEN_MS)
+
+    async def archive_vault(self, token: object) -> int:
+        """Appends the member's current vault to the archive: 200 (also when there is none, or it is already there), 403
+        for an envelope refused or used before, 409 for a default key whose description is missing."""
+        now = int(time.time())
+        envelope = read_token(self.keys, token, ARCHIVE_ENVELOPE, now)
+        if envelope is None:
+            return 403
+        await self.ensure_table()
+        if not await self.api.run_db_interaction("unset_chat_ticket_burn", burn, envelope["jti"], envelope["exp"], now):
+            return 403
+        user_id = self.api.get_qualified_user_id(envelope["localpart"])
+        data = self.api.account_data_manager
+        await self.archiving.acquire()
+        try:
+            default = await data.get_global(user_id, "m.secret_storage.default_key")
+            key_id = default.get("key") if default is not None else None
+            if not isinstance(key_id, str) or key_id == "":
+                return 200
+            key = await data.get_global(user_id, f"m.secret_storage.key.{key_id}")
+            if key is None:
+                return 409
+            secrets = {name: await data.get_global(user_id, name) for name in VAULT_SECRETS}
+            version = await self.api.run_db_interaction("unset_chat_current_backup", current_backup, user_id)
+            entry = plain({"key_id": key_id, "key": key, "secrets": secrets, "backup_version": version})
+            archive = await data.get_global(user_id, ARCHIVE_TYPE)
+            listed = archive.get("vaults") if archive is not None else None
+            vaults = plain(listed) if isinstance(listed, (list, tuple)) else []
+            # Compared whole, not by key id: an entry planted under the current key id never stands in for the real one.
+            if entry not in vaults:
+                await data.put_global(user_id, ARCHIVE_TYPE, {"vaults": [*vaults, entry]})
+            return 200
+        finally:
+            self.archiving.release()
 
     async def sign_in(self, username: str, ticket: dict[str, Any], now: int, register: bool = True) -> LoginResult:
         user_id = self.api.get_qualified_user_id(ticket["localpart"])
@@ -321,3 +394,20 @@ class ServerLogin(DirectServeJsonResource):
         if token is None:
             return 403, {"errcode": "M_FORBIDDEN", "error": "Invalid ticket"}
         return 200, {"login_token": token}
+
+
+class ArchiveVault(DirectServeJsonResource):
+    """`POST {envelope}`: the door's `archive_vault` envelope; 200 `{}`, else 403 or 409 (TicketLogin.archive_vault)."""
+
+    def __init__(self, login: TicketLogin) -> None:
+        super().__init__()
+        self.login = login
+
+    async def _async_render_POST(self, request: SynapseRequest) -> tuple[int, dict[str, str]]:
+        body = parse_json_object_from_request(request)
+        status = await self.login.archive_vault(body.get("envelope")) if frozenset(body) == {"envelope"} else 403
+        if status == 403:
+            return 403, {"errcode": "M_FORBIDDEN", "error": "Invalid envelope"}
+        if status == 409:
+            return 409, {"errcode": "M_UNKNOWN", "error": "Vault key missing"}
+        return 200, {}

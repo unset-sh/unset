@@ -8,7 +8,8 @@
 // part of `bun run check`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
-  forceResetTicket,
+  doorArchive,
+  forceResetEnvelope,
   newDeviceId,
   newLocalpart,
   signIn as ticketSignIn,
@@ -49,8 +50,8 @@ async function until<T>(what: string, read: () => T | undefined | Promise<T | un
   }
 }
 
-/** A new browser for `member`, with nothing of an earlier one; `forceResetTicket` as back from the lost hop. */
-async function browser(member: Member, forceResetTicket: string | null = null) {
+/** A new browser for `member`, with nothing of an earlier one; `forceResetEnvelope` as back from the lost hop. */
+async function browser(member: Member, forceResetEnvelope: string | null = null) {
   const signedIn = await ticketSignIn(SYNAPSE, member.localpart, newDeviceId());
   let state: ChatState = { kind: "signing_in" };
   let client: ReturnType<typeof chatClient> | undefined;
@@ -72,6 +73,7 @@ async function browser(member: Member, forceResetTicket: string | null = null) {
         claim: () => Promise.resolve("claimed"),
         release: () => Promise.resolve(),
         interrupted: () => Promise.resolve(),
+        archive: () => doorArchive(SYNAPSE, member.localpart),
         restart: () => undefined,
         lost: () => undefined,
         pushKey: () => Promise.resolve(null),
@@ -79,7 +81,7 @@ async function browser(member: Member, forceResetTicket: string | null = null) {
         names: () => Promise.resolve(null),
       },
       openWith: null,
-      forceResetTicket,
+      forceResetEnvelope,
       seen: () => true,
     },
     (session, baseUrl, own) => {
@@ -198,7 +200,7 @@ test("alice and bob compare the same emoji and numbers, confirm, and each sees t
 }, 180_000);
 
 test("bob resets his identity: alice gets the strong warning and her send is held until she withdraws the verification", async () => {
-  const lost = await browser(bob, await forceResetTicket(bob.localpart));
+  const lost = await browser(bob, await forceResetEnvelope(bob.localpart));
   (await lost.reached("lost_confirm")).reset();
   await setUp(lost);
 

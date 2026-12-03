@@ -8,7 +8,7 @@
 // The one change to the page's code: the Rust crypto store is in memory, since Bun has no IndexedDB
 // (initRustCrypto's own `useIndexedDB: false`). Every other call is the code the page ships.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { newLocalpart, resetAuth, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
+import { doorArchive, newLocalpart, resetAuth, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
 import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
@@ -117,6 +117,7 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
         claim: () => Promise.resolve("claimed"),
         release: () => Promise.resolve(),
         interrupted: () => Promise.resolve(),
+        archive: () => doorArchive(SYNAPSE, member.localpart),
         restart: () => undefined,
         lost: () => undefined,
         pushKey: () => Promise.resolve(null),
