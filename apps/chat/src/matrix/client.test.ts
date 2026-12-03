@@ -306,7 +306,7 @@ describe("setup and unlock states", () => {
     for (const account of [
       { identity: true, holdsKeys: false, vault: false, crossSigned: false, backup: true },
       { identity: true, holdsKeys: false, vault: true, crossSigned: false, backup: false },
-      // A default key without the rest of the vault or a backup (review 3 L2).
+      // A default key without the rest of the vault or a backup.
       { identity: true, holdsKeys: false, vault: false, crossSigned: false, backup: false, defaultKey: true },
     ]) {
       const states: ChatState[] = [];
@@ -338,7 +338,7 @@ describe("setup and unlock states", () => {
     const back: ChatState[] = [];
     const again = standIn({ identity: true, holdsKeys: false, vault: false, crossSigned: false });
     await openChat(session, { ...options(back, door), resetEnvelope: "envelope" }, () => again.client);
-    // Back with the envelope, nothing is reset until the member clicks (review 3 M1).
+    // Back with the envelope, nothing is reset until the member clicks.
     const confirmed = back.at(-1);
     if (confirmed?.kind !== "interrupted" || confirmed.restart === undefined) throw new Error("no restart offered");
     expect(confirmed.confirmed).toBe(true);

@@ -173,7 +173,7 @@ export function createChat(deps: {
       // - else a fresh unset.sh passkey step-up gates, and the ticket says `passkey`.
       // The door reported the flag, so a door that is not trusted can lower this gate to its own check, and still
       // decrypts nothing: only the chat passkey's PRF output, in the browser, unwraps the recovery key.
-      // - a reset, only by an assertion made for this hop: a step-up made for anything else does not count (review 3 M1).
+      // - a reset, only by an assertion made for this hop: a step-up made for anything else does not count.
       const stepUp = await deps.stepUp(headers);
       let gate: TicketGate;
       if (second !== undefined) {
@@ -231,7 +231,7 @@ export function createChat(deps: {
       return deps.doorPasskeyList.list(account.localpart);
     },
     async forgetPasskey(headers, did, id) {
-      // The same rule as a ticket: a stolen session alone cannot take a member's way to unlock away (design fix 4).
+      // The same rule as a ticket: a stolen session alone cannot take a member's way to unlock away.
       const stepUp = await deps.stepUp(headers);
       if (stepUp === "no_session") return "no_session";
       if (stepUp !== "fresh") return "passkey_required";

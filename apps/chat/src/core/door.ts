@@ -166,12 +166,12 @@ export async function releaseSetup(fetchFn: Fetch, deviceId: string, saved: bool
 export const releaseOnHide = (fetchFn: Fetch, deviceId: string): void =>
   void post(fetchFn, "/setup/release", { deviceId }, true);
 
-/** POST /setup/interrupted: this account's setup stopped half-way where no browser can finish it. */
 /** POST /vault/archive: the module appends the current vault to the archive; true once it has (or there was none). */
 export async function archiveVault(fetchFn: Fetch, deviceId: string): Promise<boolean> {
   return (await post(fetchFn, "/vault/archive", { deviceId }))?.body.archived === true;
 }
 
+/** POST /setup/interrupted: this account's setup stopped half-way where no browser can finish it. */
 export async function setupInterrupted(fetchFn: Fetch, deviceId: string): Promise<void> {
   await post(fetchFn, "/setup/interrupted", { deviceId });
 }

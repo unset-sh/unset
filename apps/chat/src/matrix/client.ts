@@ -224,14 +224,14 @@ export async function openChat(
     // A read that fails never leads to setup, which could replace a vault that exists (fail closed).
     if (facts === null) return void fail("unavailable");
     const phase = phaseOf(facts);
-    // Back from the lost-everything hop: the reset still waits for the member's click (review 3 M1).
+    // Back from the lost-everything hop: the reset still waits for the member's click.
     if (forceResetEnvelope !== null && phase !== "setup")
       return tell({ kind: "lost_confirm", reset: () => void resetLostKeys(facts) });
     if (phase === "setup") return options.box ? tell({ kind: "setup_prompt" }) : setUp(facts, false);
     if (phase === "interrupted") {
       void options.door.interrupted().catch(() => undefined);
       if (options.box || !facts.restartable) return tell({ kind: "interrupted" });
-      // Back from the hop with the envelope, the reset still waits for the member's click (review 3 M1).
+      // Back from the hop with the envelope, the reset still waits for the member's click.
       if (resetEnvelope === null) return tell({ kind: "interrupted", restart: options.door.restart });
       return tell({ kind: "interrupted", restart: () => void restart(), confirmed: true });
     }
@@ -335,7 +335,7 @@ export async function openChat(
     const claimed = await claim();
     if (claimed !== "claimed") return unclaimed(claimed);
     // Another browser may have written meanwhile (taken over, then done): the server is read again, and any change
-    // stops this setup before it writes, so its key never replaces theirs (review 3 L1).
+    // stops this setup before it writes, so its key never replaces theirs.
     const now = await readFacts(client, crypto, session.userId).catch(() => null);
     if (now === null || !sameVault(before, now)) {
       await release(false);

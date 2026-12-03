@@ -150,7 +150,7 @@ export async function registerPasskey(
 
 /**
  * Forgets every passkey of the row's member, after a new recovery key made their wrapped keys stale. Only a browser
- * that just passed a sign-in gate may: one still holding its 15-minute registration challenge (design fix 4), not an
+ * that just passed a sign-in gate may: one still holding its 15-minute registration challenge, not an
  * old row's cookie. The API hears "none" first: if it cannot, nothing is deleted, and a stale wrapped key only fails
  * to unlock.
  */
