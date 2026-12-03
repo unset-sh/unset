@@ -262,15 +262,47 @@ describe("a new account sends at most 10 message requests a day", () => {
   });
 });
 
+const ignore = (user: User, others: User[]) =>
+  call(user, "PUT", `/user/${encodeURIComponent(user.userId)}/account_data/m.ignored_user_list`, {
+    ignored_users: Object.fromEntries(others.map((other) => [other.userId, {}])),
+  });
+
+describe("a block stops messages both ways", () => {
+  test("no message or reaction goes either way while either ignores the other; both write again after", async () => {
+    const [blocker, blocked] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    const created = await call(blocked, "POST", "/createRoom", dm(blocker));
+    const id = created.body.room_id as string;
+    expect((await join(blocker, id)).status).toBe(200);
+    const first = await send(blocked, id, "m.room.encrypted", MEGOLM);
+    expect(first.status).toBe(200);
+    const react = { "m.relates_to": { rel_type: "m.annotation", event_id: first.body.event_id, key: "\u{1F44D}" } };
+
+    expect((await ignore(blocker, [blocked])).status).toBe(200);
+    for (const from of [blocker, blocked]) {
+      expect(outcome(await send(from, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
+      expect(outcome(await send(from, id, "m.reaction", react))).toEqual(refused);
+    }
+    expect(outcome(await call(blocker, "POST", "/createRoom", dm(blocked)))).toEqual(refused);
+
+    expect((await ignore(blocker, [])).status).toBe(200);
+    expect((await send(blocker, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
+    expect((await send(blocked, id, "m.reaction", react)).status).toBe(200);
+  });
+});
+
 describe("a request from someone the invitee ignores", () => {
   test("is taken as Synapse's own ignore takes it, and never reaches the invitee's sync", async () => {
     const [blocker, blocked] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
-    const put = call(blocker, "PUT", `/user/${encodeURIComponent(blocker.userId)}/account_data/m.ignored_user_list`, {
-      ignored_users: { [blocked.userId]: {} },
-    });
-    expect((await put).status).toBe(200);
+    expect((await ignore(blocker, [blocked])).status).toBe(200);
     const hidden = await call(blocked, "POST", "/createRoom", dm(blocker));
     expect(hidden.status).toBe(200);
+    // Its intro is taken too, so the sender sees nothing refused, and the module never serves it.
+    const hiddenId = hidden.body.room_id as string;
+    expect((await send(blocked, hiddenId, "m.room.encrypted", MEGOLM)).status).toBe(200);
+    const intro = await fetch(`${SYNAPSE}/_synapse/client/unset/intro?room_id=${encodeURIComponent(hiddenId)}`, {
+      headers: { authorization: `Bearer ${blocker.token}` },
+    });
+    expect(intro.status).toBe(404);
     const shown = await call(carol, "POST", "/createRoom", dm(blocker));
     expect(shown.status).toBe(200);
     const invites = Object.keys(((await call(blocker, "GET", "/sync")).body.rooms as { invite?: object }).invite ?? {});

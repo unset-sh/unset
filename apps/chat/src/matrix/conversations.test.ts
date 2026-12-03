@@ -256,6 +256,16 @@ test("block asks the app for the block, which ignores the other person, then lea
   expect(list).toEqual([]);
 });
 
+test("someone blocked from their profile: the conversation says so, keeps its messages and sends nothing", async () => {
+  const { conversations, ignored, sent } = standIn("join", "join");
+  ignored.push(THEM);
+  const view = await viewOf(conversations);
+  expect(view?.composer).toBe("blocked");
+  expect(view?.messages.length).toBe(4);
+  expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(false);
+  expect(sent).toEqual([]);
+});
+
 test("a block the app did not make changes nothing here", async () => {
   const { conversations, ignored, left } = standIn("join", "join", "tofu", false);
   expect(await conversations.block(ROOM as ConversationId)).toBe(false);

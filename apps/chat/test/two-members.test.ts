@@ -609,6 +609,44 @@ describe("block and report from chat", () => {
     expect(await conversationBetween(annChat, benChat, ben.userId)).toBeTruthy();
   }, 120_000);
 
+  test("12. a block from a profile keeps the conversation and stops messages both ways until the unblock", async () => {
+    const [amy, ken] = [newMember(), newMember()];
+    const [amyDevice, kenDevice] = await Promise.all([signIn(amy), signIn(ken)]);
+    const [{ conversations: amyChat }, { conversations: kenChat }] = await Promise.all([
+      setUp(amyDevice),
+      setUp(kenDevice),
+    ]);
+    const id = await conversationBetween(kenChat, amyChat, amy.userId);
+    expect(await amyChat.accept(id)).toBe(true);
+    await viewUntil(kenChat, id, "K's composer is on", (v) => v.composer === "on");
+    expect(await kenChat.send(id, "before the block")).toBe(true);
+    await viewUntil(amyChat, id, "A reads K", hasText("before the block"));
+
+    // As apps/api makes a block from a profile: no leave.
+    expect(await api.ignore(amy.localpart as Localpart, [ken.localpart as Localpart], true)).toBe(true);
+    const { view } = await viewUntil(amyChat, id, "A sees K blocked", (v) => v.composer === "blocked");
+    expect(texts(view)).toContain("before the block");
+    expect(await amyChat.send(id, "from the blocker")).toBe(false);
+    const forced = (device: Device, text: string) =>
+      device.client.sendTextMessage(id, text).then(
+        () => null,
+        (error: { httpStatus?: number; errcode?: string }) => ({ status: error.httpStatus, errcode: error.errcode }),
+      );
+    // The server refuses both ways, whatever a page sends.
+    expect(await forced(amyDevice, "from the blocker, forced")).toEqual({ status: 403, errcode: "M_FORBIDDEN" });
+    expect(await forced(kenDevice, "to the blocker")).toEqual({ status: 403, errcode: "M_FORBIDDEN" });
+    for (const device of [amyDevice, kenDevice])
+      for (const event of rawEvents(device, id))
+        if (event.status === EventStatus.NOT_SENT) device.client.cancelPendingEvent(event);
+
+    expect(await api.ignore(amy.localpart as Localpart, [ken.localpart as Localpart], false)).toBe(true);
+    await viewUntil(amyChat, id, "A's composer is on again", (v) => v.composer === "on");
+    expect(await amyChat.send(id, "after the unblock")).toBe(true);
+    await viewUntil(kenChat, id, "K reads A", hasText("after the unblock"));
+    expect(await kenChat.send(id, "back again")).toBe(true);
+    await viewUntil(amyChat, id, "A reads K", hasText("back again"));
+  }, 120_000);
+
   test("11. a report sends the reported message's decrypted text and the earlier ones the reporter chose", async () => {
     const [cat, dan] = [newMember(), newMember()];
     const [catDevice, danDevice] = await Promise.all([signIn(cat), signIn(dan)]);

@@ -11,6 +11,8 @@
   Sending clears the composer at once: the message shows "Sending…", then "Sent" while it is the newest, or "Not
   sent." with Try again (Figma desktop_sending, desktop_sent, desktop_failed). The unsent text lives in `drafts`, which
   the list keeps per conversation, so it outlasts a switch, a minimise and the menu.
+  With someone the member blocked (from their profile, which keeps the conversation), it says so, with Unblock on
+  unset.sh, and has no composer: the server takes no message either way.
   Blocking and reporting (the window's options, or "Report" under a message) show above the composer as verification
   does. A report sends only what the member picks: the message and up to 5 before it, as this browser decrypted them.
 -->
@@ -40,6 +42,7 @@
   let {
     conversations,
     names,
+    blocks,
     id,
     drafts,
     onDeclined,
@@ -47,6 +50,7 @@
   }: {
     conversations: Conversations;
     names: (chatId: string) => Promise<string | null>;
+    blocks: string | null;
     id: ConversationId;
     drafts: SvelteMap<ConversationId, string>;
     onDeclined: () => void;
@@ -307,6 +311,11 @@
         <Button variant="outline" size="sm" onclick={acceptKey}>They reset it, continue</Button>
       </Alert.Description>
     </Alert.Root>
+  {:else if view.composer === "blocked"}
+    <p class="border-t p-4 text-sm" aria-live="polite">
+      You blocked <PersonName {names} chatId={view.conversation.with} />. You can't message each other.
+      {#if blocks !== null}<a class="underline" href={blocks} target="_blank" rel="noopener">Unblock</a>{/if}
+    </p>
   {:else if view.composer !== "on"}
     <p class="border-t p-4 text-sm" aria-live="polite">
       {#if view.composer !== "waiting_for_encryption"}<PersonName {names} chatId={view.conversation.with} />{/if}

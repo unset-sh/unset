@@ -86,8 +86,12 @@ API empties it, after deleting every backup version below the current one by num
 - Message requests: `rc_invites.per_issuer` lets one person send 5 at once, then one every 30 minutes, since each
   can carry an intro; an account younger than 7 days sends at most 10 in any 24 hours (the module).
 - No request from someone the invitee blocked reaches them: Synapse keeps an invite from anyone on the invitee's
-  `m.ignored_user_list` out of their sync and push. It is taken as Synapse alone takes it, so the sender cannot tell a
-  block from a request nobody answered.
+  `m.ignored_user_list` out of their sync and push. It is taken as Synapse alone takes it, intro included (the module
+  never serves that intro), so the sender cannot tell a block from a request nobody answered. A blocker's request to
+  the person they blocked is refused.
+- A block stops messages both ways: in a conversation both joined, no message or reaction goes while either has the
+  other on `m.ignored_user_list` (the module reads Synapse's `ignored_users` table). The blocker's page shows "You
+  blocked <name>" instead of the composer.
 
 ### Blocks
 
@@ -100,7 +104,8 @@ chat tickets, which adds every member they blocked. A chat outage therefore leav
 missing only in chat until the blocker next opens chat; the same covers a member blocked before either had chat.
 From a conversation, the chat page asks the door for the block, then leaves the room, and lists no request from anyone
 ignored. Chosen over the API pushing a block list into a module table or the module asking the API at each invite: no
-new key, endpoint or table, and Synapse itself already drops an ignored user's invites and events from sync.
+new key, endpoint or table, and Synapse itself already drops an ignored user's invites and events from sync; the
+module reads the table Synapse keeps of it.
 
 No MSC3814 offline device: `experimental_features` is absent.
 

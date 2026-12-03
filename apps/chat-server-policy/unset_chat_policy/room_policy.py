@@ -11,7 +11,10 @@ An allowlist, failing closed: an exception in a callback rejects the request too
   once two people have one. Leave and ban count, so a room one person left never takes a newcomer.
 - An invite from someone the invitee ignores (`m.ignored_user_list`, which apps/api keeps in step with unset's blocks)
   is taken like any other, as Synapse takes it alone: Synapse keeps it out of the invitee's sync (handlers/sync.py)
-  and push (visibility.py), so the inviter cannot tell a block from a request nobody answered.
+  and push (visibility.py), so the inviter cannot tell a block from a request nobody answered. So is its intro, which
+  the intro resource then never serves. An invite from a blocker to the person they ignore is refused.
+- A block stops messages both ways: no message or reaction in a room whose two people are joined while either ignores
+  the other. Read from Synapse's `ignored_users` table, which it writes with the account data.
 - `user_may_invite` also throttles message requests from new accounts: an account younger than YOUNG_ACCOUNT_SECONDS
   sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_invites` limits everyone else.
 - `check_event_allowed` sees every event built for a local client, membership included:
@@ -98,6 +101,7 @@ INTRO_ROW = (
     " WHERE e.room_id = ? AND e.sender = ? AND e.type = 'm.room.encrypted' AND e.rejection_reason IS NULL"
     " AND NOT EXISTS (SELECT 1 FROM redactions r WHERE r.redacts = e.event_id) ORDER BY e.stream_ordering LIMIT 1"
 )
+IGNORES = "SELECT 1 FROM ignored_users WHERE ignorer_user_id = ? AND ignored_user_id = ?"
 DAY_SECONDS = 24 * 60 * 60
 YOUNG_ACCOUNT_SECONDS = 7 * DAY_SECONDS
 YOUNG_INVITES_PER_DAY = 10
@@ -173,6 +177,11 @@ def select_intro(txn: Cursor, room_id: str, sender: str) -> tuple[str, str] | No
     return (str(row[0]), str(row[1])) if row is not None else None
 
 
+def ignores(txn: Cursor, ignorer: str, ignored: str) -> bool:
+    txn.execute(IGNORES, (ignorer, ignored))
+    return txn.fetchone() is not None
+
+
 def count_invites(txn: Cursor, since_ms: int, sender: str) -> int:
     txn.execute(INVITES_SENT, (since_ms, sender))
     row = txn.fetchone()
@@ -226,6 +235,8 @@ class RoomPolicy:
     async def user_may_invite(self, inviter: str, invitee: str, room_id: str) -> Verdict:
         if await self.within_two(room_id, invitee) != NOT_SPAM:
             return Codes.FORBIDDEN
+        if await self.ignoring(inviter, invitee):
+            return Codes.FORBIDDEN
         return await self.young_quota(inviter)
 
     async def young_quota(self, inviter: str) -> Verdict:
@@ -259,8 +270,12 @@ class RoomPolicy:
             return Codes.FORBIDDEN
         members = {key: member.membership for (kind, key), member in state.items() if kind == MEMBER}
         if sorted(members.values()) == ["invite", "join"] and members.get(event.sender) == "join":
-            return await self.check_intro(event)
+            invitee = next(key for key, membership in members.items() if membership == "invite")
+            return await self.check_intro(event, invitee)
         if list(members.values()).count("join") != ROOM_SIZE:
+            return Codes.FORBIDDEN
+        other = next(key for key in members if key != event.sender)
+        if await self.ignoring(event.sender, other) or await self.ignoring(other, event.sender):
             return Codes.FORBIDDEN
         if event.type == REACTION:
             return await self.message_here(reaction_target(event.content), event.room_id)
@@ -270,12 +285,12 @@ class RoomPolicy:
             return await self.message_here(reply_target(event.content), event.room_id)
         return Codes.FORBIDDEN
 
-    async def check_intro(self, event: EventBase) -> Verdict:
+    async def check_intro(self, event: EventBase, invitee: str) -> Verdict:
         """The inviter's one intro to a pending request: bare Megolm, its ciphertext at most INTRO_CIPHERTEXT long."""
         content = event.content
         if event.type != ENCRYPTED or not is_megolm_content(content) or "m.relates_to" in content:
             return Codes.FORBIDDEN
-        if len(content["ciphertext"]) > INTRO_CIPHERTEXT:
+        if len(content["ciphertext"]) > INTRO_CIPHERTEXT or await self.ignoring(event.sender, invitee):
             return Codes.FORBIDDEN
         sent = await self.api.run_db_interaction("unset_chat_policy_intro", has_encrypted, event.room_id)
         return Codes.FORBIDDEN if sent else NOT_SPAM
@@ -286,6 +301,8 @@ class RoomPolicy:
         members = {key: member.membership for (kind, key), member in state.items() if kind == MEMBER}
         inviters = [key for key, membership in members.items() if membership == "join"]
         if members.get(user_id) != "invite" or len(members) != ROOM_SIZE or len(inviters) != 1:
+            return None
+        if await self.ignoring(user_id, inviters[0]):
             return None
         found = await self.api.run_db_interaction("unset_chat_policy_intro", select_intro, room_id, inviters[0])
         if found is None:
@@ -302,6 +319,9 @@ class RoomPolicy:
         if found is None or found[1] != event.sender:
             return Codes.FORBIDDEN
         return NOT_SPAM if found[0] in REDACTABLE else Codes.FORBIDDEN
+
+    async def ignoring(self, ignorer: str, ignored: str) -> bool:
+        return bool(await self.api.run_db_interaction("unset_chat_policy_ignores", ignores, ignorer, ignored))
 
     async def message_here(self, event_id: str | None, room_id: str) -> Verdict:
         found = None if event_id is None else await self.event_here(event_id, room_id)

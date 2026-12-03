@@ -248,6 +248,7 @@ export function createConversations(
       encryptionOn: await crypto.isEncryptionEnabledInRoom(room.roomId),
       verifiedChanged: status !== null && status.wasCrossSigningVerified() && !verified,
       keyChanged: other === "join" && (status === null || status.needsUserApproval),
+      blocked: ignored(found.with),
     });
     return { room, conversation: { ...found, verified }, composer };
   };

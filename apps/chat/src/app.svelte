@@ -237,6 +237,7 @@
       {openAt}
       {dock}
       {box}
+      blocks={webOrigin === null ? null : `${webOrigin}/settings/blocked`}
       bind:menu={menuOpen}
     />
     {#if !dock}

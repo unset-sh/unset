@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { ago, availableOf, composerOf, dayLabel, initials, unreadChats } from "./conversations.ts";
 
 test("nothing is sent before both people have joined, or while the other's key changed unaccepted", () => {
-  const facts = { encryptionOn: true, verifiedChanged: false, keyChanged: false };
+  const facts = { encryptionOn: true, verifiedChanged: false, keyChanged: false, blocked: false };
   expect(composerOf({ ...facts, mine: "invite", other: "join" })).toBe("request");
   expect(composerOf({ ...facts, mine: "join", other: "invite" })).toBe("waiting");
   expect(composerOf({ ...facts, mine: "join", other: "out" })).toBe("they_left");
@@ -14,6 +14,7 @@ test("nothing is sent before both people have joined, or while the other's key c
   );
   expect(composerOf({ ...facts, mine: "join", other: "out", verifiedChanged: true })).toBe("they_left");
   expect(composerOf({ ...facts, mine: "join", other: "join" })).toBe("on");
+  expect(composerOf({ ...facts, mine: "join", other: "join", blocked: true, keyChanged: true })).toBe("blocked");
 });
 
 test("only an invite-only, two-person Megolm room is a conversation", () => {

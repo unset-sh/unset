@@ -38,6 +38,7 @@ export type Message = {
  * - request: this member is invited; accept or decline first, and only the intro shows before that;
  * - waiting: the other person has not accepted this member's request yet; nothing can be sent until both are in;
  * - they_left: the other person left, or declined;
+ * - blocked: this member blocked the other person; the server takes no message either way until they unblock;
  * - waiting_for_encryption: this browser's encryption is not on for the room yet;
  * - verified_changed: the member verified the other person, and their identity changed since: nothing is sent until
  *   the member withdraws that verification on purpose (withdrawVerification), which accepts the new identity unverified;
@@ -48,7 +49,14 @@ export type Message = {
  * - on: the composer sends.
  */
 export type Composer =
-  "request" | "waiting" | "they_left" | "waiting_for_encryption" | "verified_changed" | "key_changed" | "on";
+  | "request"
+  | "waiting"
+  | "they_left"
+  | "blocked"
+  | "waiting_for_encryption"
+  | "verified_changed"
+  | "key_changed"
+  | "on";
 
 export function composerOf(facts: {
   readonly mine: "join" | "invite";
@@ -56,9 +64,11 @@ export function composerOf(facts: {
   readonly encryptionOn: boolean;
   readonly verifiedChanged: boolean;
   readonly keyChanged: boolean;
+  readonly blocked: boolean;
 }): Composer {
   if (facts.mine === "invite") return "request";
   if (facts.other === "out") return "they_left";
+  if (facts.blocked) return "blocked";
   if (facts.other === "invite") return "waiting";
   if (facts.verifiedChanged) return "verified_changed";
   if (facts.keyChanged) return "key_changed";
