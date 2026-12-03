@@ -148,7 +148,7 @@ docker create --name unset-local-chat-rustfs-1 --restart=unless-stopped --tmpfs=
   "$(mount "$PWD/$rustfs/healthcheck.sh" /usr/local/bin/rustfs-healthcheck)" \
   --health-cmd=/usr/local/bin/rustfs-healthcheck --health-interval=5s --health-timeout=5s --health-retries=10 \
   "$rustfs_image" > /dev/null
-docker network connect unset-local_media-delete unset-local-chat-rustfs-1
+docker network connect --alias=rustfs unset-local_media-delete unset-local-chat-rustfs-1
 docker start unset-local-chat-rustfs-1 > /dev/null
 healthy unset-local-chat-rustfs-1
 
