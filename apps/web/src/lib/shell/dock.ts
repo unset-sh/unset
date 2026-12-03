@@ -109,7 +109,12 @@ export function dmTarget(href: string, chatOrigin: string): string | null {
   if (!URL.canParse(href)) return null;
   const url = new URL(href);
   if (url.origin !== chatOrigin || !url.pathname.startsWith("/dm/")) return null;
-  const did = decodeURIComponent(url.pathname.slice("/dm/".length));
+  let did: string;
+  try {
+    did = decodeURIComponent(url.pathname.slice("/dm/".length));
+  } catch {
+    return null;
+  }
   return DID.test(did) ? did : null;
 }
 

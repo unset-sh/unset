@@ -25,6 +25,8 @@ function memberOf(locals: App.Locals): Member {
 }
 
 /** A gone session clears the cookie and goes to sign in; any other refusal is the text the page shows. */
+const NAMED_PEOPLE = 50;
+
 function shown(refusal: Refusal, cookies: Cookies): string {
   if (refusal.sessionEnded) {
     dropCookie(cookies, "session");
@@ -45,10 +47,12 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       .accounts.chosen(member.token, locals.deadline)
       .catch(() => null),
   ]);
-  // Each person picked, named from their public profile; one that cannot be read shows by DID.
+  // Each person picked, named from their public profile; one that cannot be read shows by DID, as does everyone past
+  // the first NAMED_PEOPLE, so a long list costs a bounded number of profile reads on every load.
   const people = chosen?.ok
     ? await Promise.all(
-        chosen.members.map(async (did) => {
+        chosen.members.map(async (did, index) => {
+          if (index >= NAMED_PEOPLE) return { did, name: did, handle: undefined };
           const read = await services()
             .accounts.publicProfile(did, locals.deadline)
             .catch(() => null);
@@ -101,7 +105,10 @@ export const actions: Actions = {
     const found = await services()
       .accounts.identity(actor, memberOf(locals).token, locals.deadline)
       .catch(() => null);
-    if (found === null || !found.ok) return fail(404, { chosenError: `No account was found for ${actor}.` });
+    if (found === null) return fail(503, { chosenError: messageOf("graph.unavailable") });
+    if (!found.ok && found.code !== "http.not_found")
+      return fail(ERROR_CODES[found.code].status, { chosenError: shown(found, cookies) });
+    if (!found.ok) return fail(404, { chosenError: `No account was found for ${actor}.` });
     const did = found.did;
     return choose(locals, cookies, (current) => [...new Set([...current, did])]);
   },

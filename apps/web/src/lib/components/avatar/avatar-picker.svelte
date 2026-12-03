@@ -54,7 +54,13 @@
       await invalidateAll();
       return true;
     }
-    const code = response === null ? "" : (await response.text().catch(() => "")).trim();
+    // Without a session the gate redirects to /login, which a manual-redirect fetch sees as an opaque redirect.
+    const code =
+      response === null
+        ? ""
+        : response.type === "opaqueredirect"
+          ? "login.session_ended"
+          : (await response.text().catch(() => "")).trim();
     status = messageOf(isErrorCode(code) ? code : "picture.unavailable");
     return false;
   }
@@ -186,6 +192,8 @@
     return () => target.removeEventListener("wheel", zoomWith);
   };
 
+  $effect(() => () => editing?.preview.close());
+
   /** Leaves the editor, freeing its picture. */
   function stop() {
     editing?.preview.close();
@@ -223,8 +231,11 @@
 
   async function reset() {
     busy = true;
-    await choose(null);
-    busy = false;
+    try {
+      await choose(null);
+    } finally {
+      busy = false;
+    }
   }
 </script>
 

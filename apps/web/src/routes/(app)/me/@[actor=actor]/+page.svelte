@@ -947,8 +947,10 @@
       redirect: "manual",
     }).catch(() => null);
     const label = PRIVACY_NAMES.find(([value]) => value === level)?.[1] ?? "";
-    if (response?.ok) {
-      const card = (await response.json()) as { cid: string; visibility?: CardPrivacy };
+    const card = response?.ok
+      ? ((await response.json().catch(() => null)) as { cid: string; visibility?: CardPrivacy } | null)
+      : null;
+    if (card !== null) {
       draft.cid = card.cid;
       draft.visibility = card.visibility ?? null;
       void announce(
@@ -956,7 +958,12 @@
       );
       return;
     }
-    const code = response === null ? "" : (await response.text().catch(() => "")).trim();
+    const code =
+      response === null || response.ok
+        ? ""
+        : response.type === "opaqueredirect"
+          ? "login.session_ended"
+          : (await response.text().catch(() => "")).trim();
     // The sign-in predates the space permission (adapters/atproto/oauth/scopes.ts SPACE_SCOPE).
     if (code === "profile.sign_in_again") {
       void announce("Private cards need a fresh sign-in. Sign in again, then choose who sees it.");

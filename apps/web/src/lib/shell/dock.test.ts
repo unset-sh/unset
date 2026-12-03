@@ -89,6 +89,7 @@ describe("links", () => {
   test("a_message_link_round_trips_and_nothing_else_is_one", () => {
     expect(dmTarget(dmHref(CHAT, DID), CHAT)).toBe(DID);
     expect(dmTarget(`https://unset.sh/dm/${DID}`, CHAT)).toBeNull();
+    expect(dmTarget(`${CHAT}/dm/%E0`, CHAT)).toBeNull();
     expect(dmTarget(`${CHAT}/`, CHAT)).toBeNull();
     expect(dmTarget(`${CHAT}/dm/not-a-did`, CHAT)).toBeNull();
   });
