@@ -55,3 +55,25 @@ describe("publishing a page for an audience", () => {
     expect(chosen.writes).toEqual([]);
   });
 });
+
+describe("cards for an audience on a public page", () => {
+  test("a card for friends goes to the friends' space while the page stays public", async () => {
+    const source = store(
+      {
+        $type: "sh.unset.actor.page",
+        cards: [{ uri: uri("f"), visibility: "friends" }],
+        createdAt: "2026-12-02T00:00:00.000Z",
+      },
+      { f: { $type: "sh.unset.card", text: "F" } },
+    );
+    const followers = store(null);
+    const friends = store(null);
+    const chosen = store(null);
+    await publishAudience(DID, "public", {
+      private: source.repo,
+      audiences: { followers: followers.repo, friends: friends.repo, chosen: chosen.repo },
+    });
+    expect(friends.writes[0]?.map((w) => `${w.op} ${w.rkey}`)).toEqual(["create f", "create self"]);
+    expect(followers.writes).toEqual([]);
+  });
+});

@@ -1,8 +1,8 @@
-// A page for followers, friends or the people chosen, published where the protocol enforces who reads it: a copy of the
-// member's private page and its cards in that audience's member space (sh.unset.space.followers, .friends, .chosen),
-// whose member list the space host checks on every read. The member edits in their private space as for any page that
-// is not public; this copies the result. A card the member keeps narrower than the page (only them, or signed-in
-// members) is left out. shortcut: a card's pictures stay in the private space, so viewers see the card without them;
+// Cards for followers, friends or the people chosen, published where the protocol enforces who reads them: each
+// audience's member space (sh.unset.space.followers, .friends, .chosen) holds a copy of the page listing the cards
+// that audience sees, whether the whole page is for it or only some cards are, and the space host checks its member
+// list on every read. The member edits in their private space as for any card that is not public; this copies the
+// result. shortcut: a card's pictures stay in the private space, so viewers see the card without them;
 // copy the image records with it when pictures in audience pages are wanted.
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
@@ -38,8 +38,8 @@ function replacement(
 }
 
 /**
- * Copies the member's private page into the space of `audience`, and empties the other audience spaces, so only the
- * chosen audience reads it. Answers false when a store could not be read or written; the next save tries again.
+ * Copies into each audience's space the cards whose level, against the page's `visibility`, is that audience, and
+ * empties a space that has none. Answers false when a store could not be read or written; the next save tries again.
  */
 export async function publishAudience(
   did: Did,
@@ -65,17 +65,17 @@ export async function publishAudience(
         return ref === undefined ? [] : [ref.rkey];
       }),
     );
+    const source = await stores.private.loadPage(did);
+    if (!source.ok) return false;
+    const entries: readonly Entry[] = ((parsedPage(source.value)?.cards ?? []) as readonly Entry[]).filter(
+      (entry) => cardVisibility(visibility, entry.visibility) === audience,
+    );
     let writes: DocumentWrite[];
-    if (audience !== visibility) {
+    if (entries.length === 0 && audience !== visibility) {
       if (held.value === null) continue;
       writes = [...heldCards].map((rkey): DocumentWrite => ({ op: "delete", collection: CARD_COLLECTION, rkey }));
       writes.push({ op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE });
     } else {
-      const source = await stores.private.loadPage(did);
-      if (!source.ok) return false;
-      const entries: readonly Entry[] = ((parsedPage(source.value)?.cards ?? []) as readonly Entry[]).filter(
-        (entry) => cardVisibility(visibility, entry.visibility) === visibility,
-      );
       const cards = new Map<string, Readonly<Record<string, unknown>>>();
       for (const entry of entries) {
         const ref = entry.uri === undefined ? undefined : cardRef(did, String(entry.uri));

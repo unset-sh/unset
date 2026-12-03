@@ -987,7 +987,9 @@ declare function routes(): {
                     params: {
                         actor: string;
                     };
-                    query: {};
+                    query: {
+                        as?: "chosen" | "followers" | "friends" | "me" | "public";
+                    };
                     headers: {};
                     response: {
                         200: {

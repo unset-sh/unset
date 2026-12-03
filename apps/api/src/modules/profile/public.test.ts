@@ -286,3 +286,41 @@ describe("how the public page meets search", () => {
     ).toEqual({ indexable: false });
   });
 });
+
+describe("the owner's Preview as", () => {
+  const FOLLOWERS = { kind: "text", text: "For followers" } as const;
+  const PUBLIC = { kind: "text", text: "Public" } as const;
+  const preview = async (visibility: "public" | "followers", as: string, viewer = DID) => {
+    const app = internalApi(
+      testDeps({
+        publicProfiles: {
+          read: async () => ({
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: visibility === "public" ? [PUBLIC] : [],
+            visibility,
+          }),
+        },
+        discoverability: noChoices,
+        privatePages: {
+          read: async (_did, keep) => ({ ok: true, cards: keep({ visibility: "followers" }) ? [FOLLOWERS] : [] }),
+        },
+        sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
+        authorizer: { may: async () => "deny" },
+      }),
+    );
+    const response = await app.handle(new Request(`http://backend/users/${DID}/profile?as=${as}`));
+    return (await response.json()) as { cards: unknown[]; restricted?: true };
+  };
+
+  test("followers see the public cards and theirs; the public sees only the public ones", async () => {
+    expect((await preview("public", "followers")).cards).toEqual([PUBLIC, FOLLOWERS]);
+    expect((await preview("public", "public")).cards).toEqual([PUBLIC]);
+    expect((await preview("public", "friends")).cards).toEqual([PUBLIC]);
+  });
+
+  test("a page for followers is locked to any other audience", async () => {
+    expect(await preview("followers", "friends")).toMatchObject({ cards: [], restricted: true });
+    expect((await preview("followers", "followers")).cards).toEqual([FOLLOWERS]);
+  });
+});

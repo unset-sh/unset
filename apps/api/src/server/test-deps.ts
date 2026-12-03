@@ -187,7 +187,8 @@ export function testDeps(
     searchPeople: unused("searchPeople"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },
-    audiencePages: { read: unused("audiencePages.read") },
+    // No audience space admits a viewer unless a test says so.
+    audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: { publish: async () => true },
     preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },

@@ -12,6 +12,7 @@ import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   ActorParam,
+  PreviewQuery,
   EditRefused,
   ProfileBody,
   PublicProfileBody,
@@ -25,6 +26,7 @@ import {
 } from "./model.ts";
 import type { AudiencePagesPort, MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
+import type { PublicCard } from "../../domains/profile/public-page.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -155,6 +157,7 @@ export function profileRoutes({
         // private cards is decided in the handler, per caller, by the authorizer.
         public: true,
         params: ActorParam,
+        query: PreviewQuery,
         response: {
           200: PublicProfileBody,
           403: UNTRUSTED_ORIGIN,
@@ -180,7 +183,7 @@ export function profileRoutes({
           tags: ["profile"],
         },
       },
-      async ({ params, request, status }) => {
+      async ({ params, query, request, status }) => {
         const result = await publicProfiles.read(params.actor);
         if (result.ok) {
           const { profile, visibility } = result;
@@ -202,6 +205,16 @@ export function profileRoutes({
           const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
           const principal = principalOf(viewer === null ? null : { did: viewer.did });
+          // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
+          // the space hosts follow, so the preview cannot show more than they would.
+          if (isOwner && query.as !== undefined && query.as !== "me") {
+            const as = query.as;
+            if (visibility !== "public" && visibility !== as) return { ...shown, cards: [], restricted: true as const };
+            if (as === "public") return { ...shown, cards: [...result.cards] };
+            const extra = await privatePages.read(owner, (ref) => cardVisibility(visibility, ref.visibility) === as);
+            if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
+            return { ...shown, cards: [...(visibility === "public" ? result.cards : []), ...extra.cards] };
+          }
           // A page for followers, friends or the people chosen is read from that audience's space as the viewer: the
           // owner's space host admits them or not. The owner reads their own below.
           if (isAudience(visibility) && !isOwner) {
@@ -220,13 +233,23 @@ export function profileRoutes({
           // A visitor never sees a private card, so their read stays on the public records alone.
           if (viewer === null) return { ...shown, cards: [...result.cards] };
           const members = isOwner || (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";
-          if (!members) return { ...shown, cards: [...result.cards] };
+          // A public page's cards for followers, friends or the people chosen, read from those spaces as the viewer;
+          // a space that does not admit them adds nothing. shortcut: three reads on every signed-in visit; skip the
+          // ones the owner holds no cards for once the page record says which audiences it uses.
+          const audienceCards: PublicCard[] = [];
+          if (visibility === "public" && !isOwner) {
+            for (const audience of ["followers", "friends", "chosen"] as const) {
+              const page = await audiencePages.read(viewer.did as Did, owner, audience);
+              if (page.ok) audienceCards.push(...page.cards);
+            }
+          }
+          if (!members) return { ...shown, cards: [...result.cards, ...audienceCards] };
           // The owner sees every private card; a member, those marked for signed-in members within the page's level.
           const extra = await privatePages.read(
             owner,
             (ref) => isOwner || cardVisibility(visibility, ref.visibility) === "signed-in",
           );
-          return { ...shown, cards: [...result.cards, ...(extra.ok ? extra.cards : [])] };
+          return { ...shown, cards: [...result.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])] };
         }
         // A member who has not saved a profile or a page yet still has one: their handle, nothing else, and public.
         if (result.reason === "no_records") {

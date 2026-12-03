@@ -14,6 +14,10 @@ import { closed, Layout } from "../../server/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
 export const ActorParam = closed({ actor: t.String({ minLength: 1, maxLength: 2048 }) });
+/** The owner's "Preview as": the page as that audience reads it. Ignored for anyone but the owner. */
+export const PreviewQuery = t.Object({
+  as: t.Optional(t.UnionEnum(["public", "followers", "friends", "chosen", "me"])),
+});
 
 /** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
 export const ProfileBody = closed({
