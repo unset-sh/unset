@@ -416,10 +416,6 @@ const graph = createGraph({
   foreign: createForeignSpaceWrites(pdsCall),
   members: memberLists,
   reader: spaceReader,
-  followsOpen: async (did) => {
-    const read = await memberPreferences.get(did);
-    return read.ok && read.preferences.follows === "anyone";
-  },
   isMember: (did) => createMembers(pool).has(did),
   // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
   tell: async (to, reason, about) => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
@@ -9,6 +10,7 @@
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
+  import ShareButton from "#lib/components/profile/share-button.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
   import type { PageProps } from "./$types";
@@ -40,7 +42,9 @@
     avatar={data.profile.avatar}
     message={blocked ? undefined : (message ?? undefined)}
   />
-  {#if data.relations !== null}
+  {#if data.relations === null}
+    <div class="flex items-center gap-2"><ShareButton url={page.url.href} name={data.name} /></div>
+  {:else}
     <div class="flex flex-wrap items-center gap-2">
       {#if blocked}
         <p class="text-muted-foreground text-sm">
@@ -58,6 +62,7 @@
           error={form && "error" in form && form.kind !== "report" ? form.error : undefined}
         />
       {/if}
+      <ShareButton url={page.url.href} name={data.name} />
       <div class="ms-auto">
         <SafetyMenu
           did={data.profile.did}

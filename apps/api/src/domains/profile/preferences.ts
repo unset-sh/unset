@@ -1,6 +1,6 @@
 // The member's choices every app acting for them should honour: sh.unset.actor.preferences/self in their private space
 // (lexicons/sh/unset/actor/preferences.json). Read with the lexicon's defaults, so a missing record or field means the
-// same to every app: follows need approval, anyone may send a friend request, the follower count is the member's
+// same to every app: anyone may send a friend request, the follower count is the member's
 // alone, and follows and friendships stay private.
 
 import type { Did } from "../identity/index.ts";
@@ -14,7 +14,6 @@ export const AUDIENCES = ["public", "followers", "friends", "chosen", "only-me"]
 export type Audience = (typeof AUDIENCES)[number];
 
 export type Preferences = {
-  readonly follows: "anyone" | "approval";
   readonly friendRequests: "anyone" | "followers" | "nobody";
   readonly followerCount: Audience;
   readonly publicFollows: boolean;
@@ -32,7 +31,6 @@ const oneOf = <T extends string>(value: unknown, known: readonly T[], otherwise:
 export function readPreferences(stored: unknown): Preferences {
   const friendRequests = field(stored, "friendRequests");
   return {
-    follows: oneOf(field(stored, "follows"), ["anyone", "approval"], "approval"),
     // Absent means anyone; a value this version does not know means nobody.
     friendRequests:
       friendRequests === undefined ? "anyone" : oneOf(friendRequests, ["anyone", "followers", "nobody"], "nobody"),

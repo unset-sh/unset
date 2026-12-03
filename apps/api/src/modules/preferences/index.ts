@@ -36,7 +36,7 @@ export function preferencesRoutes({ sessions, preferences, authorizer }: Prefere
           summary: "The caller's preferences",
           description:
             "Read from the caller's `sh.unset.actor.preferences/self` in their private space. No record, or no " +
-            "field, means the lexicon's default: follows need approval, anyone may send a friend request, the " +
+            "field, means the lexicon's default: anyone may send a friend request, the " +
             "follower count is shown to the member alone, and follows and friendships stay private.",
           tags: ["preferences"],
         },

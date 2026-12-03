@@ -113,7 +113,6 @@ export type ListedMember = { readonly did: string; readonly handle?: string };
 /** A passkey or security key, as the Security page lists it. */
 /** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
 export type Preferences = {
-  readonly follows: "anyone" | "approval";
   readonly friendRequests: "anyone" | "followers" | "nobody";
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;

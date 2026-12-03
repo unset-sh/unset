@@ -1,12 +1,12 @@
 <!--
-  A visitor's follow and friendship with the member whose page this is (flow 5): one primary action to ask to follow,
-  a "Requested" badge with a way to withdraw while the member has not answered, and the friendship as a quieter
-  second action. Plain forms: each posts to the page and the page shows the new state, with or without script.
+  A visitor's follow and friendship with the member whose page this is, as icon buttons (Alex, 2026-12-03). Anyone may
+  follow anyone: Follow is made at once, and Following undoes it. A friendship is asked for: Add friend sends the
+  request, the clock withdraws it while it waits, and Friends ends it. Plain forms: each posts to the page and the
+  page shows the new state, with or without script; each button's name and tooltip say what it does.
 -->
 <script lang="ts">
   import { enhance } from "$app/forms";
-  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
 
   type Relation = "none" | "pending" | "accepted";
   let {
@@ -18,35 +18,27 @@
   }: { did: string; name: string; follow: Relation; friend: Relation; error?: string | undefined } = $props();
 </script>
 
-<div class="flex flex-wrap items-center gap-2">
-  <form method="POST" action="?/follow" use:enhance class="contents">
-    <input type="hidden" name="did" value={did} />
-    {#if follow === "none"}
-      <input type="hidden" name="ask" value="1" />
-      <Button type="submit" size="sm">Request to follow</Button>
-    {:else if follow === "pending"}
-      <Badge variant="secondary">Requested</Badge>
-      <Button type="submit" variant="ghost" size="sm" aria-label="Cancel your request to follow {name}"
-        >Cancel request</Button
-      >
-    {:else}
-      <Button type="submit" variant="outline" size="sm" aria-label="Unfollow {name}">Following</Button>
-    {/if}
-  </form>
-  <form method="POST" action="?/friend" use:enhance class="contents">
-    <input type="hidden" name="did" value={did} />
-    {#if friend === "none"}
-      <input type="hidden" name="ask" value="1" />
-      <Button type="submit" variant="ghost" size="sm">Add friend</Button>
-    {:else if friend === "pending"}
-      <Button type="submit" variant="ghost" size="sm" aria-label="Cancel your friend request to {name}"
-        >Friend request sent · Cancel</Button
-      >
-    {:else}
-      <Button type="submit" variant="ghost" size="sm" aria-label="End your friendship with {name}">Friends</Button>
-    {/if}
-  </form>
-  {#if error}
-    <p role="status" class="text-destructive w-full text-sm">{error}</p>
+<form method="POST" action="?/follow" use:enhance class="contents">
+  <input type="hidden" name="did" value={did} />
+  {#if follow === "none"}
+    <input type="hidden" name="ask" value="1" />
+    <IconButton type="submit" icon="tabler:user-plus" label="Follow {name}" variant="default" />
+  {:else}
+    <!-- A follow still pending from an earlier version reads the same: unfollowing withdraws it. -->
+    <IconButton type="submit" icon="tabler:user-check" label="Following {name}. Unfollow" variant="secondary" />
   {/if}
-</div>
+</form>
+<form method="POST" action="?/friend" use:enhance class="contents">
+  <input type="hidden" name="did" value={did} />
+  {#if friend === "none"}
+    <input type="hidden" name="ask" value="1" />
+    <IconButton type="submit" icon="tabler:heart" label="Ask {name} to be friends" variant="ghost" />
+  {:else if friend === "pending"}
+    <IconButton type="submit" icon="tabler:clock" label="Friend request sent. Cancel it" variant="ghost" />
+  {:else}
+    <IconButton type="submit" icon="tabler:users" label="Friends with {name}. End the friendship" variant="secondary" />
+  {/if}
+</form>
+{#if error}
+  <p role="status" class="text-destructive w-full text-sm">{error}</p>
+{/if}

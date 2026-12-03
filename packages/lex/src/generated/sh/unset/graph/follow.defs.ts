@@ -10,7 +10,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. An account that approves its followers answers a request first (sh.unset.graph.followRequest); until then the writer's follow is pending. The record key is the subject's DID, so there is at most one per account. */
+/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. Anyone may follow anyone: the follow holds as soon as it is written, and the followed account lists the writer among its followers. The record key is the subject's DID, so there is at most one per account. */
 type Main = {
   $type: 'sh.unset.graph.follow'
 
@@ -32,7 +32,7 @@ type Main = {
 
 export type { Main }
 
-/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. An account that approves its followers answers a request first (sh.unset.graph.followRequest); until then the writer's follow is pending. The record key is the subject's DID, so there is at most one per account. */
+/** The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. Anyone may follow anyone: the follow holds as soon as it is written, and the followed account lists the writer among its followers. The record key is the subject's DID, so there is at most one per account. */
 const main = /*#__PURE__*/ l.record<'any', Main>(
   'any',
   $nsid,

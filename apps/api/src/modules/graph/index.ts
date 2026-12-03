@@ -44,6 +44,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
     case "session_ended":
       return send(401, problem(401, failure));
     case "scope_missing":
+    case "blocked":
       return send(403, problem(403, failure));
     case "inbox_missing":
       return send(409, problem(409, failure));
@@ -178,11 +179,11 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         params: KindParams,
         response: { 200: StateBody, ...refusals },
         detail: {
-          summary: "Ask to follow an account, or to be friends",
+          summary: "Follow an account, or ask to be friends",
           description:
-            "Leaves a request in the account's inbox and keeps the caller's side as pending; the account answers it " +
-            "when it opens its inbox. Already accepted answers `accepted` and asks nothing. An account that has not " +
-            "opened unset since requests came in has no inbox yet: `inbox_missing`.",
+            "A follow is made at once: anyone may follow anyone, unless the account blocked the caller (`blocked`). " +
+            "A friendship is asked for: the request waits in the account's inbox and the caller's side is pending " +
+            "until it answers. An account that never used unset has no inbox: `inbox_missing`.",
           tags: ["graph"],
         },
       },

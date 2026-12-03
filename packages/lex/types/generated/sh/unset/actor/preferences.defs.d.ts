@@ -6,10 +6,6 @@ export { $nsid };
 type Main = {
     $type: 'sh.unset.actor.preferences';
     /**
-     * Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent, or an unknown value, means approval.
-     */
-    follows?: 'anyone' | 'approval' | l.UnknownString;
-    /**
      * Who may send a friend request, as chat.bsky.actor.declaration words who may start a chat. Absent means anyone; an unknown value means nobody.
      */
     friendRequests?: 'anyone' | 'followers' | 'nobody' | l.UnknownString;
@@ -50,7 +46,6 @@ export declare const $isTypeOf: <TValue extends {
 }>(value: TValue) => value is l.TypedRecord<"sh.unset.actor.preferences", TValue>;
 export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
-        follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
         friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
         followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
         publicFollows?: boolean
@@ -73,7 +68,6 @@ export declare const $build: {
         $type: "sh.unset.actor.preferences";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
-        follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
         friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
         followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
         publicFollows?: boolean
@@ -97,7 +91,6 @@ export declare const $build: {
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean
@@ -121,7 +114,6 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean
@@ -144,7 +136,6 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     $type: "sh.unset.actor.preferences";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean
@@ -167,7 +158,6 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     $type: "sh.unset.actor.preferences";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean
@@ -190,7 +180,6 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     $type: "sh.unset.actor.preferences";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean
@@ -213,7 +202,6 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     $type: "sh.unset.actor.preferences";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean
@@ -236,7 +224,6 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     $type: "sh.unset.actor.preferences";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean
@@ -259,7 +246,6 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     $type: "sh.unset.actor.preferences";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
-    follows?: ("anyone" | "approval" | l.UnknownString) | undefined;
     friendRequests?: ("anyone" | "followers" | "nobody" | l.UnknownString) | undefined;
     followerCount?: ("public" | "followers" | "friends" | "chosen" | "only-me" | l.UnknownString) | undefined;
     publicFollows?: boolean

@@ -46,7 +46,7 @@ describe("/me/preferences", () => {
       }),
     );
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ follows: "anyone", followerCount: "chosen", publicFollows: true });
+    expect(await response.json()).toMatchObject({ followerCount: "chosen", publicFollows: true });
     expect(stored()).toMatchObject({ theme: "light", followerCount: "chosen" });
   });
 

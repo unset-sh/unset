@@ -5,8 +5,6 @@ import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
 const fields = {
-  /** Who becomes a follower: at once, or after the member approves. */
-  follows: t.UnionEnum(["anyone", "approval"]),
   /** Who may send a friend request. */
   friendRequests: t.UnionEnum(["anyone", "followers", "nobody"]),
   /** Who apps may show the follower count to. */

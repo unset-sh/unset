@@ -9,12 +9,6 @@
       "record": {
         "type": "object",
         "properties": {
-          "follows": {
-            "type": "string",
-            "maxLength": 32,
-            "knownValues": ["anyone", "approval"],
-            "description": "Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent, or an unknown value, means approval."
-          },
           "friendRequests": {
             "type": "string",
             "maxLength": 32,

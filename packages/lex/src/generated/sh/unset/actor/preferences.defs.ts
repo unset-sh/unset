@@ -15,11 +15,6 @@ type Main = {
   $type: 'sh.unset.actor.preferences'
 
   /**
-   * Who becomes a follower: `anyone` at once, or only after the account approves the request. Absent, or an unknown value, means approval.
-   */
-  follows?: 'anyone' | 'approval' | l.UnknownString
-
-  /**
    * Who may send a friend request, as chat.bsky.actor.declaration words who may start a chat. Absent means anyone; an unknown value means nobody.
    */
   friendRequests?: 'anyone' | 'followers' | 'nobody' | l.UnknownString
@@ -63,12 +58,6 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
   'literal:self',
   $nsid,
   /*#__PURE__*/ l.object({
-    follows: /*#__PURE__*/ l.optional(
-      /*#__PURE__*/ l.string<{
-        maxLength: 32
-        knownValues: ['anyone', 'approval']
-      }>({ maxLength: 32 }),
-    ),
     friendRequests: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32

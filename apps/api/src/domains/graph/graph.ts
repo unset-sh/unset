@@ -30,6 +30,7 @@ export type Kind = "follow" | "friend";
 export type State = "none" | "pending" | "accepted";
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
 export type TellReason =
+  | "new_follower"
   | "follow_request"
   | "friend_request"
   | "follow_accepted"
@@ -93,8 +94,6 @@ export type GraphPorts = {
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
   };
-  /** Whether the member takes followers at once. */
-  readonly followsOpen: (did: Did) => Promise<boolean>;
   /** Whether the account uses unset, so it has an inbox a request can reach. */
   readonly isMember: (did: Did) => Promise<boolean>;
   /**
@@ -108,7 +107,7 @@ export type GraphPorts = {
   readonly now: () => string;
 };
 
-export type Failure = StoreFailure | "inbox_missing" | "self";
+export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
@@ -138,6 +137,28 @@ export function createGraph(ports: GraphPorts) {
     if (!blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null) return;
     await ports.tell(to, reason, about).catch(() => undefined);
   };
+
+  /** A follow, made at once on both sides unless `other` blocked the member. */
+  async function follow(me: Did, other: Did): Promise<Outcome<State>> {
+    if (!(await ports.isMember(other))) return fail("inbox_missing");
+    const blocked = await own.get(other, BLOCK, me);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return fail("blocked");
+    const current = await side(me, other, "follow");
+    if (!current.ok) return current;
+    if (current.value === "accepted") return current;
+    const admitted = await members.add(other, "sh.unset.space.followers", [me]);
+    if (!admitted.ok) return fail(admitted.failure);
+    const kept = await own.put(me, FOLLOW, other, {
+      $type: FOLLOW,
+      subject: other,
+      state: "accepted",
+      createdAt: now(),
+    });
+    if (!kept.ok) return fail(kept.failure);
+    await tell(other, "new_follower", me);
+    return { ok: true, value: "accepted" };
+  }
 
   const notify = async (from: Did, to: Did, kind: NoticeKind) => {
     const left = await foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
@@ -169,9 +190,14 @@ export function createGraph(ports: GraphPorts) {
   return {
     side,
 
-    /** Asks `other` to accept a follow or a friendship; writes the member's own side as pending. */
+    /**
+     * Follows `other`, or asks them to be friends. Anyone may follow anyone (Alex, 2026-12-03): the follow is made at
+     * once, `other`'s followers list included, with `other`'s own grant, unless `other` blocked the member. A
+     * friendship is asked for, and holds once `other` approves: the member's side waits as pending.
+     */
     async ask(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
       if (me === other) return fail("self");
+      if (kind === "follow") return follow(me, other);
       // An account that never used unset has no inbox: the request would be kept but never read.
       if (!(await ports.isMember(other))) return fail("inbox_missing");
       const current = await side(me, other, kind);
@@ -192,7 +218,7 @@ export function createGraph(ports: GraphPorts) {
         createdAt,
       });
       if (!kept.ok) return fail(kept.failure);
-      await tell(other, kind === "follow" ? "follow_request" : "friend_request", me);
+      await tell(other, "friend_request", me);
       return { ok: true, value: "pending" };
     },
 
@@ -200,6 +226,11 @@ export function createGraph(ports: GraphPorts) {
     async end(me: Did, other: Did, kind: Kind): Promise<Outcome> {
       const current = await side(me, other, kind);
       if (!current.ok) return current;
+      if (kind === "follow" && current.value === "accepted") {
+        // Off the followers list at once, with `other`'s grant; the notice keeps any other app in step.
+        const dropped = await members.remove(other, "sh.unset.space.followers", [me]);
+        if (!dropped.ok) return fail(dropped.failure);
+      }
       const withdrawn = await foreign.remove(me, spaceOf(other, INBOX), REQUEST[kind], "self");
       if (!withdrawn.ok && withdrawn.failure !== "failed") return fail(withdrawn.failure);
       if (current.value === "accepted") {
@@ -262,7 +293,8 @@ export function createGraph(ports: GraphPorts) {
       const space = spaceOf(me, INBOX);
       const writers = await reader.writers(me, space);
       if (!writers.ok) return fail(writers.reason === "unavailable" ? "pds_unreachable" : "failed");
-      const open = await ports.followsOpen(me);
+      // Follows need no answer: a request left by an older version is approved on the way.
+      const open = true;
       const shut = await hidden(me);
       if (!shut.ok) return shut;
       const { blocked, muted } = shut.value;

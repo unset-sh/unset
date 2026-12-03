@@ -225,6 +225,7 @@ const GRAPH = {
   invalid_request: "graph.unavailable",
   self: "graph.unavailable",
   inbox_missing: "graph.inbox_missing",
+  blocked: "graph.blocked",
   not_found: "http.not_found",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",

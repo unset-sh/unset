@@ -2277,7 +2277,6 @@ declare function routes(): {
                 headers: {};
                 response: {
                     200: {
-                        follows: "anyone" | "approval";
                         friendRequests: "anyone" | "followers" | "nobody";
                         followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
                         publicFollows: boolean;
@@ -2345,7 +2344,6 @@ declare function routes(): {
             };
             patch: {
                 body: {
-                    follows?: "anyone" | "approval";
                     friendRequests?: "anyone" | "followers" | "nobody";
                     followerCount?: "chosen" | "followers" | "friends" | "only-me" | "public";
                     publicFollows?: boolean;
@@ -2356,7 +2354,6 @@ declare function routes(): {
                 headers: {};
                 response: {
                     200: {
-                        follows: "anyone" | "approval";
                         friendRequests: "anyone" | "followers" | "nobody";
                         followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
                         publicFollows: boolean;

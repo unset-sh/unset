@@ -1647,7 +1647,7 @@ describe("route access", () => {
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
-    "PATCH /me/preferences": { follows: "approval" },
+    "PATCH /me/preferences": { friendRequests: "anyone" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "PUT /me/chosen": { members: [] },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },

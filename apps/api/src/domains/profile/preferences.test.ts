@@ -2,9 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readPreferences, withPreferences } from "./preferences.ts";
 
 describe("preferences", () => {
-  test("no record means approval, friend requests from anyone, the count for the member alone, nothing public", () => {
+  test("no record means friend requests from anyone, the count for the member alone, nothing public", () => {
     expect(readPreferences(null)).toEqual({
-      follows: "approval",
       friendRequests: "anyone",
       followerCount: "only-me",
       publicFollows: false,
@@ -13,8 +12,7 @@ describe("preferences", () => {
   });
 
   test("an unknown value reads as the narrowest choice", () => {
-    expect(readPreferences({ follows: "everyone", friendRequests: "aliens", followerCount: "world" })).toMatchObject({
-      follows: "approval",
+    expect(readPreferences({ friendRequests: "aliens", followerCount: "world" })).toMatchObject({
       friendRequests: "nobody",
       followerCount: "only-me",
     });

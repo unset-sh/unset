@@ -2,7 +2,7 @@ import { l } from '@atproto/lex-schema';
 declare const $nsid = "sh.unset.graph.followRequest";
 type $nsid = typeof $nsid;
 export { $nsid };
-/** A request to follow the owner of an inbox, written by the requester into their own part of that owner's inbox space (sh.unset.space.inbox). Only the inbox owner can read it. One per requester and inbox: writing it again replaces it, and deleting it withdraws the request. */
+/** Earlier versions asked to follow; a follow now needs no answer, and a request found in an inbox is approved. A request to follow the owner of an inbox, written by the requester into their own part of that owner's inbox space (sh.unset.space.inbox). Only the inbox owner can read it. One per requester and inbox: writing it again replaces it, and deleting it withdraws the request. */
 type Main = {
     $type: 'sh.unset.graph.followRequest';
     /**
@@ -15,7 +15,7 @@ type Main = {
     createdAt: l.DatetimeString;
 };
 export type { Main };
-/** A request to follow the owner of an inbox, written by the requester into their own part of that owner's inbox space (sh.unset.space.inbox). Only the inbox owner can read it. One per requester and inbox: writing it again replaces it, and deleting it withdraws the request. */
+/** Earlier versions asked to follow; a follow now needs no answer, and a request found in an inbox is approved. A request to follow the owner of an inbox, written by the requester into their own part of that owner's inbox space (sh.unset.space.inbox). Only the inbox owner can read it. One per requester and inbox: writing it again replaces it, and deleting it withdraws the request. */
 declare const main: l.RecordSchema<"literal:self", "sh.unset.graph.followRequest", l.Validator<Omit<Main, "$type">, Omit<Main, "$type">>>;
 export { main };
 declare const $type = "sh.unset.graph.followRequest";

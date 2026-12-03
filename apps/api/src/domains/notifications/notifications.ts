@@ -15,6 +15,8 @@ export const REASONS = [
   "follow_ended",
   "friend_ended",
   "follower_removed",
+  // Someone followed the member: follows need no answer (Alex, 2026-12-03). Listed last so the table's order stays.
+  "new_follower",
   // Chat (modules/chat): the member's chat key was reset, or the history its resets kept was deleted; the time is the topic.
   "chat_key_reset",
   "chat_history_deleted",

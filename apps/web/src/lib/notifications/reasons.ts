@@ -108,6 +108,15 @@ export const REASON_SCREENS = {
     icon: "tabler:trash",
     href: "/(app)/settings/security",
   },
+  new_follower: {
+    title: "You have a new follower",
+    topicTitle: "{topic} followed you",
+    hint: "They now see what you share with followers.",
+    body: "Someone followed you. Anyone may follow you; they now see what you share with followers.",
+    action: "Open Notifications",
+    icon: "tabler:user-plus",
+    href: "/(app)/notifications",
+  },
 } as const satisfies Record<string, ReasonScreen>;
 
 export type NotificationReason = keyof typeof REASON_SCREENS;

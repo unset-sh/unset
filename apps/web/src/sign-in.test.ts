@@ -236,7 +236,6 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   const preferences = () => ({
-    follows: "approval",
     friendRequests: "anyone",
     followerCount: "only-me",
     ...state.preferences,
