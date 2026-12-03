@@ -34,7 +34,6 @@
   let copied = $state(false);
   let leaving = $state(false);
   let left = false;
-  let explaining = $state(false);
   let askingNewKey = $state(false);
   /** "Unlock older messages with an old recovery key", and what the last try came to. */
   let askingOldKey = $state(false);
@@ -135,7 +134,6 @@
   function skipPasskey() {
     if (view.kind !== "offer_passkey") return;
     added = null;
-    explaining = false;
     view.skip();
   }
 
@@ -469,20 +467,6 @@
         {/if}
       {/snippet}
     </SetupScreen>
-  {:else if view.kind === "offer_passkey" && explaining}
-    <SetupScreen
-      eyebrow="Messages · How it works"
-      title="A key for your messages"
-      text="Your Unset confirmation method protects account actions. Your chat passkey unlocks your encrypted messages."
-      setup={back}
-    >
-      <p class="text-sm text-muted-foreground">
-        An email or authenticator code does not replace your chat recovery key.
-      </p>
-      {#snippet actions()}
-        <Button size="lg" onclick={() => (explaining = false)}>Back to messages setup</Button>
-      {/snippet}
-    </SetupScreen>
   {:else if view.kind === "offer_passkey" && adding}
     <SetupScreen
       eyebrow="Messages · Chat passkey"
@@ -537,16 +521,14 @@
       {:else}
         <Feedback title="Recovery key saved" text="You have confirmed it is in your password manager." />
       {/if}
-      <Button
-        variant="outline"
-        class="h-auto w-full flex-col items-start gap-1 px-4 py-3 text-start"
-        onclick={() => (explaining = true)}
-      >
-        <span class="font-medium">Why a separate passkey?</span>
-        <span class="text-sm font-normal text-muted-foreground">
-          Your Unset method confirms actions. This passkey unlocks messages.
-        </span>
-      </Button>
+      <!-- In place, so reading it never leaves the step that offers the passkey. -->
+      <details class="rounded-md border px-4 py-3 text-sm">
+        <summary class="cursor-pointer font-medium">Why a separate passkey?</summary>
+        <p class="mt-2 text-muted-foreground">
+          Your Unset confirmation method protects account actions. Your chat passkey unlocks your encrypted messages. An
+          email or authenticator code does not replace your chat recovery key.
+        </p>
+      </details>
       {#snippet actions()}
         <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
         {#if added === "failed" && dock}
