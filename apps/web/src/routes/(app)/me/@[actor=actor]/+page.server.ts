@@ -8,20 +8,15 @@ import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { layoutField } from "#lib/card-board/layout.ts";
 import type { DocumentSave } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
 import { draftsOfForm, opOf } from "./save-form.ts";
+import { memberOf } from "#lib/server/route.ts";
 
 /** Who the owner can preview their page as, in the switch's order. */
 const PREVIEW_AUDIENCES = ["public", "followers", "friends", "chosen", "me"] as const;
-
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("own page: reached without a session");
-  return locals.member;
-}
 
 export const load: PageServerLoad = async ({ params, url, locals }) => {
   const actor = params.actor;

@@ -8,8 +8,8 @@
 // sends the form again; the first passkey needs a recent sign-in instead (`sign_in_again`). Another browser signs out
 // with a plain form; this one signs out at /logout instead, so the AT Protocol grant ends with the account's last
 // session. There is no "sign out everywhere".
-import { type Cookies, fail, redirect } from "@sveltejs/kit";
-import { messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { type Cookies, fail } from "@sveltejs/kit";
+import { messageOf } from "#lib/errors/index.ts";
 import {
   authFinish,
   authRemove,
@@ -24,24 +24,10 @@ import { ERROR_CODES } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
+import { memberOf, shown } from "#lib/server/route.ts";
 
-/** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("security: reached without a session");
-  return locals.member;
-}
-
-/** A gone session clears the cookie and goes to sign in; any other refusal is the text the page shows. */
-function shown(refusal: Refusal, cookies: Cookies): string {
-  if (refusal.sessionEnded) {
-    dropCookie(cookies, "session");
-    redirect(303, withErrorParam("/login", refusal.code));
-  }
-  return messageOf(refusal.code);
-}
 const refused = (refusal: Refusal, cookies: Cookies) =>
   fail(ERROR_CODES[refusal.code].status, {
     error: shown(refusal, cookies),

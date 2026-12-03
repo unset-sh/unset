@@ -6,14 +6,8 @@ import { AppError, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import { afterEmailCheck, SIGNED_IN_PATH } from "#lib/server/sign-in/email-gate.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
 import type { Actions, PageServerLoad } from "./$types";
-
-/** The gate puts the member here (policy `onboarding`); without one it already sent the visitor to sign in. */
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("setup/email: reached without a session");
-  return locals.member;
-}
+import { memberOf } from "#lib/server/route.ts";
 
 export const load: PageServerLoad = async ({ locals }) => {
   const member = memberOf(locals);

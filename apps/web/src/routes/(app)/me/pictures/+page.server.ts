@@ -2,29 +2,12 @@
 // that show it; keeping a new one privately; and deleting one. A delete always asks first: the first post answers
 // `confirming`, and only a post with `confirm=yes` deletes, taking the picture out of every card that shows it.
 // Listing and deleting work with no script; adding a picture sends the file first (lib/image-library/upload.ts).
-import { type Cookies, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
-import type { Refusal } from "#lib/server/accounts/index.ts";
+import { fail } from "@sveltejs/kit";
+import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
-
-/** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("pictures: reached without a session");
-  return locals.member;
-}
-
-/** A gone session clears the cookie and goes to sign in; any other refusal is the text the page shows. */
-function shown(refusal: Refusal, cookies: Cookies): string {
-  if (refusal.sessionEnded) {
-    dropCookie(cookies, "session");
-    redirect(303, withErrorParam("/login", refusal.code));
-  }
-  return messageOf(refusal.code);
-}
+import { memberOf, shown } from "#lib/server/route.ts";
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);

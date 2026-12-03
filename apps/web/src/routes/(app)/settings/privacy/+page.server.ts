@@ -4,36 +4,20 @@
 // the Search and AI choices in its own database (PUT /me/discoverability). Two forms, two named actions; a session that
 // has ended sends the member to sign in again. The opt-ins are read apart: a sign-in from before the private space was
 // granted, or backend failing to answer for them, still leaves the audience usable.
-import { type Cookies, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { type Cookies, fail } from "@sveltejs/kit";
+import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { parseSearchForm } from "#lib/profile/search-choices.ts";
-import type { Refusal, SearchChoices, Visibility } from "#lib/server/accounts/index.ts";
+import type { SearchChoices, Visibility } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { config } from "#lib/server/runtime.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
+import { memberOf, shown } from "#lib/server/route.ts";
 
 /** The audiences a member can choose; `signed-in` and `owner-only` are older values the API still reads. */
 const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers", "friends", "chosen", "only-me"]);
 
-/** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("privacy: reached without a session");
-  return locals.member;
-}
-
-/** A gone session clears the cookie and goes to sign in; any other refusal is the text the page shows. */
 const NAMED_PEOPLE = 50;
-
-function shown(refusal: Refusal, cookies: Cookies): string {
-  if (refusal.sessionEnded) {
-    dropCookie(cookies, "session");
-    redirect(303, withErrorParam("/login", refusal.code));
-  }
-  return messageOf(refusal.code);
-}
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);

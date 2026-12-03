@@ -7,32 +7,17 @@
 // Without a passkey it is a plain form action, so it works with no script.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";
-import { ERROR_CODES, type ErrorCode, messageOf, withErrorParam } from "#lib/errors/index.ts";
-import type { Refusal } from "#lib/server/accounts/index.ts";
+import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
+import { memberOf, refusalCode as shown } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 /** Where a deleted account lands: the signed-out page, told to say the account is gone. */
 const DELETED_PATH = "/signed-out?deleted=1";
-
-/** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("account: reached without a session");
-  return locals.member;
-}
-
-/** A gone session clears the cookie and goes to sign in; any other refusal is the code the page shows. */
-function shown(refusal: Refusal, cookies: Cookies): ErrorCode {
-  if (refusal.sessionEnded) {
-    dropCookie(cookies, "session");
-    redirect(303, withErrorParam("/login", refusal.code));
-  }
-  return refusal.code;
-}
 
 /** The member's account as the page shows it, or the refusal's code. */
 async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): Promise<ShownAccount | ErrorCode> {

@@ -2,16 +2,13 @@
 // go back to their generated avatar (lib/components/avatar/avatar-picker.svelte). An endpoint, not a form action, for
 // the reason POST /me/images is one: the editor's picker sits inside its save <form>. Answers 204, or a catalog code as
 // plain text.
-import { text } from "@sveltejs/kit";
-import { AppError, ERROR_CODES, type ErrorCode } from "#lib/errors/index.ts";
+import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { putCookie } from "#lib/server/sign-in/cookies.ts";
 import type { RequestHandler } from "./$types";
+import { plainRefusal as refused } from "#lib/server/route.ts";
 
 const DRAFT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const refused = (code: ErrorCode) =>
-  text(`${code}\n`, { status: ERROR_CODES[code].status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
 export const POST: RequestHandler = async ({ request, locals, cookies }) => {
   // The policy requires a session, so the gate sent a visitor to sign in already; this stays closed if that changes.

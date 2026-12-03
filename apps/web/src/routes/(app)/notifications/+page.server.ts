@@ -1,26 +1,11 @@
 // GET and POST /notifications: the inbox, dismissing entries, and marking the bell's list seen.
 // A visit marks the page's list seen in the layout load. These posts dismiss, or mark seen when the bell opens.
-import { type Cookies, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
-import type { Refusal } from "#lib/server/accounts/index.ts";
+import { fail, redirect } from "@sveltejs/kit";
+import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
-
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("notifications: reached without a session");
-  return locals.member;
-}
-
-function shown(refusal: Refusal, cookies: Cookies): string {
-  if (refusal.sessionEnded) {
-    dropCookie(cookies, "session");
-    redirect(303, withErrorParam("/login", refusal.code));
-  }
-  return messageOf(refusal.code);
-}
+import { memberOf, shown } from "#lib/server/route.ts";
 
 export const load: PageServerLoad = async ({ parent, url, locals }) => {
   const data = await parent();

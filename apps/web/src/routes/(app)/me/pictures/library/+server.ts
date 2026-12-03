@@ -2,14 +2,12 @@
 // library-picker.svelte). GET lists the member's pictures as JSON, each by one of its records, which the chooser draws
 // through /images; POST makes a draft of one (the record's `rkey` and `cid`), answered as POST /me/images answers an
 // upload, so the editor adds it the same way (lib/image-library/upload.ts reusePicture). The browser never calls backend.
-import { json, text } from "@sveltejs/kit";
-import { AppError, ERROR_CODES, type ErrorCode } from "#lib/errors/index.ts";
+import { json } from "@sveltejs/kit";
+import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { RequestHandler } from "./$types";
-
-const refused = (code: ErrorCode) =>
-  text(`${code}\n`, { status: ERROR_CODES[code].status, headers: { "content-type": "text/plain; charset=utf-8" } });
+import { plainRefusal as refused } from "#lib/server/route.ts";
 
 const unavailable = (cause: unknown) => {
   if (cause instanceof AppError) return { ok: false as const, code: cause.code };

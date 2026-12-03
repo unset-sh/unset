@@ -2,18 +2,16 @@
 // chosen, only-me, or empty to follow the page) for one of the member's cards. An endpoint, as POST /me/images is, since
 // the card menus sit inside the editor's save <form>. Answers the card's new CID and level as JSON, or a catalog code
 // as plain text.
-import { json, text } from "@sveltejs/kit";
-import { AppError, ERROR_CODES, type ErrorCode } from "#lib/errors/index.ts";
+import { json } from "@sveltejs/kit";
+import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { CardLevel } from "#lib/server/accounts/index.ts";
 import type { RequestHandler } from "./$types";
+import { plainRefusal as refused } from "#lib/server/route.ts";
 
 const LEVELS: readonly string[] = ["public", "followers", "friends", "chosen", "only-me"] satisfies CardLevel[];
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
 const CID = /^b[a-z2-7]{7,255}$/;
-
-const refused = (code: ErrorCode) =>
-  text(`${code}\n`, { status: ERROR_CODES[code].status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
 export const POST: RequestHandler = async ({ params, request, locals }) => {
   // The policy requires a session, so the gate sent a visitor to sign in already; this stays closed if that changes.
