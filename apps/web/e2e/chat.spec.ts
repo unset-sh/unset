@@ -84,6 +84,12 @@ async function signIn(member: Member) {
   await expect(consent.or(page.locator(`a[href^="${CHAT}"]`)).first()).toBeVisible();
   if (await consent.isVisible()) await consent.click();
   await page.waitForURL((url) => url.origin === WEB && !url.pathname.startsWith("/login"));
+  // A new member agrees to the terms first (the setup gate); a returning one goes straight on.
+  const agree = page.getByRole("button", { name: "Agree and continue" });
+  if (await agree.isVisible()) {
+    await agree.click();
+    await expect(agree).toBeHidden();
+  }
 }
 
 /** Settings › Security: the member's first unset.sh passkey, within ten minutes of signing in. */
@@ -114,9 +120,9 @@ const rowsOf = (frame: FrameLocator) =>
 
 /**
  * The box from its menu, unlocked: a new browser's box is locked ("Unlock your messages"), and its window unlocks with
- * the chat passkey (Figma desktop_locked, desktop_unlock). Unlocked, the box shows nothing until the icon asks again.
+ * the chat passkey (Figma desktop_locked, desktop_unlock). Unlocked, the box stays up on its conversation list.
  */
-async function readyBox(page: Page, shots?: string, reopen = () => openBox(page)) {
+async function readyBox(page: Page, shots?: string, recoveryKey?: string) {
   const frame = box(page);
   const unlock = frame.getByRole("button", { name: "Unlock messages" });
   await expect(unlock.or(rowsOf(frame)).first()).toBeVisible();
@@ -124,23 +130,29 @@ async function readyBox(page: Page, shots?: string, reopen = () => openBox(page)
   if (shots !== undefined) await page.screenshot({ path: `${FIGMA}${shots}_locked.png` });
   await unlock.click();
   const withPasskey = frame.getByRole("button", { name: "Unlock with passkey" });
-  await expect(frame.getByRole("button", { name: "Use recovery key" })).toBeVisible();
-  if (shots !== undefined) await page.screenshot({ path: `${FIGMA}${shots}_unlock.png` });
-  await withPasskey.click();
-  await expect(withPasskey).toBeHidden();
-  await expect
-    .poll(async () => (await page.locator(IFRAME).isVisible()) && (await rowsOf(frame).isVisible()))
-    .toBe(true)
-    .catch(async () => {
-      await reopen();
-      await expect(rowsOf(frame)).toBeVisible();
-    });
+  const typed = frame.getByLabel("Recovery key");
+  await expect(withPasskey.or(typed).first()).toBeVisible();
+  if (recoveryKey !== undefined && (await typed.isVisible())) {
+    // Just after setup the unset.sh step-up is still fresh, and it gates the box's sign-in (the API's chat ticket)
+    // with no chat passkey prompt, so no PRF unwraps the key: the box asks for it, then offers a passkey.
+    await typed.fill(recoveryKey);
+    await frame.getByRole("button", { name: "Unlock messages" }).click();
+    await frame.getByRole("button", { name: "Later" }).click();
+  } else {
+    await expect(frame.getByRole("button", { name: "Use recovery key" })).toBeVisible();
+    if (shots !== undefined) await page.screenshot({ path: `${FIGMA}${shots}_unlock.png` });
+    await withPasskey.click();
+    await expect(withPasskey).toBeHidden();
+  }
+  await expect(rowsOf(frame)).toBeVisible();
+  await expect(page.locator(IFRAME)).toBeVisible();
 }
 
 /**
  * Chat's first setup: the box points to setup and Messages carries a "!" (Figma desktop_setup, desktop_setup_closed);
- * setup runs in a unset.cc tab (this page, so its virtual authenticator makes the chat passkey): the unset.sh passkey,
- * the recovery key, then a chat passkey. Back on unset.sh the reminder is gone and the box, its own browser, unlocks.
+ * its Continue setup has the shell open a unset.cc tab that returns to this page. Setup then runs here (this page, so
+ * its virtual authenticator makes the chat passkey): the unset.sh passkey, the recovery key, then a chat passkey.
+ * Back on unset.sh the reminder is gone and the box, its own browser, unlocks.
  */
 async function setUpChat(member: Member, name: string) {
   const { page } = member;
@@ -151,12 +163,14 @@ async function setUpChat(member: Member, name: string) {
   await openBox(page);
   const frame = box(page);
   const confirmInBox = frame.getByRole("button", { name: "Confirm with a passkey" });
-  const setUp = frame.getByRole("link", { name: "Continue setup" });
+  const setUp = frame.getByRole("button", { name: "Continue setup" });
   await expect(confirmInBox.or(setUp).first()).toBeVisible();
   if (await confirmInBox.isVisible()) await confirmInBox.click();
   await expect(setUp).toBeVisible();
-  expect(await setUp.getAttribute("href")).toMatch(/^\/setup\?return=/);
   if (name === "1-a") await page.screenshot({ path: `${FIGMA}desktop_setup.png` });
+  const [tab] = await Promise.all([page.waitForEvent("popup"), setUp.click()]);
+  expect(tab.url()).toBe(`${CHAT}/setup?return=%2Fhome`);
+  await tab.close();
 
   await page.goto(`${CHAT}/setup?return=%2Fhome`);
   const confirm = page.getByRole("button", { name: "Confirm with a passkey" });
@@ -175,7 +189,7 @@ async function setUpChat(member: Member, name: string) {
   await page.goto(`${WEB}/home`);
   await expect(page.getByRole("link", { name: "Messages", exact: true })).toBeVisible();
   await openBox(page);
-  await readyBox(page);
+  await readyBox(page, undefined, member.recoveryKey);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -227,7 +241,7 @@ const signCount = async (member: Member) =>
 async function choosePrivacy(member: Member, level: string) {
   await member.page.goto(`${WEB}/settings/privacy`);
   await member.page.getByLabel(level).check();
-  await member.page.getByRole("button", { name: "Save" }).click();
+  await member.page.getByRole("region", { name: "Who sees your page" }).getByRole("button", { name: "Save" }).click();
   await expect(member.page.getByLabel(level)).toBeChecked();
 }
 
@@ -308,10 +322,7 @@ test("5. A fresh browser unlocks with the recovery key instead", async () => {
   await shot(a.page, "5-a-recovery-key-typed");
   await frame.getByRole("button", { name: "Unlock messages" }).click();
   await frame.getByRole("button", { name: "Later" }).click();
-  await expect
-    .poll(async () => (await a.page.locator(IFRAME).isVisible()) && (await rowsOf(frame).isVisible()))
-    .toBe(true)
-    .catch(() => openBox(a.page));
+  await expect(rowsOf(frame)).toBeVisible();
   // The one conversation, with B; B never saved a name, so it reads "Unset member".
   await frame.getByRole("listitem").getByRole("button").first().click();
   await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
@@ -357,6 +368,9 @@ test("8. Keyboard: Tab goes into the box, through the composer, and back out", a
   const { page } = a;
   const frame = page.frames().find((f) => f.url().startsWith(CHAT));
   if (frame === undefined) throw new Error("the box is not open");
+  // Send is disabled, so out of the Tab order, while the composer is empty.
+  const composer = box(page).getByLabel("Message", { exact: true });
+  await composer.fill("Tab past me");
   await page.getByRole("link", { name: /^Messages/ }).focus();
   const seen: string[] = [];
   for (let i = 0; i < 40; i++) {
@@ -377,6 +391,7 @@ test("8. Keyboard: Tab goes into the box, through the composer, and back out", a
   await page.keyboard.press("Shift+Tab");
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
   await shot(page, "8-a-keyboard-back-in-box");
+  await composer.fill("");
 });
 
 test("10. The window: Figma's menu, minimised tab, drafts and delivery", async () => {
@@ -433,23 +448,19 @@ test("11. A phone: More opens Messages first, the menu inset and the conversatio
     const more = page.locator("#actions-menu");
     await expect(more.getByRole("link").first()).toHaveText(/^Messages/);
     await page.screenshot({ path: `${FIGMA}mobile_more.png` });
-    const fromMore = async () => {
-      await page.getByRole("button", { name: "More actions" }).click();
-      await more.getByRole("link", { name: /^Messages/ }).click();
-    };
     await more.getByRole("link", { name: /^Messages/ }).click();
     const frame = box(page);
     const row = frame.getByRole("listitem").getByRole("button").first();
     // The box signs in again on this fresh page load, its device kept: ready, or unlocked with the passkey.
-    await readyBox(page, undefined, fromMore);
+    await readyBox(page);
     await expect(row).toBeVisible();
     await page.screenshot({ path: `${FIGMA}mobile_recent.png` });
     await noViolations(page, "a phone with the menu open");
     await row.click();
     await expect(frame.getByRole("button", { name: "Back to chats" })).toBeVisible();
     await expect(frame.getByRole("button", { name: "Minimise conversation" })).toBeHidden();
-    const placed = await page.locator('iframe[title="Messages, from unset.cc"]').boundingBox();
-    expect(placed).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+    // The shell sizes the frame once the box's layout message arrives.
+    await expect.poll(() => page.locator(IFRAME).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
     await page.screenshot({ path: `${FIGMA}mobile_conversation.png` });
     await noViolations(page, "a phone with a conversation open");
     await frame.getByRole("button", { name: "Back to chats" }).click();
@@ -484,10 +495,8 @@ test("9. A member whose page is only theirs cannot be messaged, even from a page
   // B's page still shows the button; the API refuses the contact lookup behind it.
   await message.click();
   await expect(b.page.locator(IFRAME)).toBeVisible();
-  // The box is locked: its menu unlocks it, and then the link is answered.
-  await b.page.getByRole("link", { name: /^Messages/ }).click();
+  // The box is locked: its window shows the unlock at once, and then the link is answered.
   const frame = box(b.page);
-  await frame.getByRole("button", { name: "Unlock messages" }).click();
   await frame.getByRole("button", { name: "Unlock with passkey" }).click();
   await expect(frame.getByText("This member cannot be messaged.")).toBeVisible({ timeout: 15_000 });
   await shot(b.page, "9-b-owner-only-refused");
