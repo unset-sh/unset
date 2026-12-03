@@ -172,7 +172,7 @@
             <AvatarPicker chosen={data.avatar !== null} picture={fileOf(selected)} />
             <IconButton
               href={fileOf(selected)}
-              download="picture.webp"
+              download="picture-{selected.createdAt.slice(0, 10)}.webp"
               variant="outline"
               icon="download"
               label="Download this picture"
