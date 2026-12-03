@@ -31,6 +31,11 @@ export default defineConfig({
       args: [
         "--host-resolver-rules=MAP local.unset.sh 127.0.0.1:8446, MAP local.unset.cc 127.0.0.1:8446, MAP *.local.unset.sh 127.0.0.1:8446",
         ...(edgePin === null ? [] : [`--ignore-certificate-errors-spki-list=${edgePin}`]),
+        // Playwright turns storage partitioning off (microsoft/playwright#32230); browsers ship it on, and the box
+        // relies on it: its key store and tab lock are its own, apart from a unset.cc tab's. Chromium takes the last
+        // --disable-features, so this is playwright-core 1.64.1's list (chromiumSwitches) without that one feature.
+        // shortcut: copied list, recheck it when @playwright/test changes version.
+        "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,BlockOriginHeaderModificationOnRedirect,AvoidCorsURLLoaderRestartOnRedirect,Translate,AutoDeElevate,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled",
       ],
     },
   },
