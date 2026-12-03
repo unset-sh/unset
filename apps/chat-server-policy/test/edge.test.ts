@@ -15,7 +15,10 @@ type Router = { rule?: unknown; service?: unknown; priority?: unknown; middlewar
 type Dynamic = {
   http?: {
     routers?: Record<string, Router>;
-    middlewares?: Record<string, { inFlightReq?: { amount?: unknown }; buffering?: unknown }>;
+    middlewares?: Record<
+      string,
+      { inFlightReq?: { amount?: unknown }; buffering?: unknown; forwardAuth?: { address?: unknown } }
+    >;
     services?: Record<string, { loadBalancer?: { servers?: { url?: unknown }[] } }>;
   };
 };
@@ -221,6 +224,20 @@ test("the edge holds no body in memory and lets one address have two uploads ope
       return { upload: matcher(String(router.rule))({ host: "local.unset.cc", method: "POST", path: UPLOAD }), amount };
     });
     expect(limits.filter((l) => l.amount !== null)).toEqual([{ upload: true, amount: 2 }]);
+  }
+});
+
+test("an upload reaches Synapse only once its token passes whoami, so no anonymous body is spooled", async () => {
+  for (const { file } of GENERATED) {
+    const { http } = (await parse(file)) as Dynamic;
+    const guarded = Object.values(http?.routers ?? {}).filter(
+      (router) => Array.isArray(router.middlewares) && router.middlewares.includes("matrix-signed-in"),
+    );
+    const upload = { host: "local.unset.cc", method: "POST", path: "/_matrix/media/v3/upload" };
+    expect(guarded.map((router) => matcher(String(router.rule))(upload))).toEqual([true]);
+    expect(http?.middlewares?.["matrix-signed-in"]?.forwardAuth?.address).toBe(
+      "http://synapse:8008/_matrix/client/v3/account/whoami",
+    );
   }
 });
 

@@ -111,8 +111,9 @@ plaintext `m.image` with a `url` is refused like any plaintext message. The page
   `/_matrix/media/*/download` serves nothing uploaded since. At most 25 MiB a file (`max_upload_size`, which Synapse
   enforces itself; the edge holds no body) and, per member, 100 MiB in ten minutes and 1 GiB a day
   (`media_upload_limits`, which count bytes, not files); no thumbnails, no URL previews, no remote media (federation is
-  off). The edge lets one client address hold two uploads open (`inFlightReq`), and Synapse's `/tmp`, where Twisted
-  spools a body before the token is checked, is a 256 MiB tmpfs.
+  off). The edge lets one client address hold two uploads open (`inFlightReq`) and passes an upload on only once its
+  token passes `whoami` (`forwardAuth`, without the body), so no anonymous body reaches Synapse's `/tmp`, where Twisted
+  spools it; that `/tmp` is a 256 MiB tmpfs.
 - The page refuses, by its first bytes, any container that can carry a location ("This file type can carry your
   location. Convert it to JPEG or PNG first."): every ISO-BMFF or QuickTime file (HEIF, MP4, MOV, JPEG 2000), TIFF and
   camera RAWs, GIF, JPEG XL, Matroska/WebM and AVI. `packages/picture-metadata` strips JPEG, PNG, WebP and AVIF only. A

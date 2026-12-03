@@ -91,7 +91,7 @@ http:
       service: synapse
     matrix-30:
       rule: "Host(`local.unset.cc`) && Method(`POST`) && PathRegexp(`^/_matrix/media/v3/upload$`)"
-      middlewares: [matrix-30-in-flight]
+      middlewares: [matrix-30-in-flight, matrix-signed-in]
       service: synapse
     matrix-31:
       rule: "Host(`local.unset.cc`) && Method(`GET`) && PathRegexp(`^/_matrix/client/v1/media/download/[^/]+/[^/]+$`)"
@@ -99,5 +99,8 @@ http:
   middlewares:
     matrix-30-in-flight:
       inFlightReq: { amount: 2, sourceCriterion: { ipStrategy: {} } }
+    matrix-signed-in:
+      forwardAuth:
+        { address: "http://synapse:8008/_matrix/client/v3/account/whoami", authRequestHeaders: [Authorization] }
   services:
     synapse: { loadBalancer: { servers: [{ url: "http://synapse:8008" }] } }
