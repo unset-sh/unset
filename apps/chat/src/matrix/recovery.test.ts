@@ -9,6 +9,7 @@ const none: KeyFacts = {
   vaultComplete: false,
   crossSigningReady: false,
   deviceCrossSigned: false,
+  restartable: true,
 };
 
 test("which screen the account's key facts lead to", () => {

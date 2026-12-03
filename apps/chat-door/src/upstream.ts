@@ -81,7 +81,7 @@ const json = async (response: Response): Promise<Record<string, unknown> | null>
  * Synapse's side of the door's ChatServer: the ticket login and `/logout`. A 403 from the login is a refusal (a ticket
  * spent, too old or for another member, or a deactivated account); anything else unanswered is unavailable.
  */
-export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOut"> {
+export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOut" | "envelope"> {
   const seal = sealer(options, "chat-server");
   const post = poster(options);
   const now = options.now ?? (() => new Date());
@@ -103,6 +103,7 @@ export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOu
       const ms = typeof lifetime === "number" && lifetime > 0 ? lifetime : 86_400_000;
       return { token, expiresAt: new Date(now().getTime() + ms).toISOString() } satisfies Minted;
     },
+    envelope: (ticket) => seal({ ticket }),
     async logOut(token) {
       const response = await post("/_matrix/client/v3/logout", {}, { authorization: `Bearer ${token}` });
       await response?.body?.cancel();

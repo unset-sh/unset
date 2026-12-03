@@ -192,9 +192,10 @@ async function open(
       onState: (next) => fed.onState(next),
       onSignedOut: () => undefined,
       door: {
-        claim: () => claimSetup(browser.fetchFn, session.deviceId),
-        release: () => releaseSetup(browser.fetchFn, session.deviceId),
+        claim: (takeOver) => claimSetup(browser.fetchFn, session.deviceId, takeOver),
+        release: (saved) => releaseSetup(browser.fetchFn, session.deviceId, saved),
         interrupted: () => Promise.resolve(),
+        restart: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

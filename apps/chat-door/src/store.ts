@@ -100,12 +100,12 @@ export function createStore(pool: SQL, sealer: Sealer) {
 
   // One statement: the primary key on localpart serialises claims; nothing is held open across the person's setup.
   const claims: SetupClaims = {
-    async claim(row, seconds) {
+    async claim(row, seconds, takeOver) {
       const claimed: unknown[] = await pool`
         INSERT INTO door.chat_setup (localpart, browser_id, claimed_until)
         VALUES (${row.localpart}, ${row.id}, now() + make_interval(secs => ${seconds}::int))
         ON CONFLICT (localpart) DO UPDATE SET browser_id = EXCLUDED.browser_id, claimed_until = EXCLUDED.claimed_until
-         WHERE door.chat_setup.browser_id = EXCLUDED.browser_id OR door.chat_setup.claimed_until < now()
+         WHERE door.chat_setup.browser_id = EXCLUDED.browser_id OR door.chat_setup.claimed_until < now() OR ${takeOver}::boolean
         RETURNING localpart`;
       return claimed.length === 1 ? "claimed" : "elsewhere";
     },

@@ -19,6 +19,7 @@ import {
   pushKey,
   redeem,
   type Redeemed,
+  releaseOnHide,
   releaseSetup,
   setupInterrupted,
 } from "./core/door.ts";
@@ -52,8 +53,11 @@ const applyTheme = (theme: Theme) => document.documentElement.setAttribute("data
 type Start = {
   readonly onState: (state: ChatState) => void;
   readonly dock: boolean;
-  /** Starts sign-in again: the tab hops, the box asks the shell; `stepUp` for the recovery key over the passkey. */
-  readonly renew: (stepUp?: boolean) => void;
+  /**
+   * Starts sign-in again: the tab hops, the box asks the shell; `stepUp` for the recovery key over the passkey, `reset`
+   * (a tab only) for "Start setup again".
+   */
+  readonly renew: (stepUp?: boolean, reset?: boolean) => void;
   readonly seen: () => boolean;
   readonly onChat?: (chat: Chat, session: ChatSession) => void;
 };
@@ -78,7 +82,11 @@ const isPasskeyRefusal = (redeemed: Redeemed): boolean =>
   redeemed.kind === "refused" && redeemed.code === "passkey_refused";
 
 /** The lock, then the ticket, then the chat; `start.onState` hears nothing once another tab takes chat over. */
-async function run(start: Start, ticket: string | null, noTicket: () => void): Promise<void> {
+async function run(
+  start: Start,
+  { ticket, reset }: { readonly ticket: string | null; readonly reset: string | null },
+  noTicket: () => void,
+): Promise<void> {
   const elsewhere = new AbortController();
   const onState = (state: ChatState) => {
     if (!elsewhere.signal.aborted) start.onState(state);
@@ -112,7 +120,7 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
     if (answer === null) return onState({ kind: "error", code: "passkey_refused" });
     redeemed = null;
   }
-  redeemed ??= await redeem(door, ticket, start.dock, answer?.response);
+  redeemed ??= await redeem(door, ticket, start.dock, answer?.response, reset);
   if (redeemed.kind === "refused") return onState({ kind: "error", code: redeemed.code });
   const { session, passkey } = redeemed;
   const { wrappedKey } = passkey;
@@ -145,6 +153,12 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
   const did = messageTarget(redeemed.returnTo);
   const openWith = did === null ? null : ((await chatIdFor(door, session.deviceId, did)) ?? "not_found");
   window.setTimeout(() => elsewhere.signal.aborted || start.renew(), renewDelayMs(session.expiresAtMs, signedInAt));
+  // While this tab holds the setup claim, leaving gives it back, so another browser need not wait out its two minutes.
+  let claimed = false;
+  window.addEventListener(
+    "pagehide",
+    () => claimed && releaseOnHide(navigator.sendBeacon.bind(navigator), session.deviceId),
+  );
   const chat = await openChat(session, {
     baseUrl: window.location.origin,
     takenOver: elsewhere.signal,
@@ -155,14 +169,23 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
       start.renew();
     },
     door: {
-      claim: () => claimSetup(door, session.deviceId),
-      release: () => releaseSetup(door, session.deviceId),
+      claim: async (takeOver) => {
+        const outcome = await claimSetup(door, session.deviceId, takeOver);
+        if (outcome !== "unavailable") claimed = outcome === "claimed";
+        return outcome;
+      },
+      release: (saved) => {
+        claimed = false;
+        return releaseSetup(door, session.deviceId, saved);
+      },
       interrupted: () => setupInterrupted(door, session.deviceId),
+      restart: () => start.renew(true, true),
       pushKey: () => pushKey(door, session.deviceId),
       logOut: () => logOutDevice(door, session.deviceId),
       names: publicNames(door, session.deviceId),
     },
     openWith,
+    resetEnvelope: redeemed.resetEnvelope,
     seen: start.seen,
     box: start.dock,
     afterKey,
@@ -173,7 +196,7 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
 /** A unset.cc tab: back from the hop at `/#ticket=…`, or with no ticket, off to the hop. */
 export function bootTab(onState: (state: ChatState) => void): Promise<void> {
   const ticket = takeTicket(window);
-  const hop = (stepUp = false) => window.location.replace(hopPath(here(), stepUp));
+  const hop = (stepUp = false, reset = false) => window.location.replace(hopPath(here(), stepUp, reset));
   return run({ onState, dock: false, renew: hop, seen: () => document.visibilityState === "visible" }, ticket, () =>
     hop(),
   );

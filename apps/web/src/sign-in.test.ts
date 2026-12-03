@@ -1472,8 +1472,17 @@ describe("chat", () => {
       expect(answer.body).not.toContain(TICKET);
     }
     expect((await browser.call(`${hop(true)}&step-up`)).headers.location).toBe(`${CHAT}/?dock#ticket=${TICKET}`);
+    // "Start setup again": a second step-up ticket for the reset, in a tab only and only with the step-up.
+    const reset = `${CHAT}/#ticket=${TICKET}&reset=${TICKET}`;
+    expect((await browser.call(`${hop()}&step-up&reset`)).headers.location).toBe(reset);
+    expect((await browser.call(`${hop()}&reset`)).headers.location).toBe(`${CHAT}/#ticket=${TICKET}`);
+    expect((await browser.call(`${hop(true)}&step-up&reset`)).headers.location).toBe(`${CHAT}/?dock#ticket=${TICKET}`);
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets").map((c) => c.body)).toEqual([
       { state: STATE, stepUp: false },
+      { state: STATE, stepUp: false },
+      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true },
       { state: STATE, stepUp: false },
       { state: STATE, stepUp: true },
     ]);

@@ -30,6 +30,7 @@ const chat = {
   logIn: () => Promise.resolve({ token: "t", expiresAt: "x" }),
   logOut: () => Promise.resolve(),
   endDevice: (row: { deviceId: string }) => Promise.resolve(Boolean(ended.push(row.deviceId))),
+  envelope: () => Promise.resolve("envelope"),
 };
 
 function door() {
@@ -199,12 +200,16 @@ describe("the door's store", () => {
     expect(await db.asSuperuser(`SELECT 1 FROM door.push`)).toHaveLength(0);
   });
 
-  test("two browsers of one account: the second's claim is a conflict while the first holds it", async () => {
+  test("two browsers of one account: the second's claim is a conflict while the first holds it, until it takes over", async () => {
     const { app } = door();
     const one = await redeem(app);
     const two = await redeem(app);
     expect((await post(app, "/setup/claim", { deviceId: one.body.deviceId }, one.browser)).status).toBe(200);
     expect((await post(app, "/setup/claim", { deviceId: two.body.deviceId }, two.browser)).status).toBe(409);
+    // "Set up here instead": the second takes it over, and the first, claiming again before its vault, is refused.
+    const takeOver = { deviceId: two.body.deviceId, takeOver: true };
+    expect((await post(app, "/setup/claim", takeOver, two.browser)).status).toBe(200);
+    expect((await post(app, "/setup/claim", { deviceId: one.body.deviceId }, one.browser)).status).toBe(409);
   });
 
   test("a pushed count is the member's; an unknown pushkey is rejected", async () => {

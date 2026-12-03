@@ -5,7 +5,9 @@
 // Location carries the ticket: no page, no script of unset.sh's and no log line holds it, and a
 // fragment never reaches a server or a Referer. Every refusal goes to /chat/confirm, which says what to do next
 // (the passkey step included) and can be shown inside the box's frame. `step-up`: the member chose their recovery key
-// over their unset.cc chat passkey, so the API asks for the unset.sh passkey step-up as it does without one.
+// over their unset.cc chat passkey, so the API asks for the unset.sh passkey step-up as it does without one. `reset`
+// (with `step-up`): the chat page's "Start setup again", which needs a second ticket for the same value, `reset=…` in
+// the fragment beside the first, to reset the member's chat signing identity (apps/chat-door resetAuth).
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -24,7 +26,12 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
   if (!CHAT_STATE.test(state)) error(400, "http.bad_request");
   const dock = url.searchParams.has("dock");
   const stepUp = url.searchParams.has("step-up");
-  const flags = { ...(dock ? { dock: "" } : {}), ...(stepUp ? { "step-up": "" } : {}) };
+  const reset = stepUp && !dock && url.searchParams.has("reset");
+  const flags = {
+    ...(dock ? { dock: "" } : {}),
+    ...(stepUp ? { "step-up": "" } : {}),
+    ...(reset ? { reset: "" } : {}),
+  };
   const refused = (code: ErrorCode): never =>
     redirect(303, withErrorParam(`/chat/confirm?${new URLSearchParams({ state, ...flags })}`, code));
 
@@ -33,17 +40,19 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
     putCookie(cookies, "chat", state);
     redirect(303, "/login");
   }
-  const result = await services()
-    .accounts.chatTicket(locals.member.token, state, stepUp, locals.deadline)
-    .catch((cause: unknown) => {
-      if (cause instanceof AppError) return { ok: false as const, code: "chat.unavailable" as const };
-      throw cause;
-    });
-  if (!result.ok) {
+  const member = locals.member;
+  const ticket = async () => {
+    const result = await services()
+      .accounts.chatTicket(member.token, state, stepUp, locals.deadline)
+      .catch((cause: unknown) => {
+        if (cause instanceof AppError) return { ok: false as const, code: "chat.unavailable" as const };
+        throw cause;
+      });
+    if (result.ok) return result.ticket;
     if (result.code === "login.session_ended") dropCookie(cookies, "session");
     return refused(result.code);
-  }
-  redirect(303, `${chat}/${dock ? "?dock" : ""}#${new URLSearchParams({ ticket: result.ticket })}`, {
-    external: [chat],
-  });
+  };
+  const fragment = new URLSearchParams({ ticket: await ticket() });
+  if (reset) fragment.set("reset", await ticket());
+  redirect(303, `${chat}/${dock ? "?dock" : ""}#${fragment}`, { external: [chat] });
 };

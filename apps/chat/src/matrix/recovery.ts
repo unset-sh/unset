@@ -17,13 +17,19 @@ export type KeyFacts = {
   readonly crossSigningReady: boolean;
   /** This device is signed by the account's own cross-signing key. */
   readonly deviceCrossSigned: boolean;
+  /**
+   * The server holds no complete vault and no key backup: nothing was ever locked under a key, so "Start setup again"
+   * may replace the identity. With either, only the passkey or the recovery key goes on.
+   */
+  readonly restartable: boolean;
 };
 
 /**
  * - setup: no identity yet, or this browser holds the keys but left before the vault and backup were complete;
  * - interrupted: an identity, no complete vault, and this browser holds none of its keys: a setup stopped between the
- *   identity upload and the vault, in a browser that is gone. Nothing here can finish or replace it (replacing the
- *   identity needs an approval the page cannot give), so the page says so and does not offer a key;
+ *   identity upload and the vault, in a browser that is gone or lost its data. Nothing here can finish it. When it is
+ *   `restartable`, a fresh unset.sh step-up may replace the identity (resetIdentity) and setup starts again with a
+ *   fresh key: the unconfirmed one was never written;
  * - ready: cross-signing ready here and this device cross-signed;
  * - locked: anything else. With OnlySignedDevicesIsolationMode nobody shares message keys with this device until the
  *   recovery key signs it, so a locked browser shows no messages.
@@ -50,6 +56,7 @@ export async function readFacts(client: MatrixClient, crypto: CryptoApi, userId:
     vaultComplete: vault && backup !== null,
     crossSigningReady: ready,
     deviceCrossSigned: device?.crossSigningVerified === true,
+    restartable: !vault && backup === null,
   };
 }
 
@@ -154,6 +161,21 @@ export async function storeKey(
     }),
   );
   return (await crypto.isSecretStorageReady()) && (await crypto.getActiveSessionBackupVersion()) !== null;
+}
+
+/**
+ * "Start setup again": a new identity in place of the half-made one, through user-interactive auth with the door's
+ * envelope around a fresh step-up ticket (`org.unset.door`, deploy/services/synapse/README.md, the UIA rule), in one
+ * request: Synapse takes an auth dict with no session (test/setup-restart.test.ts). Partners who saw the old
+ * identity are warned of the change as for any reset. Its keys stay in this browser, so setup goes on from `setup`.
+ */
+export async function resetIdentity({ crypto }: Keys, userId: string, envelope: string): Promise<void> {
+  const user = userId.slice(1, userId.indexOf(":"));
+  const auth = { type: "org.unset.door", identifier: { type: "m.id.user", user }, envelope };
+  await crypto.bootstrapCrossSigning({
+    setupNewCrossSigning: true,
+    authUploadDeviceSigningKeys: (makeRequest) => makeRequest(auth).then(() => undefined),
+  });
 }
 
 /**

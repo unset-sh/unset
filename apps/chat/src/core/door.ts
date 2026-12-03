@@ -36,6 +36,8 @@ export type Redeemed =
       readonly returnTo: string;
       /** The challenge this browser may add a chat passkey with, and the asserted passkey's wrapped recovery key. */
       readonly passkey: { readonly challenge: Uint8Array; readonly wrappedKey: string | null };
+      /** The door's envelope around the hop's second ticket, for "Start setup again"'s cross-signing reset. */
+      readonly resetEnvelope: string | null;
     }
   | { readonly kind: "refused"; readonly code: ErrorCode };
 
@@ -45,23 +47,39 @@ const RETURN_TO = /^\/(?![/\\])/;
 
 /**
  * POST /sign-in/redeem (with `?dock` for the box): the session the door minted, or a fixed refusal. A ticket whose
- * gate is `door` goes with `assertion`, a chat passkey's answer over its challenge.
+ * gate is `door` goes with `assertion`, a chat passkey's answer over its challenge; a reset hop's second ticket with
+ * `reset`.
  */
 export async function redeem(
   fetchFn: Fetch,
   ticket: string,
   dock: boolean,
   assertion?: PasskeyAnswer["response"],
+  reset?: string | null,
 ): Promise<Redeemed> {
   const path = dock ? "/sign-in/redeem?dock" : "/sign-in/redeem";
-  const answer = await post(fetchFn, path, assertion === undefined ? { ticket } : { ticket, assertion });
+  const answer = await post(fetchFn, path, {
+    ticket,
+    ...(assertion === undefined ? {} : { assertion }),
+    ...(reset == null ? {} : { reset }),
+  });
   if (answer?.status === 401 && answer.body.code === "passkey_refused")
     return { kind: "refused", code: "passkey_refused" };
   if (answer?.status === 401) return { kind: "refused", code: "ticket_refused" };
   if (answer?.status === 409) return { kind: "refused", code: "busy" };
   if (answer?.status === 429) return { kind: "refused", code: "rate_limited" };
-  const { token, userId, deviceId, lockKey, expiresAt, newDevice, returnTo, passkeyChallenge, wrappedKey } =
-    answer?.body ?? {};
+  const {
+    token,
+    userId,
+    deviceId,
+    lockKey,
+    expiresAt,
+    newDevice,
+    returnTo,
+    passkeyChallenge,
+    wrappedKey,
+    resetEnvelope,
+  } = answer?.body ?? {};
   const expiresAtMs = typeof expiresAt === "string" ? Date.parse(expiresAt) : Number.NaN;
   const storageKey = typeof lockKey === "string" ? fromBase64url(lockKey) : null;
   const challenge = typeof passkeyChallenge === "string" ? fromBase64url(passkeyChallenge) : null;
@@ -88,6 +106,7 @@ export async function redeem(
     returnTo,
     session: { accessToken: token, userId, deviceId, expiresAtMs, storageKey, newDevice },
     passkey: { challenge, wrappedKey },
+    resetEnvelope: typeof resetEnvelope === "string" && resetEnvelope !== "" ? resetEnvelope : null,
   };
 }
 
@@ -116,17 +135,27 @@ export async function dockState(fetchFn: Fetch): Promise<string | null> {
 
 export type ClaimOutcome = "claimed" | "elsewhere" | "unavailable";
 
-/** POST /setup/claim: this browser alone runs the account's recovery-key setup (old ADR 0100). */
-export async function claimSetup(fetchFn: Fetch, deviceId: string): Promise<ClaimOutcome> {
-  const answer = await post(fetchFn, "/setup/claim", { deviceId });
+/**
+ * POST /setup/claim: this browser alone runs the account's recovery-key setup (old ADR 0100), for two minutes the
+ * page renews; `takeOver` ("Set up here instead") takes it from another browser.
+ */
+export async function claimSetup(fetchFn: Fetch, deviceId: string, takeOver = false): Promise<ClaimOutcome> {
+  const answer = await post(fetchFn, "/setup/claim", takeOver ? { deviceId, takeOver } : { deviceId });
   if (answer?.status === 200 && answer.body.claimed === true) return "claimed";
   return answer?.status === 409 ? "elsewhere" : "unavailable";
 }
 
-/** POST /setup/release, once the vault is written: the claim ends, and the door reports the key saved. */
-export async function releaseSetup(fetchFn: Fetch, deviceId: string): Promise<void> {
-  await post(fetchFn, "/setup/release", { deviceId });
+/** POST /setup/release: the claim ends; `saved` once the vault is written, and the door then reports the key saved. */
+export async function releaseSetup(fetchFn: Fetch, deviceId: string, saved: boolean): Promise<void> {
+  await post(fetchFn, "/setup/release", saved ? { deviceId, saved } : { deviceId });
 }
+
+/**
+ * The same release as the page goes (`pagehide`), which a fetch might not outlive. A JSON Blob makes the beacon a
+ * CORS-mode request (Beacon API, step 6), so it carries Origin like `post`; the strict browser cookie goes with it.
+ */
+export const releaseOnHide = (beacon: (url: string, data: Blob) => boolean, deviceId: string): boolean =>
+  beacon("/setup/release", new Blob([JSON.stringify({ deviceId })], { type: "application/json" }));
 
 /** POST /setup/interrupted: this account's setup stopped half-way where no browser can finish it. */
 export async function setupInterrupted(fetchFn: Fetch, deviceId: string): Promise<void> {

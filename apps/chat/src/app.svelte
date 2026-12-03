@@ -446,13 +446,25 @@
       setup={back}
       compact={dock}
     >
-      <Feedback
-        title="Your messages remain locked"
-        text="We need to resolve your recovery setup before you can finish."
-      />
+      {#if view.restart === undefined}
+        <Feedback
+          title="Your messages remain locked"
+          text="We need to resolve your recovery setup before you can finish."
+        />
+      {:else}
+        <Feedback
+          title="Nothing was saved yet"
+          text="Start again to get a new recovery key. You'll confirm with your passkey first."
+        />
+      {/if}
       {#snippet actions()}
+        {#if view.kind === "interrupted" && view.restart !== undefined}
+          <Button size="lg" onclick={view.restart}>Start setup again</Button>
+        {/if}
         {#if !dock && home !== null}
-          <Button size="lg" href={home}>Return to Unset</Button>
+          <Button size="lg" variant={view.kind === "interrupted" && view.restart ? "ghost" : "default"} href={home}
+            >Return to Unset</Button
+          >
         {/if}
       {/snippet}
     </SetupScreen>
@@ -530,12 +542,14 @@
     <SetupScreen
       eyebrow="Messages"
       title="Finish in your other browser"
-      text="Your messages are being set up in another browser. Finish there, or try again here in a few minutes."
+      text="Your messages are being set up in another browser. Finish there, or set them up here instead. The key shown there will then not work."
       setup={back}
       compact={dock}
     >
       {#snippet actions()}
-        <Button size="lg" onclick={retry}>Try again</Button>
+        <Button size="lg" onclick={() => view.kind === "setup_elsewhere" && view.takeOver()}>Set up here instead</Button
+        >
+        <Button size="lg" variant="ghost" onclick={retry}>Try again</Button>
       {/snippet}
     </SetupScreen>
   {:else if view.kind === "error"}

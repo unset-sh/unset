@@ -110,6 +110,7 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
         claim: () => Promise.resolve("claimed"),
         release: () => Promise.resolve(),
         interrupted: () => Promise.resolve(),
+        restart: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

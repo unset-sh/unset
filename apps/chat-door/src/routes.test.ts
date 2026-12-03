@@ -84,12 +84,13 @@ function memory() {
       calls.push(`end ${row.localpart} ${row.deviceId}`);
       return done(!serverDown);
     },
+    envelope: (ticket) => done(`envelope:${ticket}`),
   };
   const claimed = new Map<string, { id: string; until: number }>();
   const claims: SetupClaims = {
-    claim: (row, seconds) => {
+    claim: (row, seconds, takeOver) => {
       const held = claimed.get(row.localpart);
-      if (held && held.id !== row.id && held.until > NOW) return done("elsewhere" as const);
+      if (held && held.id !== row.id && held.until > NOW && !takeOver) return done("elsewhere" as const);
       claimed.set(row.localpart, { id: row.id, until: NOW + seconds * 1000 });
       return done("claimed" as const);
     },
@@ -502,9 +503,60 @@ describe("the routes behind the browser cookie", () => {
     world.asked.length = 0;
     await post("/setup/claim", { deviceId }, browser);
     expect(world.asked).toEqual([]);
-    expect(await (await post("/setup/release", { deviceId }, browser)).json()).toEqual({ released: true });
+    expect(await (await post("/setup/release", { deviceId, saved: true }, browser)).json()).toEqual({ released: true });
     expect(await (await post("/setup/interrupted", { deviceId }, browser)).json()).toEqual({ reported: true });
     expect(world.asked).toEqual([`setup ${DID} key_saved`, `setup ${DID} needs_attention`]);
+  });
+
+  test("the page's pagehide beacon gives the claim back and tells the API nothing; one with no origin is refused", async () => {
+    const first = await signedIn();
+    const second = await signedIn();
+    world.asked.length = 0;
+    await post("/setup/claim", { deviceId: first.deviceId }, first.browser);
+    // navigator.sendBeacon with a JSON Blob: a CORS-mode POST, so Origin and the strict cookie come with it.
+    const beacon = (origin: string) => post("/setup/release", { deviceId: first.deviceId }, first.browser, origin);
+    expect((await beacon("null")).status).toBe(403);
+    expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(409);
+    expect((await beacon(ORIGIN)).status).toBe(200);
+    expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(200);
+    expect(world.asked).toEqual([]);
+  });
+
+  test("another browser takes a live claim over; the first, claiming again before its vault, is refused", async () => {
+    const first = await signedIn();
+    const second = await signedIn();
+    await post("/setup/claim", { deviceId: first.deviceId }, first.browser);
+    expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(409);
+    const takeOver = { deviceId: second.deviceId, takeOver: true };
+    expect(await (await post("/setup/claim", takeOver, second.browser)).json()).toEqual({ claimed: true });
+    expect((await post("/setup/claim", { deviceId: first.deviceId }, first.browser)).status).toBe(409);
+    // Only `true` takes over.
+    expect((await post("/setup/claim", { deviceId: first.deviceId, takeOver: false }, first.browser)).status).toBe(400);
+  });
+
+  test("a redeem with a second step-up ticket of the same hop answers its envelope for the reset, once", async () => {
+    const redeemWith = async (reset: string, cookies: Record<string, string> = { [STATE_COOKIE]: STATE }) =>
+      (await (await post("/sign-in/redeem", { ticket: await ticket(), reset }, cookies)).json()) as Record<
+        string,
+        unknown
+      >;
+    const second = await ticket();
+    expect((await redeemWith(second)).resetEnvelope).toBe(`envelope:${second}`);
+    // Spent, another hop's, another member's, a passkey-less gate, another key's, or not a ticket: no envelope.
+    for (const refused of [
+      second,
+      await ticket({ state: "T".repeat(43) }),
+      await ticket({ localpart: "b".repeat(24) }),
+      await ticket({ did: OTHER }),
+      await ticket({ gate: "door" }),
+      await ticket({ aud: "chat-server" }),
+      "not-a-ticket",
+    ]) {
+      const body = await redeemWith(refused);
+      expect(body.token).toBeString();
+      expect(body.resetEnvelope).toBeNull();
+    }
+    expect((await redeemed()).body.resetEnvelope).toBeNull();
   });
 
   test("a device the browser does not hold is 401, and another browser's log-out ends nothing", async () => {
@@ -829,6 +881,11 @@ describe("what the public listener serves", () => {
     const stepUp = await app.handle(new Request(`${ORIGIN}/sign-in?return=/&step-up`));
     expect(stepUp.headers.get("location")).toMatch(
       new RegExp(`^${WEB}/chat/sign-in\\?state=[A-Za-z0-9_-]{43}&step-up$`),
+    );
+    // "Start setup again" always asks for the step-up, which its second ticket needs.
+    const reset = await app.handle(new Request(`${ORIGIN}/sign-in?return=/setup&reset`));
+    expect(reset.headers.get("location")).toMatch(
+      new RegExp(`^${WEB}/chat/sign-in\\?state=[A-Za-z0-9_-]{43}&step-up&reset$`),
     );
   });
 });

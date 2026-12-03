@@ -76,6 +76,8 @@ export type ChatServer = {
   logOut(token: string): Promise<void>;
   /** Ends the row's device, through the API: only its ticket signs in on the homeserver for a member. */
   endDevice(row: BrowserRow): Promise<boolean>;
+  /** The door's envelope around `ticket`, which the page offers as the `org.unset.door` stage of a UIA request. */
+  envelope(ticket: string): Promise<string>;
 };
 
 export type DoorPorts = {
@@ -171,6 +173,30 @@ export async function redeem(
     return { kind: "busy" };
   }
   return { kind: "signed_in", row, minted, newDevice: true, wrappedKey, passkeyChallenge: await offer(ports, row) };
+}
+
+/**
+ * "Start setup again" (apps/chat matrix/recovery.ts restartable): the hop brought a second ticket for the same one-time
+ * value, member and a fresh unset.sh step-up, which resets the account's cross-signing through user-interactive auth
+ * (deploy/services/synapse/README.md, the UIA rule). Its jti is burnt here as a sign-in's is; the envelope, or null.
+ */
+export async function resetAuth(
+  ports: { readonly browsers: Pick<Browsers, "burn">; readonly chat: Pick<ChatServer, "envelope"> },
+  signedIn: Ticket,
+  token: string,
+  reset: Ticket | null,
+): Promise<string | null> {
+  if (
+    reset === null ||
+    reset.gate !== "passkey" ||
+    !sameValue(reset.state, signedIn.state) ||
+    reset.did !== signedIn.did ||
+    reset.localpart !== signedIn.localpart ||
+    reset.jti === signedIn.jti
+  ) {
+    return null;
+  }
+  return (await ports.browsers.burn(reset.jti, reset.exp)) ? ports.chat.envelope(token) : null;
 }
 
 async function offer(ports: Pick<DoorPorts, "random"> & Pick<PasskeyPorts, "passkeys">, row: BrowserRow) {

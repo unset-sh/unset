@@ -8,16 +8,26 @@ type Tab = {
   readonly history: { replaceState(data: unknown, unused: string, url: string): void };
 };
 
-/** The ticket in the fragment, or null; the fragment is gone from the address bar and history either way. */
-export function takeTicket(tab: Tab): string | null {
-  const tickets = new URLSearchParams(tab.location.hash.slice(1)).getAll("ticket");
+/**
+ * The ticket in the fragment, and the second one a reset hop brings (`reset`), each or null; the fragment is gone from
+ * the address bar and history either way.
+ */
+export function takeTicket(tab: Tab): { readonly ticket: string | null; readonly reset: string | null } {
+  const fragment = new URLSearchParams(tab.location.hash.slice(1));
   tab.history.replaceState(null, "", `${tab.location.pathname}${tab.location.search}`);
-  return tickets.length === 1 && tickets[0] !== "" ? (tickets[0] ?? null) : null;
+  const one = (name: string) => {
+    const values = fragment.getAll(name);
+    return values.length === 1 && values[0] !== "" ? (values[0] ?? null) : null;
+  };
+  return { ticket: one("ticket"), reset: one("reset") };
 }
 
-/** The door's sign-in hop for a tab, coming back to `path`; `stepUp` when the member chose their recovery key. */
-export const hopPath = (path: string, stepUp = false): string =>
-  `/sign-in?return=${encodeURIComponent(path)}${stepUp ? "&step-up" : ""}`;
+/**
+ * The door's sign-in hop for a tab, coming back to `path`; `stepUp` when the member chose their recovery key; `reset`
+ * for "Start setup again", whose second ticket resets the signing identity (the door adds the step-up).
+ */
+export const hopPath = (path: string, stepUp = false, reset = false): string =>
+  `/sign-in?return=${encodeURIComponent(path)}${reset ? "&reset" : stepUp ? "&step-up" : ""}`;
 
 /** Renew this long before the token ends, so a running sync never meets a dead token. */
 const RENEW_AHEAD_MS = 60_000;

@@ -7,10 +7,12 @@ test("the ticket leaves the address bar whatever it holds", () => {
     location: { pathname: "/", search: "?dock", hash },
     history: { replaceState: (_d: unknown, _u: string, url: string) => void kept.push(url) },
   });
-  expect(takeTicket(tab("#ticket=abc"))).toBe("abc");
-  expect(takeTicket(tab("#ticket=a&ticket=b"))).toBeNull();
-  expect(takeTicket(tab(""))).toBeNull();
-  expect(kept).toEqual(["/?dock", "/?dock", "/?dock"]);
+  expect(takeTicket(tab("#ticket=abc"))).toEqual({ ticket: "abc", reset: null });
+  expect(takeTicket(tab("#ticket=a&ticket=b")).ticket).toBeNull();
+  expect(takeTicket(tab("")).ticket).toBeNull();
+  expect(takeTicket(tab("#ticket=a&reset=b"))).toEqual({ ticket: "a", reset: "b" });
+  expect(takeTicket(tab("#ticket=a&reset=b&reset=c")).reset).toBeNull();
+  expect(kept).toHaveLength(5);
 });
 
 test("a Message link names one DID, as /dm/<did> or ?with=<did>", () => {

@@ -24,9 +24,12 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   challenge bound to the ticket's jti, `@simplewebauthn/server`) before the jti is burnt, and releases that passkey's
   wrapped recovery key, which only its PRF output in the page opens. A sign-in draws the 15-minute challenge
   `POST /passkeys` adds one with, and `/passkeys/forget` needs it live too (it does not take it); the API hears
-  `passkeys yes` after one is kept and `no` before a forget. Setup's `/setup/release` follows a written vault, so the
-  API then hears `setup key_saved`; `/setup/interrupted` tells it `needs_attention`. The API adds a chat passkey to
-  a saved key to answer `ready`. The door keeps no setup state of its own beyond the claim.
+  `passkeys yes` after one is kept and `no` before a forget. Setup's claim lasts two minutes, renewed every 30 s by
+  the open page, given back by its `pagehide` beacon, and taken over by `takeOver: true`; `/setup/release` with
+  `saved: true` follows a written vault, so the API then hears `setup key_saved`; `/setup/interrupted` tells it `needs_attention`. The API adds a chat passkey to
+  a saved key to answer `ready`. A redeem's `reset`, a second step-up ticket of the same hop and member, burnt like a
+  sign-in's, comes back as `resetEnvelope` for "Start setup again"'s cross-signing reset (`resetAuth`). The door
+  keeps no setup state of its own beyond the claim.
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row; a browser's next sign-in for the same
   member reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours). Log out has the API
   end the device (only its ticket can sign in to do that) before the row and its lock key go. The door holds a token

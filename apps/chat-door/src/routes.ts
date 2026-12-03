@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
-import { type Browsers, type ChatServer, DEVICE_ID, logOut, redeem } from "./domain/browser.ts";
+import { type Browsers, type ChatServer, DEVICE_ID, logOut, redeem, resetAuth } from "./domain/browser.ts";
 import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
 import { forgetPasskeys, type Passkeys, registerPasskey, type RelyingParty } from "./domain/passkey.ts";
@@ -87,6 +87,14 @@ const LOOKUPS_PER_MINUTE = 120;
 const REDEEMS_PER_MINUTE = 10;
 
 const Device = t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }, { additionalProperties: false });
+const SetupClaim = t.Object(
+  { deviceId: t.String({ pattern: DEVICE_ID.source }), takeOver: t.Optional(t.Literal(true)) },
+  { additionalProperties: false },
+);
+const SetupRelease = t.Object(
+  { deviceId: t.String({ pattern: DEVICE_ID.source }), saved: t.Optional(t.Literal(true)) },
+  { additionalProperties: false },
+);
 
 /** WebAuthn's JSON encoding of bytes: base64url, no padding. */
 const B64 = (maxLength: number) => t.String({ pattern: "^[A-Za-z0-9_-]+$", maxLength });
@@ -202,11 +210,13 @@ export function createDoor(deps: DoorDeps) {
       // The hop from a unset.cc tab: the one-time value and the way back in cookies, then unset.sh signs the ticket.
       .get(
         "/sign-in",
-        // `step-up`: the member chose their recovery key, so unset.sh asks for its own passkey step-up.
+        // `step-up`: the member chose their recovery key, so unset.sh asks for its own passkey step-up. `reset`: "Start
+        // setup again", which also needs a second, step-up ticket for the cross-signing reset (resetAuth).
         {
           query: t.Object({
             return: t.Optional(t.String({ maxLength: 512 })),
             "step-up": t.Optional(t.String({ maxLength: 0 })),
+            reset: t.Optional(t.String({ maxLength: 0 })),
           }),
         },
         ({ query, cookie, redirect, status }) => {
@@ -215,7 +225,8 @@ export function createDoor(deps: DoorDeps) {
           const state = newValue();
           cookie[STATE_COOKIE]?.set({ value: state, ...cookieFor(false, HOP_S, "lax") });
           cookie[RETURN_COOKIE]?.set({ value: encodeURIComponent(back), ...cookieFor(false, HOP_S, "lax") });
-          const stepUp = query["step-up"] === undefined ? "" : "&step-up";
+          const reset = query.reset !== undefined;
+          const stepUp = `${query["step-up"] === undefined && !reset ? "" : "&step-up"}${reset ? "&reset" : ""}`;
           return redirect(`${webOrigin}/chat/sign-in?state=${state}${stepUp}`, 303);
         },
       )
@@ -230,7 +241,11 @@ export function createDoor(deps: DoorDeps) {
         "/sign-in/redeem",
         {
           body: t.Object(
-            { ticket: t.String({ minLength: 1, maxLength: 4096 }), assertion: t.Optional(Assertion) },
+            {
+              ticket: t.String({ minLength: 1, maxLength: 4096 }),
+              assertion: t.Optional(Assertion),
+              reset: t.Optional(t.String({ minLength: 1, maxLength: 4096 })),
+            },
             { additionalProperties: false },
           ),
           query: t.Object({ dock: t.Optional(t.String({ maxLength: 0 })) }),
@@ -265,6 +280,10 @@ export function createDoor(deps: DoorDeps) {
           cookie[BROWSER_COOKIE]?.set({ value: browser, ...cookieFor(dock, BROWSER_S, "strict") });
           const { row, minted, newDevice, wrappedKey, passkeyChallenge } = outcome;
           const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+          const reset =
+            body.reset === undefined || ticket === null
+              ? null
+              : await resetAuth(deps, ticket, body.reset, await readTicket(deps.apiKeys, body.reset, deps.now()));
           return {
             token: minted.token,
             deviceId: row.deviceId,
@@ -275,6 +294,7 @@ export function createDoor(deps: DoorDeps) {
             returnTo: returnPath(back),
             wrappedKey: wrappedKey === null ? null : base64url(wrappedKey),
             passkeyChallenge: base64url(passkeyChallenge),
+            resetEnvelope: reset,
           };
         },
       )
@@ -288,16 +308,19 @@ export function createDoor(deps: DoorDeps) {
         const outcome = await logOut(deps, browserHash, body.deviceId);
         return outcome === "signed_out" ? { signedOut: true } : status(503, { code: "unavailable" });
       })
-      .post("/setup/claim", { body: Device }, async ({ body, browserHash, status }) => {
+      // `takeOver`: "Set up here instead", over another browser's live claim.
+      .post("/setup/claim", { body: SetupClaim }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
-        const outcome = await claimSetup(setupPorts, browserHash, body.deviceId);
+        const outcome = await claimSetup(setupPorts, browserHash, body.deviceId, body.takeOver === true);
         if (outcome === "no_session") return status(401, { code: "no_session" });
         if (outcome === "elsewhere") return status(409, { code: "setup_elsewhere" });
         return { claimed: true };
       })
-      .post("/setup/release", { body: Device }, async ({ body, browserHash, status }) => {
+      // `saved` after a written vault; without it, the page's `pagehide` beacon giving the claim back (a JSON beacon is
+      // a CORS-mode request, so it carries Origin like the page's fetch, and the strict browser cookie: same origin).
+      .post("/setup/release", { body: SetupRelease }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
-        const outcome = await releaseSetup(setupPorts, browserHash, body.deviceId);
+        const outcome = await releaseSetup(setupPorts, browserHash, body.deviceId, body.saved === true);
         return outcome === "no_session" ? status(401, { code: "no_session" }) : { released: true };
       })
       .post("/setup/interrupted", { body: Device }, async ({ body, browserHash, status }) => {
