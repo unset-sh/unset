@@ -104,4 +104,21 @@ describe("graph routes", () => {
     }
     expect(asked).toEqual([`block ${OTHER}`, `unblock ${OTHER}`, `mute true ${OTHER}`, `mute false ${OTHER}`]);
   });
+
+  test("the accounts the caller blocked and muted come back named", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          hidden: async () => ({ ok: true, value: { blocked: new Set([OTHER]), muted: new Set<string>() } }),
+        } as never,
+        publicProfiles: {
+          read: async () => ({ ok: false, reason: "no_records", did: OTHER, handle: "b.test" }),
+        } as never,
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/me/hidden"));
+    expect(await response.json()).toEqual({ blocked: [{ did: OTHER, handle: "b.test" }], muted: [] });
+  });
 });

@@ -15,6 +15,7 @@ import {
   ChosenBody,
   DidParams,
   GraphRefused,
+  HiddenBody,
   InboxBody,
   KindParams,
   RelationshipBody,
@@ -250,6 +251,24 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
       async ({ session, params, status }) => {
         const removed = await graph.removeFollower(session.did, params.did as Did);
         return removed.ok ? { state: "none" as const } : refusal(status, removed.failure);
+      },
+    )
+    .get(
+      "/me/hidden",
+      {
+        authz: { resource: "profile", action: "read" },
+        response: { 200: HiddenBody, ...refusals },
+        detail: {
+          summary: "The accounts the caller blocked and muted",
+          description: "Read from the caller's private space, each with its handle and name when its profile reads.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, status }) => {
+        const held = await graph.hidden(session.did);
+        if (!held.ok) return refusal(status, held.failure);
+        const people = (dids: ReadonlySet<string>) => named([...dids].map((did) => ({ did: did as Did })));
+        return { blocked: await people(held.value.blocked), muted: await people(held.value.muted) };
       },
     )
     .get(

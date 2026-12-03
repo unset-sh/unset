@@ -372,6 +372,11 @@ export type Accounts = {
     on: boolean,
     deadline: AbortSignal,
   ): Promise<{ ok: true; on: boolean } | Refusal>;
+  /** The accounts the member blocked and muted, named where their profiles read. */
+  hidden(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
   /** Reports `did` to unset's moderators. */
   report(
     token: string,

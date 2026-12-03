@@ -30,6 +30,7 @@ export const InboxBody = closed({
     }),
   ),
 });
+export const HiddenBody = closed({ blocked: t.Array(closed(Person)), muted: t.Array(closed(Person)) });
 export const AnswerBody = closed({ did: Did, kind: Kind, answer: t.UnionEnum(["approved", "denied"]) });
 export const ChosenBody = closed({ members: t.Array(Did, { maxItems: 1000 }) });
 

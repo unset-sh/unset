@@ -50,7 +50,8 @@ type GraphCodes =
   | CodesOf<Api["users"][":actor"]["block"]["put"]>
   | CodesOf<Api["users"][":actor"]["block"]["delete"]>
   | CodesOf<Api["users"][":actor"]["mute"]["put"]>
-  | CodesOf<Api["users"][":actor"]["mute"]["delete"]>;
+  | CodesOf<Api["users"][":actor"]["mute"]["delete"]>
+  | CodesOf<Api["me"]["hidden"]["get"]>;
 type ReportCodes = CodesOf<Api["reports"]["post"]>;
 type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
@@ -654,6 +655,13 @@ export function createBackendAccounts(options: {
           : await at.delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, GRAPH);
         return { ok: true, on: result.data.on };
+      }),
+
+    hidden: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.hidden.get(as(token, deadline));
+        if (result.error) return mapped(result.error, GRAPH);
+        return { ok: true, blocked: result.data.blocked, muted: result.data.muted };
       }),
 
     report: (token, did, reason, details, deadline) =>

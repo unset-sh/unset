@@ -16,6 +16,7 @@ describe("commandsFor", () => {
       "/(app)/notifications",
       "/(app)/settings/profile",
       "/(app)/settings/privacy",
+      "/(app)/settings/blocked",
       "/(app)/settings/appearance",
       "/(app)/settings/security",
       "/(app)/settings/account",
