@@ -43,7 +43,9 @@ test("brand's profile header holds the name with the @handle under it, and the s
   expect(header).toMatch(
     /<div[^>]*>\s*<h1[^>]*>\s*Ada\s*<\/h1>\s*<p data-profile-handle[^>]*>@ada\.example\.com<\/p>\s*<\/div>/,
   );
-  expect(header).toMatch(/<nav[^>]*aria-label="Page view"[^>]*data-view-switch[^>]*>[\s\S]*<\/nav>\s*<\/header>$/);
+  expect(header).toMatch(
+    /<nav[^>]*aria-label="Page view"[^>]*data-view-switch[^>]*>[\s\S]*<\/nav>\s*<\/div>\s*<\/header>$/,
+  );
 });
 
 test("without a handle the header shows no handle line", () => {
