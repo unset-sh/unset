@@ -179,6 +179,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* Range syntax, so a fractional width under zoom (929.5px) falls on the same side as Tailwind's @max-[930px] in the web app. */
 @container (width < 930px) {[data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:3}}
 @container (width < 590px) {[data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:2;--board-gap:.75rem}}
+/* Narrower than the member arranged it, a row grows past square when a card's words need it, so nothing is cut off. */
+@container (width < 930px) {[data-recipes="true"] [data-card-board] > [data-board-cells] {grid-auto-rows:minmax(calc((100cqw - (var(--board-columns) - 1) * var(--board-gap)) / var(--board-columns)),auto)}}
 [data-recipes="true"] [data-board-cell] {position:relative;min-width:0;display:flex}
 /* A wrapper the app puts between the cell and its card (a menu trigger, for instance) passes the cell's size on. */
 [data-recipes="true"] [data-board-cell] > [data-board-content] {flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
