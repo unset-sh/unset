@@ -1,7 +1,7 @@
 # Synapse
 
 unset.cc chat's Matrix homeserver (Synapse 1.165.0). Federation, registration, passwords, guests, the user directory,
-search, media and link previews are off. Every room is a Megolm-encrypted direct message between two people; the room
+search, link previews and thumbnails are off. Media holds the chat page's encrypted attachments only ("Media" below). Every room is a Megolm-encrypted direct message between two people; the room
 policy module (`apps/chat-server-policy`) refuses everything else.
 
 ## Sign-in
@@ -98,6 +98,29 @@ API empties it, after deleting every backup version below the current one by num
   other on `m.ignored_user_list` (the module reads Synapse's `ignored_users` table). The blocker's page shows "You
   blocked <name>" instead of the composer.
 
+## Media
+
+Photos and files in a conversation (`apps/chat` `matrix/attachments.ts`). The page strips a picture's metadata
+(`packages/picture-metadata`), encrypts the file with a fresh AES-256-CTR key (matrix-sdk-crypto-wasm's
+`Attachment.encrypt`), uploads the ciphertext with no file name, and sends an encrypted `m.image` or `m.file` whose
+`file` block (`url`, `key`, `iv`, `hashes`) is inside the Megolm ciphertext. The policy sees only `m.room.encrypted`,
+so nothing changes there: a file goes once both people have joined, as text does (`test/policy.test.ts`), and a
+plaintext `m.image` with a `url` is refused like any plaintext message. The page shows no attachment in an intro.
+
+- Authenticated media only (`enable_authenticated_media`): a download needs a chat token, and the legacy
+  `/_matrix/media/*/download` serves nothing uploaded since. At most 25 MiB a file (`max_upload_size`) and 1 GiB a
+  member a day (`media_upload_limits`); no thumbnails, no URL previews, no remote media (federation is off).
+- Every file is stored in RustFS's `synapse-media` bucket by synapse-s3-storage-provider 1.7.0 before the upload
+  answers (`store_synchronous`). Synapse's key is its own: a RustFS service account that `media-account.sh` makes
+  with the root key before Synapse starts, whose policy (`media-policy.json`) reads, writes and lists that bucket and
+  nothing else (no delete, no admin; checked by hand against RustFS 1.0.7). Synapse reads it from boto3's shared
+  credentials file. RustFS is reached on network `synapse-media`, which holds only the two.
+- The provider uploads from Synapse's local media folder, so that folder is a 1 GiB tmpfs that the module's
+  `MediaCache` empties of files older than ten minutes; a download of an evicted file streams from the bucket.
+- The server holds only ciphertext (`apps/chat/test/attachments.test.ts` reads the stored objects).
+- Not erased: Synapse 1.165.0's client API deletes no media, so an erased account's files, and those of a deleted
+  history, stay in the bucket as ciphertext (`shortcut:` in `apps/api/src/adapters/chat-server/index.ts`).
+
 ### Blocks
 
 A block is one record across unset: `sh.unset.graph.block` in the member's private space (apps/api domains/graph).
@@ -136,7 +159,8 @@ the chat door, which answers 404. A chat token reaches no other part of Synapse'
   one ("Delete my message history", on a fresh unset.sh passkey); the chat page keeps old versions, and the door
   archives their vaults;
 - deactivation, `delete_devices` and device changes, password and 3PID changes, the user and room directories,
-  `publicRooms`, media, `logout`, state events, a plain `m.room.message`, invites outside `createRoom`, and account
+  `publicRooms`, every media call but the upload (`POST /_matrix/media/v3/upload`, the only upload path Synapse
+  1.165.0 has, with a 25 MiB body limit at the edge) and the authenticated download, `logout`, state events, a plain `m.room.message`, invites outside `createRoom`, and account
   data other than the vault's and `m.direct`, any write of `m.ignored_user_list` (only the API keeps it), and any write of `sh.unset.chat.archived_vaults` (the page only reads it).
 
 The chat door and the API reach Synapse inside network `chat`, so the edge does not limit them.
@@ -170,6 +194,9 @@ docker compose -f apps/chat-server-policy/test/compose.yaml up -d
 SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 bun test apps/chat-server-policy
 ```
 
+The `chat` profile also runs RustFS, its data in memory, on 127.0.0.1:9100; the attachment test reads it:
+`RUSTFS_URL=http://127.0.0.1:9100`.
+
 Two members chatting end to end (the chat page's `matrix/` adapter on the real Rust crypto, signed in as the door
 signs them in) and a session that expires and comes back on the same device run against the same two:
 `SYNAPSE_URL=… SYNAPSE_EXPIRY_URL=… bun test apps/chat/test`. Neither suite is part of `bun run check`.
@@ -178,3 +205,4 @@ signs them in) and a session that expires and comes back on the same device run 
 
 - Trivy has not scanned the image: it is not installed on the machine that built it (2026-12-02). No waiver exists.
 - The local environment was validated with `docker compose config` only, not started.
+- `deploy/environments/local/chat-up.sh` runs Synapse without RustFS or the media tmpfs: an upload there fails.

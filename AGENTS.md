@@ -126,8 +126,9 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   authoritative application data, PDS records and derived AppView/OpenFGA projections. A database
   transaction does not make cross-system writes atomic; handle concurrency, partial failure and recovery.
 - AT Protocol uses Lexicon/XRPC. Messaging runs on Matrix (Synapse, apps/chat-server-policy) behind the chat door
-  on its own origin, and preserves separate origins, sessions and device-held keys. No feature stores files yet; the
-  [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision for when one does.
+  on its own origin, and preserves separate origins, sessions and device-held keys. Chat's encrypted attachments are the
+  first files stored: Synapse keeps them in RustFS through its S3 provider. The
+  [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.
   Three narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,

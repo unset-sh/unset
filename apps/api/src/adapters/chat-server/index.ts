@@ -144,6 +144,11 @@ export function createChatServer(options: {
     },
     // erase: true also forgets what the member sent, for anyone who joins later (Matrix spec, account deactivation).
     // Asked once for its user-interactive auth session, then again with an erase ticket for that session.
+    // shortcut: the member's uploaded files stay in the synapse-media bucket as ciphertext, which only their partner
+    // holds keys to: Synapse 1.165.0's client API deletes no media and its module API reaches none (MSC3911 is not in
+    // it), only the admin API (DELETE /_synapse/admin/v1/media/...), which drops the record but never the bucket's
+    // object (synapse/media/storage_provider.py has no delete). Erase them once the API has a scoped admin path to list
+    // the member's media and a key that deletes those objects, or Synapse ships client media deletion.
     deactivate: (localpart) =>
       signedIn(localpart, serverDevice(), async (token) => {
         const asked = await call("/account/deactivate", { erase: true }, token);
@@ -182,6 +187,7 @@ export function createChatServer(options: {
         }
         return (await call(path, { ignored_users: users }, token, "PUT")).status === 200;
       }),
+    // shortcut: files sent with the deleted history stay in the bucket, as deactivate's comment says.
     // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
     // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
     deleteHistory: (localpart) =>
