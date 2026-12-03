@@ -1,6 +1,6 @@
 // The door's two internal callers, each signing with the door's Ed25519 key (kid `door`): Synapse's ticket login
-// (apps/chat-server-policy ticket_login.py, `org.unset.door`, the browser's ticket inside the door's envelope) and
-// `/logout` on its client listener, and the API's lookups and device ends for the member a browser signed in as
+// (apps/chat-server-policy ticket_login.py, `org.unset.door`, the browser's ticket inside the door's envelope),
+// `/logout` and a reset's vault check on its client listener, and the API's lookups and device ends for the member a browser signed in as
 // (apps/api `POST /chat-door/contacts`, `/chat-door/names`, `/chat-door/devices/end`, `/chat-door/passkeys` and `/chat-door/setup`). Both are fixed, configured
 // origins on internal networks, the API's over mutual TLS outside dev and test, each call capped at 5 s. No token,
 // localpart or DID is logged here.
@@ -61,6 +61,25 @@ function poster(options: Caller) {
   };
 }
 
+/** The status of a GET of `path` with `token`, or null when nothing answered in time. */
+function getter(options: Caller) {
+  const send = options.fetcher ?? fetch;
+  return async (path: string, token: string): Promise<number | null> => {
+    try {
+      const response = await send(new URL(path, options.origin), {
+        headers: { authorization: `Bearer ${token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        ...(options.tls === undefined ? {} : { tls: { ...options.tls } }),
+      });
+      await response.body?.cancel();
+      return response.status;
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** POSTs a freshly signed envelope for `aud` to `path`. */
 function caller(options: Caller, aud: string) {
   const seal = sealer(options, aud);
@@ -81,9 +100,10 @@ const json = async (response: Response): Promise<Record<string, unknown> | null>
  * Synapse's side of the door's ChatServer: the ticket login and `/logout`. A 403 from the login is a refusal (a ticket
  * spent, too old or for another member, or a deactivated account); anything else unanswered is unavailable.
  */
-export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOut" | "envelope"> {
+export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOut" | "envelope" | "vaultless"> {
   const seal = sealer(options, "chat-server");
   const post = poster(options);
+  const get = getter(options);
   const now = options.now ?? (() => new Date());
   return {
     async logIn(ticket, localpart, deviceId) {
@@ -91,6 +111,8 @@ export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOu
         type: "org.unset.door",
         identifier: { type: "m.id.user", user: localpart },
         envelope: await seal({ ticket }),
+        // The module takes a door envelope only with this session, which no UIA session is (ticket_login.py).
+        session: "login",
         device_id: deviceId,
       });
       if (response === null) return "unavailable";
@@ -104,6 +126,13 @@ export function createSignIn(options: Caller): Pick<ChatServer, "logIn" | "logOu
       return { token, expiresAt: new Date(now().getTime() + ms).toISOString() } satisfies Minted;
     },
     envelope: (ticket) => seal({ ticket }),
+    async vaultless(token, userId) {
+      const [backup, key] = await Promise.all([
+        get("/_matrix/client/v3/room_keys/version", token),
+        get(`/_matrix/client/v3/user/${encodeURIComponent(userId)}/account_data/m.secret_storage.default_key`, token),
+      ]);
+      return backup === 404 && key === 404;
+    },
     async logOut(token) {
       const response = await post("/_matrix/client/v3/logout", {}, { authorization: `Bearer ${token}` });
       await response?.body?.cancel();

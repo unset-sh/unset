@@ -1,7 +1,7 @@
 // A setup that loses its browser's data half-way, then "Start setup again", headless against Synapse from the root
 // compose.yaml's `chat` profile (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and
 // matrix-js-sdk's real Rust crypto, its store in memory as in two-members.test.ts. The door is a stand-in that always
-// lets setup go ahead; the reset's envelope is the door's around a fresh step-up ticket, as resetAuth makes it. Needs
+// lets setup go ahead; the reset's envelope is the door's around a `reset` ticket, as resetAuth makes it. Needs
 // SYNAPSE_URL; it fails, not skips, without it. Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import {
@@ -129,9 +129,13 @@ test("a setup that lost its browser's data half-way starts again from scratch, a
   expect(lost.restarts()).toBe(1);
   lost.chat.stop();
 
-  // Back from the hop with the door's envelope: the identity is replaced, then setup runs with a fresh key.
-  const envelope = await doorEnvelope(await signInTicket(localpart));
-  const again = await browser(localpart, envelope);
+  // Back from the hop with the door's envelope: a click replaces the identity, then setup runs with a fresh key.
+  const resetTicket = async () => doorEnvelope(await signInTicket(localpart, { gate: "reset" }));
+  const again = await browser(localpart, await resetTicket());
+  const confirmed = await again.reached("interrupted");
+  expect(confirmed.confirmed).toBe(true);
+  expect(await again.masterKey()).toBe(halfMade);
+  confirmed.restart?.();
   const fresh = await again.reached("save_key");
   expect(fresh.key).not.toBe(shown.key);
   fresh.save();
@@ -144,7 +148,7 @@ test("a setup that lost its browser's data half-way starts again from scratch, a
   expect(await again.crypto.getActiveSessionBackupVersion()).not.toBeNull();
 
   // With a vault and a backup on the server, even a browser holding a reset envelope only unlocks.
-  const later = await browser(localpart, await doorEnvelope(await signInTicket(localpart)));
+  const later = await browser(localpart, await resetTicket());
   await later.reached("locked");
   expect(await later.crypto.userHasCrossSigningKeys(`@${localpart}:${SERVER}`, true)).toBe(true);
   expect((await later.crypto.getUserVerificationStatus(`@${localpart}:${SERVER}`)).wasCrossSigningVerified()).toBe(

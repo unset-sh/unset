@@ -3886,6 +3886,7 @@ declare function routes(): {
                 body: {
                     ceremony: string;
                     response: Record<string, unknown>;
+                    chatReset?: string;
                 };
                 params: {};
                 query: {};
@@ -5331,6 +5332,7 @@ declare function routes(): {
                     body: {
                         state: string;
                         stepUp?: boolean;
+                        reset?: true;
                     };
                     params: {};
                     query: {};

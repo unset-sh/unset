@@ -478,6 +478,7 @@ const chatLifecycle =
 const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
   stepUp: (headers) => passkeys.stepUp(headers),
+  takeChatReset: (headers, state) => passkeys.takeChatReset(headers, state),
   accounts: chatAccounts,
   ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
   ...(doorKey

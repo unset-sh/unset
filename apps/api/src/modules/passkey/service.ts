@@ -38,12 +38,15 @@ export type PasskeysPort = {
   ): Promise<{ ok: true; assertion: Assertion } | { ok: false; reason: "no_session" | "passkey_missing" }>;
   /**
    * Verifies the answer and keeps it against this session for five minutes; no session is made. `ceremony_expired`
-   * as for a registration; `refused`: it did not verify, or the passkey is not the caller's.
+   * as for a registration; `refused`: it did not verify, or the passkey is not the caller's. With `chatReset`, it also
+   * counts, once and for a minute, for that chat hop's reset ticket (takeChatReset).
    */
   finishAssertion(
     headers: Headers,
-    answer: { readonly ceremony: string; readonly response: Record<string, unknown> },
+    answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly chatReset?: string },
   ): Promise<"ok" | "no_session" | "ceremony_expired" | "refused">;
+  /** Uses up this session's assertion made for the chat hop `state`'s reset: true when there was one, unexpired. */
+  takeChatReset(headers: Headers, state: string): Promise<boolean>;
   list(headers: Headers): Promise<{ ok: true; passkeys: PasskeySummary[] } | { ok: false; reason: "no_session" }>;
   /** Starts adding a passkey; `userName` is how the member's authenticator will label the account (their handle). */
   startRegistration(

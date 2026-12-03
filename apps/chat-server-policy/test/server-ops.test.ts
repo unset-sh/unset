@@ -91,7 +91,12 @@ describe("ending devices", () => {
 describe("sign-in limits, at the production values", () => {
   test("junk logins for a member and a burst of box loads leave sign-in and Log out working", async () => {
     const localpart = newLocalpart();
-    const junk = { type: "org.unset.door", identifier: { type: "m.id.user", user: localpart }, envelope: "x" };
+    const junk = {
+      type: "org.unset.door",
+      identifier: { type: "m.id.user", user: localpart },
+      envelope: "x",
+      session: "login",
+    };
     const refused = await Promise.all(Array.from({ length: 20 }, () => matrix(SYNAPSE, "POST", "/login", junk)));
     expect(refused.map((r) => r.status)).toEqual(Array.from({ length: 20 }, () => 403));
     // Twenty box loads of one member, each a sign-in of its own, then the API ends the last one.

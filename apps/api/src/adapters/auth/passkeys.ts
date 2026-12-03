@@ -12,7 +12,14 @@
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort, StepUp } from "../../modules/passkey/service.ts";
-import { FIRST_PASSKEY_SIGN_IN_S, SESSION_FRESH_AGE_S, stepUpKey, type Auth } from "./better-auth.ts";
+import {
+  CHAT_RESET_S,
+  chatResetKey,
+  FIRST_PASSKEY_SIGN_IN_S,
+  SESSION_FRESH_AGE_S,
+  stepUpKey,
+  type Auth,
+} from "./better-auth.ts";
 
 type AssertionResponse = NonNullable<Parameters<Auth["api"]["verifyPasskeyAuthentication"]>[0]>["body"]["response"];
 
@@ -137,7 +144,7 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     // verification and counter, then calls better-auth.ts's `afterVerification`, which checks the owner and keeps the
     // assertion. Its sign-in is stopped there, so UNABLE_TO_CREATE_SESSION is the success; an answer with a session
     // would mean a sign-in happened, and is thrown on.
-    async finishAssertion(headers, { ceremony, response }) {
+    async finishAssertion(headers, { ceremony, response, chatReset }) {
       if (!COOKIE_OCTET.test(ceremony)) return "refused";
       try {
         await auth.api.verifyPasskeyAuthentication({
@@ -147,7 +154,20 @@ export function createPasskeys(auth: Auth): PasskeysPort {
         });
       } catch (error) {
         const code = refusal(error);
-        if (code === "UNABLE_TO_CREATE_SESSION") return "ok";
+        if (code === "UNABLE_TO_CREATE_SESSION") {
+          if (chatReset !== undefined) {
+            const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+            if (found === null) return "no_session";
+            await (
+              await auth.$context
+            ).internalAdapter.createVerificationValue({
+              identifier: chatResetKey(found.session.id),
+              value: chatReset,
+              expiresAt: new Date(Date.now() + CHAT_RESET_S * 1000),
+            });
+          }
+          return "ok";
+        }
         if (code === "SESSION_REQUIRED") return "no_session";
         if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
         if (code === "PASSKEY_NOT_FOUND" || code === "PASSKEY_NOT_OWNED" || code === "AUTHENTICATION_FAILED") {
@@ -156,6 +176,14 @@ export function createPasskeys(auth: Auth): PasskeysPort {
         throw error;
       }
       throw new Error("passkey: an assertion made a session");
+    },
+
+    // Consumed whatever it holds, so a wrong state also spends it; Better Auth drops an expired one as none.
+    async takeChatReset(headers, state) {
+      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      if (found === null) return false;
+      const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(chatResetKey(found.session.id));
+      return kept !== null && kept.value === state;
     },
 
     async list(headers) {

@@ -76,8 +76,10 @@ export type ChatServer = {
   logOut(token: string): Promise<void>;
   /** Ends the row's device, through the API: only its ticket signs in on the homeserver for a member. */
   endDevice(row: BrowserRow): Promise<boolean>;
-  /** The door's envelope around `ticket`, which the page offers as the `org.unset.door` stage of a UIA request. */
+  /** The door's envelope around `ticket`, which the page offers as the `org.unset.reset` stage of a UIA request. */
   envelope(ticket: string): Promise<string>;
+  /** Whether the account `token` signs in for has no key backup and no default secret storage key: both 404. */
+  vaultless(token: string, userId: string): Promise<boolean>;
 };
 
 export type DoorPorts = {
@@ -177,18 +179,21 @@ export async function redeem(
 
 /**
  * "Start setup again" (apps/chat matrix/recovery.ts restartable): the hop brought a second ticket for the same one-time
- * value, member and a fresh unset.sh step-up, which resets the account's cross-signing through user-interactive auth
- * (deploy/services/synapse/README.md, the UIA rule). Its jti is burnt here as a sign-in's is; the envelope, or null.
+ * value and member, gated `reset` (an unset.sh passkey assertion made for this hop), which resets the account's
+ * cross-signing through user-interactive auth (deploy/services/synapse/README.md, the UIA rule). Its jti is burnt here
+ * as a sign-in's is, and the account must have no key backup and no vault key, read with the token just minted (any
+ * other answer, an error included, refuses); the envelope, or null.
  */
 export async function resetAuth(
-  ports: { readonly browsers: Pick<Browsers, "burn">; readonly chat: Pick<ChatServer, "envelope"> },
+  ports: { readonly browsers: Pick<Browsers, "burn">; readonly chat: Pick<ChatServer, "envelope" | "vaultless"> },
   signedIn: Ticket,
   token: string,
   reset: Ticket | null,
+  account: { readonly token: string; readonly userId: string },
 ): Promise<string | null> {
   if (
     reset === null ||
-    reset.gate !== "passkey" ||
+    reset.gate !== "reset" ||
     !sameValue(reset.state, signedIn.state) ||
     reset.did !== signedIn.did ||
     reset.localpart !== signedIn.localpart ||
@@ -196,7 +201,10 @@ export async function resetAuth(
   ) {
     return null;
   }
-  return (await ports.browsers.burn(reset.jti, reset.exp)) ? ports.chat.envelope(token) : null;
+  if (!(await ports.browsers.burn(reset.jti, reset.exp))) return null;
+  return (await ports.chat.vaultless(account.token, account.userId).catch(() => false))
+    ? ports.chat.envelope(token)
+    : null;
 }
 
 async function offer(ports: Pick<DoorPorts, "random"> & Pick<PasskeyPorts, "passkeys">, row: BrowserRow) {

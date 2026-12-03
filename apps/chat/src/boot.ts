@@ -155,10 +155,7 @@ async function run(
   window.setTimeout(() => elsewhere.signal.aborted || start.renew(), renewDelayMs(session.expiresAtMs, signedInAt));
   // While this tab holds the setup claim, leaving gives it back, so another browser need not wait out its two minutes.
   let claimed = false;
-  window.addEventListener(
-    "pagehide",
-    () => claimed && releaseOnHide(navigator.sendBeacon.bind(navigator), session.deviceId),
-  );
+  window.addEventListener("pagehide", () => claimed && releaseOnHide(door, session.deviceId));
   const chat = await openChat(session, {
     baseUrl: window.location.origin,
     takenOver: elsewhere.signal,

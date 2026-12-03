@@ -1,5 +1,6 @@
 // The passkey routes' request and response schemas.
 import { t } from "elysia";
+import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
@@ -56,7 +57,12 @@ export const RegistrationStarted = closed({ options: WebAuthnJson, ceremony: Cer
 export const RegistrationAnswer = closed({ ceremony: Ceremony, response: WebAuthnAnswer, name: t.Optional(Name) });
 export const PasskeyRename = closed({ name: Name });
 /** The authenticator's answer to `navigator.credentials.get`, and the ceremony its options came with. */
-export const AssertionAnswer = closed({ ceremony: Ceremony, response: WebAuthnAnswer });
+/** `chatReset`: the chat door's one-time value of a "Start setup again" hop this assertion is made for. */
+export const AssertionAnswer = closed({
+  ceremony: Ceremony,
+  response: WebAuthnAnswer,
+  chatReset: t.Optional(t.String({ pattern: DOOR_STATE.source })),
+});
 
 /** Refusals every passkey route shares: no session, not allowed, or no decision to be had. */
 export const PasskeyRefused = {

@@ -4,7 +4,7 @@
 // the checked `state`, never taken from the query whole.
 import { error } from "@sveltejs/kit";
 import { readErrorParam } from "#lib/errors/index.ts";
-import { passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
+import { checkPasskey, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { CHAT_STATE } from "#lib/server/sign-in/cookies.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -23,7 +23,12 @@ export const load: PageServerLoad = ({ url, setHeaders }) => {
     code: readErrorParam(url.searchParams) ?? "chat.unavailable",
     dock,
     hop: `/chat/sign-in?${new URLSearchParams({ state, ...flags })}`,
+    chatReset: "reset" in flags ? state : null,
   };
 };
 
-export const actions: Actions = { passkeyOptions, passkeyCheck };
+export const actions: Actions = {
+  passkeyOptions,
+  // A reset hop's assertion is made for its value: the API signs its reset ticket with nothing else.
+  passkeyCheck: (event) => checkPasskey(event, true),
+};

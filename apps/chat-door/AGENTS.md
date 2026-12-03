@@ -15,8 +15,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
 
 - A ticket is the API's (kid `api`, audience `chat-door`): the door checks it, compares its `state` with the one-time
   value cookie, and records its jti before anything acts. Then it forwards that same ticket to Synapse's `/login`
-  (`org.unset.door`) inside its own envelope (kid `door`, audience `chat-server`, exactly `ticket`), with the device id
-  it chose; Synapse checks both, burns the ticket again and takes the member from it. The door also signs the
+  (`org.unset.door`, `session: "login"`, which keeps a door envelope out of every UIA) inside its own envelope (kid
+  `door`, audience `chat-server`, exactly `ticket`), with the device id it chose; Synapse checks both, burns the ticket again and takes the member from it. The door also signs the
   `contact`, `name` and `end_device` asks for the API (naming the row's member and the ticket's `sessionRef`, which
   the API checks is one of that member's live unset.sh sessions for the lookups).
 - A ticket's `gate` says what the API checked. `passkey`: the unset.sh step-up. `door`: only the session, for a member
@@ -25,10 +25,12 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   wrapped recovery key, which only its PRF output in the page opens. A sign-in draws the 15-minute challenge
   `POST /passkeys` adds one with, and `/passkeys/forget` needs it live too (it does not take it); the API hears
   `passkeys yes` after one is kept and `no` before a forget. Setup's claim lasts two minutes, renewed every 30 s by
-  the open page, given back by its `pagehide` beacon, and taken over by `takeOver: true`; `/setup/release` with
+  the open page, given back by its `pagehide` keepalive fetch, and taken over by `takeOver: true`; `/setup/release` with
   `saved: true` follows a written vault, so the API then hears `setup key_saved`; `/setup/interrupted` tells it `needs_attention`. The API adds a chat passkey to
-  a saved key to answer `ready`. A redeem's `reset`, a second step-up ticket of the same hop and member, burnt like a
-  sign-in's, comes back as `resetEnvelope` for "Start setup again"'s cross-signing reset (`resetAuth`). The door
+  a saved key to answer `ready`. A redeem's `reset`, a second ticket of the same hop and member gated `reset` (an unset.sh
+  assertion made for this hop), burnt like a sign-in's, comes back as `resetEnvelope` for "Start setup again"'s
+  cross-signing reset (`resetAuth`, Synapse's `org.unset.reset`), only in a tab and only while the account's key backup
+  and default secret storage key both answer 404 to the token the redeem just minted. The door
   keeps no setup state of its own beyond the claim.
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row; a browser's next sign-in for the same
   member reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours). Log out has the API

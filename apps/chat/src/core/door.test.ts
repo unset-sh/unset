@@ -105,19 +105,26 @@ test("the setup claim is claimed, elsewhere or unavailable", async () => {
   expect(await claimSetup(answer(503, {}), "D")).toBe("unavailable");
 });
 
-test("a take-over, a saved release and the pagehide beacon send what the door reads", async () => {
+test("a take-over, a saved release and the pagehide release send what the door reads", async () => {
   const sent: unknown[] = [];
   const recording: Fetch = (_url, init) => (sent.push(JSON.parse(init.body as string)), answer(200, {})("", init));
   await claimSetup(recording, "D", true);
   await releaseSetup(recording, "D", true);
   await releaseSetup(recording, "D", false);
   expect(sent).toEqual([{ deviceId: "D", takeOver: true }, { deviceId: "D", saved: true }, { deviceId: "D" }]);
-  let beacon: { url: string; type: string; body: unknown } | undefined;
-  releaseOnHide((url, data) => ((beacon = { url, type: data.type, body: data }), true), "D");
-  expect(beacon?.url).toBe("/setup/release");
-  // Not a CORS-safelisted type, so the beacon is a CORS-mode request (Bun adds a charset; browsers keep the type).
-  expect(beacon?.type).toStartWith("application/json");
-  expect(await (beacon?.body as Blob).json()).toEqual({ deviceId: "D" });
+  // On pagehide: the page's own same-origin JSON POST, kept alive past the page, so Origin goes with it.
+  let hidden: { url: string; init: RequestInit } | undefined;
+  releaseOnHide((url, init) => ((hidden = { url, init }), answer(200, {})(url, init)), "D");
+  expect(hidden?.url).toBe("/setup/release");
+  expect(hidden?.init).toMatchObject({
+    method: "POST",
+    keepalive: true,
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+  });
+  expect(JSON.parse(hidden?.init.body as string)).toEqual({ deviceId: "D" });
+  // A failure never throws into pagehide.
+  expect(() => releaseOnHide(() => Promise.reject(new TypeError("gone")), "D")).not.toThrow();
 });
 
 test("a chat id is taken only in its own shape", async () => {

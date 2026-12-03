@@ -454,7 +454,9 @@
       {:else}
         <Feedback
           title="Nothing was saved yet"
-          text="Start again to get a new recovery key. You'll confirm with your passkey first."
+          text={view.confirmed
+            ? "You confirmed with your passkey. Start again to get a new recovery key."
+            : "Start again to get a new recovery key. You'll confirm with your passkey first."}
         />
       {/if}
       {#snippet actions()}

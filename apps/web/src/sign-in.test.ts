@@ -1482,7 +1482,7 @@ describe("chat", () => {
       { state: STATE, stepUp: false },
       { state: STATE, stepUp: true },
       { state: STATE, stepUp: true },
-      { state: STATE, stepUp: true },
+      { state: STATE, stepUp: true, reset: true },
       { state: STATE, stepUp: false },
       { state: STATE, stepUp: true },
     ]);
@@ -1569,6 +1569,24 @@ describe("chat", () => {
       response: { id: "x" },
     });
     expect(browser.jar.has("__Host-passkey")).toBe(false);
+
+    // A reset hop's page sends its value with the assertion; anywhere else, or malformed, it is not passed on.
+    const resetPage = await browser.call(
+      `/chat/confirm?${new URLSearchParams({ state: STATE, "step-up": "", reset: "", error: "security.passkey_required" })}`,
+    );
+    expect(resetPage.body).toContain("Starting your messages setup again");
+    const checks = async (path: string, chatReset: string) => {
+      await browser.call(`${path}?/passkeyOptions`, { form: {}, headers: action });
+      await browser.call(`${path}?/passkeyCheck`, { form: { response: '{"id":"x"}', chatReset }, headers: action });
+      return state.calls.filter((c) => c.path === "/me/passkey-assertions").at(-1)?.body;
+    };
+    expect(await checks("/chat/confirm", STATE)).toEqual({
+      ceremony: "ceremony-1",
+      response: { id: "x" },
+      chatReset: STATE,
+    });
+    expect(await checks("/chat/confirm", "short")).toEqual({ ceremony: "ceremony-1", response: { id: "x" } });
+    expect(await checks("/settings/security", STATE)).toEqual({ ceremony: "ceremony-1", response: { id: "x" } });
   });
 
   test("the_shell_frames_only_the_door_and_the_hop_and_shows_the_count", async () => {

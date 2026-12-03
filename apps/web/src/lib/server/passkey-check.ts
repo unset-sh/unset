@@ -8,7 +8,7 @@ import { type Action, type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "../errors/index.ts";
 import type { Refusal } from "./accounts/index.ts";
 import { services } from "./compose.ts";
-import { cookieValue, dropCookie, putCookie } from "./sign-in/cookies.ts";
+import { CHAT_STATE, cookieValue, dropCookie, putCookie } from "./sign-in/cookies.ts";
 import { single } from "./sign-in/sign-in.ts";
 
 function parsed(text: string): unknown {
@@ -34,12 +34,18 @@ export const passkeyOptions: Action = async ({ locals, cookies }) => {
   return { options: started.check.options };
 };
 
-/** Finishes it with the authenticator's answer, bound to the start by the cookie, which is then spent. */
-export const passkeyCheck: Action = async ({ request, locals, cookies }) => {
+/**
+ * Finishes it with the authenticator's answer, bound to the start by the cookie, which is then spent. `forChatReset`
+ * (/chat/confirm only): the form's `chatReset`, a chat hop's one-time value, says the assertion is made for that hop's
+ * "Start setup again".
+ */
+export const checkPasskey = async ({ request, locals, cookies }: Parameters<Action>[0], forChatReset: boolean) => {
   if (locals.member === undefined) return signedOut();
   const ceremony = cookieValue(request.headers.get("cookie"), "passkey");
   dropCookie(cookies, "passkey");
-  const text = single(await request.formData(), "response") ?? "";
+  const form = await request.formData();
+  const text = single(form, "response") ?? "";
+  const chatReset = forChatReset ? (single(form, "chatReset") ?? "") : "";
   const response = text === "" ? null : parsed(text);
   if (ceremony === null) return fail(400, { error: messageOf("security.expired") });
   if (typeof response !== "object" || response === null || Array.isArray(response)) {
@@ -47,8 +53,9 @@ export const passkeyCheck: Action = async ({ request, locals, cookies }) => {
   }
   const checked = await services().accounts.checkPasskey(
     locals.member.token,
-    { ceremony, response: response as Record<string, unknown> },
+    { ceremony, response: response as Record<string, unknown>, ...(CHAT_STATE.test(chatReset) ? { chatReset } : {}) },
     locals.deadline,
   );
   return checked.ok ? { checked: true } : refused(checked, cookies);
 };
+export const passkeyCheck: Action = (event) => checkPasskey(event, false);

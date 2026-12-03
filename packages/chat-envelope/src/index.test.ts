@@ -115,6 +115,7 @@ describe("tickets", () => {
   test("a ticket's claims are read once its fields are exactly a ticket's", async () => {
     const { aud: _aud, ...claims } = ticket;
     expect(await read({})).toEqual(claims);
+    expect((await read({ gate: "reset" }))?.gate).toBe("reset");
   });
 
   test("another kid, an extra field, end_sessions, a bad localpart or another audience is null", async () => {

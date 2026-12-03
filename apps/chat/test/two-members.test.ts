@@ -2,12 +2,13 @@
 // matrix-js-sdk's real Rust crypto, against Synapse from the root compose.yaml's `chat` profile. Each browser signs in
 // as the door signs it in, with the API's ticket inside the door's envelope (apps/chat-server-policy/test/ticket.ts);
 // the door is otherwise a stand-in that always lets setup go ahead. Needs SYNAPSE_URL (deploy/services/synapse/
-// README.md, "Run it"); it fails, not skips, without it. Not part of `bun run check`.
+// README.md, "Run it"); it fails, not skips, without it. Tests 8 and 9 play a compromised homeserver through `docker
+// exec` into its database container (SYNAPSE_DB_CONTAINER, the root compose's by default). Not part of `bun run check`.
 //
 // The one change to the page's code: the Rust crypto store is in memory, since Bun has no IndexedDB
 // (initRustCrypto's own `useIndexedDB: false`). Every other call is the code the page ships.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { doorLogin, newDeviceId, newLocalpart, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
+import { newLocalpart, resetAuth, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
 import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
@@ -187,21 +188,51 @@ async function conversationBetween(from: Conversations, to: Conversations, toId:
   return id;
 }
 
+const SYNAPSE_DB = process.env.SYNAPSE_DB_CONTAINER ?? "unset-fulltest-synapse-db-1";
+
+/** A compromised homeserver's own step: the member's vault key and key backup go, straight from its database. */
+function wipeVault(userId: string) {
+  const sql =
+    `DELETE FROM account_data WHERE user_id = '${userId}' AND account_data_type = 'm.secret_storage.default_key'; ` +
+    `UPDATE e2e_room_keys_versions SET deleted = 1 WHERE user_id = '${userId}'`;
+  const run = Bun.spawnSync([
+    "docker",
+    "exec",
+    SYNAPSE_DB,
+    "psql",
+    "-U",
+    "synapse",
+    "-d",
+    "synapse",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    sql,
+  ]);
+  if (run.exitCode !== 0) throw new Error(`wipeVault: ${run.stderr.toString()}`);
+}
+
 /**
- * A door able to sign `member` in (a compromised one, or one holding their ticket) resets their cross-signing from a
- * browser of its own and signs that browser with the new key. The API's tickets can no longer do this
- * (ticket-login.test.ts). Not knowing the recovery key, it overwrites the key vault with a key of its own.
+ * A compromised homeserver resets `member`'s cross-signing behind their back: no door, ticket or envelope can while a
+ * vault exists (ticket-login.test.ts), so it wipes the vault from its database first, then passes `org.unset.reset`
+ * with a reset ticket and signs a browser of its own with the new key.
  */
 async function resetIdentity(member: Member): Promise<Device> {
   const intruder = await signIn(member, {
     getSecretStorageKey: ({ keys }) =>
       Promise.resolve([Object.keys(keys)[0] ?? "", crypto.getRandomValues(new Uint8Array(32))]),
   });
-  await stateOf(intruder, "locked");
+  // Locked, or interrupted once an earlier reset left no vault.
+  await until(`${intruder.id} opens`, () => ["locked", "interrupted"].includes(intruder.state().kind) || undefined);
+  wipeVault(member.userId);
   await intruder.client.getCrypto()?.bootstrapCrossSigning({
     setupNewCrossSigning: true,
     authUploadDeviceSigningKeys: async (makeRequest) => {
-      await makeRequest(await doorLogin(member.localpart, newDeviceId()));
+      const session = await makeRequest(null).then(
+        () => undefined,
+        (e: unknown) => (e as { data?: { session?: string } }).data?.session,
+      );
+      await makeRequest(await resetAuth(member.localpart, session));
     },
   });
   return intruder;

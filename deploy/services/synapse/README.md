@@ -10,18 +10,28 @@ No MAS and no admin credential. The only login types, and the only user-interact
 module's (`ticket_login.py`), each taking a ticket the API signed (Ed25519, single use, at most 65 s ahead):
 
 - `org.unset.door`: a browser's sign-in from the chat door, the API's ticket inside the door's envelope, for the
-  device id the door chose. The first sign-in makes the account.
+  device id the door chose. The first sign-in makes the account. It takes `session: "login"` only, which no UIA
+  session can be, so a door envelope passes no UIA at all.
+- `org.unset.reset`: "Start setup again". The door's envelope around a ticket gated `reset` (an unset.sh passkey
+  assertion made for that hop), which passes the UIA of `POST /keys/device_signing/upload` and nothing else, and
+  only while the member has no live key backup and no `m.secret_storage.default_key` account data (read from
+  `e2e_room_keys_versions` and `account_data` in Synapse's database, with the UIA session from `ui_auth_sessions`).
 - `org.unset.erase`: the API's erase ticket (its own key, kid `erase`), which passes the UIA of `POST
 /account/deactivate` and nothing else: the module reads the UIA session it names from `ui_auth_sessions`.
 
 The API's server ticket (kid `api`) is no login type. The API trades it at `POST /_synapse/client/unset/server-login`
 for a two-minute `m.login.token`, which `/login` takes and UIA does not, and signs in with that to make an account or
-end a device (a sign-in on it, then `/logout`; ending every device is that for each). So neither the API's ticket key
-nor a server ticket can reset a member's cross-signing; only a door sign-in can, and the chat page then holds every
-partner's sending until they accept the new key (`apps/chat`).
+end a device (a sign-in on it, then `/logout`; ending every device is that for each).
 
-The UIA rule: a cross-signing reset, a device deletion or any other UIA request takes a door sign-in of that member;
-deactivation also takes an erase ticket; a server ticket takes none.
+The UIA rule: a cross-signing reset takes a reset ticket, and only for an account with no vault key and no key
+backup, an identity nothing was ever locked under; deactivation takes an erase ticket; nothing else passes UIA, so a
+device deletion is refused (the API ends devices with `/logout`). So once a member has a vault, nothing here resets
+their cross-signing: not the API's keys, not the door, not a stolen unset.sh session. The door checks the same two
+facts with the member's token before it gives the page a reset envelope (apps/chat-door `resetAuth`).
+
+What is left: Synapse itself, or anyone with its database, can still replace a member's keys (deleting the vault rows
+first, as `apps/chat/test/two-members.test.ts` does). The chat page then holds every partner's sending until they
+accept the new key (`apps/chat`), and past history stays sealed under the old keys.
 
 Each ticket's jti is burnt in the module's table `unset_chat_ticket_jti` in Synapse's database. Every session ends
 `session_lifetime` (24 hours) after its sign-in; an expired token is refused with `soft_logout` and its device and

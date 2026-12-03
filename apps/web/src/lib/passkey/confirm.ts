@@ -29,8 +29,11 @@ const textOf = (result: Awaited<ReturnType<typeof post>>): string => {
   return typeof error === "string" ? error : PASSKEY_TEXT.failed;
 };
 
-/** Asks for one of the member's passkeys. Null once this session is stepped up; otherwise the text to show. */
-export async function confirmPasskey(): Promise<string | null> {
+/**
+ * Asks for one of the member's passkeys. Null once this session is stepped up; otherwise the text to show. `chatReset`:
+ * the chat hop value whose "Start setup again" the assertion is for (/chat/confirm).
+ */
+export async function confirmPasskey(chatReset: string | null = null): Promise<string | null> {
   if (!passkeysSupported()) return PASSKEY_TEXT.unsupported;
   try {
     const started = await post("passkeyOptions");
@@ -45,7 +48,8 @@ export async function confirmPasskey(): Promise<string | null> {
       return PASSKEY_TEXT.cancelled;
     }
     if (!(credential instanceof PublicKeyCredential)) return PASSKEY_TEXT.cancelled;
-    const checked = await post("passkeyCheck", { response: JSON.stringify(credential.toJSON()) });
+    const response = JSON.stringify(credential.toJSON());
+    const checked = await post("passkeyCheck", chatReset === null ? { response } : { response, chatReset });
     return checked.type === "success" ? null : textOf(checked);
   } catch {
     return PASSKEY_TEXT.failed;

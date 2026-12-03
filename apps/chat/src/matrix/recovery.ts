@@ -18,11 +18,21 @@ export type KeyFacts = {
   /** This device is signed by the account's own cross-signing key. */
   readonly deviceCrossSigned: boolean;
   /**
-   * The server holds no complete vault and no key backup: nothing was ever locked under a key, so "Start setup again"
-   * may replace the identity. With either, only the passkey or the recovery key goes on.
+   * The server holds no default secret storage key and no key backup, not even part of a vault: nothing was ever
+   * locked under a key, so "Start setup again" may replace the identity. With either, only the passkey or the recovery
+   * key goes on. The door and Synapse check the same two (apps/chat-door resetAuth, `org.unset.reset`).
    */
   readonly restartable: boolean;
+  /** The vault's default key id as the server has it ("" when malformed), or null with none; and the backup's version. */
+  readonly defaultKey: string | null;
+  readonly backupVersion: string | null;
 };
+
+/** Whether the server's vault key and backup are still the ones `before` saw (a setup's writes depend on them). */
+export const sameVault = (before: KeyFacts, now: KeyFacts): boolean =>
+  before.hasIdentity === now.hasIdentity &&
+  before.defaultKey === now.defaultKey &&
+  before.backupVersion === now.backupVersion;
 
 /**
  * - setup: no identity yet, or this browser holds the keys but left before the vault and backup were complete;
@@ -53,10 +63,12 @@ export async function readFacts(client: MatrixClient, crypto: CryptoApi, userId:
   return {
     hasIdentity,
     holdsKeys: local.masterKey && local.selfSigningKey && local.userSigningKey,
-    vaultComplete: vault && backup !== null,
+    vaultComplete: vault.complete && backup !== null,
     crossSigningReady: ready,
     deviceCrossSigned: device?.crossSigningVerified === true,
-    restartable: !vault && backup === null,
+    restartable: vault.defaultKey === null && backup === null,
+    defaultKey: vault.defaultKey,
+    backupVersion: backup?.version ?? null,
   };
 }
 
@@ -72,16 +84,22 @@ const VAULT_SECRETS = [
  * Synapse may serve from a 2-minute cache taken before the vault was written (old ADR 0100, live run 2026-11-21), and
  * a reload in that window would ask to make a new key over the saved one.
  */
-async function vaultOnServer(client: MatrixClient, userId: string): Promise<boolean> {
-  const [defaultKey, ...secrets] = await Promise.all(
+async function vaultOnServer(
+  client: MatrixClient,
+  userId: string,
+): Promise<{ readonly defaultKey: string | null; readonly complete: boolean }> {
+  const [stored, ...secrets] = await Promise.all(
     ["m.secret_storage.default_key", ...VAULT_SECRETS].map((type) => accountData(client, userId, type)),
   );
-  const keyId = defaultKey?.key;
-  if (typeof keyId !== "string" || keyId === "") return false;
-  return secrets.every((secret) => {
-    const encrypted = secret?.encrypted;
-    return typeof encrypted === "object" && encrypted !== null && keyId in encrypted;
-  });
+  if (stored == null) return { defaultKey: null, complete: false };
+  const keyId = typeof stored.key === "string" ? stored.key : "";
+  const complete =
+    keyId !== "" &&
+    secrets.every((secret) => {
+      const encrypted = secret?.encrypted;
+      return typeof encrypted === "object" && encrypted !== null && keyId in encrypted;
+    });
+  return { defaultKey: keyId, complete };
 }
 
 async function accountData(client: MatrixClient, userId: string, type: string) {
@@ -165,16 +183,26 @@ export async function storeKey(
 
 /**
  * "Start setup again": a new identity in place of the half-made one, through user-interactive auth with the door's
- * envelope around a fresh step-up ticket (`org.unset.door`, deploy/services/synapse/README.md, the UIA rule), in one
- * request: Synapse takes an auth dict with no session (test/setup-restart.test.ts). Partners who saw the old
- * identity are warned of the change as for any reset. Its keys stay in this browser, so setup goes on from `setup`.
+ * envelope around a `reset` ticket (`org.unset.reset`, deploy/services/synapse/README.md, the UIA rule). Synapse
+ * reads the operation and the vault from the UIA session, so the first request, without auth, opens one. Partners who
+ * saw the old identity are warned of the change as for any reset. Its keys stay in this browser, so setup goes on
+ * from `setup`.
  */
 export async function resetIdentity({ crypto }: Keys, userId: string, envelope: string): Promise<void> {
   const user = userId.slice(1, userId.indexOf(":"));
-  const auth = { type: "org.unset.door", identifier: { type: "m.id.user", user }, envelope };
   await crypto.bootstrapCrossSigning({
     setupNewCrossSigning: true,
-    authUploadDeviceSigningKeys: (makeRequest) => makeRequest(auth).then(() => undefined),
+    authUploadDeviceSigningKeys: async (makeRequest) => {
+      let session: unknown;
+      try {
+        await makeRequest(null);
+        return;
+      } catch (e) {
+        session = e instanceof MatrixError && e.httpStatus === 401 ? e.data.session : undefined;
+        if (typeof session !== "string") throw e;
+      }
+      await makeRequest({ type: "org.unset.reset", identifier: { type: "m.id.user", user }, envelope, session });
+    },
   });
 }
 

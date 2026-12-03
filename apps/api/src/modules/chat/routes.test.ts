@@ -42,11 +42,11 @@ const memoryStore = (rows: Map<string, ChatAccount>): ChatAccountStore => ({
     ([...rows].find(([, row]) => row.localpart === localpart && row.state === "ready")?.[0] as Did | undefined) ?? null,
 });
 
-const ticketRequest = (state = STATE, stepUp?: boolean) =>
+const ticketRequest = (state = STATE, stepUp?: boolean, reset?: true) =>
   new Request("http://backend/me/chat/tickets", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ state, ...(stepUp === undefined ? {} : { stepUp }) }),
+    body: JSON.stringify({ state, ...(stepUp === undefined ? {} : { stepUp }), ...(reset ? { reset } : {}) }),
   });
 
 describe("POST /me/chat/tickets", () => {
@@ -163,6 +163,47 @@ describe("POST /me/chat/tickets", () => {
       expect(await gateOf("fresh", true)).toBe("door");
       expect(await gateOf("passkey_required", true)).toBe("door");
       expect(await gateOf("passkey_missing", true)).toBe("door");
+    });
+
+    test("a reset takes only an assertion made for this hop's state, once; a fresh step-up alone is not enough", async () => {
+      const { privateKey, publicKey } = (await crypto.subtle.generateKey("Ed25519", true, [
+        "sign",
+        "verify",
+      ])) as CryptoKeyPair;
+      const bound = new Set([STATE]);
+      const chat = createChat({
+        viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+        stepUp: async () => "fresh",
+        takeChatReset: async (_headers, state) => bound.delete(state),
+        accounts: memoryStore(new Map()),
+        sign: (body) => signEnvelope(privateKey, "api", body),
+        count: async () => null,
+        doorPasskeys: { has: async () => true, set: async () => expect.unreachable() },
+      });
+      const app = internalApi(testDeps({ sessions: signedIn, chat }));
+      const ask = async (state: string) => {
+        const body = (await (await app.handle(ticketRequest(state, true, true))).json()) as {
+          ticket?: string;
+          code?: string;
+        };
+        if (body.ticket === undefined) return body.code;
+        return (await verifyEnvelope(new Map([["api", publicKey]]), body.ticket, "chat-door", new Date())).gate;
+      };
+      expect(await ask("T".repeat(43))).toBe("passkey_required");
+      expect(await ask(STATE)).toBe("reset");
+      expect(await ask(STATE)).toBe("passkey_required");
+      // Without the port, no reset ticket at all.
+      const unbound = createChat({
+        viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+        stepUp: async () => "fresh",
+        accounts: memoryStore(new Map()),
+        sign: async () => expect.unreachable(),
+        count: async () => null,
+      });
+      const refused = await internalApi(testDeps({ sessions: signedIn, chat: unbound })).handle(
+        ticketRequest(STATE, true, true),
+      );
+      expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([403, "passkey_required"]);
     });
 
     test("without a chat passkey, or when the member chose their recovery key, the step-up is required", async () => {

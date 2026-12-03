@@ -50,8 +50,11 @@ export type TicketOutcome =
     };
 
 export type ChatPort = {
-  /** `stepUp`: the member chose their recovery key over their chat passkey, so the unset.sh step-up gates. */
-  ticket(headers: Headers, state: DoorState, stepUp: boolean): Promise<TicketOutcome>;
+  /**
+   * `stepUp`: the member chose their recovery key over their chat passkey, so the unset.sh step-up gates. `reset`:
+   * "Start setup again", gated `reset` by an assertion made for this `state` alone, which it uses up.
+   */
+  ticket(headers: Headers, state: DoorState, stepUp: boolean, reset?: boolean): Promise<TicketOutcome>;
   /** The localpart of a member's ready chat account, or null; the caller has already been allowed to read them. */
   contact(did: Did): Promise<Localpart | null>;
   count(did: Did): Promise<number | null>;
@@ -89,6 +92,8 @@ export function createChat(deps: {
   readonly viewerOf: (headers: Headers) => Promise<ChatViewer | null>;
   /** Whether this session asserted a passkey in the last five minutes: no ticket, so no key import, without. */
   readonly stepUp: (headers: Headers) => Promise<StepUp>;
+  /** Uses up this session's assertion made for a reset of `state` (POST /me/passkey-assertions `chatReset`); absent, none. */
+  readonly takeChatReset?: (headers: Headers, state: DoorState) => Promise<boolean>;
   readonly accounts: ChatAccountStore;
   /** The ticket key; absent where chat is not configured, and then every ticket is unavailable. */
   readonly sign?: TicketSigner;
@@ -109,7 +114,7 @@ export function createChat(deps: {
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
   return {
-    async ticket(headers, state, stepUpAsked) {
+    async ticket(headers, state, stepUpAsked, reset = false) {
       const viewer = await deps.viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
       if (deps.sign === undefined) return { ok: false, reason: "unavailable" };
@@ -120,9 +125,15 @@ export function createChat(deps: {
       // - else a fresh unset.sh passkey step-up gates, and the ticket says `passkey`.
       // The door reported the flag, so a door that is not trusted can lower this gate to its own check, and still
       // decrypts nothing: only the chat passkey's PRF output, in the browser, unwraps the recovery key.
+      // - a reset, only by an assertion made for this hop: a step-up made for anything else does not count (review 3 M1).
       const stepUp = await deps.stepUp(headers);
       let gate: TicketGate;
-      if (stepUp !== "no_session" && !stepUpAsked && (await deps.doorPasskeys?.has(viewer.did)) === true) gate = "door";
+      if (reset) {
+        if (stepUp === "no_session" || stepUp === "passkey_missing") return { ok: false, reason: stepUp };
+        if ((await deps.takeChatReset?.(headers, state)) !== true) return { ok: false, reason: "passkey_required" };
+        gate = "reset";
+      } else if (stepUp !== "no_session" && !stepUpAsked && (await deps.doorPasskeys?.has(viewer.did)) === true)
+        gate = "door";
       else if (stepUp === "fresh") gate = "passkey";
       else return { ok: false, reason: stepUp };
       const account = await ensureAccount(deps.accounts, viewer.did);

@@ -11,6 +11,7 @@ import {
   matrix,
   newDeviceId,
   newLocalpart,
+  resetAuth,
   serverAuth,
   serverLoginToken,
   serverSignIn,
@@ -94,6 +95,7 @@ describe("a door sign-in", () => {
       "m.login.application_service",
       "org.unset.door",
       "org.unset.erase",
+      "org.unset.reset",
     ]);
     const password = {
       type: "m.login.password",
@@ -101,6 +103,15 @@ describe("a door sign-in", () => {
       password: "x",
     };
     expect((await login(password)).status).toBeGreaterThanOrEqual(400);
+  });
+
+  test("takes only the session `login`, which no UIA session can be", async () => {
+    const localpart = newLocalpart();
+    const { session: _session, ...bare } = await doorLogin(localpart, newDeviceId());
+    expect((await login(bare)).status).toBe(400);
+    for (const session of ["", "x".repeat(24), null]) {
+      expect(outcome(await login({ ...(await doorLogin(localpart, newDeviceId())), session }))).toEqual(refused);
+    }
   });
 });
 
@@ -137,7 +148,8 @@ const masterKey = (userId: string) => {
 };
 
 describe("user-interactive auth", () => {
-  test("a cross-signing reset is offered the door and erase types, and refuses the server and erase tickets", async () => {
+  /** A member with an identity, and a cross-signing reset's UIA session. */
+  const uploaded = async () => {
     const me = await signIn(SYNAPSE);
     const upload = (body: object) => call("POST", "/keys/device_signing/upload", body, me.token);
     // The first upload needs no user-interactive auth (MSC3967).
@@ -145,16 +157,48 @@ describe("user-interactive auth", () => {
     const reset = masterKey(me.userId);
     const asked = await upload({ master_key: reset });
     expect(asked.status).toBe(401);
-    const flows = asked.body.flows as { stages: string[] }[];
-    expect(flows.map((f) => f.stages.join()).sort()).toEqual(["org.unset.door", "org.unset.erase"]);
     const session = asked.body.session;
     const attempt = async (auth: object) => (await upload({ master_key: reset, auth: { ...auth, session } })).status;
+    return { me, asked, session, attempt };
+  };
+
+  test("a cross-signing reset passes only a reset ticket: no server, erase, sign-in or door envelope", async () => {
+    const { me, asked, session, attempt } = await uploaded();
+    const flows = asked.body.flows as { stages: string[] }[];
+    expect(flows.map((f) => f.stages.join()).sort()).toEqual(["org.unset.door", "org.unset.erase", "org.unset.reset"]);
     // The API's keys cannot pass it: the server ticket is no stage, and an erase ticket opens only deactivation.
     expect(await attempt(await serverAuth(me.localpart))).toBe(400);
     expect(await attempt(await eraseAuth(me.localpart, session))).toBe(401);
-    // The door can, with a member's sign-in ticket: the chat page warns the member's partners (apps/chat).
-    expect(await attempt(await doorLogin(newLocalpart(), newDeviceId()))).toBe(403);
-    expect(await attempt(await doorLogin(me.localpart, newDeviceId()))).toBe(200);
+    // A door envelope passes no UIA, whatever session it names, nor with none (Synapse then makes one).
+    const door = await doorLogin(me.localpart, newDeviceId());
+    expect(await attempt(door)).toBe(401);
+    const { session: _login, ...noSession } = door;
+    expect(
+      (
+        await call(
+          "POST",
+          "/keys/device_signing/upload",
+          { master_key: masterKey(me.userId), auth: { ...noSession, session: "" } },
+          me.token,
+        )
+      ).status,
+    ).toBe(401);
+    // A reset stage needs a `reset` ticket of this member.
+    expect(await attempt(await resetAuth(me.localpart, session, "passkey"))).toBe(401);
+    expect(await attempt(await resetAuth(newLocalpart(), session))).toBe(401);
+    expect(await attempt(await resetAuth(me.localpart, session))).toBe(200);
+  });
+
+  test("a reset ticket is refused once the member has a default secret storage key or a key backup", async () => {
+    const withKey = await uploaded();
+    const keyPath = `/user/${encodeURIComponent(withKey.me.userId)}/account_data/m.secret_storage.default_key`;
+    expect((await call("PUT", keyPath, { key: "K" }, withKey.me.token)).status).toBe(200);
+    expect(await withKey.attempt(await resetAuth(withKey.me.localpart, withKey.session))).toBe(401);
+
+    const withBackup = await uploaded();
+    const backup = { algorithm: "m.megolm_backup.v1.curve25519-aes-sha2", auth_data: { public_key: "a".repeat(43) } };
+    expect((await call("POST", "/room_keys/version", backup, withBackup.me.token)).status).toBe(200);
+    expect(await withBackup.attempt(await resetAuth(withBackup.me.localpart, withBackup.session))).toBe(401);
   });
 
   test("deactivation passes with an erase ticket for its own session, and with nothing of another's", async () => {
@@ -175,6 +219,11 @@ describe("user-interactive auth", () => {
     expect(
       (await deactivate({ erase: true, auth: { ...asServer, ticket: await serverTicket(me.localpart) } })).status,
     ).toBe(401);
+    // Neither a door envelope nor a reset ticket deactivates: only the erase ticket does.
+    expect(
+      (await deactivate({ erase: true, auth: { ...(await doorLogin(me.localpart, newDeviceId())), session } })).status,
+    ).toBe(401);
+    expect((await deactivate({ erase: true, auth: await resetAuth(me.localpart, session) })).status).toBe(401);
     expect((await deactivate({ erase: true, auth: await eraseAuth(me.localpart, session) })).status).toBe(200);
     expect((await call("GET", "/account/whoami", undefined, me.token)).status).toBe(401);
   });

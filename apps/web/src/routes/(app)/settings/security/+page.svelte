@@ -16,6 +16,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { confirmPasskey } from "#lib/passkey/confirm.ts";
+  import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
   import type { ActionResult, SubmitFunction } from "$app/forms";
@@ -112,9 +113,11 @@
     sending = false;
   };
   function removal(form: () => HTMLFormElement | undefined, show: (problem: string | null) => void): SubmitFunction {
+    const target = removalTarget();
     return ({ formData, cancel }) => {
-      if (removing === null) return cancel();
-      formData.set("id", removing.id);
+      const id = target(stepping, removing?.id ?? null);
+      if (id === null) return cancel();
+      formData.set("id", id);
       sending = true;
       show(null);
       return async ({ result, update }) => {
@@ -200,6 +203,7 @@
                     label="Remove {passkey.name ?? passkey.provider ?? 'passkey'}"
                     formaction="?/remove"
                     formnovalidate
+                    disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
@@ -280,6 +284,7 @@
                     size="icon"
                     icon="delete"
                     label="Remove the chat passkey added {day(passkey.createdAt)}"
+                    disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removing = {

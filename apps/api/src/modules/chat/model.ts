@@ -5,10 +5,14 @@ import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
-/** `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up gates even with a chat passkey. */
+/**
+ * `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up gates even with a chat passkey.
+ * `reset`: "Start setup again"'s ticket, gated by an assertion made for this `state` (`chatReset`).
+ */
 export const TicketRequest = closed({
   state: t.String({ pattern: DOOR_STATE.source }),
   stepUp: t.Optional(t.Boolean()),
+  reset: t.Optional(t.Literal(true)),
 });
 /** chat-envelope refuses a token longer than 4096 characters, so none is answered. */
 export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });

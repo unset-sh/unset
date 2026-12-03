@@ -59,7 +59,15 @@ export const doorLogin = async (localpart: string, deviceId: string, envelope?: 
   type: "org.unset.door",
   identifier: identifier(localpart),
   envelope: envelope ?? (await doorEnvelope(await signInTicket(localpart))),
+  session: "login",
   device_id: deviceId,
+});
+/** "Start setup again"'s stage: the door's envelope around a `reset` ticket, for the UIA session it names. */
+export const resetAuth = async (localpart: string, session: unknown, gate = "reset") => ({
+  type: "org.unset.reset",
+  identifier: identifier(localpart),
+  envelope: await doorEnvelope(await signInTicket(localpart, { gate })),
+  session,
 });
 /** A server ticket offered as a login type, as it was before the server-login resource: Synapse refuses it. */
 export const serverAuth = async (localpart: string, ticket?: string) => ({

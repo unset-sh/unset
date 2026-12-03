@@ -64,6 +64,7 @@ function memory() {
     },
   };
   let serverDown = false;
+  let vaultless = () => done(true);
   const chat: ChatServer = {
     // The fake homeserver reads the member from the forwarded ticket, as the real one does after checking it.
     logIn: (ticket, localpart, device) => {
@@ -85,6 +86,10 @@ function memory() {
       return done(!serverDown);
     },
     envelope: (ticket) => done(`envelope:${ticket}`),
+    vaultless: (token, userId) => {
+      calls.push(`vaultless ${token} ${userId}`);
+      return vaultless();
+    },
   };
   const claimed = new Map<string, { id: string; until: number }>();
   const claims: SetupClaims = {
@@ -173,6 +178,9 @@ function memory() {
     ports: { browsers, chat, claims, pushKeys, lookups, passkeys },
     down: () => {
       serverDown = true;
+    },
+    vault: (answer: () => Promise<boolean>) => {
+      vaultless = answer;
     },
   };
 }
@@ -508,16 +516,16 @@ describe("the routes behind the browser cookie", () => {
     expect(world.asked).toEqual([`setup ${DID} key_saved`, `setup ${DID} needs_attention`]);
   });
 
-  test("the page's pagehide beacon gives the claim back and tells the API nothing; one with no origin is refused", async () => {
+  test("the page's pagehide release gives the claim back and tells the API nothing; one with no origin is refused", async () => {
     const first = await signedIn();
     const second = await signedIn();
     world.asked.length = 0;
     await post("/setup/claim", { deviceId: first.deviceId }, first.browser);
-    // navigator.sendBeacon with a JSON Blob: a CORS-mode POST, so Origin and the strict cookie come with it.
-    const beacon = (origin: string) => post("/setup/release", { deviceId: first.deviceId }, first.browser, origin);
-    expect((await beacon("null")).status).toBe(403);
+    // The page's keepalive fetch: a same-origin POST, so Origin and the strict cookie come with it.
+    const hidden = (origin: string) => post("/setup/release", { deviceId: first.deviceId }, first.browser, origin);
+    expect((await hidden("null")).status).toBe(403);
     expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(409);
-    expect((await beacon(ORIGIN)).status).toBe(200);
+    expect((await hidden(ORIGIN)).status).toBe(200);
     expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(200);
     expect(world.asked).toEqual([]);
   });
@@ -534,22 +542,26 @@ describe("the routes behind the browser cookie", () => {
     expect((await post("/setup/claim", { deviceId: first.deviceId, takeOver: false }, first.browser)).status).toBe(400);
   });
 
-  test("a redeem with a second step-up ticket of the same hop answers its envelope for the reset, once", async () => {
-    const redeemWith = async (reset: string, cookies: Record<string, string> = { [STATE_COOKIE]: STATE }) =>
-      (await (await post("/sign-in/redeem", { ticket: await ticket(), reset }, cookies)).json()) as Record<
+  test("a redeem with a reset ticket of the same hop answers its envelope for the reset, once", async () => {
+    const redeemWith = async (reset: string, path = "/sign-in/redeem") =>
+      (await (await post(path, { ticket: await ticket(), reset }, { [STATE_COOKIE]: STATE })).json()) as Record<
         string,
         unknown
       >;
-    const second = await ticket();
-    expect((await redeemWith(second)).resetEnvelope).toBe(`envelope:${second}`);
-    // Spent, another hop's, another member's, a passkey-less gate, another key's, or not a ticket: no envelope.
+    const second = await ticket({ gate: "reset" });
+    const answered = await redeemWith(second);
+    expect(answered.resetEnvelope).toBe(`envelope:${second}`);
+    // The vault check reads the account with the token this redeem just minted.
+    expect(world.calls.at(-1)).toBe(`vaultless ${String(answered.token)} @${LOCAL}:unset.cc`);
+    // Spent, another hop's, another member's, a step-up or door gate, another key's, or not a ticket: no envelope.
     for (const refused of [
       second,
-      await ticket({ state: "T".repeat(43) }),
-      await ticket({ localpart: "b".repeat(24) }),
-      await ticket({ did: OTHER }),
+      await ticket({ state: "T".repeat(43), gate: "reset" }),
+      await ticket({ localpart: "b".repeat(24), gate: "reset" }),
+      await ticket({ did: OTHER, gate: "reset" }),
+      await ticket(),
       await ticket({ gate: "door" }),
-      await ticket({ aud: "chat-server" }),
+      await ticket({ aud: "chat-server", gate: "reset" }),
       "not-a-ticket",
     ]) {
       const body = await redeemWith(refused);
@@ -557,6 +569,24 @@ describe("the routes behind the browser cookie", () => {
       expect(body.resetEnvelope).toBeNull();
     }
     expect((await redeemed()).body.resetEnvelope).toBeNull();
+  });
+
+  test("a reset envelope only for an account with no key backup and no vault key; an error refuses too", async () => {
+    for (const answer of [() => Promise.resolve(false), () => Promise.reject(new Error("down"))]) {
+      world.vault(answer);
+      const reset = await ticket({ gate: "reset" });
+      const response = await post("/sign-in/redeem", { ticket: await ticket(), reset }, { [STATE_COOKIE]: STATE });
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body.token).toBeString();
+      expect(body.resetEnvelope).toBeNull();
+    }
+    // Never in the box, even for a vaultless account.
+    world.vault(() => Promise.resolve(true));
+    const reset = await ticket({ gate: "reset" });
+    const box = await post("/sign-in/redeem?dock", { ticket: await ticket(), reset }, { [STATE_COOKIE]: STATE });
+    const body = (await box.json()) as Record<string, unknown>;
+    expect(body.token).toBeString();
+    expect(body.resetEnvelope).toBeNull();
   });
 
   test("a device the browser does not hold is 401, and another browser's log-out ends nothing", async () => {

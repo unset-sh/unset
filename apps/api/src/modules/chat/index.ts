@@ -90,14 +90,16 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
             "with no passkey gets `passkey_missing` and adds one first. The ticket's `gate` says `passkey` then. A " +
             "member whose door holds an unset.cc chat passkey needs no step-up: the ticket says `door`, even after one, and the door " +
             "asks for that passkey before it redeems. `stepUp: true` (the member chose their recovery key) asks " +
-            "for the step-up anyway.",
+            'for the step-up anyway. `reset: true` ("Start setup again" on unset.cc) signs a ticket whose gate ' +
+            "is `reset` only with an assertion the session made for this `state` (`POST /me/passkey-assertions` " +
+            "with `chatReset`), which it uses up; any other step-up is `passkey_required`.",
           tags: ["chat"],
         },
       },
       async ({ request, body, status }) => {
         const state = parseDoorState(body.state);
         if (state === null) return status(422, problem(422, "invalid_request"));
-        const result = await chat.ticket(request.headers, state, body.stepUp === true);
+        const result = await chat.ticket(request.headers, state, body.stepUp === true, body.reset === true);
         if (result.ok) return status(201, { ticket: result.ticket });
         if (result.reason === "no_session") return status(401, problem(401, "no_session"));
         if (result.reason === "closed") return status(403, problem(403, "chat_closed"));

@@ -29,6 +29,8 @@ type Account = {
   restoreFails?: boolean;
   /** A key backup on the server; with no value, there is one exactly when there is a vault. */
   backup?: boolean;
+  /** Without a vault: a default secret storage key alone, the rest of the vault missing. */
+  defaultKey?: boolean;
 };
 
 /** A client and crypto that answer as an account in the state `account` describes, and record what they were asked. */
@@ -67,7 +69,12 @@ function standIn(account: Account) {
       account.identity = account.holdsKeys = true;
       return Promise.resolve();
     },
-    bootstrapSecretStorage: record("bootstrapSecretStorage", Promise.resolve()),
+    bootstrapSecretStorage: (...args: unknown[]) => {
+      calls.push({ name: "bootstrapSecretStorage", args });
+      // The vault and backup are on the server now, and the key signed this device.
+      account.vault = account.crossSigned = true;
+      return Promise.resolve();
+    },
     restoreKeyBackup: (...args: unknown[]) => {
       calls.push({ name: "restoreKeyBackup", args });
       return account.restoreFails ? Promise.reject(new Error("no backup key")) : Promise.resolve({});
@@ -90,7 +97,8 @@ function standIn(account: Account) {
     http: {
       authedRequest: (_method: string, path: string) => {
         const type = decodeURIComponent(path.split("/").at(-1) ?? "");
-        if (!account.vault) return Promise.reject(new MatrixError({ errcode: "M_NOT_FOUND" }));
+        if (!account.vault && !(account.defaultKey && type === "m.secret_storage.default_key"))
+          return Promise.reject(new MatrixError({ errcode: "M_NOT_FOUND" }));
         return Promise.resolve(vaultData(type));
       },
     },
@@ -217,8 +225,6 @@ describe("recovery-key setup", () => {
       const run = await setUp({ ...fresh, storedReady: ready, backupVersion: version });
       const shown = run.states.at(-1);
       if (shown?.kind !== "save_key") throw new Error("no key shown");
-      // The store re-reads the account: once written, it is set up and signed here.
-      Object.assign(run.account, { identity: true, holdsKeys: true, vault: true, crossSigned: true });
       shown.save();
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(run.claims()).toBe(2);
@@ -290,10 +296,12 @@ describe("setup and unlock states", () => {
     }
   });
 
-  test("with a vault or a backup on the server, an interrupted setup is never offered a restart", async () => {
+  test("with a vault, part of one, or a backup on the server, an interrupted setup is never offered a restart", async () => {
     for (const account of [
       { identity: true, holdsKeys: false, vault: false, crossSigned: false, backup: true },
       { identity: true, holdsKeys: false, vault: true, crossSigned: false, backup: false },
+      // A default key without the rest of the vault or a backup (review 3 L2).
+      { identity: true, holdsKeys: false, vault: false, crossSigned: false, backup: false, defaultKey: true },
     ]) {
       const states: ChatState[] = [];
       const { client, calls } = standIn(account);
@@ -303,7 +311,7 @@ describe("setup and unlock states", () => {
     }
   });
 
-  test("Start setup again hops; back with the reset envelope, the identity is replaced under the claim, then a fresh key", async () => {
+  test("Start setup again hops; back with the reset envelope, a click replaces the identity under the claim, then a fresh key", async () => {
     const states: ChatState[] = [];
     let restarts = 0;
     const claimed: boolean[] = [];
@@ -315,6 +323,7 @@ describe("setup and unlock states", () => {
     await openChat(session, options(states, door), () => client);
     const offered = states.at(-1);
     if (offered?.kind !== "interrupted" || offered.restart === undefined) throw new Error("no restart offered");
+    expect(offered.confirmed).toBeUndefined();
     offered.restart();
     expect(restarts).toBe(1);
     expect(calls.some((c) => c.name === "bootstrapCrossSigning")).toBe(false);
@@ -322,21 +331,42 @@ describe("setup and unlock states", () => {
     const back: ChatState[] = [];
     const again = standIn({ identity: true, holdsKeys: false, vault: false, crossSigned: false });
     await openChat(session, { ...options(back, door), resetEnvelope: "envelope" }, () => again.client);
+    // Back with the envelope, nothing is reset until the member clicks (review 3 M1).
+    const confirmed = back.at(-1);
+    if (confirmed?.kind !== "interrupted" || confirmed.restart === undefined) throw new Error("no restart offered");
+    expect(confirmed.confirmed).toBe(true);
+    expect(again.calls.some((c) => c.name === "bootstrapCrossSigning")).toBe(false);
+    expect(claimed).toEqual([]);
+    confirmed.restart();
+    await tick();
+    expect(restarts).toBe(1);
     const reset = again.calls.find((c) => c.name === "bootstrapCrossSigning")?.args[0] as {
       setupNewCrossSigning: boolean;
       authUploadDeviceSigningKeys: (makeRequest: (auth: unknown) => Promise<unknown>) => Promise<void>;
     };
     expect(reset.setupNewCrossSigning).toBe(true);
-    let auth: unknown;
-    await reset.authUploadDeviceSigningKeys((sent) => ((auth = sent), Promise.resolve({})));
-    expect(auth).toEqual({
-      type: "org.unset.door",
-      identifier: { type: "m.id.user", user: "aaaaaaaaaaaaaaaaaaaaaaaa" },
-      envelope: "envelope",
+    // First with no auth, which opens Synapse's UIA session; then the reset stage naming it.
+    const sent: unknown[] = [];
+    await reset.authUploadDeviceSigningKeys((auth) => {
+      sent.push(auth);
+      return auth === null ? Promise.reject(new MatrixError({ session: "S1", flows: [] }, 401)) : Promise.resolve({});
     });
+    expect(sent).toEqual([
+      null,
+      {
+        type: "org.unset.reset",
+        identifier: { type: "m.id.user", user: "aaaaaaaaaaaaaaaaaaaaaaaa" },
+        envelope: "envelope",
+        session: "S1",
+      },
+    ]);
+    // Any other failure of the first request is the reset's failure.
+    const refused = new MatrixError({ errcode: "M_FORBIDDEN" }, 403);
+    expect(await reset.authUploadDeviceSigningKeys(() => Promise.reject(refused)).catch((e: unknown) => e)).toBe(
+      refused,
+    );
     expect(claimed.length).toBeGreaterThanOrEqual(1);
-    const shown = back.at(-1);
-    expect(shown?.kind).toBe("save_key");
+    expect(back.at(-1)?.kind).toBe("save_key");
   });
 
   test("a reset envelope is used once, and not when the claim is elsewhere", async () => {
@@ -344,8 +374,34 @@ describe("setup and unlock states", () => {
     const { client, calls } = standIn({ identity: true, holdsKeys: false, vault: false, crossSigned: false });
     const elsewhere = () => Promise.resolve<ClaimOutcome>("elsewhere");
     await openChat(session, { ...options(states, { claim: elsewhere }), resetEnvelope: "envelope" }, () => client);
+    const offered = states.at(-1);
+    if (offered?.kind !== "interrupted" || offered.restart === undefined) throw new Error("no restart offered");
+    offered.restart();
+    await tick();
     expect(states.at(-1)?.kind).toBe("setup_elsewhere");
+    const seen = states.length;
+    offered.restart();
+    await tick();
+    expect(states).toHaveLength(seen);
     expect(calls.some((c) => c.name === "bootstrapCrossSigning")).toBe(false);
+  });
+
+  test("a vault another browser wrote while the key was being saved stops the setup before it writes", async () => {
+    const states: ChatState[] = [];
+    let released = 0;
+    const account: Account = { identity: false, holdsKeys: false, vault: false, crossSigned: false };
+    const { client, calls } = standIn(account);
+    const door = { release: () => (released++, Promise.resolve()) };
+    await openChat(session, options(states, door), () => client);
+    const shown = states.at(-1);
+    if (shown?.kind !== "save_key") throw new Error("no key shown");
+    // Taken over, and finished there: an identity, a vault and a backup are on the server now.
+    Object.assign(account, { identity: true, vault: true });
+    shown.save();
+    await tick();
+    expect(states.at(-1)).toEqual({ kind: "error", code: "setup_failed" });
+    expect(calls.some((c) => c.name === "bootstrapCrossSigning" || c.name === "bootstrapSecretStorage")).toBe(false);
+    expect(released).toBe(1);
   });
 
   test("the claim is renewed every 30 s; taken over, the key shown is never stored and the page says so", async () => {

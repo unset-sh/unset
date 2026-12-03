@@ -107,9 +107,10 @@ const TICKET_KID = "api";
 const TICKET_FIELDS = "aud,did,exp,gate,jti,kid,localpart,sessionRef,state";
 /**
  * What the API checked before it signed: `passkey`, a fresh unset.sh passkey step-up; `door`, only the unset.sh session,
- * because the member has an unset.cc chat passkey, which the door must then verify before it redeems.
+ * because the member has an unset.cc chat passkey, which the door must then verify before it redeems; `reset`, an
+ * unset.sh passkey assertion made for this hop's "Start setup again", the only gate a cross-signing reset takes.
  */
-export const GATES = ["passkey", "door"] as const;
+export const GATES = ["passkey", "door", "reset"] as const;
 export type Gate = (typeof GATES)[number];
 /** A member's DID as the API names one: did:plc or did:web. */
 export const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
@@ -154,6 +155,6 @@ export async function readTicket(apiKeys: KeyMap, token: string, now: Date): Pro
     VALUE_43.test(sessionRef) &&
     typeof state === "string" &&
     VALUE_43.test(state) &&
-    (gate === "passkey" || gate === "door");
+    (gate === "passkey" || gate === "door" || gate === "reset");
   return formed ? { jti, exp, did, localpart, sessionRef, state, gate } : null;
 }

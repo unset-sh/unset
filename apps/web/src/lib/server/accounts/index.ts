@@ -450,20 +450,24 @@ export type Accounts = {
   removePasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Starts a passkey assertion for this session: `options` for `navigator.credentials.get`, `ceremony` kept here. */
   startPasskeyCheck(token: string, deadline: AbortSignal): Promise<{ ok: true; check: PasskeyRegistration } | Refusal>;
-  /** Finishes it with WebAuthn's `AuthenticationResponseJSON`: this session may change passkeys or open chat for 5 min. */
+  /**
+   * Finishes it with WebAuthn's `AuthenticationResponseJSON`: this session may change passkeys or open chat for 5 min.
+   * `chatReset`: the chat hop's one-time value whose "Start setup again" it is made for, once.
+   */
   checkPasskey(
     token: string,
-    answer: { readonly ceremony: string; readonly response: Record<string, unknown> },
+    answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly chatReset?: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /**
    * A 60-second chat sign-in ticket for the door, bound to `state`, the one-time value the door set in this browser.
    * `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up is needed even with a chat passkey.
+   * `reset`: "Start setup again"'s ticket, which only an assertion made for this `state` signs.
    */
   chatTicket(
     token: string,
     state: string,
-    stepUp: boolean,
+    flags: { readonly stepUp: boolean; readonly reset?: true },
     deadline: AbortSignal,
   ): Promise<{ ok: true; ticket: string } | Refusal>;
   /** How many of the member's conversations have new messages; null when it is not known (chat down included). */

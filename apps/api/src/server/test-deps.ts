@@ -145,6 +145,7 @@ export function testDeps(
     stepUp: unused("passkeys.stepUp"),
     startAssertion: unused("passkeys.startAssertion"),
     finishAssertion: unused("passkeys.finishAssertion"),
+    takeChatReset: unused("passkeys.takeChatReset"),
     startRegistration: unused("passkeys.startRegistration"),
     finishRegistration: unused("passkeys.finishRegistration"),
     rename: unused("passkeys.rename"),

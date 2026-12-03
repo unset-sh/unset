@@ -20,7 +20,7 @@
 
   async function confirm() {
     busy = true;
-    problem = await confirmPasskey();
+    problem = await confirmPasskey(data.chatReset);
     // A full navigation, so the hop's redirect, and the ticket in it, never pass through this page's script.
     if (problem === null) location.replace(data.hop);
     else busy = false;
@@ -37,8 +37,13 @@
       <Card.Header>
         <Card.Title><h1>Confirm it's you</h1></Card.Title>
         <Card.Description>
-          Chat opens on a new browser only after you confirm with one of your passkeys. This keeps your messages locked
-          to you, even if someone else gets into your unset.sh account.
+          {#if data.chatReset === null}
+            Chat opens on a new browser only after you confirm with one of your passkeys. This keeps your messages
+            locked to you, even if someone else gets into your unset.sh account.
+          {:else}
+            Starting your messages setup again replaces its unfinished signing keys. Confirm with one of your passkeys
+            first, so no one else can do this for you.
+          {/if}
         </Card.Description>
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">

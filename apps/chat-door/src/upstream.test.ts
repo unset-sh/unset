@@ -32,6 +32,7 @@ test("a sign-in is Synapse's ticket login: the ticket inside the door's envelope
   expect(sent[0]?.body).toMatchObject({
     type: "org.unset.door",
     identifier: { type: "m.id.user", user: USER },
+    session: "login",
     device_id: "ABCDEFGHIJ012345",
   });
   const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "chat-server", now);
@@ -42,6 +43,37 @@ test("a sign-in is Synapse's ticket login: the ticket inside the door's envelope
   await server.logOut("t");
   expect(sent[1]?.url).toBe("http://synapse:8008/_matrix/client/v3/logout");
   expect(sent[1]?.headers.get("authorization")).toBe("Bearer t");
+});
+
+test("an account is vaultless only when its key backup and default key both answer 404, read with its token", async () => {
+  const asked: { url: string; auth: string | null }[] = [];
+  const answering = (status: (url: string) => number) =>
+    createSignIn({
+      origin: "http://synapse:8008",
+      key: door.privateKey,
+      fetcher: ((url: URL, init: RequestInit) => {
+        asked.push({ url: String(url), auth: new Headers(init.headers).get("authorization") });
+        return Promise.resolve(new Response("{}", { status: status(String(url)) }));
+      }) as unknown as typeof fetch,
+    });
+  const userId = `@${USER}:unset.cc`;
+  expect(await answering(() => 404).vaultless("t", userId)).toBe(true);
+  expect(asked.map((a) => [a.url, a.auth]).sort()).toEqual([
+    [`http://synapse:8008/_matrix/client/v3/room_keys/version`, "Bearer t"],
+    [
+      `http://synapse:8008/_matrix/client/v3/user/%40${USER}%3Aunset.cc/account_data/m.secret_storage.default_key`,
+      "Bearer t",
+    ],
+  ]);
+  expect(await answering((url) => (url.includes("room_keys") ? 200 : 404)).vaultless("t", userId)).toBe(false);
+  expect(await answering((url) => (url.includes("room_keys") ? 404 : 200)).vaultless("t", userId)).toBe(false);
+  expect(await answering(() => 500).vaultless("t", userId)).toBe(false);
+  const down = createSignIn({
+    origin: "http://synapse:8008",
+    key: door.privateKey,
+    fetcher: (() => Promise.reject(new Error("down"))) as unknown as typeof fetch,
+  });
+  expect(await down.vaultless("t", userId)).toBe(false);
 });
 
 test("Synapse's 403 is a refusal; another device, any other answer or none is unavailable", async () => {

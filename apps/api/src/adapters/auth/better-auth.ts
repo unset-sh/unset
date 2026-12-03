@@ -38,6 +38,9 @@ export const STEP_UP_S = 5 * 60;
 export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
 /** Where an assertion is kept: Better Auth's verification table, under the session that made it, never a cookie. */
 export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
+/** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
+export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${sessionId}`;
+export const CHAT_RESET_S = 60;
 /** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */
 const VERIFY_AUTHENTICATION = "/passkey/verify-authentication";
 
@@ -126,7 +129,7 @@ export function createAuth(options: AuthOptions) {
           await options.erase(member, AbortSignal.timeout(ERASE_DEADLINE_MS));
           // The passkey step-ups kept under the member's sessions (`stepUpKey`), which name the user. A registration
           // challenge the plugin keeps lasts five minutes and is not looked for here.
-          const keys = member.sessionIds.map(stepUpKey);
+          const keys = member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id)]);
           if (keys.length > 0)
             await db.delete(schema.verification).where(inArray(schema.verification.identifier, keys));
         },

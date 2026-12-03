@@ -7,7 +7,8 @@
 // (the passkey step included) and can be shown inside the box's frame. `step-up`: the member chose their recovery key
 // over their unset.cc chat passkey, so the API asks for the unset.sh passkey step-up as it does without one. `reset`
 // (with `step-up`): the chat page's "Start setup again", which needs a second ticket for the same value, `reset=…` in
-// the fragment beside the first, to reset the member's chat signing identity (apps/chat-door resetAuth).
+// the fragment beside the first, to reset the member's chat signing identity (apps/chat-door resetAuth). The API signs
+// it only with a passkey assertion made for this value on /chat/confirm, so every reset asks for the passkey.
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -41,9 +42,9 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
     redirect(303, "/login");
   }
   const member = locals.member;
-  const ticket = async () => {
+  const ticket = async (reset?: true) => {
     const result = await services()
-      .accounts.chatTicket(member.token, state, stepUp, locals.deadline)
+      .accounts.chatTicket(member.token, state, reset ? { stepUp, reset } : { stepUp }, locals.deadline)
       .catch((cause: unknown) => {
         if (cause instanceof AppError) return { ok: false as const, code: "chat.unavailable" as const };
         throw cause;
@@ -53,6 +54,6 @@ export const GET: RequestHandler = async ({ url, request, locals, cookies }) => 
     return refused(result.code);
   };
   const fragment = new URLSearchParams({ ticket: await ticket() });
-  if (reset) fragment.set("reset", await ticket());
+  if (reset) fragment.set("reset", await ticket(true));
   redirect(303, `${chat}/${dock ? "?dock" : ""}#${fragment}`, { external: [chat] });
 };

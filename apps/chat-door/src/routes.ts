@@ -280,10 +280,14 @@ export function createDoor(deps: DoorDeps) {
           cookie[BROWSER_COOKIE]?.set({ value: browser, ...cookieFor(dock, BROWSER_S, "strict") });
           const { row, minted, newDevice, wrappedKey, passkeyChallenge } = outcome;
           const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+          // The box never resets (the web refuses `reset` with `dock` too).
           const reset =
-            body.reset === undefined || ticket === null
+            body.reset === undefined || ticket === null || dock
               ? null
-              : await resetAuth(deps, ticket, body.reset, await readTicket(deps.apiKeys, body.reset, deps.now()));
+              : await resetAuth(deps, ticket, body.reset, await readTicket(deps.apiKeys, body.reset, deps.now()), {
+                  token: minted.token,
+                  userId: userId(row.localpart),
+                });
           return {
             token: minted.token,
             deviceId: row.deviceId,
@@ -316,8 +320,8 @@ export function createDoor(deps: DoorDeps) {
         if (outcome === "elsewhere") return status(409, { code: "setup_elsewhere" });
         return { claimed: true };
       })
-      // `saved` after a written vault; without it, the page's `pagehide` beacon giving the claim back (a JSON beacon is
-      // a CORS-mode request, so it carries Origin like the page's fetch, and the strict browser cookie: same origin).
+      // `saved` after a written vault; without it, the page's `pagehide` keepalive fetch giving the claim back (its own
+      // same-origin POST, so Origin and the strict browser cookie come with it).
       .post("/setup/release", { body: SetupRelease }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
         const outcome = await releaseSetup(setupPorts, browserHash, body.deviceId, body.saved === true);

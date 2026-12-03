@@ -28,9 +28,11 @@ import {
   keepHistory,
   type Keys,
   makeKey,
+  type KeyFacts,
   phaseOf,
   readFacts,
   resetIdentity,
+  sameVault,
   storeKey,
   unlock,
 } from "./recovery.ts";
@@ -205,13 +207,13 @@ export async function openChat(
     // A read that fails never leads to setup, which could replace a vault that exists (fail closed).
     if (facts === null) return void fail("unavailable");
     const phase = phaseOf(facts);
-    if (phase === "setup") return options.box ? tell({ kind: "setup_prompt" }) : setUp(facts.hasIdentity, false);
+    if (phase === "setup") return options.box ? tell({ kind: "setup_prompt" }) : setUp(facts, false);
     if (phase === "interrupted") {
       void options.door.interrupted().catch(() => undefined);
       if (options.box || !facts.restartable) return tell({ kind: "interrupted" });
-      const envelope = resetEnvelope;
-      resetEnvelope = null;
-      return envelope === null ? tell({ kind: "interrupted", restart: options.door.restart }) : restart(envelope);
+      // Back from the hop with the envelope, the reset still waits for the member's click (review 3 M1).
+      if (resetEnvelope === null) return tell({ kind: "interrupted", restart: options.door.restart });
+      return tell({ kind: "interrupted", restart: () => void restart(), confirmed: true });
     }
     if (phase === "locked") return tell({ kind: "locked", unlock: tryKey });
     pusher ??= options.door.pushKey().then((target) => target && registerPusher(client, target));
@@ -221,7 +223,7 @@ export async function openChat(
       conversations,
       names: options.door.names,
       openWith: options.openWith,
-      newKey: () => void setUp(true, true),
+      newKey: () => void setUp(facts, true),
     });
   };
   const tryKey = async (typed: string): Promise<UnlockOutcome> => {
@@ -235,7 +237,10 @@ export async function openChat(
     return outcome;
   };
   /** "Start setup again", back from its hop: the half-made identity goes, then setup runs as for a new account. */
-  const restart = async (envelope: string) => {
+  const restart = async () => {
+    const envelope = resetEnvelope;
+    if (envelope === null || busy) return;
+    resetEnvelope = null;
     busy = true;
     tell({ kind: "setting_up" });
     const claimed = await claim();
@@ -258,7 +263,7 @@ export async function openChat(
    * says it is saved. A restart before that makes and shows a fresh key: the unconfirmed one never reached the server.
    * `replacing`: "Get a new recovery key" in an unlocked browser, which the member may still cancel.
    */
-  const setUp = async (hasIdentity: boolean, replacing: boolean) => {
+  const setUp = async (before: KeyFacts, replacing: boolean) => {
     busy = true;
     tell({ kind: "setting_up" });
     const claimed = await claim();
@@ -273,16 +278,24 @@ export async function openChat(
     tell({
       kind: "save_key",
       key: key.encodedPrivateKey,
-      save: () => void store(key, hasIdentity, replacing),
+      save: () => void store(key, before, replacing),
       ...(replacing ? { cancel: () => void cancel() } : {}),
     });
   };
-  const store = async (key: Parameters<typeof storeKey>[1], hasIdentity: boolean, replacing: boolean) => {
+  const store = async (key: Parameters<typeof storeKey>[1], before: KeyFacts, replacing: boolean) => {
     tell({ kind: "setting_up" });
     // The claim may have run out, or gone to another browser, while the key was being saved: it is taken again before
     // the vault is written, and a browser that lost it writes nothing.
     const claimed = await claim();
     if (claimed !== "claimed") return unclaimed(claimed);
+    // Another browser may have written meanwhile (taken over, then done): the server is read again, and any change
+    // stops this setup before it writes, so its key never replaces theirs (review 3 L1).
+    const now = await readFacts(client, crypto, session.userId).catch(() => null);
+    if (now === null || !sameVault(before, now)) {
+      await release(false);
+      return fail("setup_failed");
+    }
+    const hasIdentity = before.hasIdentity;
     // A new key replaces the backup: history it alone holds comes here first, or nothing is replaced.
     if (replacing && !(await keepHistory(keys))) return fail("setup_failed");
     if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return fail("setup_failed");

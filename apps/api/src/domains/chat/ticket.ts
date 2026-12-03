@@ -26,9 +26,10 @@ export async function sessionRef(sessionId: string): Promise<string> {
 
 /**
  * What the API checked before it signed (packages/chat-envelope GATES): `passkey`, a fresh unset.sh passkey step-up;
- * `door`, only the session, for a member with an unset.cc chat passkey, which the door then verifies before it redeems.
+ * `door`, only the session, for a member with an unset.cc chat passkey, which the door then verifies before it redeems;
+ * `reset`, a passkey assertion made for this hop's "Start setup again", which alone resets the chat signing identity.
  */
-export type TicketGate = "passkey" | "door";
+export type TicketGate = "passkey" | "door" | "reset";
 
 /** The signed body: the envelope's aud, jti and exp, and the claims the door reads. */
 export type TicketBody = {

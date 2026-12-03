@@ -2,7 +2,7 @@
 // session as fresh as adding one (`SESSION_FRESH_AGE_S`); the plugin does not check that itself.
 import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
-import { SESSION_FRESH_AGE_S, STEP_UP_S, stepUpKey, type Auth } from "./better-auth.ts";
+import { CHAT_RESET_S, chatResetKey, SESSION_FRESH_AGE_S, STEP_UP_S, stepUpKey, type Auth } from "./better-auth.ts";
 import { createPasskeys } from "./passkeys.ts";
 
 describe("finishRegistration", () => {
@@ -146,5 +146,43 @@ describe("step-up", () => {
     const passkeys = createPasskeys(auth);
     await expect(passkeys.stepUp(new Headers())).rejects.toThrow("db down");
     await expect(passkeys.startAssertion(new Headers())).rejects.toThrow("db down");
+  });
+});
+
+describe("a chat reset's assertion", () => {
+  test("is kept only with chatReset, for that hop's state, and taken once", async () => {
+    const kept = new Map<string, { value: string; expiresAt: Date }>();
+    const auth = {
+      api: {
+        getSession: () => ({ session: { id: "s1", createdAt: new Date() }, user: { id: "u1" } }),
+        verifyPasskeyAuthentication: () => {
+          throw new APIError("UNAUTHORIZED", { message: "stopped", code: "UNABLE_TO_CREATE_SESSION" });
+        },
+      },
+      $context: Promise.resolve({
+        createAuthCookie: () => ({ name: "better-auth-passkey" }),
+        internalAdapter: {
+          createVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) =>
+            void kept.set(row.identifier, row),
+          consumeVerificationValue: (identifier: string) => {
+            const row = kept.get(identifier) ?? null;
+            kept.delete(identifier);
+            return row !== null && row.expiresAt.getTime() > Date.now() ? row : null;
+          },
+        },
+      }),
+    } as unknown as Auth;
+    const passkeys = createPasskeys(auth);
+    const state = "S".repeat(43);
+    expect(await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {} })).toBe("ok");
+    expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
+    expect(await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {}, chatReset: state })).toBe("ok");
+    expect(kept.get(chatResetKey("s1"))?.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + CHAT_RESET_S * 1000);
+    // Another hop's state spends it and gets nothing.
+    expect(await passkeys.takeChatReset(new Headers(), "T".repeat(43))).toBe(false);
+    expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
+    await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {}, chatReset: state });
+    expect(await passkeys.takeChatReset(new Headers(), state)).toBe(true);
+    expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);
   });
 });

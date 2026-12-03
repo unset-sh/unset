@@ -10,10 +10,11 @@ type Answer = { readonly status: number; readonly body: Record<string, unknown> 
 /** How long any door call may take. */
 export const DOOR_DEADLINE_MS = 10_000;
 
-async function post(fetchFn: Fetch, path: string, body: unknown): Promise<Answer> {
+async function post(fetchFn: Fetch, path: string, body: unknown, keepalive = false): Promise<Answer> {
   try {
     const response = await fetchFn(path, {
       method: "POST",
+      keepalive,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
       credentials: "same-origin",
@@ -151,11 +152,11 @@ export async function releaseSetup(fetchFn: Fetch, deviceId: string, saved: bool
 }
 
 /**
- * The same release as the page goes (`pagehide`), which a fetch might not outlive. A JSON Blob makes the beacon a
- * CORS-mode request (Beacon API, step 6), so it carries Origin like `post`; the strict browser cookie goes with it.
+ * The same release as the page goes (`pagehide`): a `keepalive` fetch outlives the page, and is the page's own POST,
+ * Origin and the strict browser cookie included. (A JSON `sendBeacon` may throw in Chromium.)
  */
-export const releaseOnHide = (beacon: (url: string, data: Blob) => boolean, deviceId: string): boolean =>
-  beacon("/setup/release", new Blob([JSON.stringify({ deviceId })], { type: "application/json" }));
+export const releaseOnHide = (fetchFn: Fetch, deviceId: string): void =>
+  void post(fetchFn, "/setup/release", { deviceId }, true);
 
 /** POST /setup/interrupted: this account's setup stopped half-way where no browser can finish it. */
 export async function setupInterrupted(fetchFn: Fetch, deviceId: string): Promise<void> {

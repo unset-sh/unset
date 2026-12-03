@@ -286,7 +286,9 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
             "the started assertion, web's origin and host, user verification and the signature counter. It makes no " +
             "session: the assertion is kept against the caller's own session, server-side, and counts for no other " +
             "browser. `passkey_refused`: it did not verify, or the passkey is not the caller's. `ceremony_expired`: " +
-            "the start was used already, ran out or never happened.",
+            "the start was used already, ran out or never happened. `chatReset`, the chat door's one-time value " +
+            'of a "Start setup again" hop: the assertion also counts, once and for a minute, for that hop\'s ' +
+            "`reset` ticket (`POST /me/chat/tickets`), and for no other.",
           tags: ["passkey"],
         },
       },
