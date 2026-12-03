@@ -116,6 +116,8 @@ export type Gate = (typeof GATES)[number];
 export const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
 /** A chat localpart as the API draws it: 24 random lower-case letters and digits. */
 export const LOCALPART = /^[a-z0-9]{24}$/;
+/** A Matrix device id as the door draws one (apps/chat-door domain/browser.ts): 16 upper-case letters and digits. */
+export const DEVICE_ID = /^[A-Z0-9]{16}$/;
 /** The door's one-time value and the API's session reference: 32 bytes, base64url. */
 export const VALUE_43 = /^[A-Za-z0-9_-]{43}$/;
 

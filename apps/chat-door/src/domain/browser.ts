@@ -25,8 +25,6 @@ import {
 import { type PasskeyPorts, REGISTER_S, verifySignIn } from "./passkey.ts";
 
 const API_KID = "api";
-/** A Matrix device id the door draws: 16 upper-case letters and digits. */
-export const DEVICE_ID = /^[A-Z0-9]{16}$/;
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /**
  * door.browser.session_id is now only renew's compare-and-set token: a sign-in moves the row only from the sign-in it

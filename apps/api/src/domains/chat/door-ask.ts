@@ -11,6 +11,7 @@
 // where the member's chat setup stands (`state`: key_saved or needs_attention), for unset.sh's reminders. `block` and
 // `report` name a chat partner by `localpart`: the member blocks or reports them as they would from their profile.
 // `space_copy` reads or writes the member's encrypted key copy in their own space (`op`: status, save or read).
+import { DEVICE_ID, VALUE_43 as SESSION_REF } from "@unset-sh/chat-envelope";
 import { type Did, parseDid } from "../identity/index.ts";
 import { type ChatSetupReport, LOCALPART, type Localpart } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
@@ -45,9 +46,6 @@ const FIELDS = {
   setup: "state",
   space_copy: "op",
 } as const;
-const SESSION_REF = /^[A-Za-z0-9_-]{43}$/;
-/** A device id as the door draws one (apps/chat-door domain/browser.ts). */
-const DEVICE_ID = /^[A-Z0-9]{16}$/;
 
 /** A verified body's question, if its signer is the door and its fields are exactly `cmd`'s; otherwise null. */
 export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cmd: DoorAsk["cmd"]): DoorAsk | null {

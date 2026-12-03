@@ -7,11 +7,12 @@
 // account gets no ticket, so no new sign-in, and its devices are ended through the homeserver's client API.
 import type { Did } from "../identity/index.ts";
 
+export { LOCALPART } from "@unset-sh/chat-envelope";
+
 declare const localpartBrand: unique symbol;
 /** The chat user's Matrix localpart: 24 random lower-case letters and digits, about 124 bits. */
 export type Localpart = string & { readonly [localpartBrand]: true };
 
-export const LOCALPART = /^[a-z0-9]{24}$/;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 /** The largest multiple of 36 a byte holds, so `byte % 36` stays uniform. */
 const UNBIASED = 252;

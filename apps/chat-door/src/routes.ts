@@ -6,13 +6,12 @@
 import { createHash } from "node:crypto";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
-import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
+import { DEVICE_ID, type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
 import {
   archiveVault,
   type BrowserRow,
   type Browsers,
   type ChatServer,
-  DEVICE_ID,
   forceResetAuth,
   logOut,
   redeem,
